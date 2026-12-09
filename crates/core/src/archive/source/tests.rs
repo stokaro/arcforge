@@ -2120,6 +2120,20 @@ fn changing_the_enclosing_file_invalidates_nested_snapshots() {
             .unwrap(),
         ArchiveError::SourceChanged
     );
+    // A test reads every entry too, so it finds the change before it
+    // reports the copy intact (#54).
+    assert_eq!(
+        crate::archive::test_archive(
+            &child,
+            &std::collections::BTreeSet::new(),
+            crate::archive::IntegrityMode::Test,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
     assert_eq!(
         nested(&parent, 0, &budget, None).unwrap_err(),
         ArchiveError::SourceChanged
@@ -3608,4 +3622,234 @@ fn a_volume_a_recovery_volume_or_a_split_zip_file_inside_an_archive_is_refused()
         );
         assert_eq!(failure.exit_code(), 7);
     }
+}
+
+/// The window offers Open Archive by an entry's name and tries any other
+/// file by its content (#54); a folder, an empty file and a missing entry
+/// are not offered, with the reason.
+#[test]
+fn an_entry_is_offered_as_an_archive_by_name_and_tried_by_content_otherwise() {
+    use crate::archive::nesting::{NestedOffer, nested_offer};
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let outer = zip(&[
+        ("docs/", b""),
+        ("docs/inner.zip", &inner),
+        ("Report.ZIP", &inner),
+        ("data.tar.gz", b"\x1f\x8b not really"),
+        ("notes.txt", b"notes"),
+        ("empty.zip", b""),
+    ]);
+    let path = folder.write("outer.zip", &outer);
+    let parent = open(&path, &budget(), None).unwrap();
+    let offer = |name: &str| nested_offer(&parent, entry(&parent, name));
+    assert_eq!(offer("docs/inner.zip"), NestedOffer::ByName);
+    assert_eq!(offer("Report.ZIP"), NestedOffer::ByName);
+    // The name only offers the command: the open reads the content.
+    assert_eq!(offer("data.tar.gz"), NestedOffer::ByName);
+    assert_eq!(offer("notes.txt"), NestedOffer::ByContent);
+    assert!(offer("notes.txt").available());
+    match offer("empty.zip") {
+        NestedOffer::Unavailable(reason) => assert!(reason.contains("empty"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    match offer("docs/") {
+        NestedOffer::Unavailable(reason) => assert!(reason.contains("not a file"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!nested_offer(&parent, 99).available());
+}
+
+/// One raw block of `data` in a Zstandard frame with a 512 MiB window and
+/// no content size: its decoder needs the whole window.
+fn zstd_with_large_window(data: &[u8]) -> Vec<u8> {
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1 | (data.len() as u32) << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(data);
+    frame
+}
+
+/// The parent's decoders copy the entry with the memory the request gives
+/// the copy, and the child opens with its own: an amount agreed for the
+/// parent does not cover the child's open, and the reverse (#54).
+#[test]
+fn a_nested_copy_and_the_child_s_open_take_their_own_memory() {
+    use crate::archive::DecoderMemory;
+    const SCARCE: DecoderMemory = DecoderMemory::Allowed(64 << 20);
+    const AGREED: DecoderMemory = DecoderMemory::Allowed(1 << 30);
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let policy = FilenamePolicy::default();
+    let open_entry = |parent: &ArchiveSnapshot, copy: DecoderMemory, child: DecoderMemory| {
+        let budget = budget();
+        let mut limits = ArchiveLimits::user_started();
+        limits.decoder_memory = child;
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.copy_memory = Some(copy);
+        builtin_registry().open_nested(parent, 0, &request)
+    };
+    let needs_memory = |result: Result<ArchiveSnapshot, ArchiveError>| match result {
+        Err(ArchiveError::MemoryNeeded { needed, .. }) => needed > 512 << 20,
+        Err(error) => panic!("{error:?}"),
+        Ok(_) => false,
+    };
+
+    // A stored entry that needs nothing to copy, whose own open needs the
+    // window.
+    let stored = folder.write(
+        "stored.zip",
+        &zip(&[("notes.zst", &zstd_with_large_window(b"notes"))]),
+    );
+    let parent = open(&stored, &budget(), None).unwrap();
+    assert!(needs_memory(open_entry(&parent, AGREED, SCARCE)));
+    assert!(open_entry(&parent, SCARCE, AGREED).is_ok());
+
+    // An entry whose copy needs the window, of a child that needs nothing.
+    let compressed = folder.write("inner.zip.zst", &zstd_with_large_window(&inner));
+    let budget = budget();
+    let mut limits = ArchiveLimits::user_started();
+    limits.decoder_memory = AGREED;
+    let parent = builtin_registry()
+        .open_request(&compressed, &OpenRequest::new(&policy, &limits, &budget))
+        .unwrap();
+    assert!(needs_memory(open_entry(&parent, SCARCE, AGREED)));
+    let child = open_entry(&parent, AGREED, SCARCE).unwrap();
+    assert_eq!(child.entries[0].name.display, "deep.txt");
+}
+
+/// Forward finds an entry again in a parent read with other metadata, as
+/// after Reopen, by its ID and name, and for one of several entries with
+/// that name, by its place among them and their number. A ZIP entry's ID
+/// is its record's index, so an entry removed before two `inner.zip`
+/// moves the second one into the first one's ID (#54).
+#[test]
+fn an_entry_of_several_with_its_name_is_found_again_only_in_its_place() {
+    use crate::archive::nesting::NestedEntry;
+    let folder = Folder::new();
+    let first = zip(&[("first.txt", b"1")]);
+    let second = zip(&[("second.txt", b"2")]);
+    let opened = |name: &str, entries: &[(&str, &[u8])]| {
+        open(&folder.write(name, &zip(entries)), &budget(), None).unwrap()
+    };
+    let entered = |parent: &ArchiveSnapshot, id: EntryId| {
+        NestedEntry::new(parent, id, None).expect("the parent holds the entry")
+    };
+    let before = opened(
+        "before.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+        ],
+    );
+    let entry = entered(&before, 3);
+    assert_eq!(entry.name, "inner.zip");
+
+    // An entry added after both: the same ID is still the first of two.
+    let appended = opened(
+        "appended.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+            ("d.txt", b"d"),
+        ],
+    );
+    assert_ne!(appended.metadata_revision, before.metadata_revision);
+    let found = entry.found_in(&appended).expect("the same entry");
+    assert_eq!(found.entry_id, 3);
+    assert_eq!(found.parent_revision, appended.metadata_revision);
+    assert!(entry.same_entry(&found));
+
+    // a.txt removed: ID 3 is now the second inner.zip.
+    let shifted = opened(
+        "shifted.zip",
+        &[
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &first),
+            ("inner.zip", &second),
+        ],
+    );
+    assert_eq!(shifted.entry(3).unwrap().name.display, "inner.zip");
+    assert_eq!(entry.found_in(&shifted), None);
+    assert!(!entry.same_entry(&entered(&shifted, 3)));
+
+    // The entry itself removed: the next one by its name takes its ID.
+    let removed = opened(
+        "removed.zip",
+        &[
+            ("a.txt", b"a"),
+            ("b", b"b"),
+            ("c", b"c"),
+            ("inner.zip", &second),
+        ],
+    );
+    assert_eq!(entry.found_in(&removed), None);
+    assert!(!entry.same_entry(&entered(&removed, 3)));
+}
+
+/// A child that does not open is classified from its private copy as the
+/// same bytes in a file are (#54): empty, not an archive, incomplete, or
+/// an archive inside other content that needs a choice. A ZIP under another
+/// name opens by its signature.
+#[test]
+fn a_child_that_does_not_open_is_diagnosed_from_its_copy_as_a_file_would_be() {
+    use crate::archive::OpenFailure;
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep")]);
+    let mut picture = b"\x89PNG\r\n\x1a\n".to_vec();
+    picture.resize(1024, 7);
+    picture.extend_from_slice(&inner);
+    let outer = zip(&[
+        ("empty.zip", b""),
+        ("fake.zip", b"plain words, not an archive at all"),
+        ("cut.zip", &inner[..inner.len() / 2]),
+        ("cover.png", &picture),
+        ("zip-named.txt", &inner),
+    ]);
+    let path = folder.write("children.zip", &outer);
+    let budget = budget();
+    let parent = open(&path, &budget, None).unwrap();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open_entry = |name: &str, open_as: Option<&str>| {
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.open_as = open_as;
+        builtin_registry().open_nested_diagnosed(&parent, entry(&parent, name), &request)
+    };
+    let failure = |name: &str| {
+        let failed = open_entry(name, None).unwrap_err();
+        failed
+            .diagnosis
+            .unwrap_or_else(|| panic!("{name}: no diagnosis for {:?}", failed.error))
+            .failure
+    };
+    assert_eq!(failure("empty.zip"), OpenFailure::Empty);
+    assert!(
+        matches!(failure("fake.zip"), OpenFailure::NotArchive { .. }),
+        "{:?}",
+        failure("fake.zip")
+    );
+    assert_eq!(failure("cut.zip"), OpenFailure::Incomplete);
+    match failure("cover.png") {
+        OpenFailure::InterpretationRequired {
+            interpretations, ..
+        } => {
+            assert_eq!(interpretations.len(), 1);
+            assert_eq!(interpretations[0].id, "zip@1024");
+        }
+        other => panic!("{other:?}"),
+    }
+    let chosen = open_entry("cover.png", Some("zip@1024")).unwrap();
+    assert_eq!(read_entry(&chosen, 0).unwrap(), b"deep");
+    let renamed = open_entry("zip-named.txt", None).unwrap();
+    assert_eq!(renamed.entries.len(), 1);
+    // Every failed copy was removed: only the two children opened hold one.
+    drop((chosen, renamed));
+    assert_eq!(budget.usage().temp_bytes, 0);
 }

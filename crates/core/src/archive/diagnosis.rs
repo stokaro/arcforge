@@ -382,6 +382,28 @@ impl OpenFailure {
 /// Say why `path` failed to open with `error`, from the file's content.
 /// Reads at most the first 32 KiB and the last 64 KiB of the file.
 pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
+    diagnose(
+        error,
+        &|| sniff(path),
+        super::source::split_zip::recognized(path),
+    )
+}
+
+/// Say why `source` failed to open with `error`, as [`diagnose_open`]
+/// says it for a file: the private copy of an entry opened as an archive
+/// (#54) is classified as the same bytes in a file would be.
+pub fn diagnose_source(
+    source: &dyn super::source::ReadSource,
+    error: &ArchiveError,
+) -> OpenDiagnosis {
+    diagnose(error, &|| sniff_source(source), false)
+}
+
+fn diagnose(
+    error: &ArchiveError,
+    sniff: &dyn Fn() -> io::Result<Found>,
+    split_zip: bool,
+) -> OpenDiagnosis {
     let technical = error.to_string();
     let failure = match error {
         ArchiveError::Io(reason) => OpenFailure::Unreadable {
@@ -412,7 +434,7 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
             interpretations, ..
         } => OpenFailure::InterpretationRequired {
             interpretations: interpretations.clone(),
-            content: match sniff(path).map(|found| found.content) {
+            content: match sniff().map(|found| found.content) {
                 Ok(Content::Other(content)) => Some(content),
                 _ => None,
             },
@@ -444,19 +466,17 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         // A split ZIP's files do not each start or end as a ZIP: the set
         // they make is what is damaged, and Scan for Entries does not read
         // one file of it.
-        ArchiveError::InvalidArchive(problem) if super::source::split_zip::recognized(path) => {
-            OpenFailure::BrokenArchive {
-                format: "split ZIP",
-                problem: problem.clone(),
-            }
-        }
+        ArchiveError::InvalidArchive(problem) if split_zip => OpenFailure::BrokenArchive {
+            format: "split ZIP",
+            problem: problem.clone(),
+        },
         ArchiveError::PasswordRequired { .. } => OpenFailure::PasswordRequired {
-            format: match sniff(path).map(|found| found.content) {
+            format: match sniff().map(|found| found.content) {
                 Ok(Content::Archive(format)) => Some(format),
                 _ => None,
             },
         },
-        _ => match sniff(path) {
+        _ => match sniff() {
             Ok(found) => classify(found, error),
             Err(error) => OpenFailure::Unreadable {
                 reason: plain_io(&error.to_string()),
@@ -533,6 +553,37 @@ fn sniff(path: &Path) -> io::Result<Found> {
     file.seek(SeekFrom::Start(tail_start))?;
     let mut tail = Vec::new();
     (&mut file).take(TAIL).read_to_end(&mut tail)?;
+    Ok(Found {
+        length,
+        content: recognize(&head),
+        end_record: tail.windows(4).any(|window| window == b"PK\x05\x06"),
+    })
+}
+
+/// [`sniff`] for bytes that are not a file of their own.
+fn sniff_source(source: &dyn super::source::ReadSource) -> io::Result<Found> {
+    let read = |offset: u64, length: usize| -> io::Result<Vec<u8>> {
+        let mut bytes = vec![0; length];
+        let mut filled = 0;
+        while filled < length {
+            let count = source
+                .read_at(offset + filled as u64, &mut bytes[filled..])
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            if count == 0 {
+                break;
+            }
+            filled += count;
+        }
+        bytes.truncate(filled);
+        Ok(bytes)
+    };
+    let length = source.len();
+    let head = read(0, usize::try_from(length.min(HEAD as u64)).unwrap_or(HEAD))?;
+    let tail_start = length.saturating_sub(TAIL);
+    let tail = read(
+        tail_start,
+        usize::try_from(length - tail_start).unwrap_or(0),
+    )?;
     Ok(Found {
         length,
         content: recognize(&head),

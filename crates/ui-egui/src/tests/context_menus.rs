@@ -78,9 +78,16 @@ fn a_native_shell_takes_the_menu_once_and_its_answer_runs_the_command() {
     let menu = workspace.take_context_menu().expect("a menu request");
     assert!(workspace.take_context_menu().is_none(), "taken once");
     let entries = titles(&menu.entries);
+    // A file whose name is not an archive's can still be tried as one
+    // (#54).
     assert_eq!(
-        &entries[..3],
-        [shown("Open in Default App"), shown("Preview"), "-".into()]
+        &entries[..4],
+        [
+            shown("Open in Default App"),
+            shown("Open as Archive"),
+            shown("Preview"),
+            "-".into()
+        ]
     );
     assert!(label.expand(4.0).contains(menu.anchor), "{:?}", menu.anchor);
     let delete = menu

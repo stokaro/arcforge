@@ -2754,14 +2754,14 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         );
         finish_job(workspace);
     };
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
     workspace.select_row_key(
         &RowKey::Folder("Documents/".into()),
         Modifiers::NONE,
         &context,
     );
-    let (enabled, shortcut, open) = go_item(&workspace, "Open Folder");
+    let (enabled, shortcut, open) = go_item(&workspace, "Open");
     assert!(enabled);
     assert_eq!(shortcut, KeyboardShortcut::new(Modifiers::NONE, Key::Enter));
     workspace.dispatch_command(open, &context);
@@ -2779,7 +2779,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         egui::PointerButton::Primary,
         2,
     );
-    assert!(go_item(&workspace, "Open Folder").0);
+    assert!(go_item(&workspace, "Open").0);
     press(&mut workspace, 5, Key::Enter, Modifiers::NONE);
     assert_eq!(
         workspace.applied_folder.as_deref(),
@@ -2787,7 +2787,7 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     );
     workspace.select_row_key(&RowKey::Entry(0), Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     let (enabled, shortcut, _) = go_item(&workspace, "Enclosing Folder");
     assert!(enabled);
     assert_eq!(
@@ -2835,14 +2835,14 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         Modifiers::NONE,
         &context,
     );
-    assert!(go_item(&workspace, "Open Folder").0);
+    assert!(go_item(&workspace, "Open").0);
     workspace.toggle_folder("Documents/".into(), &context);
     finish_job(&mut workspace);
     assert_eq!(
         workspace.selected_folder.as_deref(),
         Some("Documents/Nested/")
     );
-    assert!(!go_item(&workspace, "Open Folder").0);
+    assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
 }
 
@@ -4461,6 +4461,16 @@ fn agreed_memory_belongs_to_one_document() {
     );
 }
 
+/// The capture-only memory source is one for the process: a test that sets
+/// it, or ends a capture and so resets it, holds this while it runs.
+#[cfg(feature = "native-capture")]
+pub(super) fn hold_capture_memory() -> std::sync::MutexGuard<'static, ()> {
+    static MEMORY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// What capture scene 108 shows (#579), with the capture-only memory
 /// source: a Zstandard frame whose decoder needs 514 MiB opens while plenty
 /// is available, and its test, with 64 MiB available, stops before
@@ -4470,6 +4480,7 @@ fn agreed_memory_belongs_to_one_document() {
 #[test]
 fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
     use arcforge_core::archive::memory::capture_memory;
+    let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("Long Window.zst");
     let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
@@ -9807,6 +9818,7 @@ mod inline_rename;
 mod large_open;
 mod layout;
 mod native_paths;
+mod nested_archives;
 mod open_failure;
 mod open_with;
 mod palette;

@@ -253,8 +253,10 @@ impl ArchiveWorkspace {
     }
 
     /// Whether the store can take a command now.
+    /// The store names files: an archive inside another has no password
+    /// of its own there (#54).
     pub(super) fn can_forget_remembered_password(&self) -> bool {
-        self.credentials.is_some() && self.document.is_some()
+        self.credentials.is_some() && self.document.is_some() && !self.levels.is_nested()
     }
 
     pub(super) fn can_forget_all_passwords(&self) -> bool {

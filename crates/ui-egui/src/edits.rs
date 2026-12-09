@@ -795,9 +795,7 @@ impl ArchiveWorkspace {
             {
                 *path = relocation.remap(path);
             }
-            for path in self.navigation.iter_mut().flatten() {
-                *path = relocation.remap(path);
-            }
+            self.history.rename(|path| *path = relocation.remap(path));
         }
         let valid_folder = |path: &String| document.folders.binary_search(path).is_ok();
         self.selected_folders.retain(valid_folder);
@@ -824,14 +822,9 @@ impl ArchiveWorkspace {
         {
             self.selection_anchor = None;
         }
-        self.navigation
-            .retain(|item| item.as_ref().is_none_or(valid_folder));
-        if let Some(index) = self.navigation.iter().rposition(|item| *item == folder) {
-            self.navigation_index = index;
-        } else {
-            self.navigation.push(folder.clone());
-            self.navigation_index = self.navigation.len() - 1;
-        }
+        self.history
+            .retain(|path| document.folders.binary_search(path).is_ok());
+        self.history.settle(&folder);
         self.folder = folder.clone();
         self.applied_folder = folder;
         self.expanded_folders = expanded.clone();
@@ -1004,6 +997,9 @@ impl ArchiveWorkspace {
             self.release_held_extraction();
             return true;
         }
+        // A nested open stops at once and leaves nothing to wait for, as a
+        // file's open does.
+        self.cancel_nested_open();
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

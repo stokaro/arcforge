@@ -1425,6 +1425,7 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
         recovery_volumes_beside: false,
         password: None,
         password_source: None,
+        nested: None,
     };
     let available = failed(MemoryLimit::Available { bytes: GIB });
     let actions = available.actions(true, false);
@@ -1483,6 +1484,7 @@ fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
         recovery_volumes_beside: false,
         password: ArchivePassword::new("secret".into()),
         password_source: Some(crate::password_prompt::Source::Typed { remember: true }),
+        nested: None,
     };
     workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
     let request = incoming.try_recv().expect("the open is repeated");

@@ -51,7 +51,12 @@ pub(super) fn looks_like_archive(path: &Path, cancel: &CancellationToken) -> boo
 impl ArchiveWorkspace {
     pub(super) fn handle_disk_drop(&mut self, sources: Vec<PathBuf>, context: &egui::Context) {
         self.deferred_disk_drop = None;
-        if sources.is_empty() || !self.workspace_idle() {
+        if sources.is_empty() {
+            return;
+        }
+        if !self.workspace_idle() {
+            // Nothing dims a drop target while an entry opens as an archive.
+            self.refuse_during_nested_open();
             return;
         }
         // A sort or filter can temporarily disable Add in an editable

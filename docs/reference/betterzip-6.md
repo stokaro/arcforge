@@ -101,7 +101,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
 | Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | An Activity window with copyable reports; Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
 | Open failure | "An error occurred opening (null)" with Cancel Opening, Open Anyway, Test Archive for a non-archive the sidebar listed | Implemented: the native alert names the case found from the file's content (empty, not an archive with its kind, incomplete, unsupported format, damaged) and offers only Scan for Entries, Open in Default App and Show in Finder where they can work; no "Open Anyway", whose effect would be unclear. Scan for Entries is read-only and marks every entry as recovered, and its listing can be tested (#190). Captures: [why a file did not open](../../screenshots/zip-open-failure/README.md). A file with an archive inside other content, such as an image with a ZIP appended, opens only after the user chooses how to read it: [Open As captures](../../screenshots/open-as/README.md). The Favorites content filter waits for #67 | #150, #53 |
-| Nested archives | Double-click, Command-Return or View opens any entry, an archive included, from a temporary folder in the app macOS associates with its type; the documentation and version histories say nothing about browsing an archive inside another, and it was not exercised | Proposed: open the child in the same window as one more navigation level, with the chain in the path bar and title, Enclosing Folder and Back to return to the entry, and a read-only first slice. 7-Zip File Manager browses nested archives in place the same way; Ark and File Roller open a new window. [Decision and measurements](../decisions/nested-archives.md) | #331, #54 |
+| Nested archives | Double-click, Command-Return or View opens any entry, an archive included, from a temporary folder in the app macOS associates with its type; the documentation and version histories say nothing about browsing an archive inside another, and it was not exercised | Implemented read-only (#54): the child opens in the same window as one more navigation level, with the chain in the path bar, the title and the macOS subtitle; Enclosing Folder at its root, Back and the path bar return to the entry, selected; Forward opens it again. 7-Zip File Manager browses nested archives in place the same way; Ark and File Roller open a new window. Saving a child back is still open in #54. [Decision and measurements](../decisions/nested-archives.md) · [Archives inside the archive](../zip-browser.md#archives-inside-the-archive) · Captures: [archives inside an archive](../../screenshots/nested-archives/README.md) | #331, #54 |
 | Test | Toolbar Test action next to Extract and Save; the BetterZip scripting reference shows test commands for one or several archives | Implemented for the whole archive: it runs in the background with a count in the status bar and Cancel Operation, says "all N entries are intact" in the status bar without interrupting, and reports damaged, unchecked or incomplete results in the platform's alert, ending with OK, with an action that selects the entries concerned and a per-entry result in the inspector. A report that found nothing wrong does not need an alert; a damaged archive does. Testing a selection and testing several archives at once are not offered in the window yet; the CLI tests a selection. Captures: [test an archive](../../screenshots/archive-test/README.md) | #45 |
 | About | Version with build number, author, acknowledgments of bundled engines | Version, build date and source commit with a copy action; acknowledgments open the bundled notices | #148 |
 
@@ -944,11 +944,16 @@ release in light and dark appearance.
 
 | Go command | macOS | Windows and Linux | Available when |
 | --- | --- | --- | --- |
-| Open Folder | Command+↓ | Enter | Exactly one folder is selected and differs from the current folder |
-| Enclosing Folder | Command+↑ | Alt+↑ | The archive is open below its root |
+| Open | Command+↓ | Enter | Exactly one folder is selected and differs from the current folder, or one file named as an archive is selected (#54) |
+| Enclosing Folder | Command+↑ | Alt+↑ | The archive is open below its root, or is inside another archive |
 
 Both commands browse inside the archive, record a new history step, and
-clear the selection from the previous location.
+clear the selection from the previous location. Open on an archive opens
+it in the window as one more level, and Enclosing Folder at that level's
+root returns to the folder that holds it, with the archive selected (see
+[Archives inside the archive](../zip-browser.md#archives-inside-the-archive)).
+The command was **Open Folder** until it opened archives too; Finder's
+Command+↓ opens whatever is selected.
 Enclosing Folder follows the current archive location even if the selected
 row is elsewhere in an expanded outline. The separate Back and Forward
 commands revisit earlier locations. Enter activates focused controls, and

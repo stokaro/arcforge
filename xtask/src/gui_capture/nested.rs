@@ -1,0 +1,392 @@
+//! Scenes 112 to 114 (#54): an archive inside another opens in the same
+//! window, its copy shows progress, and Back returns to the parent with
+//! the entry selected.
+
+use std::io::{Cursor, Write};
+use std::path::Path;
+
+use serde_json::{Value, json};
+use zip::write::SimpleFileOptions;
+
+use super::file_sha256;
+use crate::Result;
+
+pub(super) const NESTED_FIXTURE: &str = "Project files.zip";
+const INNER_ENTRY: &str = "Releases/Field Notes 1.0.zip";
+const INNER_NAME: &str = "Field Notes 1.0.zip";
+/// The stored file that makes the inner ZIP long enough for its copy to
+/// report part way.
+const SAMPLES_BYTES: usize = 6 * 1024 * 1024;
+pub(super) const SCENES: [&str; 3] = [
+    "112-nested-open-progress",
+    "113-nested-archive",
+    "114-nested-archive-return",
+];
+
+/// Write `NESTED_FIXTURE` and return its record.
+pub(super) fn write_fixture(directory: &Path) -> Result<Value> {
+    let path = directory.join(NESTED_FIXTURE);
+    let (outer, inner) = fixture()?;
+    std::fs::write(&path, outer)?;
+    Ok(json!({
+        "file": NESTED_FIXTURE,
+        "entry": INNER_ENTRY,
+        "entry_bytes": inner,
+        "sha256": file_sha256(&path)?,
+    }))
+}
+
+/// Fail unless the fixture still has the bytes its record names.
+pub(super) fn verify_fixture(directory: &Path, record: &Value) -> Result<()> {
+    if record["sha256"] != file_sha256(&directory.join(NESTED_FIXTURE))? {
+        return Err("native capture changed the nested archive fixture".into());
+    }
+    Ok(())
+}
+
+/// The outer ZIP and the length of the inner ZIP it stores: a README and
+/// a plan, then two ZIPs in Releases. Every entry is stored, with fixed
+/// times, so the bytes are the same on every run.
+fn fixture() -> Result<(Vec<u8>, usize)> {
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::from_date_and_time(2026, 11, 28, 9, 30, 0)?);
+    let archive = |entries: &[(&str, &[u8])]| -> Result<Vec<u8>> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in entries {
+            writer.start_file(*name, options)?;
+            writer.write_all(bytes)?;
+        }
+        Ok(writer.finish()?.into_inner())
+    };
+    // Bytes that look like recorded samples, from a fixed xorshift.
+    let mut state = 0x2545_f491_u32;
+    let samples: Vec<u8> = (0..SAMPLES_BYTES)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    let notes: &[(&str, &[u8])] = &[
+        ("About.txt", b"Field notes from the station, release 1.0.\n"),
+        (
+            "Notes/Readings.csv",
+            b"time,depth,temperature\n09:00,4.2,11.8\n09:30,4.6,11.9\n10:00,5.1,12.1\n",
+        ),
+        (
+            "Notes/Station log.txt",
+            b"09:00 Calm sea, light wind from the west.\n10:00 Buoy checked.\n",
+        ),
+    ];
+    let mut first = notes.to_vec();
+    first.push(("Data/samples.bin", samples.as_slice()));
+    let first = archive(&first)?;
+    let second = archive(&[
+        ("About.txt", b"Field notes from the station, release 1.1.\n"),
+        (
+            "Notes/Readings.csv",
+            b"time,depth,temperature\n09:00,4.4,11.6\n",
+        ),
+    ])?;
+    let outer = archive(&[
+        (
+            "README.txt",
+            b"Project files: the plan and each release of the field notes.\n",
+        ),
+        ("Documents/Plan.txt", b"Survey the bay in three visits.\n"),
+        (INNER_ENTRY, &first),
+        ("Releases/Field Notes 1.1.zip", &second),
+    ])?;
+    Ok((outer, first.len()))
+}
+
+/// The window title on Windows and Linux for `names`, innermost first.
+fn window_title(names: &[&str]) -> String {
+    let separator = if cfg!(windows) { " - " } else { " — " };
+    names.join(separator)
+}
+
+/// Scenes 112 to 114: the copy running with the parent on screen, the
+/// child with its chain, and the parent again with the entry selected.
+pub(super) fn validate_state(value: &Value, scene: &str, entry_bytes: Option<u64>) -> Result<()> {
+    let nested = &value["nested"];
+    let common = value["archive_open"] == true
+        && value["archive_name"] == NESTED_FIXTURE
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["workspace_error"].is_null();
+    let rows = |expected: &[&str]| {
+        value["visible_rows"].as_array().is_some_and(|rows| {
+            expected
+                .iter()
+                .all(|row| rows.iter().any(|shown| shown == row))
+        })
+    };
+    let parent = |forward: bool| {
+        nested["depth"] == 0
+            && nested["title"] == NESTED_FIXTURE
+            && nested["subtitle"] == ""
+            && nested["folder"] == "Releases/"
+            && value["selected_entry_name"] == INNER_ENTRY
+            && nested["path"] == json!([NESTED_FIXTURE, "Releases", INNER_NAME])
+            && nested["inside"].is_null()
+            && value["inspector_tab"] == 0
+            && nested["can_go_forward"] == forward
+            && rows(&[INNER_ENTRY, "Releases/Field Notes 1.1.zip"])
+            && (cfg!(target_os = "macos")
+                || nested["window_title"] == window_title(&[NESTED_FIXTURE, "ArcForge"]))
+    };
+    let valid = common
+        && match scene {
+            "112-nested-open-progress" => {
+                let copied = &nested["copied"];
+                let total = copied["total_bytes"].as_u64().unwrap_or(0);
+                let bytes = copied["bytes"].as_u64().unwrap_or(0);
+                parent(false)
+                    && value["open_running"] == true
+                    && entry_bytes.is_none_or(|expected| total == expected)
+                    && total > SAMPLES_BYTES as u64
+                    && (1..total).contains(&bytes)
+                    && value["workspace_status"].as_str().is_some_and(|status| {
+                        status.starts_with("Copying the archive to a private file… ")
+                    })
+            }
+            "113-nested-archive" => {
+                nested["depth"] == 1
+                    && value["open_running"] == false
+                    && nested["title"] == INNER_NAME
+                    && nested["subtitle"] == format!("in {NESTED_FIXTURE} › Releases")
+                    && (cfg!(target_os = "macos")
+                        || nested["window_title"]
+                            == window_title(&[INNER_NAME, NESTED_FIXTURE, "ArcForge"]))
+                    && nested["folder"] == "Notes/"
+                    && nested["path"] == json!([NESTED_FIXTURE, "Releases", INNER_NAME, "Notes"])
+                    && value["selected_entry_name"].is_null()
+                    && value["inspector_tab"] == 1
+                    && nested["inside"] == format!("{NESTED_FIXTURE} › {INNER_ENTRY}")
+                    && nested["read_only"]
+                        == format!(
+                            "This archive is inside “{NESTED_FIXTURE}”. Saving changes back into the enclosing archive is not available yet."
+                        )
+                    && nested["can_go_back"] == true
+                    && nested["can_go_forward"] == false
+                    && rows(&["Notes/Readings.csv", "Notes/Station log.txt"])
+            }
+            "114-nested-archive-return" => parent(true) && value["open_running"] == false,
+            _ => false,
+        };
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("{scene} lacks the archive inside another as the scene shows it: {value}")
+                .into(),
+        )
+    }
+}
+
+/// Scene 113 shows a document of its own; scene 114 shows scene 112's
+/// parent again, the same snapshot.
+pub(super) fn validate_sequence(scene: &str, observed: &Value, progress: &Value) -> Result<()> {
+    let same = observed["snapshot_id"] == progress["snapshot_id"];
+    match scene {
+        "113-nested-archive" if same => {
+            Err("the archive inside another shows its parent's snapshot".into())
+        }
+        "114-nested-archive-return" if !same => {
+            Err("Back did not return to the parent's own snapshot".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(scene: &str) -> Value {
+        let mut value = json!({
+            "archive_open": true,
+            "archive_name": NESTED_FIXTURE,
+            "snapshot_id": "parent",
+            "workspace_error": null,
+            "open_running": false,
+            "selected_entry_name": INNER_ENTRY,
+            "inspector_tab": 0,
+            "visible_rows": [INNER_ENTRY, "Releases/Field Notes 1.1.zip"],
+            "workspace_status": "Opened Project files.zip",
+            "nested": {
+                "depth": 0,
+                "title": NESTED_FIXTURE,
+                "subtitle": "",
+                "window_title": window_title(&[NESTED_FIXTURE, "ArcForge"]),
+                "folder": "Releases/",
+                "path": [NESTED_FIXTURE, "Releases", INNER_NAME],
+                "inside": null,
+                "read_only": null,
+                "copied": null,
+                "can_go_back": true,
+                "can_go_forward": true,
+            },
+        });
+        match scene {
+            "112-nested-open-progress" => {
+                value["open_running"] = json!(true);
+                value["nested"]["can_go_forward"] = json!(false);
+                value["nested"]["copied"] = json!({"bytes": 65_536, "total_bytes": 6_300_000});
+                value["workspace_status"] =
+                    json!("Copying the archive to a private file… 64.0 KiB of 6.0 MiB");
+            }
+            "113-nested-archive" => {
+                value["snapshot_id"] = json!("child");
+                value["selected_entry_name"] = json!(null);
+                value["inspector_tab"] = json!(1);
+                value["visible_rows"] = json!(["Notes/Readings.csv", "Notes/Station log.txt"]);
+                value["workspace_status"] = json!("Opened Field Notes 1.0.zip · Read-only");
+                let nested = &mut value["nested"];
+                nested["depth"] = json!(1);
+                nested["title"] = json!(INNER_NAME);
+                nested["subtitle"] = json!("in Project files.zip › Releases");
+                nested["window_title"] =
+                    json!(window_title(&[INNER_NAME, NESTED_FIXTURE, "ArcForge"]));
+                nested["folder"] = json!("Notes/");
+                nested["path"] = json!([NESTED_FIXTURE, "Releases", INNER_NAME, "Notes"]);
+                nested["inside"] = json!("Project files.zip › Releases/Field Notes 1.0.zip");
+                nested["read_only"] = json!(
+                    "This archive is inside “Project files.zip”. Saving changes back into the enclosing archive is not available yet."
+                );
+                nested["can_go_forward"] = json!(false);
+            }
+            _ => {}
+        }
+        value
+    }
+
+    #[test]
+    fn the_fixture_stores_an_inner_zip_with_its_notes_and_samples() {
+        let (outer, inner_len) = fixture().unwrap();
+        assert_eq!(
+            fixture().unwrap().0,
+            outer,
+            "the bytes are the same each run"
+        );
+        let mut archive = zip::ZipArchive::new(Cursor::new(outer)).unwrap();
+        let names: Vec<_> = archive
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "README.txt",
+                "Documents/Plan.txt",
+                INNER_ENTRY,
+                "Releases/Field Notes 1.1.zip"
+            ]
+        );
+        let mut inner = Vec::new();
+        std::io::Read::read_to_end(&mut archive.by_name(INNER_ENTRY).unwrap(), &mut inner).unwrap();
+        assert_eq!(inner.len(), inner_len);
+        let inner = zip::ZipArchive::new(Cursor::new(inner)).unwrap();
+        let names: Vec<_> = inner
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "About.txt",
+                "Notes/Readings.csv",
+                "Notes/Station log.txt",
+                "Data/samples.bin"
+            ]
+        );
+    }
+
+    #[test]
+    fn each_nested_scene_requires_what_it_shows() {
+        for scene in SCENES {
+            let value = record(scene);
+            validate_state(&value, scene, Some(6_300_000)).unwrap();
+        }
+        let invalid = [
+            ("112-nested-open-progress", "/open_running", json!(false)),
+            ("112-nested-open-progress", "/nested/copied/bytes", json!(0)),
+            (
+                "112-nested-open-progress",
+                "/nested/copied/bytes",
+                json!(6_300_000),
+            ),
+            (
+                "112-nested-open-progress",
+                "/workspace_status",
+                json!("Opening"),
+            ),
+            ("112-nested-open-progress", "/nested/depth", json!(1)),
+            ("113-nested-archive", "/nested/depth", json!(0)),
+            ("113-nested-archive", "/nested/subtitle", json!("")),
+            (
+                "113-nested-archive",
+                "/nested/path/0",
+                json!("Field Notes 1.0.zip"),
+            ),
+            ("113-nested-archive", "/nested/read_only", json!(null)),
+            ("113-nested-archive", "/nested/inside", json!(null)),
+            ("113-nested-archive", "/inspector_tab", json!(0)),
+            (
+                "114-nested-archive-return",
+                "/selected_entry_name",
+                json!(null),
+            ),
+            ("114-nested-archive-return", "/nested/folder", json!(null)),
+            (
+                "114-nested-archive-return",
+                "/nested/can_go_forward",
+                json!(false),
+            ),
+            ("114-nested-archive-return", "/inspector_tab", json!(1)),
+            (
+                "114-nested-archive-return",
+                "/workspace_error",
+                json!("failed"),
+            ),
+        ];
+        for (scene, pointer, replacement) in invalid {
+            let mut value = record(scene);
+            *value.pointer_mut(pointer).unwrap() = replacement;
+            assert!(
+                validate_state(&value, scene, Some(6_300_000)).is_err(),
+                "{scene} {pointer}"
+            );
+        }
+        let progress = record("112-nested-open-progress");
+        assert!(
+            validate_state(&progress, "112-nested-open-progress", Some(7_000_000)).is_err(),
+            "the copy's length is the entry's"
+        );
+        validate_sequence(
+            "113-nested-archive",
+            &record("113-nested-archive"),
+            &progress,
+        )
+        .unwrap();
+        validate_sequence(
+            "114-nested-archive-return",
+            &record("114-nested-archive-return"),
+            &progress,
+        )
+        .unwrap();
+        assert!(validate_sequence("113-nested-archive", &progress, &progress).is_err());
+        assert!(
+            validate_sequence(
+                "114-nested-archive-return",
+                &record("113-nested-archive"),
+                &progress
+            )
+            .is_err()
+        );
+    }
+}

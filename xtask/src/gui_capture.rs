@@ -17,6 +17,7 @@ mod memory;
 mod native_dialog;
 mod native_menu;
 mod native_workspace;
+mod nested;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
 mod storage;
@@ -162,6 +163,11 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
+    // Scenes 112 to 114 open the nested archive fixture in place of scene
+    // 111's saved copy, open the ZIP inside it and return.
+    ("112-nested-open-progress", None),
+    ("113-nested-archive", None),
+    ("114-nested-archive-return", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -1597,6 +1603,19 @@ fn capture(
                     return Err("Save As did not preserve the source archive".into());
                 }
                 evidence["editor_saved_copy"] = verify_editor_save(root, directory, &fixture)?;
+                // Add this only now so it cannot change the earlier Files captures.
+                evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
+            }
+            if *scene == "112-nested-open-progress" {
+                // The copy's length is the entry's.
+                let record = &evidence["nested_archive_fixture"];
+                nested::validate_state(&observed, scene, record["entry_bytes"].as_u64())?;
+                nested::verify_fixture(directory, record)?;
+            }
+            if matches!(*scene, "113-nested-archive" | "114-nested-archive-return") {
+                let progress = read_json(&clients.join("112-nested-open-progress.json"))?;
+                nested::validate_sequence(scene, &observed, &progress)?;
+                nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
             }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.
@@ -1678,6 +1697,8 @@ fn capture(
         return Err("native capture changed the list preparation fixture".into());
     }
     evidence["list_preparation_fixture"]["unchanged_after_capture"] = json!(true);
+    nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
+    evidence["nested_archive_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -2433,6 +2454,8 @@ fn validate_scene(
         validate_search_status_state(value)?;
     } else if scene == "106-list-preparation" {
         validate_list_preparation_state(value)?;
+    } else if nested::SCENES.contains(&scene) {
+        nested::validate_state(value, scene, None)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if scene == "95-split-zip-info" {

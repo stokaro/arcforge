@@ -54,6 +54,41 @@ pub(super) struct OpenFailed {
     /// again, and where it came from, to remember it once the file opens.
     pub password: Option<ArchivePassword>,
     pub password_source: Option<super::password_prompt::Source>,
+    /// An entry that did not open as an archive in its parent's window
+    /// (#54), rather than a file.
+    pub nested: Option<NestedTarget>,
+}
+
+/// The entry a nested open was for, and the level it was opened from.
+pub(super) struct NestedTarget {
+    pub parent: Arc<super::jobs::PreparedDocument>,
+    pub entry: arcforge_core::archive::nesting::NestedEntry,
+    /// The entry could not be copied from its parent, so nothing was
+    /// detected: a damaged or encrypted entry, or a cycle.
+    pub from_copy: bool,
+}
+
+impl std::fmt::Debug for NestedTarget {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NestedTarget")
+            .field("entry", &self.entry)
+            .field("from_copy", &self.from_copy)
+            .finish_non_exhaustive()
+    }
+}
+
+impl NestedTarget {
+    /// How messages name the entry: “inner.zip” in “outer.zip”. Every
+    /// summary quotes the name once, so the parent goes inside the quotes'
+    /// pair, as in `“{name}” is empty.`
+    pub(super) fn quoted_name(&self) -> String {
+        format!(
+            "{}” in “{}",
+            super::bounded_display(self.entry.file_name()),
+            super::nested::level_label(&self.parent.snapshot)
+        )
+    }
 }
 
 impl OpenFailed {
@@ -75,6 +110,58 @@ impl OpenFailed {
             recovery_volumes_beside,
             password: None,
             password_source: None,
+            nested: None,
+        }
+    }
+
+    /// An entry of `parent` that did not open as an archive (#54): why,
+    /// from its private copy when the copy was made, and otherwise the
+    /// reason the copy failed, such as a damaged entry or a cycle.
+    pub(super) fn nested(
+        parent: &Arc<super::jobs::PreparedDocument>,
+        entry: arcforge_core::archive::nesting::NestedEntry,
+        failure: arcforge_core::archive::source::NestedOpenFailure,
+        password: Option<ArchivePassword>,
+    ) -> Self {
+        let from_copy = failure.diagnosis.is_none();
+        let diagnosis = failure.diagnosis.unwrap_or_else(|| {
+            let technical = failure.error.to_string();
+            let failure = match &failure.error {
+                ArchiveError::PasswordRequired { .. } => {
+                    OpenFailure::PasswordRequired { format: None }
+                }
+                ArchiveError::WrongPassword { evidence, .. } => OpenFailure::WrongPassword {
+                    evidence: *evidence,
+                },
+                ArchiveError::Io(reason) => OpenFailure::Unreadable {
+                    reason: reason.clone(),
+                },
+                // The parent's decoder needs it to copy the entry: Open
+                // Anyway agrees to it for the parent, as for a file.
+                ArchiveError::MemoryNeeded { needed, limit } => OpenFailure::MemoryNeeded {
+                    needed: *needed,
+                    limit: *limit,
+                },
+                _ => OpenFailure::Other {
+                    reason: technical.clone(),
+                },
+            };
+            OpenDiagnosis { failure, technical }
+        });
+        Self {
+            path: parent.snapshot.path().to_owned(),
+            diagnosis,
+            generation: 0,
+            open_as: entry.open_as.clone(),
+            reopen: false,
+            recovery_volumes_beside: false,
+            password,
+            password_source: None,
+            nested: Some(NestedTarget {
+                parent: Arc::clone(parent),
+                entry,
+                from_copy,
+            }),
         }
     }
 
@@ -103,11 +190,15 @@ impl OpenFailed {
             recovery_volumes_beside: false,
             password: None,
             password_source: None,
+            nested: None,
         })
     }
 
     fn name(&self) -> String {
-        archive_label(&self.path)
+        match &self.nested {
+            Some(nested) => nested.quoted_name(),
+            None => archive_label(&self.path),
+        }
     }
 
     /// The steps that can work for this file, the most useful first.
@@ -151,6 +242,21 @@ impl OpenFailed {
         if self.reopen {
             return actions;
         }
+        // An entry is not a file of its own: it cannot be scanned, shown
+        // in the file manager or completed with a chosen part, and the
+        // default app gets the entry itself.
+        if self.nested.is_some() {
+            actions.retain(|action| {
+                matches!(
+                    action,
+                    FailureAction::OpenAs { .. } | FailureAction::OpenAnyway
+                )
+            });
+            if failure.type_example().is_some() {
+                actions.push(FailureAction::OpenInDefaultApp);
+            }
+            return actions;
+        }
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
@@ -190,10 +296,12 @@ impl OpenFailed {
     /// A RAR whose headers cannot be read: Repair… writes a repaired copy
     /// from its recovery record, if it has one.
     fn repairs(&self) -> bool {
-        matches!(
-            self.diagnosis.failure,
-            OpenFailure::BrokenArchive { format: "RAR", .. }
-        )
+        // A repaired copy is written beside a file, which an entry is not.
+        self.nested.is_none()
+            && matches!(
+                self.diagnosis.failure,
+                OpenFailure::BrokenArchive { format: "RAR", .. }
+            )
     }
 
     /// What the failure means and what can be done, with the desktop's own
@@ -249,7 +357,7 @@ impl OpenFailed {
     }
 
     /// The interpretation an Open As button stands for.
-    fn interpretation(&self, index: usize) -> Option<&Interpretation> {
+    pub(super) fn interpretation(&self, index: usize) -> Option<&Interpretation> {
         match &self.diagnosis.failure {
             OpenFailure::InterpretationRequired {
                 interpretations, ..
@@ -260,7 +368,7 @@ impl OpenFailed {
 
     /// The explanation and the technical reason, as the error bar shows
     /// them when no alert does.
-    fn error_text(&self) -> String {
+    pub(super) fn error_text(&self) -> String {
         format!(
             "{} Technical detail: {}",
             self.explanation(),
@@ -527,6 +635,10 @@ impl ArchiveWorkspace {
     /// failure without a second alert.
     pub(super) fn report_open_failure(&mut self, mut failed: OpenFailed) {
         failed.generation = self.generation;
+        if failed.nested.is_some() {
+            self.report_nested_failure(failed);
+            return;
+        }
         // A file whose list of entries is encrypted opens with its
         // password: ask for it, or again after a wrong one, instead of
         // reporting a failure.
@@ -738,6 +850,10 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         let name = failed.name();
+        if let Some(nested) = &failed.nested {
+            self.answer_nested_failure(failed, nested, action, context);
+            return;
+        }
         match action {
             None => {}
             Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
@@ -901,7 +1017,7 @@ impl ArchiveWorkspace {
         self.open_document_with(choice.path, None, choice.open_as, context);
     }
 
-    fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {
+    pub(super) fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {
         failed.actions(self.help.desktop.is_some(), self.open_with.is_some())
     }
 

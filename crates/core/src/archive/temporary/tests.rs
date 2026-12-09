@@ -990,6 +990,86 @@ fn copies_from_encrypted_archives_are_sensitive_and_no_record_holds_a_secret() {
     assert!(path.exists());
 }
 
+/// A stored ZIP of `files`, as bytes.
+fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in files {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// Entry `name` of `parent` opened as an archive (#54).
+fn nested(parent: &ArchiveSnapshot, name: &str) -> ArchiveSnapshot {
+    use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
+    let entry = parent
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == name)
+        .unwrap()
+        .id;
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    crate::archive::builtin_registry()
+        .open_nested(parent, entry, &OpenRequest::new(&policy, &limits, &budget))
+        .unwrap()
+}
+
+/// What an archive inside an encrypted one holds was decrypted to be read,
+/// however plain its own files are: a copy of one of them is sensitive and
+/// its record keeps no name, through every level below the encrypted one.
+/// A plain chain stays ordinary (#54).
+#[test]
+fn copies_from_inside_an_encrypted_archive_are_sensitive() {
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let deeper = zip_bytes(&[(SECRET_NAME, b"deeper secret")]);
+    let inner = zip_bytes(&[(SECRET_NAME, b"inner secret"), ("deeper.zip", &deeper)]);
+    for headers in [false, true] {
+        let archive = scratch.0.join(format!("locked-{headers}.rar"));
+        let mut builder = rars::Builder::new(rars::ArchiveVersion::Rar50)
+            .password(Some(SENTINEL.as_bytes().to_vec()))
+            .header_encryption(headers)
+            .store(true);
+        builder
+            .add_bytes(b"inner.zip".to_vec(), inner.clone(), None, Some(0o644))
+            .unwrap();
+        fs::write(&archive, builder.to_bytes().unwrap()).unwrap();
+        let outer = open_archive_with_password(
+            &archive,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+            Some(&ArchivePassword::new(SENTINEL.into()).unwrap()),
+        )
+        .unwrap();
+        let child = nested(&outer, "inner.zip");
+        assert!(child.entries.iter().all(|entry| !entry.encrypted));
+        let grandchild = nested(&child, "deeper.zip");
+        for (level, snapshot) in [("child", &child), ("grandchild", &grandchild)] {
+            let copy = copy_of(&session, snapshot, 0);
+            assert_eq!(
+                copy.sensitivity(),
+                Sensitivity::Sensitive,
+                "{level}, headers {headers}"
+            );
+            copy.retain().unwrap();
+        }
+    }
+    let written = metadata_bytes(&scratch.root());
+    assert!(!contains(&written, SECRET_NAME));
+
+    let plain = scratch.0.join("plain.zip");
+    fs::write(&plain, zip_bytes(&[("inner.zip", &inner)])).unwrap();
+    let child = nested(&open(&plain), "inner.zip");
+    let copy = copy_of(&session, &child, 0);
+    assert_eq!(copy.sensitivity(), Sensitivity::Ordinary);
+}
+
 #[test]
 fn release_removes_an_unmodified_copy_and_hands_back_a_changed_one() {
     let scratch = Scratch::new();

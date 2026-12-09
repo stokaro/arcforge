@@ -998,3 +998,132 @@ fn closing_with_save_waits_for_the_password_then_saves_and_closes() {
     .unwrap();
     assert_eq!(saved.entries[0].name.display, "renamed.txt");
 }
+
+/// The bytes of a rars fixture.
+fn rar_bytes(fixture: &str) -> Vec<u8> {
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/rars")
+            .join(fixture),
+    )
+    .unwrap()
+}
+
+/// An archive inside another whose list of files is encrypted asks with
+/// the native prompt, naming it and its parent, and again after a wrong
+/// password (#54). The store names files, so it is not offered.
+#[test]
+fn an_archive_inside_another_asks_for_its_own_password_naming_its_parent() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let locked = rar_bytes("rar50/header_encrypted.rar");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/locked.rar", &locked)]),
+    )
+    .unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let parent = workspace.document.clone().unwrap();
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), Some("password")]);
+    workspace.open_entry_as_archive(0, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.open_failure.is_none());
+    assert_eq!(workspace.levels.depth(), 0, "nothing opens without it");
+    settle(&mut workspace, &context);
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(
+        asked[0].heading,
+        "Enter the password for “locked.rar” in “fixture.zip”."
+    );
+    assert!(asked[0].detail.contains("list of files is encrypted"));
+    assert!(asked[0].remember.is_none());
+    assert!(!asked[0].retry);
+    assert!(asked[1].retry);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(!Arc::ptr_eq(document, &parent));
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+    assert_eq!(workspace.toolbar_state().title, "locked.rar");
+    assert!(!workspace.can_forget_remembered_password());
+    assert_no_sentinel(&workspace, &asked);
+}
+
+/// An entry encrypted in its parent is read with the parent's password,
+/// asked first with the parent's prompt; the open then goes on (#54).
+#[test]
+fn an_encrypted_entry_asks_for_the_parent_s_password_before_it_is_copied() {
+    let fixture = rar_copy("rar50/password_aes.rar", "files.rar");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some("password")]);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("the archive opened");
+    assert!(crate::password_prompt::needed_for(&document, 0));
+
+    workspace.open_entry_as_archive(0, &context);
+    assert!(
+        workspace.current.is_none(),
+        "nothing is read before the password"
+    );
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1, "{asked:?} {:?}", workspace.error);
+    assert_eq!(asked[0].heading, "Enter the password for “files.rar”.");
+    assert!(asked[0].detail.contains("files are encrypted"));
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+    // The entry was decrypted and copied; its content is no archive.
+    assert_eq!(workspace.levels.depth(), 0);
+    assert!(
+        workspace.status.contains("” in “files.rar” is"),
+        "{} {:?}",
+        workspace.status,
+        workspace.error
+    );
+}
+
+/// The status line names the archive a password was for: inside another,
+/// the child, as its prompt does (#54).
+#[test]
+fn a_password_for_an_archive_inside_another_names_it_in_the_status() {
+    use crate::password_prompt::{Resume, Source, Unlocking};
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let files = rar_bytes("rar50/password_aes.rar");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/files.rar", &files)]),
+    )
+    .unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.open_entry_as_archive(0, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let child = workspace.document.clone().unwrap();
+    let unlocking = |workspace: &ArchiveWorkspace| Unlocking {
+        ticket: Ticket {
+            generation: workspace.generation,
+            request: 1,
+        },
+        document: Arc::clone(&child),
+        entry: Some(0),
+        resume: Resume::Preview(0),
+        source: Source::Typed { remember: false },
+    };
+    workspace.finish_unlock(unlocking(&workspace), Ok(()));
+    assert_eq!(workspace.status, "Password accepted for “files.rar”.");
+    workspace.finish_unlock(unlocking(&workspace), Err(ArchiveError::Cancelled));
+    assert_eq!(
+        workspace.status,
+        "The password for “files.rar” was not checked."
+    );
+    workspace.unlocking = Some(unlocking(&workspace));
+    workspace.status.clear();
+    workspace.unlock_canceled();
+    assert_eq!(
+        workspace.status,
+        "The password for “files.rar” was not checked."
+    );
+}

@@ -9,6 +9,7 @@ use std::path::Path;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
+mod nested;
 mod new_archive;
 mod passwords;
 mod preparation;
@@ -20,6 +21,7 @@ mod temporary;
 
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
+pub use nested::ReadyNested;
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
 pub use rar::ReadyOpenStatus;
@@ -227,6 +229,18 @@ pub enum Scene {
     EditorUpdate,
     /// Save As persisted the approved version, which the inspector previews.
     EditorSavedCopy,
+    /// An archive inside another, chosen with Go > Open in place of scene
+    /// 111's copy, while its entry is copied: the parent stays on screen
+    /// with the status line and Stop (#54). The capture holds the copy
+    /// after a report with bytes copied.
+    NestedOpenProgress,
+    /// The copy goes on and the archive opens in the same window: the
+    /// title and path name the chain, and Info says where it is and why it
+    /// is read-only.
+    NestedArchive,
+    /// Back at the child's root returns to the parent's folder with the
+    /// entry selected, and Forward would open the child again.
+    NestedReturn,
     /// A self-extracting RAR, the Field Notes archive after a program, in
     /// the Info tab: it says the archive is self-extracting and where it
     /// starts.
@@ -408,6 +422,9 @@ impl Scene {
         Self::EditorHandoff,
         Self::EditorUpdate,
         Self::EditorSavedCopy,
+        Self::NestedOpenProgress,
+        Self::NestedArchive,
+        Self::NestedReturn,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -516,6 +533,9 @@ impl Scene {
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
             Self::EditorSavedCopy => "111-editor-saved-copy",
+            Self::NestedOpenProgress => "112-nested-open-progress",
+            Self::NestedArchive => "113-nested-archive",
+            Self::NestedReturn => "114-nested-archive-return",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -697,6 +717,8 @@ pub enum ReadyScene {
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
     ListPreparation(ReadyPreparation),
+    /// Scenes 112 to 114: the levels of an archive inside another.
+    Nested(ReadyNested),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -1713,6 +1735,7 @@ impl ArchiveWorkspace {
         arcforge_core::archive::memory::capture_memory::set(None);
         self.release_search_hold();
         self.cancel_preparation_hold();
+        self.release_nested_hold();
         if !self.capture_temporary_closed(None)? {
             return Ok(false);
         }
@@ -1749,7 +1772,13 @@ impl ArchiveWorkspace {
         if scene != Scene::ListPreparation {
             self.cancel_preparation_hold();
         }
+        if scene != Scene::NestedOpenProgress {
+            self.release_nested_hold();
+        }
         match scene {
+            Scene::NestedOpenProgress | Scene::NestedArchive | Scene::NestedReturn => {
+                return self.prepare_nested_capture(scene, context, saved_copy);
+            }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
             Scene::EditorHandoff
                 if self.document.as_ref().is_none_or(|document| {

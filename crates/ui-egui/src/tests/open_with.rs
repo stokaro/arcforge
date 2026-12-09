@@ -623,3 +623,52 @@ fn an_unconfirmed_handoff_keeps_the_file_available_to_the_chosen_app() {
     );
     assert!(workspace.error.is_none());
 }
+
+/// A double-click opens an archive inside the archive in the window (#54),
+/// unless an editor was chosen for its kind: that choice still wins, and
+/// the row menu keeps it first.
+#[test]
+fn a_preferred_editor_for_an_archive_kind_keeps_the_double_click() {
+    let fixture = Fixture::new(b"unused.txt");
+    let inner = stored_zip(b"a.txt", b"alpha");
+    fs::write(&fixture.path, stored_zip_entries(&[(b"inner.zip", &inner)])).unwrap();
+    let context = egui::Context::default();
+    let settings = fixture.directory.join("settings.json");
+    arcforge_core::settings::update(&settings, |settings| {
+        settings.set_preferred_editor("zip", Some("/apps/Zed"));
+    })
+    .unwrap();
+    let applications = Arc::new(FakeApplications {
+        list: Some(Ok(vec![editor(true), editor(false)])),
+        ..FakeApplications::default()
+    });
+    let opened = applications.opened.clone();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_applications(applications);
+    workspace.load_settings(settings, &context);
+    let document = workspace.document.clone().unwrap();
+    let inner_id = document.snapshot.entries[0].id;
+    assert!(!workspace.opens_in_window(inner_id));
+    workspace.select_row_key(&RowKey::Entry(inner_id), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let menu = workspace.row_menu(&document, &RowKey::Entry(inner_id));
+    let titles = titles(&menu);
+    assert_eq!(titles[0], shown("Open in Preferred Editor"));
+    let archive = titles
+        .iter()
+        .position(|title| *title == shown("Open Archive"))
+        .expect("Open Archive is still offered");
+    let default_app = titles
+        .iter()
+        .position(|title| *title == shown("Open in Default App"))
+        .unwrap();
+    assert!(archive > default_app);
+
+    workspace.open_file(inner_id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(
+        opened.lock().unwrap().as_slice(),
+        [(String::from("/apps/Zed"), inner)]
+    );
+}
