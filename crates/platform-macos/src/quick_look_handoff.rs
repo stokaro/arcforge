@@ -13,10 +13,20 @@
 //! application that opens such a URL is refused whatever token it names, and
 //! leaves the extension's requests alone. A request is read only while it
 //! is fresh.
+//!
+//! The way to the request is walked one folder at a time from the account's
+//! home folder, each opened without following a link, and the request is
+//! opened, checked and deleted relative to the last folder. A link anywhere
+//! below the home folder, a FIFO or a device in place of the request, or a
+//! name swapped between the looks is refused; none of them can redirect the
+//! read or the delete, or hold up the thread that reads requests.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+
+use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+use rustix::io::Errno;
 
 /// The URL scheme ArcForge registers (`CFBundleURLTypes`). The extension's
 /// `HANDOFF_URL_PREFIX` spells the same prefix.
@@ -46,7 +56,10 @@ pub(crate) enum Refusal {
     /// No request file for the token: already served, never written, or the
     /// URL did not come from the extension.
     Missing,
-    /// The request file is a link, a folder or another kind of file.
+    /// The request file, or a folder on the way to it, is a link.
+    Link,
+    /// The request is a folder, a FIFO, a device or a file with a second
+    /// name, or a folder on the way is a file.
     NotAFile,
     /// Older than [`MAX_AGE`], or dated in the future.
     Stale,
@@ -60,6 +73,7 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Missing => formatter.write_str("no such request"),
+            Self::Link => formatter.write_str("the request or a folder on its way is a link"),
             Self::NotAFile => formatter.write_str("the request is not a regular file"),
             Self::Stale => formatter.write_str("the request is stale"),
             Self::Malformed => formatter.write_str("the request is malformed"),
@@ -84,34 +98,86 @@ pub(crate) fn request_token(url: &str) -> Option<Token> {
 }
 
 /// The request file of `token` under `home`, the user's home folder.
+#[cfg(test)]
 pub(crate) fn request_file(home: &Path, token: &Token) -> PathBuf {
     home.join(REQUESTS).join(&token.0)
 }
 
-/// Serve the request in `file` once: read the path it names and delete it.
-///
-/// The file must be a regular file, not a link, modified within
-/// [`MAX_AGE`] before `now`. A stale or malformed request is deleted too.
-pub(crate) fn take_request(file: &Path, now: SystemTime) -> Result<PathBuf, Refusal> {
-    use std::os::unix::ffi::OsStringExt;
-    use std::os::unix::fs::MetadataExt;
+fn refusal(error: Errno) -> Refusal {
+    match error {
+        Errno::NOENT => Refusal::Missing,
+        // What O_NOFOLLOW reports for a link.
+        Errno::LOOP => Refusal::Link,
+        Errno::NOTDIR => Refusal::NotAFile,
+        other => Refusal::Unreadable(std::io::Error::from(other).kind()),
+    }
+}
 
-    let unreadable = |error: std::io::Error| match error.kind() {
-        std::io::ErrorKind::NotFound => Refusal::Missing,
-        kind => Refusal::Unreadable(kind),
-    };
-    let link = std::fs::symlink_metadata(file).map_err(unreadable)?;
-    if !link.file_type().is_file() {
+/// Serve the request of `token` under `home`, the account's home folder,
+/// once: read the path it names and delete it.
+///
+/// The request must be a regular file with one name, modified within
+/// [`MAX_AGE`] before `now`, and no folder from `home` to it may be a link.
+/// A stale or malformed request is deleted too.
+pub(crate) fn take_request(
+    home: &Path,
+    token: &Token,
+    now: SystemTime,
+) -> Result<PathBuf, Refusal> {
+    use std::os::unix::ffi::OsStringExt;
+
+    let mut folder = rustix::fs::open(
+        home,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(refusal)?;
+    for name in REQUESTS.split('/') {
+        folder = rustix::fs::openat(
+            &folder,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|error| match error {
+            // macOS reports a link opened as a folder without following
+            // it as "not a folder".
+            Errno::NOTDIR | Errno::LOOP => {
+                match rustix::fs::statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(status) if FileType::from_raw_mode(status.st_mode) == FileType::Symlink => {
+                        Refusal::Link
+                    }
+                    _ => Refusal::NotAFile,
+                }
+            }
+            other => refusal(other),
+        })?;
+    }
+    let name = token.0.as_str();
+    // Non-blocking, so that a FIFO in its place does not wait for a writer.
+    let opened = rustix::fs::openat(
+        &folder,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(refusal)?;
+    let status = rustix::fs::fstat(&opened).map_err(refusal)?;
+    if FileType::from_raw_mode(status.st_mode) != FileType::RegularFile || status.st_nlink != 1 {
         return Err(Refusal::NotAFile);
     }
-    let mut opened = std::fs::File::open(file).map_err(unreadable)?;
+    let flags = rustix::fs::fcntl_getfl(&opened).map_err(refusal)?;
+    rustix::fs::fcntl_setfl(&opened, flags - OFlags::NONBLOCK).map_err(refusal)?;
+    // One read: whatever follows, the request is gone. The name must still
+    // be the file opened, so that nothing else is deleted.
+    let named = rustix::fs::statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW).map_err(refusal)?;
+    if (named.st_dev, named.st_ino) != (status.st_dev, status.st_ino) {
+        return Err(Refusal::NotAFile);
+    }
+    rustix::fs::unlinkat(&folder, name, AtFlags::empty()).map_err(refusal)?;
+    let mut opened = std::fs::File::from(opened);
+    let unreadable = |error: std::io::Error| Refusal::Unreadable(error.kind());
     let metadata = opened.metadata().map_err(unreadable)?;
-    // The name was replaced between the two looks: not the file checked.
-    if (metadata.dev(), metadata.ino()) != (link.dev(), link.ino()) {
-        return Err(Refusal::NotAFile);
-    }
-    // One read: whatever follows, the request is gone.
-    std::fs::remove_file(file).map_err(unreadable)?;
     let age = metadata
         .modified()
         .ok()
@@ -181,43 +247,54 @@ mod tests {
         );
     }
 
-    fn written(directory: &Path, contents: &[u8]) -> PathBuf {
-        let file = directory.join(TOKEN);
+    /// A home folder with the requests folder in it.
+    fn home() -> tempfile::TempDir {
+        let home = tempfile::tempdir().expect("temporary home");
+        std::fs::create_dir_all(home.path().join(REQUESTS)).expect("requests folder");
+        home
+    }
+
+    fn written(home: &Path, contents: &[u8]) -> PathBuf {
+        let file = request_file(home, &token());
         std::fs::write(&file, contents).expect("request file");
         file
+    }
+
+    fn take(home: &Path, now: SystemTime) -> Result<PathBuf, Refusal> {
+        take_request(home, &token(), now)
     }
 
     #[test]
     fn a_fresh_request_is_served_once_with_its_exact_bytes() {
         use std::os::unix::ffi::OsStrExt;
 
-        let directory = tempfile::tempdir().expect("temporary directory");
+        let home = home();
         let path = "/Users/someone/Zwölf café/archive-\u{301}.zip".as_bytes();
-        let file = written(directory.path(), path);
+        let file = written(home.path(), path);
         let now = SystemTime::now();
 
-        let served = take_request(&file, now).expect("served");
+        let served = take(home.path(), now).expect("served");
         assert_eq!(served.as_os_str().as_bytes(), path);
         assert!(!file.exists(), "a served request is deleted");
-        assert_eq!(take_request(&file, now), Err(Refusal::Missing));
+        assert_eq!(take(home.path(), now), Err(Refusal::Missing));
     }
 
     #[test]
     fn a_stale_request_is_refused_and_deleted() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let file = written(directory.path(), b"/tmp/a.zip");
+        let home = home();
+        let file = written(home.path(), b"/tmp/a.zip");
         let later = SystemTime::now() + MAX_AGE + Duration::from_secs(5);
-        assert_eq!(take_request(&file, later), Err(Refusal::Stale));
+        assert_eq!(take(home.path(), later), Err(Refusal::Stale));
         assert!(!file.exists());
 
-        let file = written(directory.path(), b"/tmp/a.zip");
+        written(home.path(), b"/tmp/a.zip");
         let earlier = SystemTime::now() - Duration::from_secs(60);
-        assert_eq!(take_request(&file, earlier), Err(Refusal::Stale));
+        assert_eq!(take(home.path(), earlier), Err(Refusal::Stale));
     }
 
     #[test]
     fn a_request_must_be_one_absolute_path() {
-        let directory = tempfile::tempdir().expect("temporary directory");
+        let home = home();
         let too_long = vec![b'/'; MAX_SIZE as usize + 1];
         for contents in [
             b"".as_slice(),
@@ -225,9 +302,9 @@ mod tests {
             b"/tmp/a\0b.zip",
             too_long.as_slice(),
         ] {
-            let file = written(directory.path(), contents);
+            let file = written(home.path(), contents);
             assert_eq!(
-                take_request(&file, SystemTime::now()),
+                take(home.path(), SystemTime::now()),
                 Err(Refusal::Malformed)
             );
             assert!(!file.exists());
@@ -235,23 +312,64 @@ mod tests {
     }
 
     #[test]
-    fn a_link_or_a_folder_is_not_a_request() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let target = directory.path().join("target");
+    fn a_link_a_folder_or_a_second_name_is_not_a_request() {
+        let home = home();
+        let request = request_file(home.path(), &token());
+        let target = home.path().join("target");
         std::fs::write(&target, b"/tmp/a.zip").expect("target");
-        let link = directory.path().join(TOKEN);
-        std::os::unix::fs::symlink(&target, &link).expect("link");
-        assert_eq!(
-            take_request(&link, SystemTime::now()),
-            Err(Refusal::NotAFile)
-        );
+        std::os::unix::fs::symlink(&target, &request).expect("link");
+        assert_eq!(take(home.path(), SystemTime::now()), Err(Refusal::Link));
         assert!(target.exists(), "a link's target is left alone");
+        assert!(request.symlink_metadata().is_ok(), "the link is left alone");
+        std::fs::remove_file(&request).expect("remove link");
 
-        let folder = directory.path().join("folder");
-        std::fs::create_dir(&folder).expect("folder");
-        assert_eq!(
-            take_request(&folder, SystemTime::now()),
-            Err(Refusal::NotAFile)
+        std::fs::hard_link(&target, &request).expect("hard link");
+        assert_eq!(take(home.path(), SystemTime::now()), Err(Refusal::NotAFile));
+        assert!(
+            target.exists() && request.exists(),
+            "both names are left alone"
         );
+        std::fs::remove_file(&request).expect("remove hard link");
+
+        std::fs::create_dir(&request).expect("folder");
+        assert_eq!(take(home.path(), SystemTime::now()), Err(Refusal::NotAFile));
+    }
+
+    #[test]
+    fn a_fifo_is_refused_without_waiting_for_a_writer() {
+        let home = home();
+        let request = request_file(home.path(), &token());
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&request)
+            .status()
+            .expect("mkfifo");
+        assert!(made.success());
+        // A blocking open would wait here for a writer that never comes.
+        assert_eq!(take(home.path(), SystemTime::now()), Err(Refusal::NotAFile));
+        assert!(request.symlink_metadata().is_ok(), "the FIFO is left alone");
+    }
+
+    #[test]
+    fn a_linked_folder_on_the_way_redirects_neither_the_read_nor_the_delete() {
+        let parts: Vec<&str> = REQUESTS.split('/').collect();
+        // The requests folder itself, and one higher up.
+        for linked in [parts.len(), parts.len() - 1] {
+            let home = tempfile::tempdir().expect("temporary home");
+            let elsewhere = home.path().join("elsewhere");
+            std::fs::create_dir_all(elsewhere.join(parts[linked..].join("/")))
+                .expect("folder elsewhere");
+            let decoy = elsewhere.join(parts[linked..].join("/")).join(TOKEN);
+            std::fs::write(&decoy, b"/tmp/a.zip").expect("decoy request");
+            let parent = home.path().join(parts[..linked - 1].join("/"));
+            std::fs::create_dir_all(&parent).expect("folders on the way");
+            std::os::unix::fs::symlink(&elsewhere, parent.join(parts[linked - 1]))
+                .expect("linked folder");
+            assert!(
+                request_file(home.path(), &token()).exists(),
+                "the path resolves through the link"
+            );
+            assert_eq!(take(home.path(), SystemTime::now()), Err(Refusal::Link));
+            assert!(decoy.exists(), "the file behind the link is not deleted");
+        }
     }
 }
