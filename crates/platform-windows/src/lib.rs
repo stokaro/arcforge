@@ -13,8 +13,8 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    open_path, reduce_motion, system_contrast_colors,
+    DesktopMenuBar, SessionEnd, TitleBar, TitleBarMetrics, attach_command_line_console,
+    file_type_icon, open_path, reduce_motion, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -60,7 +60,7 @@ pub struct Alert {
     /// The consequence, shown under the question.
     pub content: String,
     /// The buttons from left to right, before Cancel. An `&` before a letter
-    /// makes it the access key.
+    /// makes it the access key. None leaves Cancel alone, for a report.
     pub buttons: Vec<String>,
     /// The label of the Cancel button every alert ends with. Escape and the
     /// close box choose it too. ArcForge passes its own label, so the
@@ -551,13 +551,12 @@ pub fn show_alert(
     owner: Option<OwnerWindow>,
     close_requested: Option<&std::sync::atomic::AtomicBool>,
 ) -> Answer {
-    if alert.buttons.is_empty()
-        || alert.cancel.is_empty()
+    if alert.cancel.is_empty()
         || alert
             .default_button
             .is_some_and(|index| index >= alert.buttons.len())
     {
-        return Answer::Unavailable("the alert has no buttons or no valid default".into());
+        return Answer::Unavailable("the alert has no Cancel label or no valid default".into());
     }
     #[cfg(windows)]
     {

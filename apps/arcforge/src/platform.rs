@@ -67,6 +67,31 @@ pub(crate) fn install_file_icons(
     let _ = (workspace, context);
 }
 
+/// Show why the window did not start: the Windows desktop has no console
+/// for stderr (#59). On macOS and Linux the message stays on stderr.
+pub(crate) fn report_startup_failure(report: &crate::startup_failure::Report) {
+    #[cfg(windows)]
+    {
+        let alert = arcforge_platform_windows::Alert {
+            caption: "ArcForge".into(),
+            instruction: report.instruction.into(),
+            content: report.content.into(),
+            buttons: Vec::new(),
+            cancel: "Close".into(),
+            default_button: None,
+            icon: arcforge_platform_windows::AlertIcon::Error,
+            details: Some(report.details.clone()),
+        };
+        if let arcforge_platform_windows::Answer::Unavailable(reason) =
+            arcforge_platform_windows::show_alert(&alert, None, None)
+        {
+            eprintln!("arcforge: the startup failure dialog failed: {reason}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = report;
+}
+
 /// Ask document questions with ArcForge's own platform dialog: an AppKit
 /// `NSAlert` sheet on macOS, the Windows task dialog, or on Linux the
 /// libadwaita dialog of ArcForge's GTK helper (zenity when the helper is
@@ -605,6 +630,9 @@ pub(crate) struct NativeShell {
     desktop_menu_attempted: bool,
     #[cfg(windows)]
     desktop_menu: Option<arcforge_platform_windows::DesktopMenuBar>,
+    /// Closes the window for an installer's Restart Manager (#59).
+    #[cfg(windows)]
+    session_end: Option<arcforge_platform_windows::SessionEnd>,
     #[cfg(windows)]
     title_bar: Option<arcforge_platform_windows::TitleBar>,
     #[cfg(windows)]
@@ -993,6 +1021,7 @@ impl NativeShell {
         if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Some(owner) = owner_window()
         {
+            self.session_end = arcforge_platform_windows::SessionEnd::attach(owner);
             let repaint = context.clone();
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();

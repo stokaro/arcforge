@@ -12,6 +12,7 @@ mod applications;
 mod capture;
 mod open_requests;
 mod platform;
+mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
 mod window_size;
@@ -149,6 +150,12 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("arcforge: could not start the desktop application: {error}");
+            let report = startup_failure::report(
+                startup_failure::cause(&error),
+                error.to_string(),
+                cfg!(target_arch = "aarch64"),
+            );
+            platform::report_startup_failure(&report);
             ExitCode::FAILURE
         }
     }

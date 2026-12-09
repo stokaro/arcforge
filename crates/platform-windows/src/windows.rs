@@ -13,6 +13,7 @@ mod menu_bar;
 mod open_path;
 mod password;
 mod save_dialog;
+mod session_end;
 mod title_bar;
 
 pub use contrast::system_contrast_colors;
@@ -20,6 +21,7 @@ pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use save_dialog::save_file;
+pub use session_end::SessionEnd;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;
