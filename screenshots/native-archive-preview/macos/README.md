@@ -201,6 +201,89 @@ fixture in `qlmanage_stalls_started_again`. A preview that reached the
 extension and then failed still fails the check. Run 48101197739 had no
 stall in its 12 passes.
 
+## Open in ArcForge
+
+The click on Open in ArcForge in Finder's panel and the forged requests
+come from probe run
+[48347520575](https://github.com/stokaro/arcforge/actions/runs/48347520575),
+a push run of `probe/ql-open-7` at `c384d2a0`: the change's branch at
+`6505b782` plus `.github/workflows/quicklook-open-probe.yml`, which exists
+only on that branch. Each target was packaged once with `cargo xtask
+package`, as CI does (`BUILD-INFO.json` names `c384d2a0`, not dirty),
+signed ad hoc with hardened runtime, with the Xcode 26.3 macOS 26.2 SDK.
+Three fresh runners per leg each ran the CI step's command twice:
+
+```sh
+python3 -B scripts/check_macos_quicklook.py --app ArcForge.app \
+  --output DIR --automation --open-in-app
+```
+
+| Leg | Runner | Display | Cold open | Warm open |
+| --- | --- | --- | --- | --- |
+| `aarch64-apple-darwin` | Apple silicon (arm64), macOS 15.8.2 (24H232) and 15.8.3 (24H241), images `macos-15-arm64` 20261130.0572.1 and 20261207.0585.1 | 1024 × 768 at 1× | 1.25 to 1.97 s | 1.01 to 1.23 s |
+| `x86_64-apple-darwin` on Intel | Intel (x86_64), macOS 15.7.9 (24G830), image `macos-15` 20260824.0482.1 | 1920 × 1080 at 1× | 1.25 to 2.60 s | 0.90 to 1.09 s |
+| `x86_64-apple-darwin` under Rosetta 2 | Apple silicon (arm64), macOS 15.8.2 and 15.8.3, the same images | 1024 × 768 at 1× | 7.15 to 12.11 s | 1.10 to 1.39 s |
+
+All 18 passes and all nine jobs passed: six passes in a row per leg, each
+with a cold and a warm open. The times run from the click to the moment
+ArcForge held the file, without the two seconds it must keep holding it.
+A cold open under Rosetta 2 includes translating ArcForge at its first
+start. The Rosetta leg is the setup PR #655 proposes for CI.
+
+In every pass:
+
+- the click went to the button the accessibility hit test named "Open in
+  ArcForge" in the panel's window;
+- the extension logged "handed the archive to ArcForge" for both clicks,
+  and ArcForge, not a Launch Services alert, was the front application
+  afterward;
+- cold: ArcForge started once, came to the front, and held Cold Open.zip
+  open, matched by device and inode; warm: the same process held Warm
+  Open.tar.gz, let go of the ZIP and came to the front;
+- the panel stayed on screen after the click and after Finder came back,
+  and Escape closed it, with "preview closed" logged;
+- the forged requests opened nothing. `open` with a request URL whose
+  token no request has, and with one whose request file the check wrote in
+  the extension's container naming Forged Open.zip, while ArcForge ran,
+  and the second again after ArcForge quit, so that the URL started it.
+  ArcForge never held Forged Open.zip, kept one process, showed no window
+  for it (its window still showed Warm Open.tar.gz, and the ArcForge the
+  URL started showed Untitled), and left each request file in place: it
+  refused the sender before it read the request, since reading deletes the
+  file;
+- ArcForge quit when asked, both times, and nothing was killed.
+
+The committed files, unaltered from runner 1, pass 1 of each leg, are in
+[`aarch64-apple-darwin/open-in-arcforge/`](aarch64-apple-darwin/open-in-arcforge/),
+[`x86_64-apple-darwin/open-in-arcforge/`](x86_64-apple-darwin/open-in-arcforge/)
+(Intel) and
+[`x86_64-apple-darwin/open-in-arcforge-rosetta/`](x86_64-apple-darwin/open-in-arcforge-rosetta/):
+
+- `open-in-arcforge-cold-before.png`: the panel window before the click
+  (window chrome, no shadow), with Open in ArcForge at the bottom right;
+- `open-in-arcforge-cold-after.png`: the whole screen after the cold open:
+  ArcForge in front, its menu bar, and its window titled Cold Open.zip with
+  the archive's outline;
+- `open-in-arcforge-warm-after.png`: the same window after the warm open,
+  now Warm Open.tar.gz;
+- `open-in-arcforge-cold-finder-again.png`: Finder in front again, with
+  the Quick Look panel still showing Cold Open.zip over ArcForge;
+- `report.json`, which writes the home folder as `~` and names no account,
+  and `BUILD-INFO.json`.
+
+Each image was reviewed at native size. The other passes' captures and
+the warm "before" and "finder-again" frames, which show the same panel
+for the TAR, stay in the run's artifacts while GitHub keeps them.
+
+An earlier run of the same code without the delivery fix of `7ea4e92d`,
+probe run
+[48338050585](https://github.com/stokaro/arcforge/actions/runs/48338050585),
+passed Open in ArcForge and the forged requests in all 12 passes on Apple
+silicon and Intel. One pass failed elsewhere: on an Apple silicon runner
+the right arrow key did not move the two-file qlmanage panel to its next
+file. That step runs before Open in ArcForge and did not fail in the
+final run.
+
 ## Sandbox run on a shared Mac
 
 The sandbox run and the client-area frames come from `feat/quicklook-96`
@@ -402,11 +485,12 @@ does by default.
 
 ## Open gaps
 
-- Open in ArcForge hands the file URL to the app, which starts with an
-  Untitled window instead of the archive: the desktop reads only its
-  command line. Opening documents from the system needs PR #652; until a
-  run shows the archive's window after `open -a`, the handoff is
-  unverified.
+- Open in ArcForge is checked with ad hoc signatures only. The sender
+  check's Team ID branch (Developer ID) and notarization with the `lsopen`
+  exception have not run yet; they need a signed release build.
+- A Quick Look panel stays on screen after Open in ArcForge, behind
+  ArcForge, until Escape closes it, as Finder leaves it for other apps'
+  buttons.
 - Increase Contrast is unverified, as above.
 - The qlmanage stall is in Quick Look, not in ArcForge, and is started
   again rather than fixed. It was seen twice on Intel runners, never on
