@@ -103,6 +103,21 @@ Native CMS/profile verification and Apple service access need the real signing
 assets. The tests use generated test identities and a synthetic profile at that
 boundary; they are not evidence of a valid Apple account.
 
+## Store edition rules
+
+These hold for every store product and none of them applies to the direct
+edition.
+
+- The Quick Look extension carries App Sandbox and read-only access to
+  user-selected files only, with no temporary exception. The direct
+  edition's `com.apple.security.temporary-exception.sbpl` entitlement,
+  `(allow lsopen)`, is not a documented entitlement, and App Review asks for
+  a justification of every temporary exception, so the store extension
+  shows no Open in ArcForge button, and its verification must fail on any
+  temporary exception. The
+  [Quick Look decision](decisions/native-preview-hosts.md#open-in-arcforge)
+  records why the direct edition has it.
+
 ## Owner's remaining inputs
 
 [#640](https://github.com/stokaro/arcforge/issues/640) holds the account checklist:

@@ -67,6 +67,26 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   precomposed names and fails for bytes that are not UTF-8. Requests go to a
   mutex queue; the waker runs on the resolver thread after the lock is
   released. [Apple event handlers in Cocoa](https://developer.apple.com/documentation/foundation/nsappleeventmanager/seteventhandler(_:andselector:foreventclass:andeventid:))
+- The same object handles `kInternetEventClass`/`kAEGetURL` for the Quick
+  Look extension's Open in ArcForge request
+  (`com.stokaro.arcforge://quick-look-open/<token>`, see the
+  [extension's README](../quicklook-macos/README.md#open-in-arcforge)). On
+  the main thread it reads only the URL's token and the event's
+  `keySenderAuditTokenAttr` through `attributeDescriptorForKeyword:`. The
+  resolver thread checks the sender in the private `request_sender` module
+  before it touches the request file. That module declares the Security
+  framework's `SecCodeCopySelf`, `SecCodeCopyGuestWithAttributes`,
+  `SecCodeCheckValidity`, `SecCodeCopyStaticCode`, `SecCodeCopyPath`,
+  `SecCodeCopySigningInformation`, `SecStaticCodeCreateWithPath` and
+  `SecRequirementCreateWithString` with their C signatures, and the
+  `kSecGuestAttributeAudit` and `kSecCodeInfo*` keys as `NSString`, CF types
+  being toll-free bridged. Every object a Copy or Create function returns is
+  owned: CF dictionaries and URLs are taken with `Retained::from_raw`, code
+  and requirement objects are released once by a drop guard. An audit token
+  must be exactly the 32 bytes of `audit_token_t`; the kernel resolves it to
+  the one process instance it names, so a reused pid does not pass. A
+  refused request is counted in one log line, without its reason, URL or
+  path, and reaches no window.
 - Each `msg_send!` invokes `NSObject.init` on an allocated custom class only
   after Rust ivars have been initialized. No raw window pointer is dereferenced.
   Window discovery compares the borrowed raw NSView address with content views
@@ -166,7 +186,8 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   input outside the application.
 
 The adapter does no archive processing and no filesystem I/O apart from
-resolving the files an open-documents event names, on a thread of its own,
+resolving the files an open-documents event names and reading a Quick Look
+request, on a thread of its own,
 replaces no native content view, and creates no background AppKit windows or views. Open With
 (#163) asks Launch Services for the applications of a type on a worker
 thread: `UTType` from the name's extension, then `NSWorkspace`'s

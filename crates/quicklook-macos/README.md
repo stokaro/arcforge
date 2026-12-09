@@ -18,7 +18,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
 | Minimum system | macOS 11, the app's minimum until #58 publishes one |
-| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has. No network and no writes; Quick Look grants read access to the previewed file only |
+| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge in the direct edition ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
 | Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
 | Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |
 
@@ -27,7 +27,8 @@ development bundle ad hoc, inside out: the bundled CLI, the extension with
 its entitlements, then the app. An app extension must be sandboxed, and the
 entitlement is part of the signature, so an unsigned extension would not
 load. `cargo xtask verify-package` checks the Info.plist, the architecture,
-`codesign --verify --deep --strict` and the sandbox entitlement.
+`codesign --verify --deep --strict`, the sandbox entitlement, and that the
+`lsopen` exception is the only temporary exception.
 `scripts/macos_sign.py sign` signs the extension the same way with the
 Developer ID identity before the app, so notarization covers it; see
 [release](../../docs/release.md#quick-look-extension).
@@ -132,10 +133,10 @@ The view is native AppKit:
   shows in full in an expansion tooltip;
 - Show Hidden Items, which refilters the same model and keeps expansion and
   selection by node ID;
-- Open in ArcForge, which hands the original file URL to the containing app
-  through `NSWorkspace`. Under an encrypted list, a limit or missing
-  volumes it moves from the status bar to below the message, where it is
-  the way on.
+- Open in ArcForge, which asks the containing app to open the previewed
+  file (see [Open in ArcForge](#open-in-arcforge)). Under an encrypted
+  list, a limit or missing volumes it moves from the status bar to below
+  the message, where it is the way on.
 
 Dates are the recorded wall-clock values, formatted in UTC so they are not
 shifted: ZIP stores local time without a zone. For the same reason the
@@ -238,8 +239,11 @@ after Space. The button is found by text recognition in a capture of the
 panel's bounds (`capture_macos_window.swift --find-text`, which reads
 text smaller than Vision's default minimum height) and in the
 accessibility tree of the panel's process (`--find-button`). The click
-is a posted mouse event (`--click`), sent only on a GitHub-hosted runner
-and only when the panel is the top window at that point. ArcForge must
+is a posted mouse event (`--click`), sent only on a GitHub-hosted runner,
+only when the panel is on screen at the point and only when the
+accessibility hit test there finds a button with the title; window order
+does not tell, because the Dock keeps a transparent full-screen window
+above the panel. ArcForge must
 start (cold) or keep its one process (warm), be the active application
 in front, and hold the clicked file open, matched by device and inode
 with `lsof` as in the
@@ -252,12 +256,19 @@ the Dock's Quit does. Launch Services starts ArcForge with the system's
 environment, so it uses the account's settings folder, which the check
 removes if it created it. A failed step keeps a screenshot on CI only,
 the button's rectangle, the front application and ArcForge's open files.
+Then the check forges requests with `open(1)`, as any other process could:
+a request URL with a token no request has, and one whose request file the
+check wrote in the extension's container, naming a third archive. Both run
+while ArcForge runs, and the second once more after ArcForge quit, so that
+the URL starts it. ArcForge must not open the archive, must keep one
+process and must leave the request file in place, which shows that it
+refused the sender before it read the request.
 
 `python3 -B -m unittest discover -s scripts -p
 test_check_macos_quicklook.py` tests its log and provider parsing, the
 timings, the retry rule, the move decision, and for Open in ArcForge the
 panel and label lookup, the mapping to screen points, the open-file
-listing and the step's verdict.
+listing, the step's verdict, and the forged request's file and verdict.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG
@@ -276,6 +287,47 @@ the unified log shows `NSLog` text from a sandboxed extension as
 `<private>`. Read it with
 `log show --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'`.
 
+## Open in ArcForge
+
+The Quick Look sandbox denies Launch Services opens (`lsopen`), so an
+extension cannot open a file or an application. The direct edition's
+extension carries one temporary exception for this,
+`com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, which
+the owner decided on 2026-12-09; the
+[decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)
+records the diagnosis, the risk and the precedent. The App Store edition
+has neither the exception nor the button.
+
+Even with `lsopen`, Launch Services opens a document from a sandboxed
+caller only with an application that claims its type, and ArcForge claims
+none (`-10820`, with a "cannot open" alert from CoreServicesUIAgent). So
+the button:
+
+1. writes the previewed file's path to a request file, mode 0600, in
+   `Library/Caches/Open in ArcForge` of its own container (0700), named by
+   16 random bytes in hexadecimal, and removes requests older than ten
+   minutes that ArcForge never read;
+2. opens `com.stokaro.arcforge://quick-look-open/<token>` with
+   `NSWorkspace`, with `promptsUserIfNeeded` off so that Launch Services
+   shows no alert of its own. ArcForge registers that scheme
+   (`CFBundleURLTypes`, written by `cargo xtask package`). A failure shows
+   under the outline, and the log records the error chain.
+
+ArcForge ([`quick_look_handoff`](../platform-macos/src/quick_look_handoff.rs)
+and the private
+[`request_sender`](../platform-macos/src/macos/request_sender.rs)) accepts
+the URL only from this extension. It reads the sender's audit token from
+the event (`keySenderAuditTokenAttr`) and, through the Security framework,
+requires the process it names to be valid code with the extension's
+identifier; under Developer ID also ArcForge's own Team ID behind an
+Apple-anchored certificate; at the real path
+`Contents/PlugIns/ArcForgeQuickLook.appex` of the running ArcForge.app;
+with the code directory hash of the extension there and the same team, or
+none under ad hoc signing. Only then does it read the request file: a
+regular file, not a link, at most 120 seconds old and 64 KiB long, holding
+an absolute path. It reads it once and deletes it. Anything else opens
+nothing, shows nothing and leaves one count-only line in ArcForge's log.
+
 ## Audited unsafe scope
 
 All unsafe code is in the private `macos` module; the rest of the crate
@@ -285,6 +337,8 @@ denies it.
   called once with a null-terminated `argv` that outlives the call.
 - `syslog` is declared from libc with its C signature and always called
   with the constant format `%s` and a NUL-terminated message.
+- `getentropy` is declared from libc with its C signature and called with
+  a 16-byte buffer, within its 256-byte limit, for a request's token.
 - `LSCopyKindStringForTypeInfo` is declared from CoreServices with its C
   signature, `CFStringRef` written as the toll-free bridged `NSString`. It
   gets a live string or null for the extension and a valid out slot; a
@@ -309,6 +363,7 @@ denies it.
   controller's `Views` clears them when the controller goes away.
 - `NSTableCellView`'s `textField` and `imageView` outlets are unretained;
   they point to the cell's own subviews.
-- The background result crosses to the main queue through dispatch2's
+- The background result, and the completion of Open in ArcForge's
+  `NSWorkspace` open, cross to the main queue through dispatch2's
   `MainThreadBound`, which holds a weak reference to the controller and is
   only read on the main thread.
