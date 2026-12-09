@@ -307,8 +307,247 @@ func postOutlineScroll() {
             "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
 }
 
+/// A value for JSON, or null.
+func orNull<T>(_ value: T?) -> Any {
+    return value.map { $0 as Any } ?? NSNull()
+}
+
+func ownedWindowDescription(_ window: [String: Any]) -> [String: Any] {
+    var description: [String: Any] = [
+        "id": (window[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0,
+        "pid": (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0,
+        "owner": window[kCGWindowOwnerName as String] as? String ?? "",
+        "layer": (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
+        "alpha": (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0,
+    ]
+    if let bounds = windowBounds(window) {
+        description["bounds"] = [bounds.origin.x, bounds.origin.y, bounds.width, bounds.height].map { Double($0) }
+    }
+    return description
+}
+
+func onScreenWindows() -> [[String: Any]] {
+    return CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+}
+
+func accessibilityString(_ element: AXUIElement, _ attribute: String) -> String? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+    return value as? String
+}
+
+func accessibilityFrame(_ element: AXUIElement) -> [Double]? {
+    var position: CFTypeRef?
+    var size: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+          let position, let size,
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+        return nil
+    }
+    var origin = CGPoint.zero
+    var extent = CGSize.zero
+    // SAFETY of the casts: both type IDs were checked to be AXValue above.
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+    return [origin.x, origin.y, extent.width, extent.height].map { Double($0) }
+}
+
+func onHostedRunner() -> Bool {
+    let environment = ProcessInfo.processInfo.environment
+    return environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+}
+
+/// Press the left mouse button once at a screen point on the disposable
+/// hosted desktop, after confirming that the expected window is the top
+/// window there. Records what the accessibility hit test finds at the
+/// point and which application is in front, before the click.
+func postClick() {
+    let arguments = CommandLine.arguments
+    guard onHostedRunner(), CGPreflightPostEventAccess() else {
+        output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
+        return
+    }
+    guard arguments.count == 5,
+          let x = Double(arguments[2]), x.isFinite,
+          let y = Double(arguments[3]), y.isFinite,
+          let windowID = Int(arguments[4]), windowID > 0 else {
+        output(["status": "invalid", "reason": "expected screen x and y and the window ID"])
+        return
+    }
+    let point = CGPoint(x: x, y: y)
+    let top = onScreenWindows().first { window in
+        ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) > 0
+            && ((window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) < 1000
+            && windowBounds(window)?.contains(point) == true
+    }
+    let topDescription = orNull(top.map(ownedWindowDescription))
+    guard let top, (top[kCGWindowNumber as String] as? NSNumber)?.intValue == windowID else {
+        output(["status": "blocked", "reason": "the expected window is not the top window at the point",
+                "expected_window_id": windowID, "top_window": topDescription])
+        return
+    }
+    var hit: [String: Any] = [:]
+    var element: AXUIElement?
+    let status = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &element)
+    hit["status"] = Int(status.rawValue)
+    if status == .success, let element {
+        hit["role"] = orNull(accessibilityString(element, kAXRoleAttribute))
+        hit["title"] = orNull(accessibilityString(element, kAXTitleAttribute))
+        hit["description"] = orNull(accessibilityString(element, kAXDescriptionAttribute))
+        hit["frame"] = orNull(accessibilityFrame(element))
+        var pid: pid_t = 0
+        if AXUIElementGetPid(element, &pid) == .success { hit["pid"] = Int(pid) }
+    }
+    let front = NSWorkspace.shared.frontmostApplication
+    let frontDescription: [String: Any] = [
+        "pid": front.map { Int($0.processIdentifier) } ?? 0,
+        "bundle_id": front?.bundleIdentifier ?? "",
+    ]
+    let source = CGEventSource(stateID: .hidSystemState)
+    for (type, pause) in [(CGEventType.mouseMoved, 0.2), (.leftMouseDown, 0.08), (.leftMouseUp, 0.0)] {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                  mouseCursorPosition: point, mouseButton: .left) else {
+            output(["status": "unavailable", "reason": "Core Graphics did not create the mouse event"])
+            return
+        }
+        if type != .mouseMoved {
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+        }
+        event.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: pause)
+    }
+    output(["status": "clicked", "point": [x, y], "window": topDescription, "hit_test": hit,
+            "front_before_click": frontDescription])
+}
+
+/// Buttons with a title in a process's accessibility tree, with their
+/// frames in screen points, on the hosted desktop only.
+func findButtons() {
+    let arguments = CommandLine.arguments
+    guard onHostedRunner() else {
+        output(["status": "blocked", "reason": "accessibility queries run on hosted CI runners only"])
+        return
+    }
+    guard arguments.count == 4, let pid = Int32(arguments[3]), pid > 0 else {
+        output(["status": "invalid", "reason": "expected the button title and a process ID"])
+        return
+    }
+    let title = arguments[2]
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 2)
+    var found: [[String: Any]] = []
+    var visited = 0
+    func walk(_ element: AXUIElement, depth: Int) {
+        guard depth < 40, visited < 5000 else { return }
+        visited += 1
+        if accessibilityString(element, kAXRoleAttribute) == kAXButtonRole,
+           accessibilityString(element, kAXTitleAttribute) == title
+            || accessibilityString(element, kAXDescriptionAttribute) == title {
+            found.append(["frame": orNull(accessibilityFrame(element)), "depth": depth])
+        }
+        var children: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+              let children = children as? [AXUIElement] else { return }
+        for child in children {
+            walk(child, depth: depth + 1)
+        }
+    }
+    walk(application, depth: 0)
+    output(["status": "observed", "trusted": AXIsProcessTrusted(), "visited": visited, "buttons": found])
+}
+
+/// The text Vision recognizes in a captured PNG with where it is: each
+/// line and each of its words, as rectangles relative to the image with
+/// the origin at the top left. Unlike --recognize-text it reads text down
+/// to a small fraction of the image height, such as a small control's
+/// label in a panel capture, and doubles a small image first.
+func findText(_ path: String) {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let original = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        output(["status": "unavailable", "reason": "the image could not be read"])
+        return
+    }
+    var image = original
+    let factor = original.height < 1200 ? 2 : 1
+    if factor > 1, let context = CGContext(
+        data: nil, width: original.width * factor, height: original.height * factor,
+        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) {
+        context.interpolationQuality = .high
+        context.draw(original, in: CGRect(x: 0, y: 0, width: original.width * factor, height: original.height * factor))
+        image = context.makeImage() ?? original
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    // The default ignores text under 1/32 of the image height.
+    request.minimumTextHeight = 0.005
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch {
+        output(["status": "unavailable", "reason": "\(error)"])
+        return
+    }
+    func box(_ rect: CGRect) -> [Double] {
+        return [rect.minX, 1 - rect.maxY, rect.width, rect.height].map { Double($0) }
+    }
+    var observations: [[String: Any]] = []
+    for observation in request.results ?? [] {
+        guard let candidate = observation.topCandidates(1).first else { continue }
+        let text = candidate.string
+        var words: [[String: Any]] = []
+        var start: String.Index?
+        var index = text.startIndex
+        while true {
+            let atEnd = index == text.endIndex
+            if atEnd || text[index].isWhitespace {
+                if let first = start, let quad = try? candidate.boundingBox(for: first..<index) {
+                    words.append(["text": String(text[first..<index]), "box": box(quad.boundingBox)])
+                }
+                start = nil
+            } else if start == nil {
+                start = index
+            }
+            if atEnd { break }
+            index = text.index(after: index)
+        }
+        observations.append([
+            "text": text, "confidence": Double(candidate.confidence),
+            "box": box(observation.boundingBox), "words": words,
+        ])
+    }
+    output(["status": "observed", "image": ["width": original.width, "height": original.height],
+            "scaled": factor, "observations": observations])
+}
+
 if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
     postOutlineScroll()
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "--click" {
+    postClick()
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "--find-button" {
+    findButtons()
+    exit(0)
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--find-text" {
+    findText(CommandLine.arguments[2])
+    exit(0)
+}
+
+/// The on-screen windows from front to back with their owner, layer and
+/// bounds, without titles, which need screen-recording permission.
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--windows" {
+    output(["status": "observed", "windows": onScreenWindows().map(ownedWindowDescription)])
     exit(0)
 }
 

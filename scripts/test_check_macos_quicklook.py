@@ -166,5 +166,103 @@ class StallTests(unittest.TestCase):
         self.assertEqual(preview.call_count, 1)
 
 
+def words(*pairs):
+    return [{"text": text, "box": box} for text, box in pairs]
+
+
+class OpenInArcForgeTests(unittest.TestCase):
+    FINDER = {"id": 40, "pid": 600, "owner": "Finder", "layer": 0, "alpha": 1.0, "bounds": [52, 87, 920, 436]}
+    MENU_BAR = {"id": 3, "pid": 300, "owner": "Window Server", "layer": 24, "alpha": 1.0, "bounds": [0, 0, 1024, 24]}
+    PANEL = {"id": 77, "pid": 600, "owner": "Finder", "layer": 3, "alpha": 1.0, "bounds": [127, 104, 770, 523]}
+    # Text recognition of a capture of PANEL's bounds on an Apple silicon runner.
+    BAR = {
+        "text": "Show Hidden Items",
+        "box": [0.683, 0.957, 0.134, 0.022],
+        "words": words(("Show", [0.683, 0.957, 0.04, 0.022]), ("Hidden", [0.727, 0.957, 0.05, 0.022]),
+                       ("Items", [0.781, 0.957, 0.036, 0.022])),
+    }
+    BUTTON = {
+        "text": "Open in ArcForge",
+        "box": [0.847, 0.957, 0.122, 0.024],
+        "words": words(("Open", [0.847, 0.958, 0.037, 0.022]), ("in", [0.887, 0.959, 0.014, 0.021]),
+                       ("ArcForge", [0.904, 0.957, 0.065, 0.024])),
+    }
+
+    def test_the_panel_is_the_front_window_that_appeared(self):
+        tooltip = {"id": 78, "pid": 600, "layer": 3, "alpha": 1.0, "bounds": [500, 300, 90, 20]}
+        cursor = {"id": 2, "pid": 300, "layer": 2147483630, "alpha": 1.0, "bounds": [0, 0, 1024, 768]}
+        hidden = {"id": 79, "pid": 600, "layer": 0, "alpha": 0.0, "bounds": [0, 0, 800, 600]}
+        before = [self.MENU_BAR, self.FINDER]
+        after = [cursor, tooltip, hidden, self.PANEL, self.MENU_BAR, self.FINDER]
+        self.assertEqual(check.panel_window(before, after), self.PANEL)
+        self.assertIsNone(check.panel_window(before, before))
+
+    def test_the_label_is_found_as_a_run_of_words(self):
+        found = {"status": "observed", "observations": [self.BAR, self.BUTTON]}
+        box = check.label_box(found, "Open in ArcForge")
+        self.assertEqual([round(value, 3) for value in box], [0.847, 0.957, 0.122, 0.024])
+
+    def test_the_label_is_found_in_a_line_with_its_neighbor_or_without_spaces(self):
+        merged = {
+            "text": "Show Hidden Items Open in ArcForge",
+            "box": [0.683, 0.957, 0.286, 0.024],
+            "words": self.BAR["words"] + self.BUTTON["words"],
+        }
+        box = check.label_box({"observations": [merged]}, "Open in ArcForge")
+        self.assertEqual([round(value, 3) for value in box], [0.847, 0.957, 0.122, 0.024])
+        joined = {"text": "OpeninArcforge", "box": [0.8, 0.9, 0.1, 0.02],
+                  "words": words(("OpeninArcforge", [0.8, 0.9, 0.1, 0.02]))}
+        box = check.label_box({"observations": [joined]}, "Open in ArcForge")
+        self.assertEqual([round(value, 3) for value in box], [0.8, 0.9, 0.1, 0.02])
+
+    def test_advice_that_names_the_app_is_not_the_button(self):
+        advice = {
+            "text": "Open the archive in ArcForge to enter",
+            "box": [0.4, 0.45, 0.19, 0.016],
+            "words": words(("Open", [0.4, 0.45, 0.02, 0.016]), ("the", [0.42, 0.45, 0.01, 0.016]),
+                           ("archive", [0.44, 0.45, 0.03, 0.016]), ("in", [0.47, 0.45, 0.01, 0.016]),
+                           ("ArcForge", [0.48, 0.45, 0.04, 0.016])),
+        }
+        self.assertIsNone(check.label_box({"observations": [advice, self.BAR]}, "Open in ArcForge"))
+        self.assertIsNone(check.label_box({"status": "unavailable"}, "Open in ArcForge"))
+
+    def test_a_box_in_the_capture_maps_to_screen_points(self):
+        rect = check.on_screen([0.847, 0.957, 0.122, 0.024], self.PANEL["bounds"])
+        self.assertEqual(rect, [779.2, 604.5, 93.9, 12.6])
+        self.assertEqual(check.center(rect), [826.2, 610.8])
+        self.assertTrue(check.inside(rect, self.PANEL["bounds"]))
+        self.assertFalse(check.inside([890, 604, 20, 12], self.PANEL["bounds"]))
+
+    def test_only_files_held_through_a_descriptor_are_listed(self):
+        listing = "\n".join([
+            "p4242",
+            "fcwd", "tDIR", "n/",
+            "ftxt", "tREG", "n/Users/runner/Applications/ArcForge.app/Contents/MacOS/arcforge",
+            "f0", "tCHR", "n/dev/null",
+            "f5", "tREG", "n/private/var/folders/x/T/open-in-arcforge/Cold Open.zip",
+            "f6", "tREG", "n/System/Library/Fonts/SFNS.ttf",
+            "f7", "tREG", "n/private/var/db/mds/system/mdsObject.db",
+            "f9", "tREG", "n/private/var/folders/x/T/arcforge-session/spool/Warm Open.tar",
+        ])
+        self.assertEqual(check.regular_files(listing), [
+            "/private/var/folders/x/T/open-in-arcforge/Cold Open.zip",
+            "/private/var/folders/x/T/arcforge-session/spool/Warm Open.tar",
+        ])
+
+    def test_a_step_passes_only_when_arcforge_is_in_front_and_the_panel_closes(self):
+        passed = {
+            "active": "true", "frontmost": "com.stokaro.arcforge",
+            "panel_after_open": False, "panel_after_escape": False, "closed_logged": True,
+        }
+        self.assertEqual(check.open_problems(passed, "com.stokaro.arcforge"), [])
+        self.assertEqual(
+            check.open_problems({**passed, "error": "timed out"}, "com.stokaro.arcforge"), ["timed out"],
+        )
+        behind = {**passed, "active": "false", "frontmost": "com.apple.finder"}
+        self.assertEqual(len(check.open_problems(behind, "com.stokaro.arcforge")), 2)
+        stuck = {**passed, "panel_after_escape": True, "closed_logged": False}
+        self.assertEqual(len(check.open_problems(stuck, "com.stokaro.arcforge")), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
