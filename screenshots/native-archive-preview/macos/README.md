@@ -275,6 +275,23 @@ Each image was reviewed at native size. The other passes' captures and
 the warm "before" and "finder-again" frames, which show the same panel
 for the TAR, stay in the run's artifacts while GitHub keeps them.
 
+After the review of PR #656, the extension opens the request URL with the
+ArcForge.app around it rather than with whichever application Launch
+Services picks, off the main thread, and ArcForge reads the request
+without following links from the account's home folder. Probe run
+[48361253794](https://github.com/stokaro/arcforge/actions/runs/48361253794)
+checked that change: a push run of `probe/ql-open-8` at `73d50f04`, the
+branch at `80b7e9e4` plus the same probe workflow, on two fresh runners
+per leg with two passes each, on the runner images above. All 12 passes
+and all eight jobs passed. Launch Services accepted the targeted open
+from the sandboxed extension, since ArcForge claims the scheme, and the
+real container has no link on the way to the requests folder. Cold opens
+took 1.39 to 2.00 s on Apple silicon, 1.53 to 4.11 s on Intel and 7.45 to
+11.33 s under Rosetta 2; warm opens took 0.92 to 1.43 s. The forged
+requests opened nothing and left their request files in every pass. The
+captures above still show what this run shows, so they were not
+replaced.
+
 An earlier run of the same code without the delivery fix of `7ea4e92d`,
 probe run
 [48338050585](https://github.com/stokaro/arcforge/actions/runs/48338050585),
