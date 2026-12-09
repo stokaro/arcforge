@@ -110,6 +110,19 @@ pub(crate) fn imported_types_plist() -> String {
         .collect();
     format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
 }
+
+/// The URL scheme of the extension's Open in ArcForge request, which the app
+/// registers and its open-documents module reads (crates/platform-macos,
+/// `quick_look_handoff`). The URL names a request the extension wrote, never
+/// a file, so the scheme opens nothing for a web page.
+pub(crate) const HANDOFF_SCHEME: &str = "com.stokaro.arcforge";
+
+/// The app's `CFBundleURLTypes` entry: the hand-off scheme alone.
+pub(crate) fn url_types_plist() -> String {
+    format!(
+        "<key>CFBundleURLTypes</key><array><dict><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLName</key><string>Open in ArcForge from Quick Look</string><key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array></dict></array>\n"
+    )
+}
 const APP: &str = "ArcForge.app";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
@@ -282,6 +295,7 @@ pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
             "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
         );
     }
+    check_exceptions(&signed)?;
     if entitlement_entries(&signed) != entitlement_entries(COMMITTED_ENTITLEMENTS) {
         return Err(format!(
             "the Quick Look extension's signed entitlements differ from {ENTITLEMENTS}"
@@ -299,6 +313,49 @@ fn entitlement_entries(plist: &str) -> Option<String> {
     let start = compact.find("<dict>")? + "<dict>".len();
     let end = compact.rfind("</dict>")?;
     (start <= end).then(|| compact[start..end].to_owned())
+}
+
+/// The one sandbox exception of the direct edition's extension: Launch
+/// Services opens (`lsopen`), so Open in ArcForge can open its request URL.
+/// The owner decided it on 2026-12-09; the App Store edition has none
+/// (docs/decisions/native-preview-hosts.md).
+pub(crate) const LSOPEN_EXCEPTION: (&str, &str) = (
+    "com.apple.security.temporary-exception.sbpl",
+    "(allow lsopen)",
+);
+
+/// Require exactly [`LSOPEN_EXCEPTION`] among the extension's entitlements,
+/// as a single string, and no other temporary exception.
+fn check_exceptions(entitlements: &str) -> Result<()> {
+    let (key, value) = LSOPEN_EXCEPTION;
+    let keys: Vec<&str> = entitlements
+        .split("<key>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</key>").map(|(name, _)| name.trim()))
+        .collect();
+    let others: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|name| name.contains("temporary-exception") && *name != key)
+        .collect();
+    if !others.is_empty() {
+        return Err(format!(
+            "the Quick Look extension has a temporary exception other than {key}: {}",
+            others.join(", ")
+        )
+        .into());
+    }
+    if keys.iter().filter(|name| **name == key).count() != 1 {
+        return Err(format!("the Quick Look extension must have {key} exactly once").into());
+    }
+    let after = entitlements
+        .split_once(&format!("<key>{key}</key>"))
+        .map(|(_, after)| after.trim_start())
+        .unwrap_or_default();
+    if !after.starts_with(&format!("<string>{value}</string>")) {
+        return Err(format!("{key} of the Quick Look extension must be the string {value}").into());
+    }
+    Ok(())
 }
 
 fn sandboxed(entitlements: &str) -> bool {
@@ -361,7 +418,7 @@ mod tests {
         let committed = entitlement_entries(COMMITTED_ENTITLEMENTS);
         assert!(committed.is_some());
         // codesign's own layout of the same plist.
-        let printed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"https://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/></dict></plist>";
+        let printed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"https://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/><key>com.apple.security.temporary-exception.sbpl</key><string>(allow lsopen)</string></dict></plist>";
         assert_eq!(entitlement_entries(printed), committed);
         let widened = printed.replace(
             "</dict></plist>",
@@ -419,7 +476,35 @@ mod tests {
     }
 
     #[test]
-    fn the_committed_entitlements_sandbox_the_extension_and_grant_nothing_else() -> Result<()> {
+    fn the_app_registers_the_hand_off_scheme_and_no_other() -> Result<()> {
+        let app = crate::package::macos_bundle_info_plist();
+        assert_eq!(app.matches("<key>CFBundleURLSchemes</key>").count(), 1);
+        assert!(app.contains(&format!(
+            "<key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array>"
+        )));
+        // The desktop reads the same scheme, and the extension writes its
+        // requests where the desktop looks for them.
+        let root = crate::workspace_root()?;
+        let handoff =
+            fs::read_to_string(root.join("crates/platform-macos/src/quick_look_handoff.rs"))?;
+        let extension = fs::read_to_string(root.join("crates/quicklook-macos/src/macos.rs"))?;
+        assert!(handoff.contains(&format!(
+            "pub(crate) const SCHEME: &str = \"{HANDOFF_SCHEME}\";"
+        )));
+        assert!(handoff.contains("const HOST: &str = \"quick-look-open\";"));
+        assert!(extension.contains(&format!(
+            "const HANDOFF_URL_PREFIX: &str = \"{HANDOFF_SCHEME}://quick-look-open/\";"
+        )));
+        let directory = "Library/Caches/Open in ArcForge";
+        assert!(extension.contains(&format!("const HANDOFF_DIRECTORY: &str = \"{directory}\";")));
+        assert!(handoff.contains(&format!(
+            "\"Library/Containers/{BUNDLE_ID}/Data/{directory}\";"
+        )));
+        Ok(())
+    }
+
+    #[test]
+    fn the_committed_entitlements_sandbox_the_extension_with_one_exception() -> Result<()> {
         let entitlements = fs::read_to_string(crate::workspace_root()?.join(ENTITLEMENTS))?;
         assert!(sandboxed(&entitlements));
         let compact: String = entitlements.split_whitespace().collect();
@@ -428,10 +513,48 @@ mod tests {
         assert!(
             compact.contains("<key>com.apple.security.files.user-selected.read-only</key><true/>")
         );
-        assert_eq!(entitlements.matches("<key>").count(), 2);
+        // And the one exception the owner decided, Launch Services opens.
+        check_exceptions(&entitlements)?;
+        assert_eq!(entitlements.matches("<key>").count(), 3);
         assert!(!sandboxed(
             "<key>com.apple.security.app-sandbox</key><false/>"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn only_the_lsopen_exception_passes() {
+        let plist = |extra: &str| {
+            format!(
+                "<plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/>{extra}</dict></plist>"
+            )
+        };
+        let lsopen =
+            "<key>com.apple.security.temporary-exception.sbpl</key><string>(allow lsopen)</string>";
+        assert!(check_exceptions(&plist(lsopen)).is_ok());
+        // codesign's own layout.
+        assert!(
+            check_exceptions(&plist(
+                "\n\t<key>com.apple.security.temporary-exception.sbpl</key>\n\t<string>(allow lsopen)</string>\n"
+            ))
+            .is_ok()
+        );
+        for refused in [
+            String::new(),
+            "<key>com.apple.security.temporary-exception.sbpl</key><string>(allow default)</string>".to_owned(),
+            "<key>com.apple.security.temporary-exception.sbpl</key><array><string>(allow lsopen)</string></array>".to_owned(),
+            format!("{lsopen}{lsopen}"),
+            format!(
+                "{lsopen}<key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array><string>com.example</string></array>"
+            ),
+            format!(
+                "{lsopen}<key>com.apple.security.temporary-exception.apple-events</key><string>com.stokaro.arcforge</string>"
+            ),
+            format!(
+                "{lsopen}<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key><array><string>/</string></array>"
+            ),
+        ] {
+            assert!(check_exceptions(&plist(&refused)).is_err(), "{refused}");
+        }
     }
 }

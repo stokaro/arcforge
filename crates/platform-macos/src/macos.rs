@@ -47,6 +47,7 @@ pub(crate) mod open_documents;
 mod open_path;
 mod password;
 mod quick_look;
+mod request_sender;
 mod save_panel;
 mod settings;
 mod sidebar_surface;

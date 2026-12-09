@@ -37,9 +37,9 @@ use objc2_app_kit::{
     NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
-    NSAppleEventDescriptor, NSArray, NSBundle, NSByteCountFormatter,
-    NSByteCountFormatterCountStyle, NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter,
-    NSDateFormatterStyle, NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber,
+    NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
+    NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter, NSDateFormatterStyle,
+    NSEdgeInsets, NSError, NSHomeDirectory, NSMutableIndexSet, NSNotification, NSNumber,
     NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL,
     NSUnderlyingErrorKey, NSUserDefaults,
 };
@@ -908,9 +908,23 @@ impl PreviewController {
         let Some(url) = self.ivars().url.borrow().clone() else {
             return;
         };
-        let Some(app) = containing_app() else {
-            log("Open in ArcForge failed: no containing app");
-            self.report_open_failure("ArcForge.app was not found around this extension.");
+        let token = match url.to_file_path().ok_or(std::io::ErrorKind::InvalidInput) {
+            Ok(path) => write_request(&path).map_err(|error| error.kind()),
+            Err(kind) => Err(kind),
+        };
+        let token = match token {
+            Ok(token) => token,
+            Err(kind) => {
+                log(&format!(
+                    "Open in ArcForge failed: request not written: {kind}"
+                ));
+                self.report_open_failure("The preview could not write its request.");
+                return;
+            }
+        };
+        let Some(link) =
+            NSURL::URLWithString(&NSString::from_str(&format!("{HANDOFF_URL_PREFIX}{token}")))
+        else {
             return;
         };
         let controller = MainThreadBound::new(Weak::from_retained(&self.retain()), self.mtm());
@@ -939,21 +953,25 @@ impl PreviewController {
                 });
             },
         );
-        // Launch Services starts ArcForge, or brings it forward, and sends
-        // it the event as its first. The Quick Look extension sandbox denies
-        // every Launch Services open (the `lsopen` operation), with or
-        // without files: this call and `openURLs:withApplicationAtURL:`
-        // fail with NSCocoaErrorDomain 256, a launch without files with
-        // NSCocoaErrorDomain 256 over NSOSStatusErrorDomain -54, `openURL:`
-        // returns NO, and the sandbox logs "deny(1) lsopen" (CI probe runs
-        // 48205502612, 48275981605 and 48319838051). The host's
-        // NSExtensionContext refuses `openURL:` as well, so the button
-        // reports the failure until ArcForge has a route the sandbox allows.
+        // Launch Services starts ArcForge, or brings it forward, with the
+        // request URL, which names the request and not the file. ArcForge
+        // checks that this extension sent it, then reads the request; see
+        // crates/platform-macos/src/quick_look_handoff.rs.
+        //
+        // The Quick Look extension sandbox denies every Launch Services
+        // open (the `lsopen` operation, NSCocoaErrorDomain 256 over
+        // NSOSStatusErrorDomain -54), and the host's NSExtensionContext
+        // refuses `openURL:`. The entitlements' one temporary exception
+        // allows `lsopen` (docs/decisions/native-preview-hosts.md). Opening
+        // the file itself with ArcForge would still fail: Launch Services
+        // lets a sandboxed caller open a document only with an application
+        // that claims its type (NSOSStatusErrorDomain -10820), and ArcForge
+        // claims none. The extension shows a failure under the outline, so
+        // Launch Services shows no alert of its own.
         let configuration = NSWorkspaceOpenConfiguration::configuration();
-        configuration.setActivates(true);
-        configuration.setAppleEvent(Some(&open_documents_event(&url)));
-        NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
-            &app,
+        configuration.setPromptsUserIfNeeded(false);
+        NSWorkspace::sharedWorkspace().openURL_configuration_completionHandler(
+            &link,
             &configuration,
             Some(&completion),
         );
@@ -1383,7 +1401,6 @@ fn content_type(kind: ItemKind<'_>) -> Retained<UTType> {
         .expect("public.data is a system content type")
 }
 
-/// ArcForge.app around Contents/PlugIns/ArcForgeQuickLook.appex.
 /// The extension's version and build, for the log.
 fn bundle_version() -> String {
     let bundle = NSBundle::mainBundle();
@@ -1421,38 +1438,78 @@ fn error_chain(error: &NSError) -> String {
     chain.join(" < ")
 }
 
-/// An open-documents Apple event naming `file`, as Finder sends one.
-fn open_documents_event(file: &NSURL) -> Retained<NSAppleEventDescriptor> {
-    const CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
-    const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
-    const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
-    const AUTO_GENERATE_RETURN_ID: i16 = -1;
-    const ANY_TRANSACTION_ID: i32 = 0;
-    let target = NSAppleEventDescriptor::nullDescriptor();
-    // SAFETY: The class method takes an AEEventClass and an AEEventID
-    // (FourCharCode, UInt32), a target descriptor, an AEReturnID (SInt16)
-    // and an AETransactionID (SInt32), and returns an autoreleased event
-    // descriptor, which `Retained` retains. The arguments match those types.
-    let event: Retained<NSAppleEventDescriptor> = unsafe {
-        msg_send![
-            NSAppleEventDescriptor::class(),
-            appleEventWithEventClass: CORE_EVENT_CLASS,
-            eventID: OPEN_DOCUMENTS,
-            targetDescriptor: &*target,
-            returnID: AUTO_GENERATE_RETURN_ID,
-            transactionID: ANY_TRANSACTION_ID
-        ]
-    };
-    let files = NSAppleEventDescriptor::listDescriptor();
-    files.insertDescriptor_atIndex(&NSAppleEventDescriptor::descriptorWithFileURL(file), 0);
-    // SAFETY: setParamDescriptor:forKeyword: takes a descriptor and an
-    // AEKeyword (FourCharCode, UInt32) and returns nothing; the event and
-    // the list are valid descriptors.
-    let _: () =
-        unsafe { msg_send![&*event, setParamDescriptor: &*files, forKeyword: DIRECT_OBJECT] };
-    event
+/// The URL of an Open in ArcForge request, before its token. ArcForge
+/// registers the scheme (xtask/src/package/quicklook.rs) and reads the
+/// request (crates/platform-macos/src/quick_look_handoff.rs).
+const HANDOFF_URL_PREFIX: &str = "com.stokaro.arcforge://quick-look-open/";
+/// The extension's requests, in its container's home; ArcForge finds them
+/// at `~/Library/Containers/com.stokaro.arcforge.quicklook/Data/` and this.
+const HANDOFF_DIRECTORY: &str = "Library/Caches/Open in ArcForge";
+/// Requests ArcForge never served, such as one written while it failed to
+/// start, are removed at the next request after this long. ArcForge serves
+/// a request only within two minutes.
+const HANDOFF_KEEP: std::time::Duration = std::time::Duration::from_secs(600);
+
+unsafe extern "C" {
+    /// libSystem's getentropy(2): up to 256 random bytes from the kernel.
+    fn getentropy(buffer: *mut std::ffi::c_void, size: usize) -> c_int;
 }
 
+/// Write the path of `file` to a new request file named by a random token,
+/// readable by this user alone, and return the token.
+fn write_request(file: &std::path::Path) -> std::io::Result<String> {
+    // In the sandbox the home folder is the extension's container.
+    let home = PathBuf::from(NSHomeDirectory().to_string());
+    write_request_in(&home.join(HANDOFF_DIRECTORY), file)
+}
+
+fn write_request_in(
+    directory: &std::path::Path,
+    file: &std::path::Path,
+) -> std::io::Result<String> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)?;
+    remove_old_requests(directory);
+    let mut bytes = [0u8; 16];
+    // SAFETY: The buffer is valid for writes of its whole length, which is
+    // within getentropy's limit of 256 bytes.
+    if unsafe { getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut request = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(directory.join(&token))?;
+    request.write_all(file.as_os_str().as_bytes())?;
+    Ok(token)
+}
+
+fn remove_old_requests(directory: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > HANDOFF_KEEP);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The ArcForge.app around this extension: the button opens only the
+/// application it ships in.
 fn containing_app() -> Option<Retained<NSURL>> {
     let path = NSBundle::mainBundle().bundleURL().to_file_path()?;
     let app = path.parent()?.parent()?.parent()?;
@@ -1678,5 +1735,63 @@ mod tests {
             "NSCocoaErrorDomain 256 < NSOSStatusErrorDomain -54"
         );
         assert_eq!(error_chain(&status), "NSOSStatusErrorDomain -54");
+    }
+
+    #[test]
+    fn a_request_is_a_private_file_named_by_a_random_token() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = tempfile::tempdir().expect("temporary directory");
+        let directory = home.path().join(HANDOFF_DIRECTORY);
+        let archive = std::path::Path::new("/Users/someone/Zwölf café/a b.zip");
+        let token = write_request_in(&directory, archive).expect("request");
+        assert_eq!(token.len(), 32);
+        assert!(
+            token
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "{token}"
+        );
+        let request = directory.join(&token);
+        assert_eq!(
+            std::fs::read(&request).expect("request file"),
+            archive.as_os_str().as_bytes()
+        );
+        let mode = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode(&request), 0o600);
+        assert_eq!(mode(&directory), 0o700);
+        let other = write_request_in(&directory, archive).expect("second request");
+        assert_ne!(other, token);
+        assert!(
+            NSURL::URLWithString(&NSString::from_str(&format!("{HANDOFF_URL_PREFIX}{token}")))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_request_never_served_is_removed_at_a_later_one() {
+        let home = tempfile::tempdir().expect("temporary directory");
+        let directory = home.path().join(HANDOFF_DIRECTORY);
+        let archive = std::path::Path::new("/tmp/a.zip");
+        let old = write_request_in(&directory, archive).expect("old request");
+        let recent = write_request_in(&directory, archive).expect("recent request");
+        std::fs::File::options()
+            .write(true)
+            .open(directory.join(&old))
+            .expect("old request file")
+            .set_modified(
+                std::time::SystemTime::now() - HANDOFF_KEEP - std::time::Duration::from_secs(1),
+            )
+            .expect("backdate");
+        let new = write_request_in(&directory, archive).expect("new request");
+        assert!(!directory.join(old).exists());
+        assert!(directory.join(recent).exists());
+        assert!(directory.join(new).exists());
     }
 }

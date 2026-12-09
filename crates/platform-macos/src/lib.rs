@@ -11,6 +11,9 @@ mod macos;
 
 mod file_url;
 
+#[cfg(target_os = "macos")]
+mod quick_look_handoff;
+
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
