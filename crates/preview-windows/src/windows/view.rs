@@ -9,8 +9,9 @@
 //!   Rows are as tall as Explorer's details view: the Shell's icons are
 //!   copied into a private image list whose cells have the row's height.
 //!   Name, Date modified and Size fit a narrow pane: the other columns are
-//!   as wide as their text, Name takes the rest down to a minimum, and past
-//!   that the list scrolls sideways.
+//!   as wide as their text, Name takes the rest down to a minimum, Date
+//!   modified then shows the short date without the time rather than cut
+//!   it, and past that the list scrolls sideways.
 //! - A status bar line under it: the summary on the left and the "Show
 //!   hidden items" check box on the right, as Explorer's own status bar.
 //!   When both do not fit on one line, the check box moves under the
@@ -53,20 +54,21 @@ use windows_api::Win32::UI::Controls::{
     CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDIS_SHOWKEYBOARDCUES, CDRF_DODEFAULT,
     CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, CloseThemeData, DrawThemeBackground, GetThemePartSize,
     HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW,
-    HDN_DIVIDERDBLCLICKW, HDN_ENDTRACKW, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES,
-    INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT, LVCF_SUBITEM,
-    LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW, LVFI_PARTIAL, LVFI_STRING,
-    LVFI_SUBSTRING, LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIF_IMAGE, LVIF_INDENT, LVIF_STATE,
-    LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVIS_STATEIMAGEMASK, LVITEMW,
-    LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMRECT,
-    LVM_GETITEMSPACING, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_SETBKCOLOR, LVM_SETCALLBACKMASK,
-    LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMCOUNT,
-    LVM_SETITEMSTATE, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK,
-    LVN_GETDISPINFOW, LVN_ODFINDITEMW, LVNI_FOCUSED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
-    LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS, LVS_SHOWSELALWAYS,
-    LVS_SINGLESEL, LVSCW_AUTOSIZE_USEHEADER, LVSICF_NOSCROLL, LVSIL_SMALL, LVSIL_STATE, NM_CLICK,
-    NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW,
-    NMLVFINDITEMW, OpenThemeData, SetWindowTheme, TS_DRAW, WC_BUTTONW, WC_LISTVIEWW, WC_STATICW,
+    HDN_DIVIDERDBLCLICKW, HDN_ENDTRACKW, HDN_ITEMCHANGEDW, ICC_LISTVIEW_CLASSES,
+    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS,
+    LVCF_FMT, LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCFMT_RIGHT, LVCOLUMNW,
+    LVFI_PARTIAL, LVFI_STRING, LVFI_SUBSTRING, LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIF_IMAGE,
+    LVIF_INDENT, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
+    LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
+    LVM_GETHEADER, LVM_GETITEMRECT, LVM_GETITEMSPACING, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW,
+    LVM_SETBKCOLOR, LVM_SETCALLBACKMASK, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
+    LVM_SETIMAGELIST, LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
+    LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_GETDISPINFOW, LVN_ODFINDITEMW, LVNI_FOCUSED,
+    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_OWNERDATA, LVS_REPORT,
+    LVS_SHAREIMAGELISTS, LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSCW_AUTOSIZE_USEHEADER,
+    LVSICF_NOSCROLL, LVSIL_SMALL, LVSIL_STATE, NM_CLICK, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW,
+    NMHDR, NMHEADERW, NMITEMACTIVATE, NMLISTVIEW, NMLVDISPINFOW, NMLVFINDITEMW, OpenThemeData,
+    SetWindowTheme, TS_DRAW, WC_BUTTONW, WC_LISTVIEWW, WC_STATICW,
 };
 use windows_api::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow,
@@ -93,7 +95,7 @@ use windows_api::Win32::UI::WindowsAndMessaging::{
 };
 use windows_api::core::{PCWSTR, PWSTR, w};
 
-use crate::columns::{self, Column, ColumnSet, ColumnText};
+use crate::columns::{self, Column, ColumnSet, ColumnText, DateForm};
 use crate::outline::{Change, Key, Outline, Sort};
 use crate::text;
 
@@ -254,6 +256,19 @@ fn text_width(dc: HDC, value: &str) -> i32 {
     size.cx
 }
 
+/// The text of `column` for `node`, with Date modified in `form`.
+fn cell_text(
+    node: &arcforge_core::archive::PreviewNode,
+    column: Column,
+    form: DateForm,
+    shell: &Shell,
+) -> String {
+    match column {
+        Column::Modified => text::modified(node, form, shell),
+        _ => text::cell(node, column, shell),
+    }
+}
+
 /// The text of a control.
 fn window_text(window: HWND) -> String {
     let mut buffer = [0_u16; 512];
@@ -310,11 +325,15 @@ struct State {
     /// The columns fit the pane until the user sizes one.
     user_sized: bool,
     /// The widest text of each column but Name in the rows that show, in
-    /// pixels of the list's font, until the rows change.
-    text_widths: HashMap<Column, i32>,
-    /// Each node's text width in a column, by node index, -1 until
-    /// measured, kept for the model and font.
-    cell_widths: HashMap<Column, Vec<i32>>,
+    /// pixels of the list's font, and Date modified's in each form, until
+    /// the rows change.
+    text_widths: HashMap<(Column, DateForm), i32>,
+    /// Each node's text width in a column and form, by node index, -1
+    /// until measured, kept for the model and font.
+    cell_widths: HashMap<(Column, DateForm), Vec<i32>>,
+    /// What Date modified shows in its width: the date and time, or the
+    /// date alone when the time no longer fits.
+    date_form: DateForm,
     loading_shown: bool,
     /// The status line under the list shows.
     bar: bool,
@@ -568,6 +587,7 @@ fn build(window: HWND, visuals: Visuals, ticket: PreviewTicket) -> windows_core:
             user_sized: false,
             text_widths: HashMap::new(),
             cell_widths: HashMap::new(),
+            date_form: DateForm::DateAndTime,
             loading_shown: false,
             bar: false,
             message: None,
@@ -889,6 +909,19 @@ impl View {
                 }
                 match header.code {
                     NM_CUSTOMDRAW => self.header_draw(lparam),
+                    // Any width change, the fit's or the user's: Date
+                    // modified takes the form its new width holds.
+                    HDN_ITEMCHANGEDW => {
+                        self.decide_date_form();
+                        None
+                    }
+                    HDN_DIVIDERDBLCLICKW if self.is_date_column(lparam) => {
+                        // The list's own sizing would measure what the
+                        // column shows now, which may be the date alone;
+                        // size it for the date and time instead.
+                        self.size_date_column();
+                        Some(LRESULT(0))
+                    }
                     HDN_ENDTRACKW | HDN_DIVIDERDBLCLICKW => {
                         // The user sized a column: the widths are theirs
                         // from now on, and a resize no longer fits them.
@@ -1290,6 +1323,9 @@ impl View {
         }
         self.apply_sort_arrows(sort);
         self.layout();
+        // Columns the user sized are not fit again; their form still
+        // follows their width.
+        self.decide_date_form();
     }
 
     fn remember_widths(&self) {
@@ -1467,25 +1503,111 @@ impl View {
         let texts: Vec<ColumnText> = columns
             .iter()
             .zip(titles)
-            .map(|(column, title)| ColumnText {
-                column: *column,
-                widest: self.widest_text(*column),
-                title,
-            })
+            .map(|(column, title)| self.column_text(*column, title))
             .collect();
-        let widths = columns::fit_widths(client(self.list).right, &texts, dpi);
-        for (index, width) in widths.into_iter().enumerate() {
-            if send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32 != width {
-                send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
+        // Widths past the list's width bring a horizontal scroll bar, which
+        // can bring a vertical one, and a scroll bar narrows the list: fit
+        // again to the width that is left, a few times at most.
+        for _ in 0..3 {
+            let available = client(self.list).right;
+            let fit = columns::fit_widths(available, &texts, dpi);
+            for (index, width) in fit.widths.into_iter().enumerate() {
+                if send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32 != width {
+                    send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
+                }
+            }
+            self.set_date_form(fit.date_form);
+            if client(self.list).right == available {
+                break;
             }
         }
     }
 
-    /// The width of `column`'s widest text in the rows that show, in the
-    /// list's font. Name's is not needed: it takes the rest. Each node is
-    /// measured once per model and font, so expanding a large folder
-    /// again costs only the comparison.
-    fn widest_text(&self, column: Column) -> i32 {
+    /// `column`'s widest text in the rows that show, and Date modified's
+    /// widest date alone, with the title's width `title`.
+    fn column_text(&self, column: Column, title: i32) -> ColumnText {
+        let widest = self.widest_text(column, DateForm::DateAndTime);
+        let widest_date = if column == Column::Modified {
+            self.widest_text(column, DateForm::Date)
+        } else {
+            widest
+        };
+        ColumnText {
+            column,
+            widest,
+            widest_date,
+            title,
+        }
+    }
+
+    /// Show Date modified in `form`, and draw the rows again when it
+    /// changes.
+    fn set_date_form(&self, form: DateForm) {
+        let Ok(mut state) = self.state.try_borrow_mut() else {
+            return;
+        };
+        if state.date_form == form {
+            return;
+        }
+        state.date_form = form;
+        drop(state);
+        // SAFETY: Repaints the list.
+        let _ = unsafe { InvalidateRect(Some(self.list), None, false) };
+    }
+
+    /// The sub-item index of Date modified, when it shows.
+    fn date_column(&self) -> Option<usize> {
+        let state = self.state.try_borrow().ok()?;
+        state
+            .columns
+            .iter()
+            .position(|column| *column == Column::Modified)
+    }
+
+    /// Whether a header notification is about Date modified.
+    fn is_date_column(&self, lparam: LPARAM) -> bool {
+        // SAFETY: The header's item notifications carry an NMHEADERW.
+        let item = unsafe { (*(lparam.0 as *const NMHEADERW)).iItem };
+        usize::try_from(item).is_ok_and(|item| self.date_column() == Some(item))
+    }
+
+    /// Date modified's form for the width it has now, whoever sized it.
+    fn decide_date_form(&self) {
+        let Some(index) = self.date_column() else {
+            return;
+        };
+        let width = send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32;
+        let text = self.column_text(Column::Modified, 0);
+        self.set_date_form(columns::date_form(width, &text, self.dpi()));
+    }
+
+    /// Date modified's width for its widest date and time, or its title.
+    fn date_natural_width(&self) -> i32 {
+        let title = self.text_widths_of(std::iter::once(Column::Modified.title()));
+        let text = self.column_text(Column::Modified, title.first().copied().unwrap_or(0));
+        columns::natural_width(&text, self.dpi())
+    }
+
+    /// Size Date modified to its date and time, as a user's sizing does:
+    /// the widths are the user's from now on.
+    fn size_date_column(&self) {
+        let Some(index) = self.date_column() else {
+            return;
+        };
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.user_sized = true;
+        }
+        let width = self.date_natural_width();
+        send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
+        self.decide_date_form();
+        self.remember_widths();
+    }
+
+    /// The width of `column`'s widest text in `form` in the rows that
+    /// show, in the list's font. Name's is not needed: it takes the rest.
+    /// Each node is measured once per model and font, so expanding a large
+    /// folder again costs only the comparison.
+    fn widest_text(&self, column: Column, form: DateForm) -> i32 {
         if column == Column::Name {
             return 0;
         }
@@ -1493,7 +1615,8 @@ impl View {
             return 0;
         };
         let state = &mut *guard;
-        if let Some(width) = state.text_widths.get(&column) {
+        let key = (column, form);
+        if let Some(width) = state.text_widths.get(&key) {
             return *width;
         }
         let (Some(loaded), Some(font)) = (state.loaded.as_ref(), state.font.as_ref()) else {
@@ -1502,7 +1625,7 @@ impl View {
         let nodes = &loaded.model.nodes;
         let cells = state
             .cell_widths
-            .entry(column)
+            .entry(key)
             .or_insert_with(|| vec![-1; nodes.len()]);
         let mut widest = 0;
         with_font(self.list, font, |dc| {
@@ -1511,12 +1634,12 @@ impl View {
                     continue;
                 };
                 if *cell < 0 {
-                    *cell = text_width(dc, &text::cell(&nodes[row.node], column, &self.shell));
+                    *cell = text_width(dc, &cell_text(&nodes[row.node], column, form, &self.shell));
                 }
                 widest = widest.max(*cell);
             }
         });
-        state.text_widths.insert(column, widest);
+        state.text_widths.insert(key, widest);
         widest
     }
 
@@ -1635,7 +1758,7 @@ impl View {
             .copied()
             .unwrap_or(Column::Name);
         if item.mask.contains(LVIF_TEXT) && !item.pszText.is_null() && item.cchTextMax > 0 {
-            let value = text::cell(node, column, &self.shell);
+            let value = cell_text(node, column, state.date_form, &self.shell);
             let capacity = item.cchTextMax as usize - 1;
             let units: Vec<u16> = value.encode_utf16().take(capacity).collect();
             // SAFETY: The list's buffer holds cchTextMax units; at most
@@ -1899,6 +2022,8 @@ impl View {
             Ok(state) => state.columns.len(),
             Err(_) => return,
         };
+        // The list measures the text it shows: the date and time.
+        self.set_date_form(DateForm::DateAndTime);
         for index in 0..count {
             send(
                 self.list,
@@ -1907,9 +2032,17 @@ impl View {
                 LVSCW_AUTOSIZE_USEHEADER as isize,
             );
         }
+        // Date modified at least as wide as the fit makes it for the date
+        // and time, so the time is not dropped for a pixel.
+        if let Some(index) = self.date_column() {
+            let width = (send(self.list, LVM_GETCOLUMNWIDTH, index, 0) as i32)
+                .max(self.date_natural_width());
+            send(self.list, LVM_SETCOLUMNWIDTH, index, width as isize);
+        }
         if let Ok(mut state) = self.state.try_borrow_mut() {
             state.user_sized = true;
         }
+        self.decide_date_form();
         self.remember_widths();
     }
 

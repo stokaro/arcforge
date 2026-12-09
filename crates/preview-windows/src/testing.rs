@@ -217,6 +217,13 @@ impl Formats for Plain {
             .map(|seconds| format!("@{seconds}"))
     }
 
+    /// The day the time falls on, counted from 1970-01-01.
+    fn short_date(&self, time: ModifiedTime) -> Option<String> {
+        time.utc_seconds
+            .or(time.dos_seconds)
+            .map(|seconds| format!("day {}", seconds.div_euclid(86_400)))
+    }
+
     /// Case-insensitive, then by case: the lowercase bytes, a NUL that
     /// sorts before any of them, then the name's own bytes.
     fn name_key(&self, name: &str) -> Vec<u8> {

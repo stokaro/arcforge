@@ -115,10 +115,18 @@ message font at the window's DPI:
   fit the pane and the rows that show: each column but Name is as wide as
   its widest text in those rows, or its header, measured in the list's
   font with the cell's padding. Name takes the rest, but not less than
-  96 px at 100%. In a narrower pane Date modified gives up width and shows
-  an ellipsis, down to 72 px, and past that the list scrolls sideways.
-  The fit is measured again when folders expand or collapse and when
-  hidden items show or hide, until the user sizes a column.
+  96 px at 100%. In a narrower pane Date modified gives up width. It keeps
+  the date and time while they draw whole, then shows the short date
+  alone in every row, "1/2/2024" rather than "1/2/2024 3:04 …", in the
+  user's short date format as Explorer formats it. Only when the date
+  alone does not fit either do the dates end in an ellipsis, down to
+  72 px, and past that the list scrolls sideways. The form is chosen for
+  the whole column from its widest value. The fit is measured again when
+  the pane is resized, the DPI changes, a scroll bar comes or goes,
+  folders expand or collapse and hidden items show or hide, until the
+  user sizes a column. A column the user sizes still drops the time when
+  it gets too narrow for it, and a double-click on Date modified's
+  divider sizes it for the date and time.
 - rows as tall as Explorer's details view beside the pane on Windows 11
   and Server 2025 without Compact view: 28 px at 100% and 37 px at 125%.
   Explorer does not scale its row in proportion; both measured heights are

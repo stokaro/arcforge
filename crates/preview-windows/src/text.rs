@@ -9,7 +9,7 @@ use arcforge_core::archive::{
     PreviewState,
 };
 
-use crate::columns::Column;
+use crate::columns::{Column, DateForm};
 
 /// Locale and Shell services the text needs.
 pub trait Formats {
@@ -21,6 +21,9 @@ pub trait Formats {
     fn size_column(&self, bytes: u64) -> String;
     /// The short date and time, or None when the time cannot be shown.
     fn date(&self, time: ModifiedTime) -> Option<String>;
+    /// The short date alone, for a Date modified column too narrow for
+    /// the time, or None when the date cannot be shown.
+    fn short_date(&self, time: ModifiedTime) -> Option<String>;
     /// A key whose byte order is the order Explorer sorts names in. Keys
     /// compared as bytes are a total order, which sorting requires; an
     /// arbitrary name comparison need not be one.
@@ -81,15 +84,7 @@ pub fn cell(node: &PreviewNode, column: Column, formats: &dyn Formats) -> String
         .filter(|record| record.kind != EntryKind::Directory);
     match column {
         Column::Name => node.label.clone(),
-        Column::Modified => node
-            .record
-            .as_ref()
-            .and_then(|record| {
-                formats
-                    .date(record.modified_time)
-                    .or_else(|| record.modified.clone())
-            })
-            .unwrap_or_default(),
+        Column::Modified => modified(node, DateForm::DateAndTime, formats),
         Column::Type => formats.type_name(node),
         Column::Size => file
             .and_then(|record| record.original_size)
@@ -104,6 +99,21 @@ pub fn cell(node: &PreviewNode, column: Column, formats: &dyn Formats) -> String
             .map(|percent| format!("{percent}%"))
             .unwrap_or_default(),
     }
+}
+
+/// Date modified for `node` in `form`. A time the locale cannot show keeps
+/// the archive's own text in either form; an inferred folder has none.
+pub fn modified(node: &PreviewNode, form: DateForm, formats: &dyn Formats) -> String {
+    node.record
+        .as_ref()
+        .and_then(|record| {
+            match form {
+                DateForm::DateAndTime => formats.date(record.modified_time),
+                DateForm::Date => formats.short_date(record.modified_time),
+            }
+            .or_else(|| record.modified.clone())
+        })
+        .unwrap_or_default()
 }
 
 fn items(count: u64, formats: &dyn Formats) -> String {
