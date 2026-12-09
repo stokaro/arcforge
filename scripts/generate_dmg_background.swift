@@ -1,8 +1,9 @@
 // Draw the background of the macOS disk image window: an arrow from
 // ArcForge to the Applications folder and a caption, on a transparent
-// canvas so Finder's own window color shows through in light and dark
-// appearance. Writes the 1x and 2x PNGs and the two-resolution TIFF
-// Finder reads (tiffutil -cathidpicheck).
+// canvas. Finder fills the window with the white the .DS_Store names under
+// the picture, in light and in dark appearance (macOS 15 and 26), so the
+// colors are chosen for white. Writes the 1x and 2x PNGs and the
+// two-resolution TIFF Finder reads (tiffutil -cathidpicheck).
 //
 // Usage: xcrun swift scripts/generate_dmg_background.swift OUTPUT_DIR
 //
@@ -22,8 +23,10 @@ let captionY = 318.0
 let caption = "Drag ArcForge to the Applications folder."
 let status = "Unsigned development build · not notarized by Apple"
 
-// Finder's secondary label gray reads on white and on its dark window.
+// The arrow in the system's gray (3.3:1 on white, enough for a graphic);
+// the text darker, 5.1:1 on white, so the small caption stays readable.
 let ink = NSColor(srgbRed: 0x8e / 255.0, green: 0x8e / 255.0, blue: 0x93 / 255.0, alpha: 1)
+let textInk = NSColor(srgbRed: 0x6e / 255.0, green: 0x6e / 255.0, blue: 0x73 / 255.0, alpha: 1)
 
 func render(scale: Int) -> NSBitmapImageRep {
     let pixelsWide = Int(width) * scale
@@ -63,7 +66,7 @@ func render(scale: Int) -> NSBitmapImageRep {
         paragraph.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: size, weight: weight),
-            .foregroundColor: ink,
+            .foregroundColor: textInk,
             .paragraphStyle: paragraph,
         ]
         let string = NSAttributedString(string: text, attributes: attributes)

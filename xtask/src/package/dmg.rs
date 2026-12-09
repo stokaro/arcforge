@@ -57,8 +57,11 @@ pub(crate) const ROOT_ENTRIES: [&str; 6] = [
 ];
 
 /// The window's content area in points, and where it opens on screen.
+/// Finder measures the origin from the bottom left of the screen: 300
+/// points up puts the window's top below the menu bar on a 768-point
+/// display and near the middle of larger ones.
 pub(crate) const WINDOW_SIZE: (u32, u32) = (640, 400);
-const WINDOW_ORIGIN: (u32, u32) = (200, 120);
+const WINDOW_ORIGIN: (u32, u32) = (200, 300);
 /// Finder's largest standard icon size, as the app's drag source.
 pub(crate) const ICON_SIZE: u32 = 128;
 const TEXT_SIZE: f64 = 13.0;
@@ -435,7 +438,7 @@ mod tests {
         assert_eq!(bytes, store(&facts())?, "deterministic");
         assert!(bytes.starts_with(b"\0\0\0\x01Bud1"));
         let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|window| window == needle);
-        assert!(contains(b"{{200, 120}, {640, 400}}"));
+        assert!(contains(b"{{200, 300}, {640, 400}}"));
         assert!(contains(b"backgroundImageAlias"));
         assert!(contains(b"/.background/background.tiff"));
         assert!(contains(b"/Volumes/ArcForge Unsigned"));

@@ -63,19 +63,19 @@ ask.
 
 ## Uninstall
 
-Quit ArcForge and move it from Applications to the Trash. That removes the
-app, its Quick Look extension and its Open With entries; macOS drops them
-when the app leaves Applications. Archives you opened or created are not
-touched.
+Quit ArcForge and move it from Applications to the Trash. macOS then stops
+offering it in Open With, gives each format back the default it had before
+ArcForge was installed, and removes its Quick Look extension, already while
+the app is in the Trash. Archives you opened or created are not touched.
 
-ArcForge keeps a few files in your Library, which stay until you remove
-them:
+ArcForge and macOS keep a few files in your Library, which stay until you
+remove them:
 
 | What | Where |
 | --- | --- |
-| Settings | `~/Library/Application Support/ArcForge` |
-| Window state macOS saves for the app | `~/Library/Saved Application State/com.stokaro.arcforge.savedState` |
-| Quick Look extension data | `~/Library/Containers/com.stokaro.arcforge.quicklook` |
+| Settings, once you change one | `~/Library/Application Support/ArcForge` |
+| Preferences macOS keeps for the app, such as window sizes | `~/Library/Preferences/com.stokaro.arcforge.plist` |
+| The Quick Look extension's sandbox folders | `~/Library/Containers/com.stokaro.arcforge.quicklook` and `~/Library/Application Scripts/com.stokaro.arcforge.quicklook` |
 | Saved archive passwords | Keychain Access, items named `org.stokaro.arcforge.archive-password` |
 | A CLI link you made | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
 
@@ -83,11 +83,12 @@ To remove everything:
 
 ```sh
 rm -rf ~/Library/"Application Support"/ArcForge \
-  ~/Library/"Saved Application State"/com.stokaro.arcforge.savedState \
-  ~/Library/Containers/com.stokaro.arcforge.quicklook
+  ~/Library/Containers/com.stokaro.arcforge.quicklook \
+  ~/Library/"Application Scripts"/com.stokaro.arcforge.quicklook
+defaults delete com.stokaro.arcforge
 rm -f ~/.local/bin/arcforge-cli
 ```
 
 and delete the password items in Keychain Access. macOS may refuse to
-delete the extension's container while Quick Look still uses it; log out
-and in, then remove it.
+delete the extension's folders while Quick Look still uses them; log out
+and in, then remove them.

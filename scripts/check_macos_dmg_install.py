@@ -16,9 +16,12 @@ Scenes, in order:
    opened with DiskImageMounter; its Finder window is captured in light and
    dark appearance; Finder copies ArcForge.app to /Applications; the image
    is ejected;
-3. first launch: Gatekeeper's verdict on the quarantined copy, and its
-   alert when one shows; then a launch after the quarantine is removed, as
-   Open Anyway does; the first window, and a ZIP opened with the app;
+3. first launch: Gatekeeper's verdict on the quarantined copy, and the
+   alert macOS shows when it is opened, captured and read, then dismissed
+   with Escape. Gatekeeper is turned on first where it is off, as on a
+   GitHub runner or a test VM. Then a launch after the quarantine is
+   removed, as Open Anyway does; the first window, and a ZIP opened with
+   the app;
 4. the CLI through a link in a private bin folder, with nothing else on
    PATH and outside any checkout: ZIP and 7z archives are created, listed,
    tested and extracted, and the extracted bytes compared;
@@ -151,6 +154,8 @@ class Probe:
         # and ArcForge's settings as they were before, restored at the end.
         self.created = []
         self.settings_before = SETTINGS.read_bytes() if SETTINGS.exists() else None
+        self.enabled_gatekeeper = False
+        self.launches = []
         self.helper = self.build("macos_install_probe.swift", "install-probe")
         self.capture_helper = self.build("capture_macos_window.swift", "capture-window")
         self.types = []
@@ -218,6 +223,21 @@ class Probe:
             int(line.split(None, 1)[0]) for line in listing.splitlines()
             if len(line.split(None, 1)) == 2 and line.split(None, 1)[1].startswith(executable)
         ]
+
+    def launch(self, *arguments) -> None:
+        """`open` without waiting for it: it does not return while macOS
+        asks about a downloaded app."""
+        self.launches.append(subprocess.Popen(
+            ["open", *[str(argument) for argument in arguments]],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ))
+
+    def recognize(self, png: Path) -> list:
+        result = run(self.capture_helper, "--recognize-text", png, check=False, timeout=60)
+        try:
+            return json.loads(result.stdout).get("texts", [])
+        except ValueError:
+            return []
 
     def quit_app(self, app: Path) -> None:
         for pid in self.app_pids(app):
@@ -293,7 +313,7 @@ class Probe:
         shutil.copyfile(image, copy)
         # The quarantine a browser gives a download it has not opened yet.
         run("xattr", "-w", "com.apple.quarantine", f"0081;{int(time.time()):x};Safari;", copy)
-        run("open", copy)
+        self.launch(copy)
         volume = Path("/Volumes") / VOLUME
         mounted = self.wait(volume.exists, 180)
         self.require(scene, bool(mounted), "DiskImageMounter did not mount the image")
@@ -352,42 +372,62 @@ class Probe:
         return {"status": result.returncode, "stderr": result.stderr.strip()}
 
     def gatekeeper(self, scene: str) -> dict:
-        result = {
-            "assessment": run("spctl", "-a", "-vv", "-t", "exec", INSTALLED, check=False).stderr.strip(),
-            "signature": run("codesign", "-dv", INSTALLED, check=False).stderr.strip(),
-        }
-        run("open", INSTALLED, check=False)
-        started = self.wait(lambda: self.app_pids(INSTALLED), 15)
-        result["launched_while_quarantined"] = bool(started)
-        if not started:
+        result = {"status_before": run("spctl", "--status", check=False).stdout.strip()}
+        if "disabled" in result["status_before"]:
+            enabled = run("sudo", "-n", "spctl", "--master-enable", check=False)
+            self.enabled_gatekeeper = enabled.returncode == 0
+            result["enable"] = {"status": enabled.returncode, "stderr": enabled.stderr.strip()}
+        result["status"] = run("spctl", "--status", check=False).stdout.strip()
+        assessment = run("spctl", "-a", "-vv", "-t", "exec", INSTALLED, check=False)
+        result["assessment"] = {"status": assessment.returncode, "output": assessment.stderr.strip()}
+        result["signature"] = run("codesign", "-dv", INSTALLED, check=False).stderr.strip()
+        result["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).stdout.strip()
+        self.launch(INSTALLED)
+        agent = []
+        alert = None
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not alert and not self.app_pids(INSTALLED):
             agent = run("pgrep", "-x", "CoreServicesUIAgent", check=False).stdout.split()
             if agent:
-                result["alert_capture"] = self.capture_window(
-                    int(agent[0]), self.output / "gatekeeper-unsigned.png"
-                )
-            # Escape picks Done, which leaves the app where it is.
-            osascript('tell application "System Events" to key code 53')
+                names = json.loads(run(self.capture_helper, "--window-names", agent[0], check=False).stdout or "{}")
+                alert = names.get("windows", 0) > 0
             time.sleep(1)
-        else:
-            self.quit_app(INSTALLED)
+        result["launched_while_quarantined"] = bool(self.app_pids(INSTALLED))
+        if alert:
+            time.sleep(1)
+            png = self.output / "gatekeeper-alert.png"
+            result["alert_capture"] = self.capture_window(int(agent[0]), png)
+            result["alert_text"] = self.recognize(png) if png.exists() else []
+            # Escape picks Done or Cancel, which leave the app where it is.
+            osascript('tell application "System Events" to key code 53')
+            time.sleep(2)
+            result["alert_dismissed"] = not json.loads(
+                run(self.capture_helper, "--window-names", agent[0], check=False).stdout or "{}"
+            ).get("windows", 0)
+        # The verdict is the requirement. Whether macOS then shows its alert
+        # also depends on the machine: a test VM with System Integrity
+        # Protection off started the rejected app without one.
+        self.require(scene, assessment.returncode != 0 and "rejected" in result["assessment"]["output"],
+                     f"Gatekeeper did not reject the unsigned app: {result['assessment']}")
+        self.quit_app(INSTALLED)
         # What System Settings' Open Anyway does for this app.
         run("xattr", "-dr", "com.apple.quarantine", INSTALLED, check=False)
         return result
 
     def first_launch(self, scene: str, archives: Path, captures: bool) -> dict:
         result = {}
-        run("open", INSTALLED)
+        self.launch(INSTALLED)
         pids = self.wait(lambda: self.app_pids(INSTALLED), 30)
         self.require(scene, bool(pids), "the installed app did not start")
         if not pids:
             return result
         pid = pids[0]
-        result["architecture"] = run("ps", "-o", "arch=", "-p", pid, check=False).stdout.strip()
+        result["executable_architectures"] = run("lipo", "-archs", INSTALLED / EXECUTABLE, check=False).stdout.strip()
         time.sleep(3)
         if captures:
             result["capture_first_window"] = self.capture_window(pid, self.output / "installed-first-launch.png")
         archive = archives / "photos.zip"
-        run("open", "-a", INSTALLED, archive)
+        self.launch("-a", INSTALLED, archive)
         names = self.wait(
             lambda: [
                 name for name in json.loads(
@@ -534,7 +574,7 @@ class Probe:
         result["older_tree_sha256"] = tree_digest(INSTALLED)
         SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         SETTINGS.write_text(json.dumps({"schema_version": 1, "show_hidden_files": True, "folders_first": False}))
-        run("open", INSTALLED)
+        self.launch(INSTALLED)
         started = self.wait(lambda: self.app_pids(INSTALLED), 30)
         self.require(scene, bool(started), "the older app did not start")
         time.sleep(3)
@@ -551,7 +591,7 @@ class Probe:
             result["installed_tree_sha256"] == mounted["app_tree_sha256"],
             "the upgraded app is not exactly the image's: an older file remained or one is missing",
         )
-        run("open", INSTALLED)
+        self.launch(INSTALLED)
         started = self.wait(lambda: self.app_pids(INSTALLED), 30)
         self.require(scene, bool(started), "the upgraded app did not start")
         time.sleep(3)
@@ -597,14 +637,14 @@ class Probe:
         scenes["baseline"] = baseline
         self.require("baseline", not baseline["quick_look_paths"], "ArcForge was registered before the install")
 
-        install = {"mount": self.mount(self.options.dmg, "install", captures=True)}
+        install = scenes["install"] = {}
+        install["mount"] = self.mount(self.options.dmg, "install", captures=True)
         install["copy"] = self.finder_copy("install")
         install["eject"] = self.eject()
         install["installed_tree_sha256"] = tree_digest(INSTALLED)
         self.require("install", install["installed_tree_sha256"] == install["mount"]["app_tree_sha256"],
                      "the installed app differs from the image's")
         install["gatekeeper"] = self.gatekeeper("install")
-        scenes["install"] = install
         scenes["first_launch"] = self.first_launch("first_launch", archives, captures=True)
         scenes["cli"] = self.cli("cli")
         after = self.registrations(fixtures)
@@ -618,6 +658,12 @@ class Probe:
             scenes["upgrade_uninstall"] = self.uninstall("upgrade_uninstall", baseline, fixtures, archives, digests)
 
     def cleanup(self) -> None:
+        for process in self.launches:
+            if process.poll() is None:
+                process.kill()
+        if self.enabled_gatekeeper:
+            restored = run("sudo", "-n", "spctl", "--master-disable", check=False)
+            self.report["gatekeeper_restored"] = {"status": restored.returncode, "stderr": restored.stderr.strip()}
         self.quit_app(INSTALLED)
         if Path(f"/Volumes/{VOLUME}").exists():
             run("hdiutil", "detach", "-force", f"/Volumes/{VOLUME}", check=False)

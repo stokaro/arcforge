@@ -27,10 +27,16 @@ Applications folder on the right, an arrow between them and the caption
 development build · not notarized by Apple", keeps a development image from
 being mistaken for a release. The background is drawn by
 [scripts/generate_dmg_background.swift](../../scripts/generate_dmg_background.swift)
-on a transparent canvas in Finder's secondary label gray, so it reads in light
-and dark appearance; it is one TIFF with 1x and 2x images, so it stays sharp on
-Retina displays. The toolbar, sidebar, path bar and status bar are hidden.
-The mounted volume shows the ArcForge icon.
+on a transparent canvas; it is one TIFF with 1x and 2x images, so it stays
+sharp on Retina displays. Finder fills the window under the picture with
+the white the `.DS_Store` names, in dark appearance too (macOS 15 and 26),
+as for any disk image with a picture background, while the title bar
+follows the appearance. The colors are chosen for white: the arrow in the
+system gray (3.3:1, enough for a graphic) and the caption in a darker gray
+(5.1:1, readable at 11 points). The toolbar, sidebar, path bar and status
+bar are hidden. The window opens 300 points above the bottom of the screen,
+below the menu bar on a 768-point display. The mounted volume shows the
+ArcForge icon.
 
 Finder reads the layout from the volume's `.DS_Store`. The common tools write
 it by scripting Finder with AppleScript on the build machine (create-dmg) or
