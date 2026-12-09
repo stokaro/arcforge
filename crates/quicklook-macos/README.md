@@ -270,8 +270,8 @@ Quick Look hosts the extension.
 The extension logs when Quick Look first asks it for its view, its
 version with each request, then the request's resulting state, row
 count, time and where the keyboard focus went, and
-Open in ArcForge results as an error domain and code, never file names or
-error descriptions, with `syslog(3)`:
+Open in ArcForge results as the error's domain and code and those of the
+errors under it, never file names or error descriptions, with `syslog(3)`:
 the unified log shows `NSLog` text from a sandboxed extension as
 `<private>`. Read it with
 `log show --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'`.

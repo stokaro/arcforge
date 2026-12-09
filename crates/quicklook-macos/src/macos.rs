@@ -41,7 +41,7 @@ use objc2_foundation::{
     NSByteCountFormatterCountStyle, NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter,
     NSDateFormatterStyle, NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber,
     NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL,
-    NSUserDefaults,
+    NSUnderlyingErrorKey, NSUserDefaults,
 };
 use objc2_uniform_type_identifiers::UTType;
 
@@ -923,12 +923,8 @@ impl PreviewController {
                     return;
                 };
                 // The description may name the file; the log gets the
-                // domain and code only, the label the description.
-                log(&format!(
-                    "Open in ArcForge failed: {} {}",
-                    error.domain(),
-                    error.code()
-                ));
+                // domains and codes only, the label the description.
+                log(&format!("Open in ArcForge failed: {}", error_chain(error)));
                 let message = error.localizedDescription().to_string();
                 let Some(controller) = controller.lock().ok().and_then(|mut slot| slot.take())
                 else {
@@ -944,11 +940,15 @@ impl PreviewController {
             },
         );
         // Launch Services starts ArcForge, or brings it forward, and sends
-        // it the event as its first. `openURLs:withApplicationAtURL:` would
-        // have to issue the extension's access to the file to ArcForge, and
-        // the Quick Look sandbox refuses that with NSCocoaErrorDomain 256
-        // (CI probe run 48205502612). ArcForge is not sandboxed and reads
-        // the path itself.
+        // it the event as its first. The Quick Look extension sandbox denies
+        // every Launch Services open (the `lsopen` operation), with or
+        // without files: this call and `openURLs:withApplicationAtURL:`
+        // fail with NSCocoaErrorDomain 256, a launch without files with
+        // NSCocoaErrorDomain 256 over NSOSStatusErrorDomain -54, `openURL:`
+        // returns NO, and the sandbox logs "deny(1) lsopen" (CI probe runs
+        // 48205502612, 48275981605 and 48319838051). The host's
+        // NSExtensionContext refuses `openURL:` as well, so the button
+        // reports the failure until ArcForge has a route the sandbox allows.
         let configuration = NSWorkspaceOpenConfiguration::configuration();
         configuration.setActivates(true);
         configuration.setAppleEvent(Some(&open_documents_event(&url)));
@@ -1400,6 +1400,27 @@ fn bundle_version() -> String {
     )
 }
 
+/// The domains and codes of `error` and the errors under it
+/// (`NSUnderlyingErrorKey`), outermost first, as
+/// "NSCocoaErrorDomain 256 < NSOSStatusErrorDomain -54". Never a
+/// description or another user-info value, which may name the file.
+fn error_chain(error: &NSError) -> String {
+    let mut chain = vec![format!("{} {}", error.domain(), error.code())];
+    // SAFETY: Foundation's constant user-info key.
+    let key = unsafe { NSUnderlyingErrorKey };
+    let mut next = error.userInfo().objectForKey(key);
+    // A cycle would be a Foundation bug; eight levels are plenty.
+    while let Some(underlying) = next
+        .take()
+        .and_then(|object| object.downcast::<NSError>().ok())
+        && chain.len() < 8
+    {
+        chain.push(format!("{} {}", underlying.domain(), underlying.code()));
+        next = underlying.userInfo().objectForKey(key);
+    }
+    chain.join(" < ")
+}
+
 /// An open-documents Apple event naming `file`, as Finder sends one.
 fn open_documents_event(file: &NSURL) -> Retained<NSAppleEventDescriptor> {
     const CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
@@ -1629,5 +1650,33 @@ mod tests {
         assert_eq!(finder_kind(ItemKind::Special), "Document");
         assert_eq!(capitalize_first("text"), "Text");
         assert_eq!(capitalize_first(""), "");
+    }
+
+    #[test]
+    fn an_error_chain_is_domains_and_codes_without_values() {
+        use objc2_foundation::{NSDictionary, NSLocalizedDescriptionKey};
+
+        fn error(
+            domain: &str,
+            code: isize,
+            info: Option<&NSDictionary<NSString, AnyObject>>,
+        ) -> Retained<NSError> {
+            // SAFETY: The dictionary's keys are user-info keys.
+            unsafe {
+                NSError::errorWithDomain_code_userInfo(&NSString::from_str(domain), code, info)
+            }
+        }
+        let status = error("NSOSStatusErrorDomain", -54, None);
+        let path = NSString::from_str("/Users/someone/secret.zip");
+        // SAFETY: Foundation's constant user-info keys.
+        let keys = unsafe { [NSUnderlyingErrorKey, NSLocalizedDescriptionKey] };
+        let values: [&AnyObject; 2] = [&status, &path];
+        let info = NSDictionary::from_slices(&keys, &values);
+        let cocoa = error("NSCocoaErrorDomain", 256, Some(&info));
+        assert_eq!(
+            error_chain(&cocoa),
+            "NSCocoaErrorDomain 256 < NSOSStatusErrorDomain -54"
+        );
+        assert_eq!(error_chain(&status), "NSOSStatusErrorDomain -54");
     }
 }
