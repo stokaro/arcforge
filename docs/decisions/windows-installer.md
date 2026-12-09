@@ -1,0 +1,152 @@
+# Decision: Windows installer
+
+Status: the installer technology is the owner's decision of 9 December 2026;
+the rest was decided in [#59](https://github.com/stokaro/arcforge/issues/59).
+Signing is [#61](https://github.com/stokaro/arcforge/issues/61) and
+[#572](https://github.com/stokaro/arcforge/issues/572); Explorer preview
+registration is [#98](https://github.com/stokaro/arcforge/issues/98).
+Contract: [Windows installer](../release.md#windows-installer).
+
+## Decision
+
+1. **One MSI per architecture, built with WiX Toolset 5.** `cargo xtask
+   package` builds `arcforge-{version}-{target}.msi` for x64 and ARM64 from
+   the same staged files as the portable ZIP, which stays. WiX is pinned to
+   5.0.2 in [`.config/dotnet-tools.json`](../../.config/dotnet-tools.json),
+   and the packager checks the SHA-256 of the restored NuGet package. Never
+   move to WiX 6 or later: those releases carry the Open Source Maintenance
+   Fee for commercial use. Both packages share one UpgradeCode, so either
+   architecture's package replaces the other; an ARM64 PC should get the
+   ARM64 package, but the x64 one also runs there under emulation.
+2. **No WiX code ships in the package.** The MSI holds Windows Installer
+   tables, the embedded cabinet and nothing else: no WixUI, no WiX
+   extensions, no custom action DLLs, so no Binary table. WiX is MS-RL
+   licensed, and its custom action DLLs would put MS-RL binaries into the
+   product. The lifecycle check fails if the Binary table appears or a custom
+   action runs code. No notice for WiX is needed in
+   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) while this holds.
+3. **Windows Installer's basic UI instead of WixUI.** WixUI draws Windows
+   Installer's internal dialogs, a design unchanged since the early 2000s,
+   with fixed-size bitmaps that blur at high DPI, and its folder check needs
+   WiX's custom action DLL. Double-clicking the MSI shows the system's own
+   progress window and installs for the current user with no questions.
+   Choices are properties on the msiexec command line (below). A better
+   first run than either is a small native bootstrapper with the system's
+   task dialogs; it is not part of this decision and would need its own
+   signing and review.
+4. **Per user by default, per machine on request.** The package is
+   `perUserOrMachine` (ALLUSERS=2, MSIINSTALLPERUSER=1). Without elevation it
+   installs to `%LOCALAPPDATA%\Programs\ArcForge`, adds a Start menu shortcut
+   for the user and writes only HKCU. `MSIINSTALLPERUSER=""` installs for all
+   users to `%ProgramFiles%\ArcForge`, which needs an administrator; the
+   registry goes to HKLM. `INSTALLFOLDER` chooses another folder, kept for
+   repairs and upgrades.
+5. **The CLI goes on PATH only when asked.** `ADD_CLI_TO_PATH=1` adds the
+   installation folder to the user's PATH (per user) or the system PATH (per
+   machine). Upgrades keep the choice; `ADD_CLI_TO_PATH=0` with
+   `REINSTALL=ALL REINSTALLMODE=omus` removes it; uninstallation always
+   removes it. The default is off because a PATH entry changes how every
+   shell resolves `arcforge-cli`, and most users start the desktop
+   application.
+6. **Open with, never the default.** Each readable format gets its own ProgID
+   (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and open
+   command, and each extension lists it under `OpenWithProgids`. ArcForge
+   also registers `Applications\arcforge.exe`, `App Paths` and a
+   `RegisteredApplications` entry with `Capabilities\FileAssociations`, so
+   Default apps in Settings can offer ArcForge when the user chooses it. The
+   package never writes an extension's default value, `UserChoice` or
+   anything under `FileExts`. The formats come from `arcforge-cli formats
+   --json` of the build being packaged, so the list follows the capability
+   report. Uninstallation removes all of these keys and values; another
+   application's default and `OpenWithProgids` entries stay as they were.
+   Where the user never chose a program for a type, Windows decides the
+   next double click: it opens the only program that lists the type, which
+   may then be ArcForge, and otherwise asks which program to use, as after
+   any application that registers for the type. On Windows 11 its own
+   archive support (`ArchiveFolder`) is the class default for `.7z`, `.rar`,
+   `.tar` and others, so those ask once after the installation; the answer
+   is the user's. Where the user chose a program (`UserChoice`), files keep
+   opening with it. After uninstallation every type opens as before. The
+   installer sends no shell change notification, because that takes custom
+   action code; a program that read the Open with lists before the
+   installation may show ArcForge only after it restarts.
+7. **Upgrades replace the whole product inside one transaction.**
+   `MajorUpgrade` removes the old version after `InstallInitialize`, so a
+   failed upgrade rolls back to the old version. Equal versions upgrade each
+   other, so development builds of one version replace one another; an older
+   version is refused. Settings live in `%APPDATA%\ArcForge` and are never
+   part of the package, so upgrades and uninstallation keep them, and user
+   archives are never touched.
+8. **A running ArcForge closes for an upgrade and comes back.** Windows
+   Installer asks Restart Manager to close applications that hold files.
+   ArcForge closes on `WM_ENDSESSION` as from its close box, asking about
+   unsaved changes, and registers with `RegisterApplicationRestart` so it
+   starts again, with an empty window, after the update.
+9. **The C runtime is linked statically.** Windows builds use `+crt-static`,
+   so the package needs no Visual C++ Redistributable. The packager rejects a
+   Windows binary that imports `vcruntime`, `msvcp`, `ucrtbase` or the
+   `api-ms-win-crt-*` sets.
+10. **Windows 10 version 1809 (build 17763) or later.** It is the oldest
+    release Microsoft still services, as LTSC 2019. The launch condition
+    refuses older builds.
+11. **The desktop never opens a console.** `arcforge.exe` is a Windows-
+    subsystem executable; when its window cannot start it shows a task
+    dialog with the reason and the error, and exits with code 1. The CLI
+    stays a console executable with its streams and exit codes.
+12. **The Explorer preview handler is installed but not registered.**
+    `arcforge_preview.dll` is part of the payload, as in the ZIP. #98 adds its
+    registration as a separate component in the same feature.
+
+## Portable mode
+
+The ZIP is the portable mode. Unpacking and running it writes no registry
+key, file association, shortcut or PATH entry, and installs nothing for
+other users. ArcForge's settings still go to `%APPDATA%\ArcForge`. Running
+`regsvr32` on the preview DLL is a manual, per-user step outside this mode.
+
+## Rejected alternatives
+
+| Option | Why not |
+| --- | --- |
+| Inno Setup | An EXE installer outside Windows Installer: no MSI repair, transactional rollback or administrative deployment with msiexec properties and Group Policy. Administrators expect an MSI. |
+| NSIS | The same as Inno Setup, and its scripts are harder to review. |
+| WiX 6 or 7 | The Open Source Maintenance Fee applies to commercial use. WiX 5 is enough for this package. |
+| MSIX | Needs a trusted signature even to install, outside Developer Mode, and runs the application with package identity and a virtualized registry and AppData; associations and the preview handler would need their own manifest. It may be a later, additional channel. |
+| WixUI dialogs | Dated, fixed-DPI dialogs, and an MS-RL custom action DLL in the package. |
+| A default PATH entry | Changes every shell for every user who did not ask for it. |
+| Becoming the default for archives | Windows reserves that choice for the user, and writing `UserChoice` is both blocked by its hash and hostile to other applications. |
+
+## Signing readiness (#61)
+
+Signing adds Authenticode signatures and changes file digests, so it must
+happen in this order:
+
+1. Sign `arcforge.exe`, `arcforge-cli.exe` and `arcforge_preview.dll` in the
+   staging folder, with SHA-256 and an RFC 3161 timestamp, before the ZIP and
+   the MSI are made from it. Both then carry the same signed binaries.
+2. Build the ZIP and the MSI. The cabinet is embedded, so the MSI is one
+   file.
+3. Sign the MSI with SHA-256 and a timestamp. Windows shows the publisher in
+   the elevation prompt and SmartScreen judges this signature.
+4. Write the `.sha256` files and run `verify-package` and `verify-msi` on the
+   signed files, so the evidence names the signed digests.
+
+The packager already writes the checksums after the MSI is built and the
+lifecycle check reads only the delivered MSI, so these steps go between
+packaging and verification without other changes.
+
+## What #98 needs from the installer
+
+- A component group for the preview handler, referenced from the
+  `ArcForge` feature, with HKMU registry values: per user they go to HKCU,
+  per machine to HKLM, like the associations.
+- Values generated from `crate::registration` of `arcforge-preview-windows`,
+  in the way `Associations.wxs` is generated from `arcforge-cli formats`,
+  rather than `DllRegisterServer` as a custom action: the package runs no
+  custom action code, and Windows Installer then removes the values on
+  uninstall and restores them on rollback.
+- A rule for an extension another handler already previews. The DLL's own
+  registration leaves such an extension alone; the MSI needs a condition or
+  must accept writing only to `SystemFileAssociations`.
+- The per-machine `PreviewHandlers` list lives under HKLM; check whether
+  Explorer honors the HKCU list for a per-user installation.

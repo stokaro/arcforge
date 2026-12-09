@@ -1,6 +1,6 @@
 # Release bundle contract
 
-ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. Windows also gets an MSI installer per architecture, see [Windows installer](#windows-installer). This contract covers build inputs, delivered files, and evidence; other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## macOS distribution channels
 
@@ -162,6 +162,107 @@ uses its bundled backend.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
+## Windows installer
+
+On Windows, `cargo xtask package` also builds
+`arcforge-{version}-{target}.msi` from the staged bundle, with its `.sha256`
+file. The [installer decision](decisions/windows-installer.md) records the
+choices and the rejected alternatives. Packaging needs the .NET 8 SDK or
+later; `dotnet tool restore` installs WiX 5.0.2 from
+[`.config/dotnet-tools.json`](../.config/dotnet-tools.json), and the packager
+checks the NuGet package's SHA-256 and runs WiX's ICE validation. The MSI
+installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`.
+
+| Requirement | Value |
+| --- | --- |
+| Windows | Windows 10 version 1809 (build 17763) or later, x64 or ARM64; CI runs Windows Server 2025 x64 and Windows 11 ARM64 |
+| Runtime | None: the C runtime is linked statically |
+| Desktop graphics | OpenGL 2.0 from the graphics driver. On ARM64 without a native OpenGL driver, the OpenCL, OpenGL, and Vulkan Compatibility Pack from the Microsoft Store. The CLI needs neither. |
+
+```sh
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # current user, no elevation
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi MSIINSTALLPERUSER=""     # all users, as administrator
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi INSTALLFOLDER="D:\Tools\ArcForge"
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # arcforge-cli on PATH
+msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # remove
+```
+
+| | Per user (default) | Per machine |
+| --- | --- | --- |
+| Files | `%LOCALAPPDATA%\Programs\ArcForge` | `%ProgramFiles%\ArcForge` |
+| Start menu | the user's Programs folder | all users' Programs folder |
+| Registry | HKCU | HKLM |
+| PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
+
+The registry entries are ArcForge's ProgID for every readable format, the
+extensions' `OpenWithProgids` values, `Applications\arcforge.exe`, `App Paths`,
+`Software\Stokaro\ArcForge` with its `Capabilities`, and the
+`RegisteredApplications` value. The package never changes an extension's
+default or the user's choice. Where the user never chose a program for a
+type, Windows asks on the next open which one to use, as after any
+application that registers for the type; on Windows 11 that applies to
+`.7z`, `.rar`, `.tar` and the other types its own archive support opens.
+Uninstallation removes every file, key, value and shortcut it added;
+settings in `%APPDATA%\ArcForge` and user archives stay, and those types
+open as before. The ZIP stays the portable mode and registers nothing.
+
+### Installer lifecycle evidence
+
+```sh
+cargo xtask verify-msi --target x86_64-pc-windows-msvc --msi-evidence NEW_DIR --opengl MESA_OPENGL32_DLL
+```
+
+`verify-msi` changes the machine it runs on: it installs and removes the
+package, edits file associations, PATH and local accounts. It runs only on a
+disposable native machine (`GITHUB_ACTIONS=true`, or
+`ARCFORGE_MSI_DISPOSABLE=1`) of the MSI's own architecture; ARM64 is never
+checked under emulation. It builds two test packages from the delivered
+bundle, an older version with an extra file and a version whose last step
+fails, and runs [check_windows_msi.ps1](../scripts/check_windows_msi.ps1).
+In order, the checks are:
+
+1. The package runs no custom action code, embeds no binaries, defaults to
+   per user, writes no extension default, `UserChoice` or `FileExts` key, and
+   targets this architecture.
+2. A competing application becomes the user's handler for `.zip`.
+3. A failing installation rolls back completely.
+4. A per-user installation installs exactly the bundle's files, the shortcut
+   and the HKCU entries, and changes no default or user choice. Types the
+   user never chose a program for may switch to Windows asking, or to
+   ArcForge when it is the only program; the report lists them.
+5. Open with lists ArcForge for every registered extension.
+6. The installed CLI creates, lists, tests and extracts an archive with a
+   non-ASCII name and returns 2 for a usage error and 4 for a missing file.
+7. Without OpenGL 2.0 the installed application shows its startup failure
+   dialog; a machine with OpenGL 2.0 records this check as skipped.
+8. The Start menu shortcut starts ArcForge without a console window.
+9. The registered open command opens an archive.
+10. The Open with dialog is captured.
+11. Uninstallation removes everything and keeps the competitor, the archives
+    and the settings.
+12. An older version is refused.
+13. A failing upgrade rolls back to the older version.
+14. An upgrade closes the running older version through Restart Manager,
+    removes its obsolete file, keeps settings and starts ArcForge again.
+15. `ADD_CLI_TO_PATH` adds, keeps across an upgrade and removes the PATH
+    entry.
+16. Uninstallation removes a PATH entry.
+17. A per-machine installation uses Program Files, HKLM and the all-users
+    shortcut, and nothing of the user's.
+18. An installation folder with spaces, Cyrillic and Chinese works.
+19. A standard account installs and removes the package without elevation.
+    Windows Server refuses that by default (`DisableMSI`); on a server the
+    check applies the Windows client rule and restores the policy.
+20. Finally, every type opens as it did before the run.
+
+The command writes `arcforge-{version}-{target}.msi.evidence.json` beside the
+MSI. It records the MSI and bundle digests, the build metadata, WiX version,
+package platform, the operating system and the result of each check, and the
+installed inventory. `verify-release` requires every check to pass, except
+check 7 with its single accepted reason, and the inventory to match the
+bundle. The full report, logs, registry states and screenshots go to
+`NEW_DIR`, which CI uploads as `msi-lifecycle-{target}`.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization
@@ -231,7 +332,7 @@ This verifies the actual shipped ZIP, including preservation of its ticket.
 targets. Its portable metadata checks bind the report to the delivered bytes
 and source revision; Apple's cryptographic validation runs on the native Mac
 before the evidence is uploaded. The report is trusted CI evidence, not an
-independent signature. The complete build asset count remains 18 because the signing
+independent signature. The complete build asset count remains 24 because the signing
 report is inside each macOS ZIP. Apple submission responses and logs are
 separate workflow artifacts named `notarization-{target}`.
 
@@ -277,7 +378,13 @@ For every manifest target, the expected assets are:
 2. The archive's exact filename followed by `.sha256`.
 3. `arcforge-{version}-{target}.evidence.json`.
 
-The six targets therefore require **18 files**. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, and missing or inconsistent native command evidence. It validates packages without executing binaries for other operating systems.
+Each Windows target adds:
+
+4. `arcforge-{version}-{target}.msi`.
+5. `arcforge-{version}-{target}.msi.sha256`.
+6. `arcforge-{version}-{target}.msi.evidence.json`.
+
+The six targets therefore require **24 files**. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
@@ -291,11 +398,11 @@ CI selects a Rust host toolchain matching each native target, runs the per-targe
 
 The tag workflow requires `v{workspace-version}`, waits for native CI and
 complete-set validation (including signed and notarized macOS bundles), downloads
-the artifacts, and verifies all 18 against the checked-out tag commit again with
+the artifacts, and verifies all 24 against the checked-out tag commit again with
 `verify-release --sign-macos`.
 
 Only after that gate, [release_assets.py](../scripts/release_assets.py) partitions
-the exact manifest inventory into 12 Windows/Linux files for GitHub and six
+the exact manifest inventory into 18 Windows/Linux files for GitHub and six
 macOS files for the direct channel. It rejects missing, additional or symlinked
 assets and requires fresh output directories. GitHub release creation receives
 an explicit NUL-delimited public file list rather than the complete `dist/*`.
@@ -311,8 +418,8 @@ publication; it is not replaced with a reduced target matrix.
 
 ```mermaid
 flowchart TD
-    C["Verify all 18 build assets"] --> P{"Distribution destination"}
-    P --> G["12 Windows/Linux assets"]
+    C["Verify all 24 build assets"] --> P{"Distribution destination"}
+    P --> G["18 Windows/Linux assets"]
     P --> M["6 signed macOS assets"]
     G --> R["GitHub draft: download and compare"]
     M --> A["Actions handoff for website work"]
