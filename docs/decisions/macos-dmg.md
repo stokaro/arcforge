@@ -103,8 +103,12 @@ Apple silicon. It is not a guess:
   query, the macOS 26 and 27 toolbar, icon and menu adjustments) are
   behind `objc2::available!` checks. The Quick Look extension is view-based
   (10.15), not data-based (12.0);
-- every library an executable loads is part of macOS (`/usr/lib`,
-  `/System/Library`), which the packager checks.
+- every library an executable loads is in macOS's own locations
+  (`/usr/lib`, `/System/Library`), which the packager checks; the
+  location does not tell which release added a framework, so the list
+  was checked by hand: the newest frameworks the executables link are
+  UniformTypeIdentifiers (macOS 11) and QuickLookThumbnailing (10.15),
+  per the load commands recorded in probe run 48429564807.
 
 Not tested on macOS 11 to 14: GitHub offers macOS 15 and 26 runners. The
 install check ran on macOS 15 and 26 on Apple silicon and on macOS 15 Intel;

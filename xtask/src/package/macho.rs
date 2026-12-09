@@ -161,7 +161,8 @@ impl MachO {
     }
 }
 
-/// Whether a library ships with macOS itself, so a clean Mac has it.
+/// Whether a library is in macOS's own locations, rather than something a
+/// user would have to install. It does not tell which release added it.
 pub(crate) fn system_library(name: &str) -> bool {
     (name.starts_with("/usr/lib/") || name.starts_with("/System/Library/"))
         && !name.contains("/../")

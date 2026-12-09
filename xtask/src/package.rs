@@ -506,9 +506,11 @@ pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Targe
 const MINIMUM_GUI_SDK_MAJOR: u32 = 26;
 
 /// Hold a macOS executable to the published minimum: the linker recorded
-/// exactly that deployment target, and it loads only libraries of macOS
-/// itself, so a clean Mac of that version has everything it needs. The GUI
-/// must also be linked against a current SDK.
+/// exactly that deployment target, and it loads only libraries in macOS's
+/// own locations, nothing a user would have to install. That a system
+/// framework exists on the minimum release is the audit's job (see
+/// docs/decisions/macos-dmg.md). The GUI must also be linked against a
+/// current SDK.
 pub(crate) fn verify_macos_executable(path: &Path, minimum: &str, gui: bool) -> Result<()> {
     let macho = macho::MachO::read(path)?;
     let expected =

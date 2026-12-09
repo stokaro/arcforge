@@ -4,6 +4,8 @@
 //   handlers TYPE...    the default app and every app that opens each type
 //   files PATH...       the content type, default app and apps for each file
 //   window PID TITLE    the on-screen window of PID with that title, if any
+//   windows PID...      every on-screen window of those processes, at any
+//                       layer, as alerts are above ordinary windows
 //   trash PATH          move PATH to the Trash, as Finder's Move to Trash does
 //
 // It changes nothing but the Trash command's path. Build with
@@ -27,7 +29,7 @@ func fail(_ reason: String) -> Never {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let command = arguments.first else {
-    fail("expected handlers, files, window or trash")
+    fail("expected handlers, files, window, windows or trash")
 }
 let workspace = NSWorkspace.shared
 
@@ -78,6 +80,30 @@ case "window":
         "window_id": (matching.first?[kCGWindowNumber as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
         "bounds": matching.first?[kCGWindowBounds as String] ?? NSNull(),
         "screen_recording": CGPreflightScreenCaptureAccess(),
+    ])
+case "windows":
+    let pids = arguments.dropFirst().compactMap { Int32($0) }
+    guard !pids.isEmpty, pids.count == arguments.count - 1 else {
+        fail("windows takes process IDs")
+    }
+    let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    let owned = windows.filter {
+        guard let pid = ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return false }
+        return pids.contains(pid)
+    }
+    emit([
+        "status": "observed",
+        "windows": owned.map { window -> [String: Any] in
+            [
+                "pid": (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+                "window_id": (window[kCGWindowNumber as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+                "layer": (window[kCGWindowLayer as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+                "name": window[kCGWindowName as String] as? String as Any? ?? NSNull(),
+                "bounds": window[kCGWindowBounds as String] ?? NSNull(),
+            ]
+        },
     ])
 case "trash":
     guard arguments.count == 2 else {

@@ -214,15 +214,16 @@ pub(crate) fn create(
     crate::package::copy_directory(&staging.join(APP), &source.join(APP))?;
     // The modes the ZIP records, so both deliveries carry the same app.
     normalize_modes(&source.join(APP))?;
-    // Build machines add extended attributes such as com.apple.provenance;
-    // the image carries none.
-    crate::run(Command::new("xattr").arg("-cr").arg(&source))?;
     let background = source.join(BACKGROUND_FOLDER);
     fs::create_dir(&background)?;
     fs::copy(root.join(BACKGROUND), background.join(BACKGROUND_FILE))?;
     fs::copy(root.join(VOLUME_ICON), source.join(VOLUME_ICON_FILE))?;
     fs::create_dir(source.join(FSEVENTS_FOLDER))?;
     fs::write(source.join(FSEVENTS_FOLDER).join(FSEVENTS_NO_LOG), b"")?;
+    // Build machines add extended attributes such as com.apple.provenance;
+    // the image carries none. Before the Applications link exists, so
+    // nothing here follows it.
+    crate::run(Command::new("xattr").arg("-cr").arg(&source))?;
     // Room for the files, the HFS+ catalog and the .DS_Store.
     let bytes: u64 = crate::package::files(&source)?
         .iter()
@@ -242,10 +243,7 @@ pub(crate) fn create(
             .arg(&writable),
     )?;
     {
-        // A mount point in a private temporary folder: macOS refuses to
-        // mount on some volumes that may hold the target directory.
-        let home = crate::release::unpack::Directory::new()?;
-        let mount = Mount::attach(&writable, &home.0.join("volume"), false)?;
+        let mount = Mount::attach(&writable, false)?;
         let volume = &mount.point;
         crate::run(
             Command::new("xattr")
@@ -262,6 +260,14 @@ pub(crate) fn create(
             }
         }
         mount.detach()?;
+    }
+    // What a user's Mac will mount, read back before it is compressed:
+    // fseventsd writes on detach, after anything above could look.
+    {
+        let mount = Mount::attach(&writable, true)?;
+        let checked = check_root(&mount.point);
+        mount.detach()?;
+        checked?;
     }
     let filename = image
         .file_name()
@@ -345,26 +351,66 @@ pub(crate) fn volume_facts(volume: &Path) -> Result<VolumeFacts> {
     }
 }
 
+/// The exact entries at the root of the volume, and `.fseventsd` holding
+/// only its empty marker, not an event log.
+pub(crate) fn check_root(volume: &Path) -> Result<()> {
+    let mut entries = fs::read_dir(volume)?
+        .map(|entry| {
+            entry?
+                .file_name()
+                .into_string()
+                .map_err(|_| "non-UTF-8 name on the volume".into())
+        })
+        .collect::<Result<Vec<String>>>()?;
+    entries.sort_unstable();
+    if entries != ROOT_ENTRIES {
+        return Err(format!("the volume holds {entries:?}, not exactly {ROOT_ENTRIES:?}").into());
+    }
+    let events = volume.join(FSEVENTS_FOLDER);
+    let markers = fs::read_dir(&events)?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect::<Result<Vec<_>>>()?;
+    let marker = events.join(FSEVENTS_NO_LOG);
+    if markers != [FSEVENTS_NO_LOG]
+        || !fs::symlink_metadata(&marker)?.is_file()
+        || fs::metadata(&marker)?.len() != 0
+    {
+        return Err(format!(
+            "{FSEVENTS_FOLDER} must hold only an empty {FSEVENTS_NO_LOG}, not an event log"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// An image attached without Finder: hidden from it, never opened, at a
-/// mount point in a private folder. Dropping it detaches the image.
+/// mount point in a private temporary folder (macOS refuses to mount on
+/// some volumes that may hold the target directory). Dropping it detaches
+/// the image.
 pub(crate) struct Mount {
     pub point: std::path::PathBuf,
+    /// Removed with the mount point once the image is detached, and kept
+    /// when detaching fails, so nothing deletes files on a mounted volume.
+    home: Option<crate::release::unpack::Directory>,
     attached: bool,
 }
 
 impl Mount {
-    pub(crate) fn attach(image: &Path, point: &Path, read_only: bool) -> Result<Self> {
-        fs::create_dir_all(point)?;
+    pub(crate) fn attach(image: &Path, read_only: bool) -> Result<Self> {
+        let home = crate::release::unpack::Directory::new()?;
+        let point = home.0.join("volume");
+        fs::create_dir(&point)?;
         let mut command = Command::new("hdiutil");
         command
             .args(["attach", "-quiet", "-nobrowse", "-noautoopen", "-noverify"])
             .arg(if read_only { "-readonly" } else { "-readwrite" })
             .arg("-mountpoint")
-            .arg(point)
+            .arg(&point)
             .arg(image);
         crate::run(&mut command)?;
         Ok(Self {
-            point: point.to_owned(),
+            point,
+            home: Some(home),
             attached: true,
         })
     }
@@ -373,14 +419,18 @@ impl Mount {
     /// Spotlight looking at a new volume.
     pub(crate) fn detach(mut self) -> Result<()> {
         self.attached = false;
-        detach(&self.point)
+        let detached = detach(&self.point);
+        if detached.is_err() {
+            std::mem::forget(self.home.take());
+        }
+        detached
     }
 }
 
 impl Drop for Mount {
     fn drop(&mut self) {
-        if self.attached {
-            let _ = detach(&self.point);
+        if self.attached && detach(&self.point).is_err() {
+            std::mem::forget(self.home.take());
         }
     }
 }

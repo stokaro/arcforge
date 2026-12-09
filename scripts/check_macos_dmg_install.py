@@ -179,9 +179,16 @@ class Probe:
     def registrations(self, fixtures: Path) -> dict:
         files = sorted(fixtures.iterdir())
         plugins = quick_look_providers(EXTENSION_ID)
+        types = self.query("handlers", *self.types)
+        named = self.query("files", *files)
+        # A failed query must not pass for "nothing changed".
+        if types.get("status") != "observed" or sorted(types.get("types", {})) != sorted(self.types):
+            raise Failure(f"Launch Services did not answer for every type: {types}")
+        if named.get("status") != "observed" or sorted(named.get("files", {})) != sorted(f.name for f in files):
+            raise Failure(f"Launch Services did not answer for every file: {named}")
         return {
-            "types": self.query("handlers", *self.types).get("types", {}),
-            "files": self.query("files", *files).get("files", {}),
+            "types": types["types"],
+            "files": named["files"],
             "quick_look": plugins,
             "quick_look_paths": [entry.get("Path", "") for entry in plugins],
             "launch_services_records": self.launch_services_records(),
@@ -231,6 +238,14 @@ class Probe:
             ["open", *[str(argument) for argument in arguments]],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         ))
+
+    def alert_windows(self) -> list:
+        """On-screen windows of the agent that shows Gatekeeper's alerts."""
+        pids = run("pgrep", "-x", "CoreServicesUIAgent", check=False).stdout.split()
+        if not pids:
+            return []
+        return [window for window in self.query("windows", *pids).get("windows", [])
+                if window.get("window_id") is not None]
 
     def recognize(self, png: Path) -> list:
         result = run(self.capture_helper, "--recognize-text", png, check=False, timeout=60)
@@ -336,6 +351,9 @@ class Probe:
             run("open", volume)
             window = self.wait(lambda: self.query("window", finder, VOLUME).get("window_id"), 15)
         result["window"] = self.query("window", finder, VOLUME)
+        bounds = result["window"].get("bounds") or {}
+        self.require(scene, (bounds.get("Width"), bounds.get("Height")) == (640, 400),
+                     f"Finder did not open the window the .DS_Store describes: {bounds}")
         if captures and window:
             time.sleep(2)
             light = self.dark_mode()
@@ -361,14 +379,17 @@ class Probe:
             run("ditto", f"/Volumes/{VOLUME}/{APP_NAME}", INSTALLED)
             copied["copied_by"] = "ditto, after Finder refused"
         osascript('tell application "Finder" to close every window')
+        self.require(scene, copied["copied_by"] == "Finder", f"Finder did not copy the app: {copied['stderr']}")
         copied["quarantined"] = run(
             "xattr", "-p", "com.apple.quarantine", INSTALLED, check=False
         ).returncode == 0
         self.require(scene, INSTALLED.exists(), "nothing was installed")
         return copied
 
-    def eject(self) -> dict:
+    def eject(self, scene: str) -> dict:
         result = run("hdiutil", "detach", f"/Volumes/{VOLUME}", check=False, timeout=120)
+        self.require(scene, result.returncode == 0 and not Path(f"/Volumes/{VOLUME}").exists(),
+                     f"the image did not eject: {result.stderr.strip()}")
         return {"status": result.returncode, "stderr": result.stderr.strip()}
 
     def gatekeeper(self, scene: str) -> dict:
@@ -383,27 +404,27 @@ class Probe:
         result["signature"] = run("codesign", "-dv", INSTALLED, check=False).stderr.strip()
         result["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).stdout.strip()
         self.launch(INSTALLED)
-        agent = []
-        alert = None
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline and not alert and not self.app_pids(INSTALLED):
-            agent = run("pgrep", "-x", "CoreServicesUIAgent", check=False).stdout.split()
-            if agent:
-                names = json.loads(run(self.capture_helper, "--window-names", agent[0], check=False).stdout or "{}")
-                alert = names.get("windows", 0) > 0
+        alerts = []
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not alerts and not self.app_pids(INSTALLED):
+            alerts = self.alert_windows()
             time.sleep(1)
         result["launched_while_quarantined"] = bool(self.app_pids(INSTALLED))
-        if alert:
-            time.sleep(1)
+        result["alert_windows"] = alerts
+        if not result["launched_while_quarantined"]:
+            time.sleep(2)
+            screen = self.output / "gatekeeper-screen.png"
+            run("screencapture", "-x", screen, check=False)
+            result["screen_text"] = self.recognize(screen) if screen.exists() else []
+        if alerts:
             png = self.output / "gatekeeper-alert.png"
-            result["alert_capture"] = self.capture_window(int(agent[0]), png)
+            run("screencapture", "-x", "-o", "-l", alerts[0]["window_id"], png, check=False)
             result["alert_text"] = self.recognize(png) if png.exists() else []
+        if not result["launched_while_quarantined"]:
             # Escape picks Done or Cancel, which leave the app where it is.
             osascript('tell application "System Events" to key code 53')
-            time.sleep(2)
-            result["alert_dismissed"] = not json.loads(
-                run(self.capture_helper, "--window-names", agent[0], check=False).stdout or "{}"
-            ).get("windows", 0)
+            dismissed = self.wait(lambda: not self.alert_windows(), 10)
+            result["alert_dismissed"] = bool(dismissed)
         # The verdict is the requirement. Whether macOS then shows its alert
         # also depends on the machine: a test VM with System Integrity
         # Protection off started the rejected app without one.
@@ -420,6 +441,9 @@ class Probe:
         pids = self.wait(lambda: self.app_pids(INSTALLED), 30)
         self.require(scene, bool(pids), "the installed app did not start")
         if not pids:
+            screen = self.output / f"{scene}-screen.png"
+            run("screencapture", "-x", screen, check=False)
+            result["screen_text"] = self.recognize(screen) if screen.exists() else []
             return result
         pid = pids[0]
         result["executable_architectures"] = run("lipo", "-archs", INSTALLED / EXECUTABLE, check=False).stdout.strip()
@@ -533,6 +557,7 @@ class Probe:
             moved["trash"] = self.query("trash", INSTALLED)
             trashed = (moved["trash"].get("trashed_to") or "").rstrip("/")
         moved["trashed_to"] = trashed
+        self.require(scene, moved["moved_by"] == "Finder", f"Finder did not move the app to the Trash: {moved['stderr']}")
         self.require(scene, not INSTALLED.exists(), "the app is still in /Applications")
         self.require(scene, bool(trashed) and Path(trashed).exists(), "the app is not in the Trash")
         # While the app is in the Trash: recorded, not required, because the
@@ -554,7 +579,9 @@ class Probe:
                      f"Quick Look still lists ArcForge's extension: {after['quick_look_paths']}")
         # A record of a deleted path offers nothing; Launch Services drops it
         # later. A record of a copy that still exists is a stale install.
-        existing = [path for path in after["launch_services_records"] if path and Path(path).exists()]
+        source = str(self.options.older_app.resolve()) if self.options.older_app else None
+        existing = [path for path in after["launch_services_records"]
+                    if path and Path(path).exists() and path != source]
         self.require(scene, not existing, f"Launch Services still records ArcForge at {existing}")
         moved["leftovers"] = {
             relative: (Path.home() / relative).exists() for relative in LEFTOVERS
@@ -583,7 +610,7 @@ class Probe:
         mounted = self.mount(self.options.dmg, scene, captures=False)
         result["mount"] = mounted
         result["copy"] = self.finder_copy(scene)
-        result["eject"] = self.eject()
+        result["eject"] = self.eject(scene)
         run("xattr", "-dr", "com.apple.quarantine", INSTALLED, check=False)
         result["installed_tree_sha256"] = tree_digest(INSTALLED)
         self.require(
@@ -640,7 +667,7 @@ class Probe:
         install = scenes["install"] = {}
         install["mount"] = self.mount(self.options.dmg, "install", captures=True)
         install["copy"] = self.finder_copy("install")
-        install["eject"] = self.eject()
+        install["eject"] = self.eject("install")
         install["installed_tree_sha256"] = tree_digest(INSTALLED)
         self.require("install", install["installed_tree_sha256"] == install["mount"]["app_tree_sha256"],
                      "the installed app differs from the image's")
@@ -698,7 +725,12 @@ def main() -> int:
     if INSTALLED.exists():
         print(f"{INSTALLED} exists; start from a Mac without ArcForge.", file=sys.stderr)
         return 2
+    if Path(f"/Volumes/{VOLUME}").exists():
+        print(f"/Volumes/{VOLUME} is mounted; eject it first.", file=sys.stderr)
+        return 2
     options.dmg = options.dmg.resolve()
+    if options.older_app:
+        options.older_app = options.older_app.resolve()
     options.output.mkdir(parents=True)
     probe = Probe(options)
     try:

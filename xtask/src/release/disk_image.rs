@@ -79,7 +79,7 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     }
 
     let work = Directory::new()?;
-    let mount = dmg::Mount::attach(&image, &work.0.join("volume"), true)?;
+    let mount = dmg::Mount::attach(&image, true)?;
     let volume = mount.point.clone();
     let checked = check_volume(root, &volume, target, &app_digest, &work.0);
     mount.detach()?;
@@ -142,22 +142,7 @@ fn check_volume(
         )
         .into());
     }
-    let mut entries = fs::read_dir(volume)?
-        .map(|entry| {
-            entry?
-                .file_name()
-                .into_string()
-                .map_err(|_| "non-UTF-8 name on the volume".into())
-        })
-        .collect::<Result<Vec<String>>>()?;
-    entries.sort_unstable();
-    if entries != dmg::ROOT_ENTRIES {
-        return Err(format!(
-            "the volume holds {entries:?}, not exactly {:?}",
-            dmg::ROOT_ENTRIES
-        )
-        .into());
-    }
+    dmg::check_root(volume)?;
     let applications = volume.join(dmg::APPLICATIONS);
     if !fs::symlink_metadata(&applications)?.is_symlink()
         || fs::read_link(&applications)? != Path::new("/Applications")
@@ -177,21 +162,21 @@ fn check_volume(
         &root.join(dmg::VOLUME_ICON),
         &volume.join(".VolumeIcon.icns"),
     )?;
-    let events = volume.join(dmg::FSEVENTS_FOLDER);
-    let markers = fs::read_dir(&events)?
-        .map(|entry| Ok(entry?.file_name()))
-        .collect::<Result<Vec<_>>>()?;
-    let marker = events.join(dmg::FSEVENTS_NO_LOG);
-    if markers != [dmg::FSEVENTS_NO_LOG]
-        || !fs::symlink_metadata(&marker)?.is_file()
-        || fs::metadata(&marker)?.len() != 0
-    {
-        return Err(format!(
-            "{} must hold only an empty {}, not an event log",
-            dmg::FSEVENTS_FOLDER,
-            dmg::FSEVENTS_NO_LOG
-        )
-        .into());
+    // No extended attribute but the volume's Finder info. The kernel adds
+    // com.apple.provenance to files a provenance-tracked process writes,
+    // such as a build started from some terminals; a CI build has none.
+    let attributes = Command::new("xattr").arg("-rs").arg(volume).output()?;
+    if !attributes.status.success() {
+        return Err("xattr could not list the volume's attributes".into());
+    }
+    let root_info = format!("{}: com.apple.FinderInfo", volume.display());
+    let unexpected: Vec<_> = String::from_utf8(attributes.stdout)?
+        .lines()
+        .filter(|line| *line != root_info && !line.ends_with(": com.apple.provenance"))
+        .map(str::to_owned)
+        .collect();
+    if !unexpected.is_empty() {
+        return Err(format!("the image carries extended attributes: {unexpected:?}").into());
     }
     let finder_info = Command::new("xattr")
         .args(["-px", "com.apple.FinderInfo"])
