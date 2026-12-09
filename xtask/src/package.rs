@@ -252,6 +252,41 @@ pub(crate) fn application_icon_files(target: &str) -> &'static [(&'static str, &
     }
 }
 
+/// How this machine runs `target`'s executables, if it can: natively, or
+/// x86_64 macOS under Rosetta 2 on Apple silicon, which CI uses since the
+/// Intel runners outgrew the job's time limit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Execution {
+    Native,
+    Rosetta,
+}
+
+impl Execution {
+    /// The `translation` value native evidence records, if any.
+    pub(crate) fn translation(self) -> Option<&'static str> {
+        match self {
+            Self::Native => None,
+            Self::Rosetta => Some(ROSETTA),
+        }
+    }
+}
+
+/// The evidence value for executables that ran under Rosetta 2.
+pub(crate) const ROSETTA: &str = "rosetta-2";
+
+pub(crate) fn execution(host: &str, target: &str) -> Option<Execution> {
+    if host == target {
+        return Some(Execution::Native);
+    }
+    let translated = host == "aarch64-apple-darwin"
+        && target == "x86_64-apple-darwin"
+        && Command::new("/usr/bin/arch")
+            .args(["-x86_64", "/usr/bin/true"])
+            .status()
+            .is_ok_and(|status| status.success());
+    translated.then_some(Execution::Rosetta)
+}
+
 pub(crate) fn host_target(root: &Path) -> Result<String> {
     let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .arg("-vV")
