@@ -496,6 +496,10 @@ impl Output {
                 format!("{command} requires the native host {host}, received {target}").into(),
             );
         }
+        if let Some((architecture, _)) = target.split_once('-') {
+            // One capture command, and so one target, per process.
+            let _ = CAPTURE_ARCHITECTURE.set(architecture.to_owned());
+        }
         let metadata = crate::metadata(root, false)?;
         let target_directory = PathBuf::from(
             metadata["target_directory"]
@@ -1824,11 +1828,21 @@ fn verify_temporary_scene(
     }
 }
 
+/// The architecture the captured application runs as. It is the target's,
+/// which differs from xtask's own when x86_64 macOS runs under Rosetta 2.
+static CAPTURE_ARCHITECTURE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn capture_architecture() -> &'static str {
+    CAPTURE_ARCHITECTURE
+        .get()
+        .map_or(std::env::consts::ARCH, String::as_str)
+}
+
 fn valid_source(value: &Value, scene: &str) -> bool {
     value["schema_version"] == 2
         && value["scene"] == scene
         && value["os"] == std::env::consts::OS
-        && value["architecture"] == std::env::consts::ARCH
+        && value["architecture"] == capture_architecture()
 }
 
 /// The platform file manager's name for a new folder, which New Folder uses.
