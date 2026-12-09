@@ -385,10 +385,10 @@ fn resolve_requests(requests: Receiver<Pending>) {
         let (request, refused) = objc2::rc::autoreleasepool(|_| resolve(pending, &home));
         if refused > 0 {
             log_refused(refused);
-        }
-        if request.paths.is_empty() && request.unresolved == 0 {
-            // Only refused requests: nothing reaches the window.
-            continue;
+            if request.paths.is_empty() && request.unresolved == 0 {
+                // Only refused requests: nothing reaches the window.
+                continue;
+            }
         }
         eprintln!(
             "arcforge: open request resolved: {} file(s) found, {} not found",
@@ -436,7 +436,7 @@ fn resolve(pending: Pending, home: &Path) -> (OpenRequest, usize) {
 /// is checked first, so a request from anyone else leaves the extension's
 /// request file alone.
 fn quick_look_request(token: &Token, sender: &[u8], home: &Path) -> Option<PathBuf> {
-    if !super::request_sender::is_own_extension(sender) {
+    if !home.is_absolute() || !super::request_sender::is_own_extension(sender) {
         return None;
     }
     let file = quick_look_handoff::request_file(home, token);
