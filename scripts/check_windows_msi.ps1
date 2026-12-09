@@ -1,0 +1,1249 @@
+# Install, upgrade, roll back and remove the ArcForge MSI, and record what
+# Windows did at each step (#59). `cargo xtask verify-msi` runs it on a
+# disposable Windows machine: it installs and removes software, adds a local
+# account, and changes the current user's file associations and PATH.
+param(
+    [Parameter(Mandatory)][string]$Msi,
+    [Parameter(Mandatory)][string]$OlderMsi,
+    [Parameter(Mandatory)][string]$FailingMsi,
+    # The unpacked development bundle the MSI was built from.
+    [Parameter(Mandatory)][string]$Bundle,
+    [Parameter(Mandatory)][string]$Output,
+    # A software OpenGL driver to place beside the installed application for
+    # the desktop checks; hosted runners have no OpenGL 2.0 driver.
+    [string]$OpenGl,
+    # No interactive desktop, as in a Windows container: skip the window checks.
+    [switch]$NoDesktop
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $IsWindows -or ($env:GITHUB_ACTIONS -ne 'true' -and $env:ARCFORGE_MSI_DISPOSABLE -ne '1')) {
+    throw 'The MSI lifecycle check changes the machine; run it on a disposable GitHub runner or set ARCFORGE_MSI_DISPOSABLE=1 in a throwaway container.'
+}
+foreach ($path in @($Msi, $OlderMsi, $FailingMsi, $Bundle, $Output)) {
+    if (-not [IO.Path]::IsPathFullyQualified($path)) { throw "Pass absolute paths: $path" }
+}
+if (Test-Path -LiteralPath $Output) { throw 'The output directory must be new.' }
+New-Item -ItemType Directory -Path $Output | Out-Null
+$Logs = New-Item -ItemType Directory -Path (Join-Path $Output 'logs')
+
+# The shell's association queries. A process caches its Open with lists,
+# so the lists are read in a new process too, as a program started after
+# the installation would see them.
+$ShellSource = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+[ComImport, Guid("F04061AC-1659-4a3f-A954-775AA57FC083"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAssocHandler {
+    [PreserveSig] int GetName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+    [PreserveSig] int GetUIName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+    [PreserveSig] int GetIconLocation([MarshalAs(UnmanagedType.LPWStr)] out string path, out int index);
+    [PreserveSig] int IsRecommended();
+}
+
+[ComImport, Guid("973810ae-9599-4b88-9e4d-6ee98c9552da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IEnumAssocHandlers {
+    [PreserveSig] int Next(uint count, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] IAssocHandler[] handlers, out uint fetched);
+}
+
+public static class ArcForgeShell
+{
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHAssocEnumHandlers(string extension, int filter, out IEnumAssocHandlers handlers);
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryStringW(int flags, int kind, string association, string extra, StringBuilder value, ref uint size);
+
+    // The Open with list Explorer shows: name and display name of each
+    // recommended handler. Only reads; never calls MakeDefault.
+    public static List<string[]> Handlers(string extension) {
+        var result = new List<string[]>();
+        if (SHAssocEnumHandlers(extension, 1, out IEnumAssocHandlers handlers) != 0 || handlers == null) return result;
+        var one = new IAssocHandler[1];
+        while (handlers.Next(1, one, out uint fetched) == 0 && fetched == 1) {
+            one[0].GetName(out string name);
+            one[0].GetUIName(out string display);
+            result.Add(new[] { name ?? "", display ?? "" });
+            Marshal.ReleaseComObject(one[0]);
+        }
+        Marshal.ReleaseComObject(handlers);
+        return result;
+    }
+
+    // ASSOCSTR_COMMAND = 1, ASSOCSTR_FRIENDLYAPPNAME = 4, ASSOCSTR_PROGID = 20.
+    public static string Query(string extension, int kind) {
+        uint size = 2048;
+        var value = new StringBuilder((int)size);
+        int result = AssocQueryStringW(0, kind, extension, kind == 1 ? "open" : null, value, ref size);
+        return result == 0 ? value.ToString() : string.Format("<0x{0:x8}>", result);
+    }
+}
+'@
+Add-Type -TypeDefinition $ShellSource
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
+# The reference assemblies of this PowerShell, with the desktop ones in
+# place of their facades, as check_windows_preview_handler.ps1 compiles.
+$framework = @(
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [System.Windows.Rect].Assembly.Location,
+    [Drawing.Bitmap].Assembly.Location
+) + @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
+    -Filter 'System.Private.Windows.*.dll' | ForEach-Object { $_.FullName })
+$names = @($framework | ForEach-Object { [IO.Path]::GetFileName($_) })
+$references = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
+    Where-Object { $names -notcontains $_.Name } | ForEach-Object { $_.FullName }) + $framework
+Add-Type -ReferencedAssemblies @($references | Sort-Object -Unique) -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Automation;
+
+public static class ArcForgeMsi
+{
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiOpenDatabaseW(string path, IntPtr persist, out IntPtr database);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiDatabaseOpenViewW(IntPtr database, string query, out IntPtr view);
+    [DllImport("msi.dll")] static extern uint MsiViewExecute(IntPtr view, IntPtr record);
+    [DllImport("msi.dll")] static extern uint MsiViewFetch(IntPtr view, out IntPtr record);
+    [DllImport("msi.dll")] static extern uint MsiRecordGetFieldCount(IntPtr record);
+    [DllImport("msi.dll")] static extern int MsiRecordIsNull(IntPtr record, uint field);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiRecordGetStringW(IntPtr record, uint field, StringBuilder value, ref uint size);
+    [DllImport("msi.dll")] static extern uint MsiCloseHandle(IntPtr handle);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiGetSummaryInformationW(IntPtr database, string path, uint updates, out IntPtr summary);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiSummaryInfoGetPropertyW(IntPtr summary, uint property, out uint type, out int integer,
+        IntPtr fileTime, StringBuilder value, ref uint size);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiEnumRelatedProductsW(string upgradeCode, uint reserved, uint index, StringBuilder product);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+    static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint size);
+
+    static void Check(uint result, string name) {
+        if (result != 0) throw new Win32Exception((int)result, name);
+    }
+
+    static string Field(IntPtr record, uint field) {
+        if (MsiRecordIsNull(record, field) != 0) return null;
+        uint size = 0;
+        var empty = new StringBuilder(1);
+        MsiRecordGetStringW(record, field, empty, ref size);
+        size++;
+        var value = new StringBuilder((int)size);
+        Check(MsiRecordGetStringW(record, field, value, ref size), "MsiRecordGetString");
+        return value.ToString();
+    }
+
+    // Rows of a read-only query. Ask _Tables first for an optional table.
+    public static List<string[]> Query(string path, string sql) {
+        var rows = new List<string[]>();
+        Check(MsiOpenDatabaseW(path, IntPtr.Zero, out IntPtr database), "MsiOpenDatabase");
+        try {
+            Check(MsiDatabaseOpenViewW(database, sql, out IntPtr view), "MsiDatabaseOpenView: " + sql);
+            try {
+                Check(MsiViewExecute(view, IntPtr.Zero), "MsiViewExecute");
+                while (MsiViewFetch(view, out IntPtr record) == 0) {
+                    try {
+                        uint count = MsiRecordGetFieldCount(record);
+                        var row = new string[count];
+                        for (uint i = 1; i <= count; i++) row[i - 1] = Field(record, i);
+                        rows.Add(row);
+                    } finally { MsiCloseHandle(record); }
+                }
+            } finally { MsiCloseHandle(view); }
+        } finally { MsiCloseHandle(database); }
+        return rows;
+    }
+
+    public static string Summary(string path, uint property) {
+        Check(MsiGetSummaryInformationW(IntPtr.Zero, path, 0, out IntPtr summary), "MsiGetSummaryInformation");
+        try {
+            uint size = 512;
+            var value = new StringBuilder((int)size);
+            Check(MsiSummaryInfoGetPropertyW(summary, property, out uint type, out int integer, IntPtr.Zero, value, ref size),
+                "MsiSummaryInfoGetProperty");
+            return type == 3 ? integer.ToString() : value.ToString();
+        } finally { MsiCloseHandle(summary); }
+    }
+
+    public static List<string> Related(string upgradeCode) {
+        var products = new List<string>();
+        for (uint index = 0; ; index++) {
+            var product = new StringBuilder(39);
+            uint result = MsiEnumRelatedProductsW(upgradeCode, 0, index, product);
+            if (result == 259) break;
+            Check(result, "MsiEnumRelatedProducts");
+            products.Add(product.ToString());
+        }
+        return products;
+    }
+
+    public static string Info(string product, string property) {
+        uint size = 1024;
+        var value = new StringBuilder((int)size);
+        uint result = MsiGetProductInfoW(product, property, value, ref size);
+        return result == 0 ? value.ToString() : null;
+    }
+}
+
+public static class ArcForgeWindows
+{
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+
+    // Visible top-level windows: handle, process ID, class and title.
+    public static List<object[]> List() {
+        var windows = new List<object[]>();
+        EnumWindows((window, data) => {
+            if (!IsWindowVisible(window)) return true;
+            GetWindowThreadProcessId(window, out uint process);
+            var name = new StringBuilder(256);
+            GetClassNameW(window, name, name.Capacity);
+            var title = new StringBuilder(512);
+            GetWindowTextW(window, title, title.Capacity);
+            windows.Add(new object[] { window, (int)process, name.ToString(), title.ToString() });
+            return true;
+        }, IntPtr.Zero);
+        return windows;
+    }
+
+    // The texts UI Automation reads from a window, such as a task dialog's.
+    public static List<string> Texts(IntPtr window) {
+        var texts = new List<string>();
+        var root = AutomationElement.FromHandle(window);
+        foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
+            string name = element.Current.Name;
+            if (!string.IsNullOrEmpty(name)) texts.Add(name);
+        }
+        return texts;
+    }
+
+    // The window as DWM composes it, through PrintWindow with
+    // PW_RENDERFULLCONTENT: it works off the foreground.
+    public static string Capture(IntPtr window, string path) {
+        if (!GetWindowRect(window, out Rect rect)) throw new Win32Exception(Marshal.GetLastWin32Error(), "GetWindowRect");
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) throw new InvalidOperationException("The window has no area.");
+        using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb)) {
+            using (var graphics = Graphics.FromImage(bitmap)) {
+                IntPtr dc = graphics.GetHdc();
+                try { if (!PrintWindow(window, dc, 2)) throw new InvalidOperationException("PrintWindow failed."); }
+                finally { graphics.ReleaseHdc(dc); }
+            }
+            bitmap.Save(path, ImageFormat.Png);
+        }
+        return string.Format("{0}x{1}", width, height);
+    }
+
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint action, uint parameter, out Rect area, uint update);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
+
+    // Move the window into the work area and shrink it to fit there, so a
+    // small CI display does not clip it.
+    public static string Fit(IntPtr window) {
+        if (!SystemParametersInfoW(0x0030, 0, out Rect area, 0)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETWORKAREA");
+        if (!GetWindowRect(window, out Rect rect)) throw new Win32Exception(Marshal.GetLastWin32Error(), "GetWindowRect");
+        int width = Math.Min(rect.Right - rect.Left, area.Right - area.Left);
+        int height = Math.Min(rect.Bottom - rect.Top, area.Bottom - area.Top);
+        // SWP_NOZORDER | SWP_NOACTIVATE
+        if (!SetWindowPos(window, IntPtr.Zero, area.Left, area.Top, width, height, 0x0014)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetWindowPos");
+        return string.Format("{0}x{1}", width, height);
+    }
+
+    // DWMWA_EXTENDED_FRAME_BOUNDS: the frame without its invisible borders.
+    static Rect Frame(IntPtr window) {
+        int result = DwmGetWindowAttribute(window, 9, out Rect rect, Marshal.SizeOf(typeof(Rect)));
+        if (result != 0) throw new Win32Exception(result, "DwmGetWindowAttribute");
+        return rect;
+    }
+
+    public static long Area(IntPtr window) {
+        try { Rect rect = Frame(window); return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top); }
+        catch (Win32Exception) { return 0; }
+    }
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+
+    // The screen under a window's visible frame, for windows PrintWindow
+    // cannot draw; the window must be on top. IntPtr.Zero: the whole
+    // primary display.
+    public static string CaptureScreen(IntPtr window, string path) {
+        Rect rect = window == IntPtr.Zero
+            ? new Rect { Left = 0, Top = 0, Right = GetSystemMetrics(0), Bottom = GetSystemMetrics(1) }
+            : Frame(window);
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) throw new InvalidOperationException("The window has no area.");
+        using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb)) {
+            using (var graphics = Graphics.FromImage(bitmap)) graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(width, height));
+            bitmap.Save(path, ImageFormat.Png);
+        }
+        return string.Format("{0}x{1}", width, height);
+    }
+
+    public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+    // TDM_CLICK_BUTTON with IDCANCEL: the task dialog's Close button.
+    public static void ClickCancel(IntPtr dialog) { SendMessageW(dialog, 0x0400 + 102, (IntPtr)2, IntPtr.Zero); }
+}
+'@
+
+$Report = [ordered]@{
+    schema_version = 1
+    started = (Get-Date).ToUniversalTime().ToString('o')
+    os = $null
+    msi = [ordered]@{}
+    checks = [System.Collections.Generic.List[object]]::new()
+    inventory = @()
+    screenshots = [System.Collections.Generic.List[object]]::new()
+    notes = [System.Collections.Generic.List[string]]::new()
+}
+$ReportPath = Join-Path $Output 'msi-lifecycle.json'
+function Save-Report {
+    $Report.finished = (Get-Date).ToUniversalTime().ToString('o')
+    $Report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $ReportPath -Encoding utf8
+}
+function Note([string]$Text) { $Report.notes.Add($Text); Write-Host $Text }
+
+# Run one named check. A failure records its message, removes whatever
+# ArcForge it left installed so that the next checks start clean, and fails
+# the run at the end.
+$script:Failed = $false
+# A failed check removes the installation, so later checks start clean;
+# -KeepInstalled marks a check that only uses it.
+function Invoke-Check([string]$Name, [scriptblock]$Body, [switch]$KeepInstalled) {
+    Write-Host "== $Name"
+    $entry = [ordered]@{ name = $Name; status = 'passed'; details = [ordered]@{} }
+    try {
+        $result = & $Body
+        if ($result -is [System.Collections.IDictionary]) { $entry.details = $result }
+        if ($entry.details.Contains('skipped')) { $entry.status = 'skipped' }
+    } catch {
+        $entry.status = 'failed'
+        $entry.details.error = $_.Exception.Message
+        $entry.details.at = $_.InvocationInfo.PositionMessage
+        $script:Failed = $true
+        Write-Host "FAILED: $($_.Exception.Message)"
+        Get-Process -Name arcforge -ErrorAction SilentlyContinue | ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
+        if (-not $KeepInstalled) {
+            # The test's OpenGL library is not the package's; it would keep the folder.
+            try { Remove-OpenGl $UserPrograms } catch { Write-Host "cleanup: $($_.Exception.Message)" }
+            foreach ($code in @(if ($UpgradeCode) { [ArcForgeMsi]::Related($UpgradeCode) })) {
+                $entry.details.cleanup = Invoke-Msiexec "/x $code" 'cleanup-after-failure'
+            }
+        }
+    }
+    $Report.checks.Add($entry)
+    Save-Report
+}
+# PowerShell truth: $null, '', 0 and an empty array are false.
+function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+
+# ---------------------------------------------------------------- the package
+function Get-Property([string]$Path, [string]$Name) {
+    ([ArcForgeMsi]::Query($Path, "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = '$Name'"))[0][0]
+}
+$UpgradeCode = Get-Property $Msi 'UpgradeCode'
+$Version = Get-Property $Msi 'ProductVersion'
+$OlderVersion = Get-Property $OlderMsi 'ProductVersion'
+# Root -1 is HKMU: HKCU per user, HKLM per machine.
+# Key, Name and Value are reserved words in MSI SQL.
+$Rows = [ArcForgeMsi]::Query($Msi, 'SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`')
+$Optional = @('UserCommandLinePath', 'MachineCommandLinePath')
+# Names +, - and * without data only mark a key to create or delete.
+$Owned = @($Rows | Where-Object {
+    $_[0] -eq '-1' -and $Optional -notcontains $_[4] -and -not ($_[2] -in @('+', '-', '*') -and [string]::IsNullOrEmpty($_[3]))
+})
+$Extensions = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(\.[^\\]+)\\OpenWithProgids$' } |
+    ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+$ProgIds = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(ArcForge\.[^\\]+)$' } |
+    ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+
+$os = Get-CimInstance Win32_OperatingSystem
+$Report.os = [ordered]@{
+    caption = $os.Caption
+    version = $os.Version
+    build = $os.BuildNumber
+    ubr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
+    architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    process_architecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+    user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    desktop = -not $NoDesktop
+}
+$Report.msi = [ordered]@{
+    file = Split-Path -Leaf $Msi
+    sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $Msi).Hash.ToLowerInvariant()
+    product_version = $Version
+    upgrade_code = $UpgradeCode
+    template = [ArcForgeMsi]::Summary($Msi, 7)
+    word_count = [ArcForgeMsi]::Summary($Msi, 15)
+    extensions = $Extensions
+    prog_ids = $ProgIds
+}
+
+function Get-Machine([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+    $machine = switch ([BitConverter]::ToUInt16($bytes, $pe + 4)) { 0x8664 { 'x64' } 0xAA64 { 'ARM64' } default { 'other' } }
+    [ordered]@{ machine = $machine; subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68) }
+}
+
+# Every file below $Root, relative with forward slashes, with its hash.
+function Get-Inventory([string]$Root, [string[]]$Skip = @()) {
+    $base = (Resolve-Path -LiteralPath $Root).Path.TrimEnd('\') + '\'
+    @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | ForEach-Object {
+        $relative = $_.FullName.Substring($base.Length).Replace('\', '/')
+        if ($Skip -notcontains $relative) {
+            [ordered]@{ path = $relative; size = $_.Length; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant() }
+        }
+    } | Sort-Object { $_.path })
+}
+$BundleInventory = Get-Inventory $Bundle @('DEVELOPMENT-BUNDLE.txt')
+
+function Compare-Inventory($Actual, $Expected) {
+    $a = ($Actual | ForEach-Object { "$($_.path) $($_.sha256)" }) -join "`n"
+    $e = ($Expected | ForEach-Object { "$($_.path) $($_.sha256)" }) -join "`n"
+    if ($a -ne $e) {
+        $diff = Compare-Object @($a -split "`n") @($e -split "`n") | Select-Object -First 12 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        throw "Installed files differ from the bundle: $($diff -join '; ')"
+    }
+}
+
+# ----------------------------------------------------------------- msiexec
+$script:Step = 0
+$Msiexec = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+# With -Capture, msiexec shows its basic UI, the progress window a user sees
+# after double-clicking the MSI, and the window is captured.
+function Invoke-Msiexec([string]$Arguments, [string]$Name, [string]$Capture) {
+    $script:Step++
+    $log = Join-Path $Logs ('{0:d2}-{1}.log' -f $script:Step, $Name)
+    $ui = '/qn'
+    if ($Capture) { $ui = '/qb' }
+    $command = "$Arguments $ui /l*v `"$log`""
+    $process = Start-Process -FilePath $Msiexec -ArgumentList $command -PassThru
+    $null = $process.Handle  # keeps the exit code readable
+    if ($Capture) { Save-InstallerProgress $process $Capture }
+    $process.WaitForExit()
+    Write-Host "msiexec $command -> $($process.ExitCode)"
+    [ordered]@{ arguments = $Arguments; exit_code = $process.ExitCode; log = "logs/$(Split-Path -Leaf $log)" }
+}
+# Run msiexec as another account with an interactive logon, as a user who
+# double-clicks the MSI. Windows Installer refuses a standard account's
+# batch logon (a scheduled task) with 0x80070005, and the process needs the
+# caller's window station, which only an interactive desktop has.
+function Invoke-MsiexecAs([string]$Arguments, [string]$Name, [pscredential]$Credential, [string]$Shared) {
+    $script:Step++
+    $leaf = '{0:d2}-{1}.log' -f $script:Step, $Name
+    $log = Join-Path $Shared $leaf
+    $process = Start-Process -FilePath $Msiexec -ArgumentList "$Arguments /qn /l*v `"$log`"" -Credential $Credential `
+        -LoadUserProfile -WorkingDirectory $env:SystemRoot -Wait -PassThru
+    if (Test-Path -LiteralPath $log) { Move-Item -LiteralPath $log -Destination (Join-Path $Logs $leaf) }
+    Write-Host "msiexec as $($Credential.UserName) $Arguments -> $($process.ExitCode)"
+    [ordered]@{ arguments = $Arguments; user = 'standard'; exit_code = $process.ExitCode; log = "logs/$leaf" }
+}
+function Get-Installed {
+    @([ArcForgeMsi]::Related($UpgradeCode) | ForEach-Object {
+        [ordered]@{
+            product_code = $_
+            version = [ArcForgeMsi]::Info($_, 'VersionString')
+            # 0 per user, 1 per machine
+            assignment = [ArcForgeMsi]::Info($_, 'AssignmentType')
+            location = [ArcForgeMsi]::Info($_, 'InstallLocation')
+        }
+    })
+}
+function Get-Single {
+    $installed = @(Get-Installed)
+    Assert ($installed.Count -eq 1) "Expected one installed ArcForge, found $($installed.Count)."
+    $installed[0]
+}
+function Assert-NotInstalled { Assert (@(Get-Installed).Count -eq 0) 'ArcForge is still installed.' }
+
+# --------------------------------------------------------------- registry
+$Hives = @{ user = 'HKCU:'; machine = 'HKLM:' }
+function Get-Value([string]$Key, [string]$Name) {
+    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $null }
+    $item.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+}
+function Get-ValueNames([string]$Key) {
+    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return @() }
+    @($item.GetValueNames() | Sort-Object)
+}
+
+# What decides how each extension opens, and what Open with lists. The
+# values the user or another program set never change: the class defaults,
+# the user's choice (UserChoice) and the other OpenWithProgids entries.
+# Explorer keeps its own lists under FileExts (OpenWithProgids,
+# OpenWithList) as a cache of what it has seen; they are recorded but are
+# not the installer's.
+$Registered = @('user_default', 'machine_default', 'user_open_with_progids', 'machine_open_with_progids',
+    'user_choice', 'user_choice_hash', 'user_choice_latest')
+function Get-Associations {
+    $state = [ordered]@{}
+    foreach ($extension in $Extensions) {
+        $fileExts = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$extension"
+        $state[$extension] = [ordered]@{
+            user_default = Get-Value "HKCU:\Software\Classes\$extension" ''
+            machine_default = Get-Value "HKLM:\Software\Classes\$extension" ''
+            user_open_with_progids = @(Get-ValueNames "HKCU:\Software\Classes\$extension\OpenWithProgids")
+            machine_open_with_progids = @(Get-ValueNames "HKLM:\Software\Classes\$extension\OpenWithProgids")
+            user_choice = Get-Value "$fileExts\UserChoice" 'ProgId'
+            user_choice_hash = Get-Value "$fileExts\UserChoice" 'Hash'
+            user_choice_latest = Get-Value "$fileExts\UserChoiceLatest\ProgId" 'ProgId'
+            file_exts_open_with_progids = @(Get-ValueNames "$fileExts\OpenWithProgids")
+            file_exts_open_with_list = @((Get-ValueNames "$fileExts\OpenWithList") | ForEach-Object { "$_=$(Get-Value "$fileExts\OpenWithList" $_)" })
+            progid = [ArcForgeShell]::Query($extension, 20)
+            command = [ArcForgeShell]::Query($extension, 1)
+        }
+    }
+    $state
+}
+function Save-Json($Value, [string]$Name) {
+    $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output $Name) -Encoding utf8
+}
+# Compare with the state before any installation, ArcForge's ProgIDs aside.
+# Where the user chose a program, files keep opening with it. Where the
+# user never chose, Windows 10 and 11 decide: with a second program for the
+# type they ask on the next open (OpenWith.exe), and with ArcForge as the
+# only one they use it. Those extensions are returned. -Exact, after an
+# uninstallation or a rollback, requires the earlier behavior everywhere.
+function Test-Asks($State) {
+    $State.progid -in @('', 'Unknown') -or $State.progid -like '<0x*' -or $State.command -match '\\OpenWith\.exe"? '
+}
+function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
+    $changes = @()
+    $decided = @()
+    foreach ($extension in $Extensions) {
+        $old = $Before[$extension]
+        $new = $After[$extension]
+        foreach ($field in $Registered) {
+            $was = @($old[$field]) -join '|'
+            $is = @(@($new[$field]) | Where-Object { $_ -notlike 'ArcForge.*' }) -join '|'
+            if ($was -ne $is) { $changes += "$extension $field '$was' -> '$is'" }
+        }
+        $same = $old.progid -eq $new.progid -and $old.command -eq $new.command
+        if ($same) { continue }
+        $chosen = $old.user_choice -or $old.user_choice_latest
+        if (-not $Exact -and -not $chosen -and ($new.progid -like 'ArcForge.*' -or (Test-Asks $new))) {
+            $decided += "$extension $($old.progid) -> $($new.progid)"
+            continue
+        }
+        $changes += "$extension opens with '$($new.progid)' ($($new.command)), not '$($old.progid)' ($($old.command))"
+    }
+    Assert ($changes.Count -eq 0) "$Stage changed how files open: $($changes -join '; ')"
+    $decided
+}
+
+# The expected data of an MSI registry value, resolved for a folder.
+function Resolve-Data([string]$Value, [string]$Folder) {
+    if ($null -eq $Value) { return '' }
+    if ($Value -match '^#(\d+)$') { return [int]$Matches[1] }
+    $Value.Replace('[INSTALLFOLDER]', $Folder)
+}
+function Get-OwnedState([string]$Hive, [string]$Folder) {
+    $present = @(); $missing = @(); $wrong = @()
+    foreach ($row in $Owned) {
+        $key = "$($Hives[$Hive])\$($row[1])"
+        $name = if ($null -eq $row[2]) { '' } else { $row[2] }
+        $actual = Get-Value $key $name
+        if ($null -eq $actual) { $missing += "$($row[1])\$name"; continue }
+        $present += "$($row[1])\$name"
+        if ($Folder) {
+            $expected = Resolve-Data $row[3] $Folder
+            if ("$actual" -ne "$expected") { $wrong += "$($row[1])\$name = '$actual', expected '$expected'" }
+        }
+    }
+    $keys = @(@($ProgIds | ForEach-Object { "Software\Classes\$_" }) + @(
+        'Software\Classes\Applications\arcforge.exe',
+        'Software\Stokaro\ArcForge',
+        'Software\Microsoft\Windows\CurrentVersion\App Paths\arcforge.exe'
+    ) | Where-Object { Test-Path -LiteralPath "$($Hives[$Hive])\$_" })
+    [ordered]@{ present = $present; missing = $missing; wrong = $wrong; keys = $keys }
+}
+function Assert-Registered([string]$Hive, [string]$Folder) {
+    $state = Get-OwnedState $Hive $Folder
+    Assert ($state.missing.Count -eq 0) "Missing $Hive registrations: $($state.missing -join '; ')"
+    Assert ($state.wrong.Count -eq 0) "Wrong $Hive registrations: $($state.wrong -join '; ')"
+    $other = if ($Hive -eq 'user') { 'machine' } else { 'user' }
+    $leak = Get-OwnedState $other $null
+    Assert ($leak.present.Count -eq 0 -and $leak.keys.Count -eq 0) "The $Hive installation wrote $other registrations: $($leak.present + $leak.keys -join '; ')"
+    $state.present.Count
+}
+function Assert-Unregistered {
+    foreach ($hive in 'user', 'machine') {
+        $state = Get-OwnedState $hive $null
+        Assert ($state.present.Count -eq 0 -and $state.keys.Count -eq 0) "Left $hive registrations: $($state.present + $state.keys -join '; ')"
+        $saved = @(Get-ValueNames "$($Hives[$hive])\Software\Stokaro\ArcForge")
+        Assert ($saved.Count -eq 0) "Left $hive values under Software\Stokaro\ArcForge: $($saved -join ', ')"
+    }
+}
+
+$UserPrograms = Join-Path $env:LOCALAPPDATA 'Programs\ArcForge'
+$MachinePrograms = Join-Path $env:ProgramFiles 'ArcForge'
+$UserShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
+$MachineShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ArcForge.lnk'
+# Shell.Application reads the Unicode target; WScript.Shell returns the
+# ANSI one, with ? for Cyrillic and Chinese.
+function Get-ShortcutTarget([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $Path))
+    $folder.ParseName((Split-Path -Leaf $Path)).GetLink.Path
+}
+# The Open with lists of a new process, extension to "display <path>".
+function Get-OpenWithLists([string[]]$Extensions) {
+    $script = "Add-Type -TypeDefinition @'`n$ShellSource`n'@`n" + @'
+$lists = [ordered]@{}
+foreach ($extension in $args) {
+    $lists[$extension] = @([ArcForgeShell]::Handlers($extension) | ForEach-Object { "$($_[1]) <$($_[0])>" })
+}
+$lists | ConvertTo-Json -Depth 4 -Compress
+'@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& { $script } $(($Extensions | ForEach-Object { "'$_'" }) -join ' ')"))
+    $json = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -EncodedCommand $encoded
+    Assert ($LASTEXITCODE -eq 0) "Listing Open with in a new process failed: $json"
+    $json | ConvertFrom-Json -AsHashtable
+}
+function Get-PathEntries([string]$Scope) {
+    @(([Environment]::GetEnvironmentVariable('PATH', $Scope) -split ';') | Where-Object { $_ })
+}
+function Assert-Removed([string]$Folder, [string]$Shortcut) {
+    Assert-NotInstalled
+    Assert (-not (Test-Path -LiteralPath $Folder)) "The installation folder remains: $Folder"
+    Assert (-not (Test-Path -LiteralPath $Shortcut)) "The Start menu shortcut remains: $Shortcut"
+    Assert-Unregistered
+    foreach ($scope in 'User', 'Machine') {
+        $entry = @(Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder.TrimEnd('\') })
+        Assert ($entry.Count -eq 0) "The $scope PATH still lists $Folder"
+    }
+}
+
+# ------------------------------------------------------------ test files
+# User documents with spaces and non-ASCII names, which no step may touch.
+$Documents = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ArcForge MSI Проверка 测试'
+New-Item -ItemType Directory -Force -Path $Documents | Out-Null
+$Sample = Join-Path $Documents 'Заметки notes.txt'
+Set-Content -LiteralPath $Sample -Value 'Kept by every installer step.' -Encoding utf8
+$Archive = Join-Path $Documents 'Архив sample.zip'
+$Settings = Join-Path $env:APPDATA 'ArcForge\settings.json'
+
+function Invoke-Cli([string]$Folder, [string[]]$Arguments) {
+    $cli = Join-Path $Folder 'arcforge-cli.exe'
+    $stdout = Join-Path $Output 'cli-stdout.txt'; $stderr = Join-Path $Output 'cli-stderr.txt'
+    $quoted = ($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $process = Start-Process -FilePath $cli -ArgumentList $quoted -Wait -PassThru -NoNewWindow `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $result = [ordered]@{
+        arguments = $Arguments
+        exit_code = $process.ExitCode
+        stdout = [IO.File]::ReadAllText($stdout)
+        stderr = [IO.File]::ReadAllText($stderr)
+    }
+    Remove-Item -LiteralPath $stdout, $stderr
+    $result
+}
+
+# Create, list, test and extract an archive with the installed CLI, and
+# check the exit codes of a success, a usage error and a missing file.
+function Test-ArchiveWorkflow([string]$Folder) {
+    Remove-Item -LiteralPath $Archive -ErrorAction SilentlyContinue
+    $extracted = Join-Path $Documents 'Извлечено extracted'
+    Remove-Item -LiteralPath $extracted -Recurse -ErrorAction SilentlyContinue
+    $about = Invoke-Cli $Folder @('--version')
+    Assert ($about.exit_code -eq 0 -and $about.stdout -match [regex]::Escape($Version)) "arcforge-cli --version: $($about.exit_code) $($about.stdout)"
+    $create = Invoke-Cli $Folder @('create', '--output', $Archive, '--json', '--', $Sample)
+    Assert ($create.exit_code -eq 0 -and (Test-Path -LiteralPath $Archive)) "create failed: $($create.exit_code) $($create.stderr)"
+    $list = Invoke-Cli $Folder @('list', $Archive, '--json')
+    Assert ($list.exit_code -eq 0 -and $list.stdout -match 'notes\.txt') "list failed: $($list.exit_code) $($list.stderr)"
+    $test = Invoke-Cli $Folder @('test', $Archive, '--json')
+    Assert ($test.exit_code -eq 0) "test failed: $($test.exit_code) $($test.stderr)"
+    $extract = Invoke-Cli $Folder @('extract', $Archive, '--output', $extracted, '--json')
+    $copy = Get-ChildItem -LiteralPath $extracted -Recurse -File -Filter '*notes.txt' | Select-Object -First 1
+    Assert ($extract.exit_code -eq 0 -and $copy) "extract failed: $($extract.exit_code) $($extract.stderr)"
+    Assert ((Get-FileHash -LiteralPath $copy.FullName).Hash -eq (Get-FileHash -LiteralPath $Sample).Hash) 'The extracted file differs.'
+    $usage = Invoke-Cli $Folder @('list')
+    Assert ($usage.exit_code -eq 2 -and $usage.stderr -and -not $usage.stdout) "A usage error gave $($usage.exit_code) with stdout '$($usage.stdout)'"
+    $missing = Invoke-Cli $Folder @('list', (Join-Path $Documents 'нет missing.zip'), '--json')
+    # 4 is an input/output failure (arcforge-cli --help).
+    Assert ($missing.exit_code -eq 4) "A missing archive gave exit code $($missing.exit_code)"
+    Remove-Item -LiteralPath $extracted -Recurse
+    [ordered]@{ version = $about.stdout.Trim(); exit_codes = [ordered]@{ success = 0; usage = $usage.exit_code; missing_archive = $missing.exit_code } }
+}
+
+# ------------------------------------------------------------ desktop
+function Find-Windows([int]$ProcessId) {
+    @([ArcForgeWindows]::List() | Where-Object { $_[1] -eq $ProcessId })
+}
+function Get-ConsoleWindows {
+    @([ArcForgeWindows]::List() | Where-Object { $_[2] -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'PseudoConsoleWindow') })
+}
+function Wait-Window([int]$ProcessId, [scriptblock]$Match, [int]$Seconds = 60) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        $window = Find-Windows $ProcessId | Where-Object $Match | Select-Object -First 1
+        if ($window) { Start-Sleep -Milliseconds 1500; return $window }
+        if (-not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) { return $null }
+        Start-Sleep -Milliseconds 250
+    }
+    $null
+}
+function Save-Capture([IntPtr]$Window, [string]$Name, [string]$Description, [switch]$Fit) {
+    if ($Fit) {
+        [ArcForgeWindows]::Fit($Window) | Out-Null
+        Start-Sleep -Seconds 2
+    }
+    $file = Join-Path $Output "$Name.png"
+    $size = [ArcForgeWindows]::Capture($Window, $file)
+    $Report.screenshots.Add([ordered]@{ file = "$Name.png"; size = $size; method = 'PrintWindow PW_RENDERFULLCONTENT, window with its native frame'; description = $Description })
+}
+function Save-InstallerProgress($Process, [string]$Name) {
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline -and -not $Process.HasExited) {
+        $window = Find-Windows $Process.Id | Where-Object { $_[3] -eq 'ArcForge' } | Select-Object -First 1
+        if ($window) {
+            Start-Sleep -Milliseconds 700
+            try {
+                Save-Capture $window[0] $Name 'Windows Installer basic UI: the progress window after double-clicking the MSI, per user'
+            } catch { Note "Could not capture the installer progress: $($_.Exception.Message)" }
+            return
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    Note 'The installer showed no progress window to capture.'
+}
+# The installed product in Programs and Features, which Settings > Apps
+# lists too.
+function Save-ProgramsAndFeatures([string]$Name) {
+    $since = Get-Date
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\control.exe') -ArgumentList 'appwiz.cpl'
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        $window = [ArcForgeWindows]::List() | Where-Object { $_[3] -eq 'Programs and Features' } | Select-Object -First 1
+        if ($window) {
+            Start-Sleep -Seconds 4
+            try {
+                Save-Capture $window[0] $Name 'Programs and Features listing ArcForge after a per-user installation' -Fit
+            } catch { Note "Could not capture Programs and Features: $($_.Exception.Message)" }
+            [ArcForgeWindows]::Close($window[0])
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Note 'Programs and Features did not open.'
+}
+function Get-ConsoleChildren([int]$ProcessId) {
+    @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ProcessId" | Where-Object { $_.Name -in @('conhost.exe', 'OpenConsole.exe', 'WindowsTerminal.exe') })
+}
+function Stop-ArcForge {
+    Get-Process -Name arcforge -ErrorAction SilentlyContinue | ForEach-Object {
+        $_.CloseMainWindow() | Out-Null
+        if (-not $_.WaitForExit(15000)) { $_.Kill(); $_.WaitForExit() }
+    }
+}
+# Start the installed application as Explorer does, through ShellExecute.
+function Start-Desktop([string]$File, [string]$Arguments) {
+    $start = @{ FilePath = $File; PassThru = $true }
+    if ($Arguments) { $start.ArgumentList = $Arguments }
+    Start-Process @start
+}
+function Find-Started([datetime]$Since, [string]$Folder) {
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        $process = Get-Process -Name arcforge -ErrorAction SilentlyContinue |
+            Where-Object { $_.StartTime -ge $Since -and $_.Path -and $_.Path.StartsWith($Folder, [StringComparison]::OrdinalIgnoreCase) } |
+            Select-Object -First 1
+        if ($process) { return $process }
+        Start-Sleep -Milliseconds 250
+    }
+    $null
+}
+function Add-OpenGl([string]$Folder) {
+    if ($OpenGl) { Copy-Item -LiteralPath $OpenGl -Destination (Join-Path $Folder 'opengl32.dll') }
+}
+function Remove-OpenGl([string]$Folder) {
+    $copy = Join-Path $Folder 'opengl32.dll'
+    if (Test-Path -LiteralPath $copy) { Remove-Item -LiteralPath $copy }
+}
+
+# ===================================================================== run
+$Before = Get-Associations
+Save-Json $Before 'associations-before.json'
+
+Invoke-Check 'package-contents' {
+    $actions = [ArcForgeMsi]::Query($Msi, 'SELECT `Action`, `Type` FROM `CustomAction`')
+    # Types 1, 2, 17, 18, 34 and 50 run code; 51 only sets a property.
+    $code = @($actions | Where-Object { ([int]$_[1] -band 0x3F) -notin @(19, 35, 51) })
+    Assert ($code.Count -eq 0) "The release package runs custom action code: $(($code | ForEach-Object { $_ -join ':' }) -join ', ')"
+    $hasBinary = @([ArcForgeMsi]::Query($Msi, "SELECT ``Name`` FROM ``_Tables`` WHERE ``Name`` = 'Binary'")).Count -gt 0
+    $binaries = @(if ($hasBinary) { [ArcForgeMsi]::Query($Msi, 'SELECT `Name` FROM `Binary`') })
+    Assert ($binaries.Count -eq 0) "The package embeds binaries: $(($binaries | ForEach-Object { $_[0] }) -join ', ')"
+    $properties = @{}
+    foreach ($row in [ArcForgeMsi]::Query($Msi, 'SELECT `Property`, `Value` FROM `Property`')) { $properties[$row[0]] = $row[1] }
+    Assert ($properties['ALLUSERS'] -eq '2' -and $properties['MSIINSTALLPERUSER'] -eq '1') 'The package is not per-user by default.'
+    $classes = @($Rows | Where-Object { $_[1] -like 'Software\Classes\.*' -and $_[1] -notmatch '^Software\\Classes\\\.[^\\]+\\OpenWithProgids$' })
+    Assert ($classes.Count -eq 0) "The package writes an extension key beyond OpenWithProgids: $(($classes | ForEach-Object { $_[1] }) -join ', ')"
+    Assert (-not ($Rows | Where-Object { $_[1] -match 'UserChoice|FileExts' })) 'The package writes UserChoice or FileExts.'
+    Assert ($Extensions.Count -gt 0 -and $ProgIds.Count -gt 0) 'The package registers no archive type.'
+    $template = $Report.msi.template
+    $expected = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64;1033' } else { 'x64;1033' }
+    Assert ($template -eq $expected) "The package targets $template on a $($env:PROCESSOR_ARCHITECTURE) machine."
+    $files = [ArcForgeMsi]::Query($Msi, 'SELECT `File` FROM `File`')
+    [ordered]@{
+        template = $template
+        custom_actions = @($actions | ForEach-Object { "$($_[0]):$($_[1])" })
+        binary_table_rows = 0
+        files = $files.Count
+        registry_values = $Rows.Count
+        extensions = $Extensions.Count
+    }
+}
+
+# Another application owns .zip for this user before ArcForge arrives.
+Invoke-Check 'competing-default-handler' {
+    $class = 'HKCU:\Software\Classes\ArcForgeProbe.Competitor'
+    New-Item -Force -Path "$class\shell\open\command" | Out-Null
+    Set-Item -LiteralPath "$class\shell\open\command" -Value "`"$env:SystemRoot\System32\notepad.exe`" `"%1`""
+    New-Item -Force -Path 'HKCU:\Software\Classes\.zip\OpenWithProgids' | Out-Null
+    Set-Item -LiteralPath 'HKCU:\Software\Classes\.zip' -Value 'ArcForgeProbe.Competitor'
+    New-ItemProperty -LiteralPath 'HKCU:\Software\Classes\.zip\OpenWithProgids' -Name 'ArcForgeProbe.Competitor' -PropertyType String -Value '' -Force | Out-Null
+    $script:Before = Get-Associations
+    Save-Json $script:Before 'associations-with-competitor.json'
+    [ordered]@{ zip_progid = $script:Before['.zip'].progid; zip_command = $script:Before['.zip'].command; user_choice = $script:Before['.zip'].user_choice }
+}
+
+Invoke-Check 'failed-install-rollback' {
+    $run = Invoke-Msiexec "/i `"$FailingMsi`"" 'failing-install'
+    Assert ($run.exit_code -eq 1603) "The failing package returned $($run.exit_code), not 1603."
+    Assert-Removed $UserPrograms $UserShortcut
+    Assert-DefaultsKept $Before (Get-Associations) 'A rolled-back installation' -Exact | Out-Null
+    $log = Get-Content -LiteralPath (Join-Path $Output $run.log) -Raw
+    Assert ($log -match 'Rollback') 'The log shows no rollback.'
+    [ordered]@{ install = $run }
+}
+
+Invoke-Check 'per-user-install' {
+    $capture = ''
+    if (-not $NoDesktop) { $capture = '01-installer-progress' }
+    $run = Invoke-Msiexec "/i `"$Msi`"" 'per-user-install' $capture
+    Assert ($run.exit_code -eq 0) "Installation returned $($run.exit_code)."
+    $product = Get-Single
+    Assert ($product.assignment -eq '0') "Assignment type $($product.assignment), not per-user."
+    Assert ($product.location.TrimEnd('\') -eq $UserPrograms) "Installed to $($product.location)."
+    $inventory = Get-Inventory $UserPrograms
+    Compare-Inventory $inventory $BundleInventory
+    $Report.inventory = $inventory
+    Assert ((Get-ShortcutTarget $UserShortcut) -eq (Join-Path $UserPrograms 'arcforge.exe')) 'The Start menu shortcut is missing or wrong.'
+    Assert (-not (Test-Path -LiteralPath $MachineShortcut)) 'A per-user installation added an all-users shortcut.'
+    $values = Assert-Registered 'user' ($UserPrograms + '\')
+    $after = Get-Associations
+    Save-Json $after 'associations-installed.json'
+    $decided = @(Assert-DefaultsKept $Before $after 'The installation')
+    foreach ($extension in $Extensions) {
+        $progId = @($Owned | Where-Object { $_[1] -eq "Software\Classes\$extension\OpenWithProgids" })[0][2]
+        Assert ($after[$extension].user_open_with_progids -contains $progId) "$extension lacks $progId in OpenWithProgids."
+    }
+    if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
+    $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
+    $cli = Get-Machine (Join-Path $UserPrograms 'arcforge-cli.exe')
+    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem)."
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; windows_asks = $decided }
+}
+
+Invoke-Check 'open-with-lists-arcforge' {
+    $listed = Get-OpenWithLists $Extensions
+    $entry = "ArcForge <$(Join-Path $UserPrograms 'arcforge.exe')>"
+    $absent = @($Extensions | Where-Object { @($listed[$_]) -notcontains $entry })
+    Save-Json $listed 'open-with-installed.json'
+    Assert ($absent.Count -eq 0) "Open with does not list ArcForge for $($absent -join ', ')"
+    Assert (@($listed['.zip']) -contains "Notepad <$env:SystemRoot\System32\notepad.exe>") 'Open with lost the competitor for .zip.'
+    [ordered]@{ extensions = $Extensions.Count; zip = $listed['.zip'] }
+} -KeepInstalled
+
+Invoke-Check 'cli-from-installed-location' { Test-ArchiveWorkflow $UserPrograms } -KeepInstalled
+
+Invoke-Check 'startup-failure-dialog' {
+    if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
+    $consoles = @(Get-ConsoleWindows | ForEach-Object { $_[0] })
+    $process = Start-Desktop (Join-Path $UserPrograms 'arcforge.exe')
+    $dialog = Wait-Window $process.Id { $_[2] -eq '#32770' } 30
+    if (-not $dialog) {
+        $window = Find-Windows $process.Id | Select-Object -First 1
+        Stop-ArcForge
+        if ($window) { return [ordered]@{ skipped = 'this machine provides OpenGL 2.0; the window started' } }
+        throw "No task dialog appeared; exit code $($process.ExitCode)."
+    }
+    $texts = [ArcForgeWindows]::Texts($dialog[0])
+    Save-Capture $dialog[0] '03-startup-failure-dialog' 'Task dialog of the installed ArcForge on a machine without OpenGL 2.0'
+    Assert ($dialog[3] -eq 'ArcForge') "Dialog title '$($dialog[3])'"
+    Assert (($texts -join ' ') -match 'could not start' -and ($texts -join ' ') -match 'OpenGL') "Dialog text: $($texts -join ' | ')"
+    $newConsoles = @(Get-ConsoleWindows | Where-Object { $consoles -notcontains $_[0] })
+    Assert ($newConsoles.Count -eq 0 -and @(Get-ConsoleChildren $process.Id).Count -eq 0) 'A console appeared with the dialog.'
+    [ArcForgeWindows]::ClickCancel($dialog[0])
+    Assert ($process.WaitForExit(15000)) 'ArcForge did not exit after Close.'
+    Assert ($process.ExitCode -eq 1) "Exit code $($process.ExitCode) after a startup failure."
+    [ordered]@{ title = $dialog[3]; texts = $texts; exit_code = $process.ExitCode }
+} -KeepInstalled
+
+Invoke-Check 'first-launch-without-console' {
+    if ($NoDesktop -or -not $OpenGl) { return [ordered]@{ skipped = 'no interactive desktop or OpenGL driver' } }
+    Add-OpenGl $UserPrograms
+    $consoles = @(Get-ConsoleWindows | ForEach-Object { $_[0] })
+    $since = Get-Date
+    Start-Desktop $UserShortcut | Out-Null
+    $process = Find-Started $since $UserPrograms
+    Assert ($null -ne $process) 'The Start menu shortcut started no ArcForge.'
+    $window = Wait-Window $process.Id { $_[3] -like '*ArcForge*' -and $_[2] -ne '#32770' } 60
+    Assert ($null -ne $window) 'ArcForge opened no window.'
+    Save-Capture $window[0] '04-first-launch' 'ArcForge started from its Start menu shortcut after a per-user installation' -Fit
+    $newConsoles = @(Get-ConsoleWindows | Where-Object { $consoles -notcontains $_[0] })
+    $children = @(Get-ConsoleChildren $process.Id)
+    Assert ($newConsoles.Count -eq 0 -and $children.Count -eq 0) "A console appeared: $($newConsoles.Count) windows, $($children.Count) hosts."
+    [ArcForgeWindows]::Close($window[0])
+    Assert ($process.WaitForExit(20000)) 'ArcForge did not close.'
+    [ordered]@{ title = $window[3]; class = $window[2]; console_windows = 0; console_hosts = 0; exit_code = $process.ExitCode }
+} -KeepInstalled
+
+Invoke-Check 'open-archive-through-registration' {
+    if ($NoDesktop -or -not $OpenGl) { return [ordered]@{ skipped = 'no interactive desktop or OpenGL driver' } }
+    $progId = @($Owned | Where-Object { $_[1] -eq 'Software\Classes\.zip\OpenWithProgids' })[0][2]
+    $command = Get-Value "HKCU:\Software\Classes\$progId\shell\open\command" ''
+    Assert ($command -match '^"([^"]+)" -- "%1"$') "Unexpected open command: $command"
+    $since = Get-Date
+    Start-Desktop $Matches[1] "-- `"$Archive`"" | Out-Null
+    $process = Find-Started $since $UserPrograms
+    Assert ($null -ne $process) 'The registered command started no ArcForge.'
+    $name = Split-Path -Leaf $Archive
+    $window = Wait-Window $process.Id { $_[3] -like "*$name*" } 60
+    Assert ($null -ne $window) "No window shows $name."
+    Save-Capture $window[0] '05-open-archive' 'ArcForge opened a non-ASCII archive through its registered open command' -Fit
+    [ArcForgeWindows]::Close($window[0])
+    Assert ($process.WaitForExit(20000)) 'ArcForge did not close.'
+    Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
+    [ordered]@{ command = $command; title = $window[3] }
+} -KeepInstalled
+
+Invoke-Check 'open-with-dialog' {
+    if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
+    $since = Get-Date
+    $dialog = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\rundll32.exe') -ArgumentList "shell32.dll,OpenAs_RunDLL $Archive" -PassThru
+    # The dialog is the largest window of a process started for it
+    # (OpenWith.exe, or rundll32 itself); it may have no title.
+    $window = $null
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not $window -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $owners = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since -and $_.Name -in @('OpenWith', 'rundll32') } | ForEach-Object { $_.Id })
+        $window = [ArcForgeWindows]::List() | Where-Object { $owners -contains $_[1] -and [ArcForgeWindows]::Area($_[0]) -gt 40000 } |
+            Sort-Object { [ArcForgeWindows]::Area($_[0]) } -Descending | Select-Object -First 1
+    }
+    $file = Join-Path $Output '06-open-with-dialog.png'
+    if ($window) {
+        # Let the list fill and the opening animation end.
+        Start-Sleep -Seconds 4
+        $texts = @([ArcForgeWindows]::Texts($window[0]))
+        $size = [ArcForgeWindows]::CaptureScreen($window[0], $file)
+        $method = 'screen copy of the dialog''s visible frame'
+    } else {
+        $texts = @()
+        $size = [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file)
+        $method = 'screen copy of the primary display'
+        $windows = @([ArcForgeWindows]::List() | ForEach-Object { "$($_[1]) $($_[2]) '$($_[3])'" })
+        Note "No Open with window was found; captured the screen. Windows: $($windows -join '; ')"
+    }
+    $Report.screenshots.Add([ordered]@{ file = '06-open-with-dialog.png'; size = $size; method = $method; description = 'How do you want to open this file, from OpenAs_RunDLL, after installation' })
+    Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+    if (-not $dialog.HasExited) { $dialog.Kill() }
+    # UI Automation may read nothing from the dialog; the screenshot shows it then.
+    if ($texts.Count -gt 0) { Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | ')" }
+    Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; window = $(if ($window) { "$($window[2]) '$($window[3])'" } else { $null }); texts = $texts }
+} -KeepInstalled
+
+Invoke-Check 'per-user-uninstall' {
+    Stop-ArcForge
+    Remove-OpenGl $UserPrograms
+    $settingsBefore = Test-Path -LiteralPath $Settings
+    $run = Invoke-Msiexec "/x `"$Msi`"" 'per-user-uninstall'
+    Assert ($run.exit_code -eq 0) "Uninstallation returned $($run.exit_code)."
+    Assert-Removed $UserPrograms $UserShortcut
+    $after = Get-Associations
+    Save-Json $after 'associations-uninstalled.json'
+    Assert-DefaultsKept $Before $after 'Uninstallation' -Exact | Out-Null
+    foreach ($extension in $Extensions) {
+        Assert (-not (@($after[$extension].user_open_with_progids) -like 'ArcForge.*')) "$extension keeps an ArcForge ProgID."
+    }
+    Assert ($after['.zip'].user_open_with_progids -contains 'ArcForgeProbe.Competitor') 'The competitor lost its Open with entry.'
+    Assert (Test-Path -LiteralPath $Archive) 'The user archive was removed.'
+    Assert (Test-Path -LiteralPath $Sample) 'A user document was removed.'
+    Assert ((Test-Path -LiteralPath $Settings) -eq $settingsBefore) 'Uninstallation changed the user settings.'
+    [ordered]@{ uninstall = $run; settings_kept = $settingsBefore; zip_progid = $after['.zip'].progid }
+}
+
+Invoke-Check 'downgrade-refused' {
+    $install = Invoke-Msiexec "/i `"$Msi`"" 'downgrade-base'
+    Assert ($install.exit_code -eq 0) "Installation returned $($install.exit_code)."
+    $run = Invoke-Msiexec "/i `"$OlderMsi`"" 'downgrade-attempt'
+    Assert ($run.exit_code -eq 1603) "Installing an older version returned $($run.exit_code)."
+    $log = Get-Content -LiteralPath (Join-Path $Output $run.log) -Raw
+    Assert ($log -match 'A newer version of ArcForge is already installed') 'The log lacks the downgrade message.'
+    Assert ((Get-Single).version -eq $Version) 'The newer version did not stay.'
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'downgrade-cleanup'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    [ordered]@{ attempt = $run }
+}
+
+Invoke-Check 'failed-upgrade-rollback' {
+    $older = Invoke-Msiexec "/i `"$OlderMsi`"" 'older-install'
+    Assert ($older.exit_code -eq 0) "The older package returned $($older.exit_code)."
+    $olderFiles = Get-Inventory $UserPrograms
+    $run = Invoke-Msiexec "/i `"$FailingMsi`"" 'failing-upgrade'
+    Assert ($run.exit_code -eq 1603) "The failing upgrade returned $($run.exit_code)."
+    $product = Get-Single
+    Assert ($product.version -eq $OlderVersion) "Version $($product.version) after the rollback, not $OlderVersion."
+    Compare-Inventory (Get-Inventory $UserPrograms) $olderFiles
+    Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
+    Assert ((Get-ShortcutTarget $UserShortcut) -eq (Join-Path $UserPrograms 'arcforge.exe')) 'The shortcut did not come back.'
+    [ordered]@{ older = $older; failing_upgrade = $run; version_after = $product.version }
+}
+
+Invoke-Check 'upgrade-while-running' {
+    $obsolete = Join-Path $UserPrograms 'obsolete-older-build.txt'
+    Assert (Test-Path -LiteralPath $obsolete) 'The older package lacks its extra file.'
+    New-Item -ItemType Directory -Force -Path (Split-Path $Settings) | Out-Null
+    $marker = 'kept-by-the-msi-upgrade'
+    $stored = if (Test-Path -LiteralPath $Settings) { Get-Content -LiteralPath $Settings -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+    $stored['msi_lifecycle_marker'] = $marker
+    $stored | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Settings -Encoding utf8
+    $running = $null
+    if (-not $NoDesktop -and $OpenGl) {
+        Add-OpenGl $UserPrograms
+        $since = Get-Date
+        Start-Desktop (Join-Path $UserPrograms 'arcforge.exe') | Out-Null
+        $running = Find-Started $since $UserPrograms
+        Assert ($null -ne $running) 'The older ArcForge did not start.'
+        Assert ($null -ne (Wait-Window $running.Id { $_[3] -like '*ArcForge*' } 60)) 'The older ArcForge opened no window.'
+        # Windows restarts only an application that ran for 60 seconds.
+        $ran = ((Get-Date) - $running.StartTime).TotalSeconds
+        if ($ran -lt 65) { Start-Sleep -Seconds ([int](65 - $ran)) }
+    } else {
+        Note 'upgrade-while-running: no desktop, so no running ArcForge during the upgrade.'
+    }
+    $since = Get-Date
+    $run = Invoke-Msiexec "/i `"$Msi`"" 'upgrade'
+    Assert ($run.exit_code -eq 0) "The upgrade returned $($run.exit_code); 3010 means a file in use waits for a restart."
+    $product = Get-Single
+    Assert ($product.version -eq $Version) "Version $($product.version) after the upgrade."
+    Assert (-not (Test-Path -LiteralPath $obsolete)) 'The upgrade left the older version''s extra file.'
+    $log = Get-Content -LiteralPath (Join-Path $Output $run.log)
+    $restartManager = @($log | Where-Object { $_ -match 'RESTART MANAGER' } | ForEach-Object { $_.Trim() } | Select-Object -First 20)
+    $details = [ordered]@{ upgrade = $run; restart_manager = $restartManager }
+    if ($running) {
+        Assert ($running.HasExited) 'The running ArcForge was not closed.'
+        $restarted = Find-Started $since $UserPrograms
+        $details.closed_running_application = $true
+        $details.restarted = $null -ne $restarted
+        Assert ($null -ne $restarted) 'Restart Manager did not start ArcForge again.'
+        $window = Wait-Window $restarted.Id { $_[3] -like '*ArcForge*' } 60
+        Assert ($null -ne $window) 'The restarted ArcForge opened no window.'
+        $details.restarted_title = $window[3]
+    }
+    # The restarted ArcForge holds the test's OpenGL library open.
+    Stop-ArcForge
+    Remove-OpenGl $UserPrograms
+    Compare-Inventory (Get-Inventory $UserPrograms) $BundleInventory
+    $kept = (Get-Content -LiteralPath $Settings -Raw | ConvertFrom-Json -AsHashtable)['msi_lifecycle_marker']
+    Assert ($kept -eq $marker) 'The upgrade lost a setting.'
+    $details.settings_kept = $true
+    $details
+}
+
+Invoke-Check 'cli-path-opt-in' {
+    $folder = $UserPrograms
+    Assert (-not (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder })) 'PATH lists ArcForge without the option.'
+    $on = Invoke-Msiexec "/i `"$Msi`" ADD_CLI_TO_PATH=1 REINSTALL=ALL REINSTALLMODE=omus" 'path-on'
+    Assert ($on.exit_code -eq 0) "Adding to PATH returned $($on.exit_code)."
+    Assert (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder }) 'PATH does not list ArcForge.'
+    $environment = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+    $found = & cmd.exe /d /c "set `"PATH=$environment`" && where arcforge-cli"
+    Assert ($LASTEXITCODE -eq 0 -and $found -like "$folder*") "A new shell does not find arcforge-cli: $found"
+    # An upgrade keeps the choice without the property.
+    $older = Invoke-Msiexec "/i `"$Msi`"" 'path-kept-on-same-version-upgrade'
+    Assert ($older.exit_code -eq 0) "Reinstalling returned $($older.exit_code)."
+    Assert (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder }) 'Reinstalling dropped the PATH entry.'
+    $off = Invoke-Msiexec "/i `"$Msi`" ADD_CLI_TO_PATH=0 REINSTALL=ALL REINSTALLMODE=omus" 'path-off'
+    Assert ($off.exit_code -eq 0) "Removing from PATH returned $($off.exit_code)."
+    Assert (-not (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder })) 'PATH still lists ArcForge.'
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'path-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $UserPrograms $UserShortcut
+    [ordered]@{ on = $on; where = "$found"; off = $off }
+}
+
+Invoke-Check 'path-entry-removed-on-uninstall' {
+    $on = Invoke-Msiexec "/i `"$Msi`" ADD_CLI_TO_PATH=1" 'path-install'
+    Assert ($on.exit_code -eq 0) "Installation returned $($on.exit_code)."
+    Assert (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $UserPrograms }) 'PATH does not list ArcForge.'
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'path-install-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $UserPrograms $UserShortcut
+    [ordered]@{ install = $on; uninstall = $remove }
+}
+
+Invoke-Check 'per-machine-install' {
+    $run = Invoke-Msiexec "/i `"$Msi`" MSIINSTALLPERUSER=`"`"" 'per-machine-install'
+    Assert ($run.exit_code -eq 0) "Installation returned $($run.exit_code)."
+    $product = Get-Single
+    Assert ($product.assignment -eq '1') "Assignment type $($product.assignment), not per-machine."
+    Assert ($product.location.TrimEnd('\') -eq $MachinePrograms) "Installed to $($product.location)."
+    Compare-Inventory (Get-Inventory $MachinePrograms) $BundleInventory
+    Assert ((Get-ShortcutTarget $MachineShortcut) -eq (Join-Path $MachinePrograms 'arcforge.exe')) 'The all-users shortcut is missing or wrong.'
+    Assert (-not (Test-Path -LiteralPath $UserShortcut)) 'A per-machine installation added a per-user shortcut.'
+    $values = Assert-Registered 'machine' ($MachinePrograms + '\')
+    $decided = @(Assert-DefaultsKept $Before (Get-Associations) 'The per-machine installation')
+    $cli = Test-ArchiveWorkflow $MachinePrograms
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'per-machine-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $MachinePrograms $MachineShortcut
+    Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' -Exact | Out-Null
+    [ordered]@{ install = $run; product = $product; registry_values = $values; windows_asks = $decided; cli = $cli; uninstall = $remove }
+}
+
+Invoke-Check 'non-ascii-install-path' {
+    $folder = Join-Path $env:LOCALAPPDATA 'Arc Forge Тест 测试'
+    $run = Invoke-Msiexec "/i `"$Msi`" INSTALLFOLDER=`"$folder`"" 'non-ascii-install'
+    Assert ($run.exit_code -eq 0) "Installation returned $($run.exit_code)."
+    $product = Get-Single
+    Assert ($product.location.TrimEnd('\') -eq $folder) "Installed to $($product.location)."
+    Compare-Inventory (Get-Inventory $folder) $BundleInventory
+    Assert ((Get-ShortcutTarget $UserShortcut) -eq (Join-Path $folder 'arcforge.exe')) 'The shortcut does not reach the chosen folder.'
+    Assert-Registered 'user' ($folder + '\') | Out-Null
+    $cli = Test-ArchiveWorkflow $folder
+    $window = $null
+    if (-not $NoDesktop -and $OpenGl) {
+        Add-OpenGl $folder
+        $since = Get-Date
+        Start-Desktop (Join-Path $folder 'arcforge.exe') "-- `"$Archive`"" | Out-Null
+        $process = Find-Started $since $folder
+        Assert ($null -ne $process) 'ArcForge did not start from the chosen folder.'
+        $window = Wait-Window $process.Id { $_[3] -like "*$(Split-Path -Leaf $Archive)*" } 60
+        Assert ($null -ne $window) 'ArcForge from the chosen folder showed no archive.'
+        Save-Capture $window[0] '07-non-ascii-install-path' 'ArcForge installed under a folder with spaces, Cyrillic and Chinese, showing a Cyrillic archive name' -Fit
+        Stop-ArcForge
+        Remove-OpenGl $folder
+    }
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'non-ascii-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $folder $UserShortcut
+    [ordered]@{ folder = $folder; install = $run; cli = $cli; window = if ($window) { $window[3] } else { $null } }
+}
+
+# A standard account installs per user without elevation: msiexec cannot
+# show a UAC prompt in /qn, so a per-machine step would fail with 1925.
+Invoke-Check 'standard-user-no-elevation' {
+    if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop for the account''s logon' } }
+    $name = 'afmsi' + (Get-Random -Maximum 99999)
+    # 14 characters: net.exe asks for confirmation above that.
+    $plain = 'Af!' + [guid]::NewGuid().ToString('N').Substring(0, 11)
+    # net.exe rather than the LocalAccounts cmdlets, which can hang in a
+    # container. A new local account is a member of Users only.
+    $created = & net.exe user $name $plain /add /expires:never /passwordchg:no 2>&1
+    Assert ($LASTEXITCODE -eq 0) "Creating the test account failed: $created"
+    $credential = [pscredential]::new($name, (ConvertTo-SecureString $plain -AsPlainText -Force))
+    $shared = Join-Path $env:PUBLIC "arcforge-msi-$name"
+    # Windows Server refuses non-managed installations by standard users:
+    # without the DisableMSI policy it behaves as 1. Windows 10 and 11 allow
+    # them. On a server the check sets the client rule, 0, and restores the
+    # policy afterwards.
+    $policyKey = 'HKLM:\Software\Policies\Microsoft\Windows\Installer'
+    $policyKeyExisted = Test-Path -LiteralPath $policyKey
+    $policyBefore = Get-Value $policyKey 'DisableMSI'
+    $server = (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1
+    try {
+        if ($server) {
+            New-Item -Force -Path $policyKey | Out-Null
+            New-ItemProperty -LiteralPath $policyKey -Name 'DisableMSI' -PropertyType DWord -Value 0 -Force | Out-Null
+        }
+        $group = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+        $administrators = ([ADSI]"WinNT://./$group,group").Invoke('Members') |
+            ForEach-Object { $_.GetType().InvokeMember('Name', 'GetProperty', $null, $_, $null) }
+        Assert (@($administrators) -notcontains $name) 'The test account is an administrator.'
+        New-Item -ItemType Directory -Path $shared | Out-Null
+        # The account writes its logs here.
+        $acl = Get-Acl -LiteralPath $shared
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($name, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+        Set-Acl -LiteralPath $shared -AclObject $acl
+        $copy = Join-Path $shared 'arcforge.msi'
+        Copy-Item -LiteralPath $Msi -Destination $copy
+        $run = Invoke-MsiexecAs "/i `"$copy`"" 'standard-user-install' $credential $shared
+        Assert ($run.exit_code -eq 0) "The standard account's installation returned $($run.exit_code)."
+        $userProfile = (Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" } | Select-Object -First 1).LocalPath
+        $folder = Join-Path $userProfile 'AppData\Local\Programs\ArcForge'
+        Assert (Test-Path -LiteralPath (Join-Path $folder 'arcforge.exe')) "No per-user files in $folder"
+        Assert (-not (Test-Path -LiteralPath $MachinePrograms)) 'The standard account wrote Program Files.'
+        $remove = Invoke-MsiexecAs "/x `"$copy`"" 'standard-user-uninstall' $credential $shared
+        Assert ($remove.exit_code -eq 0) "The standard account's uninstallation returned $($remove.exit_code)."
+        Assert (-not (Test-Path -LiteralPath $folder)) 'The standard account''s installation folder remains.'
+        $policy = if ($server) { "Windows Server: DisableMSI $(if ($null -eq $policyBefore) { 'not set' } else { $policyBefore }), set to 0 for this check" } else { 'Windows client rule' }
+        [ordered]@{ install = $run; uninstall = $remove; folder = $folder; groups = @('Users'); administrator = $false; installer_policy = $policy }
+    } finally {
+        if ($server) {
+            if ($null -ne $policyBefore) {
+                New-ItemProperty -LiteralPath $policyKey -Name 'DisableMSI' -PropertyType DWord -Value $policyBefore -Force | Out-Null
+            } elseif ($policyKeyExisted) {
+                Remove-ItemProperty -LiteralPath $policyKey -Name 'DisableMSI' -ErrorAction SilentlyContinue
+            } else {
+                Remove-Item -LiteralPath $policyKey -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+        Remove-Item -LiteralPath $shared -Recurse -Force -ErrorAction SilentlyContinue
+        & net.exe user $name /delete | Out-Null
+        # Windows unloads the account's profile a moment after its last process.
+        foreach ($attempt in 1..30) {
+            $profiles = @(Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$name*" })
+            if ($profiles.Count -eq 0) { break }
+            $profiles | Where-Object { -not $_.Loaded } | Remove-CimInstance -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
+Invoke-Check 'competitor-restored' {
+    $after = Get-Associations
+    Save-Json $after 'associations-final.json'
+    Assert-DefaultsKept $Before $after 'The whole run' -Exact | Out-Null
+    Assert-Unregistered
+    Remove-Item -LiteralPath 'HKCU:\Software\Classes\ArcForgeProbe.Competitor' -Recurse
+    Remove-ItemProperty -LiteralPath 'HKCU:\Software\Classes\.zip\OpenWithProgids' -Name 'ArcForgeProbe.Competitor'
+    [ordered]@{ zip_progid = $after['.zip'].progid; zip_command = $after['.zip'].command }
+}
+
+Remove-Item -LiteralPath $Documents -Recurse
+Save-Report
+if ($script:Failed) {
+    $failed = @($Report.checks | Where-Object { $_.status -eq 'failed' } | ForEach-Object { $_.name })
+    throw "MSI lifecycle checks failed: $($failed -join ', '). See $ReportPath."
+}
+Write-Host "MSI lifecycle checks passed. Report: $ReportPath"

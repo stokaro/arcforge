@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The ArcForge Windows installer (#59), built by `cargo xtask package` with
+  WiX Toolset 5.0.2 (.config/dotnet-tools.json). docs/decisions/windows-installer.md
+  explains the choices; docs/release.md says how it is built and verified.
+
+  xtask defines:
+    PayloadDir      the unpacked development bundle; the MSI installs its files
+    ApplicationExe  arcforge.exe, from PayloadDir in a release package
+    IconFile        assets/brand/ArcForge.ico
+    ProductVersion  the Cargo version without its pre-release part
+  and generates Associations.wxs from the formats the packaged CLI lists.
+  The lifecycle check also defines ArcForgeTestOlder and ArcForgeTestFailure
+  for its test packages; release packages never set them.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- perUserOrMachine sets ALLUSERS=2 and MSIINSTALLPERUSER=1: a per-user
+       installation without elevation. MSIINSTALLPERUSER="" installs for all
+       users, with elevation. -->
+  <Package Name="ArcForge"
+           Manufacturer="Stokaro"
+           Version="$(ProductVersion)"
+           UpgradeCode="3A54B8F6-9669-4567-A390-A9CC07B4AE19"
+           Scope="perUserOrMachine"
+           Language="1033"
+           Compressed="yes">
+    <SummaryInformation Description="ArcForge archive manager" />
+
+    <!-- Remove the old version before installing the new one, inside the same
+         transaction: a failed upgrade rolls back to the old version, and
+         components may change freely between versions. Equal versions
+         replace each other, so development builds of one version upgrade. -->
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of ArcForge is already installed. Uninstall it before installing this version." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="WINDOWSBUILDNUMBER" Secure="yes">
+      <RegistrySearch Id="WindowsBuildNumber"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWSBUILDNUMBER &gt;= 17763"
+            Message="ArcForge requires Windows 10 version 1809 or later." />
+
+    <Icon Id="ArcForge.ico" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="ArcForge.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/stokaro/arcforge" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/stokaro/arcforge/issues" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+
+    <!-- ADD_CLI_TO_PATH=1 adds the installation folder to the user's PATH,
+         or the system PATH for ALLUSERS=1. An upgrade keeps the earlier
+         choice unless the command line sets the property again. -->
+    <Property Id="ADD_CLI_TO_PATH" Secure="yes" />
+    <Property Id="ARCFORGE_SAVED_USER_PATH">
+      <RegistrySearch Id="SavedUserPath" Root="HKCU" Key="Software\Stokaro\ArcForge"
+                      Name="AddCliToUserPath" Type="raw" />
+    </Property>
+    <Property Id="ARCFORGE_SAVED_MACHINE_PATH">
+      <RegistrySearch Id="SavedMachinePath" Root="HKLM" Key="Software\Stokaro\ArcForge"
+                      Name="AddCliToSystemPath" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="ADD_CLI_TO_PATH" Value="1" Before="CostInitialize" Sequence="both"
+                 Condition="NOT ADD_CLI_TO_PATH AND ((NOT ALLUSERS AND ARCFORGE_SAVED_USER_PATH = &quot;#1&quot;) OR (ALLUSERS = 1 AND ARCFORGE_SAVED_MACHINE_PATH = &quot;#1&quot;))" />
+
+    <!-- INSTALLFOLDER may name another folder. Windows Installer moves a
+         per-user installation's folders to the user's profile in
+         CostFinalize and drops that choice, so it is kept here and set
+         again afterwards. Repairs and upgrades find the folder used last. -->
+    <Property Id="ARCFORGE_SAVED_USER_FOLDER">
+      <RegistrySearch Id="SavedUserFolder" Root="HKCU" Key="Software\Stokaro\ArcForge"
+                      Name="InstallFolder" Type="raw" />
+    </Property>
+    <Property Id="ARCFORGE_SAVED_MACHINE_FOLDER">
+      <RegistrySearch Id="SavedMachineFolder" Root="HKLM" Key="Software\Stokaro\ArcForge"
+                      Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Action="KeepChosenFolder" Id="ARCFORGE_FOLDER" Value="[INSTALLFOLDER]"
+                 Before="CostInitialize" Sequence="both" Condition="INSTALLFOLDER" />
+    <SetProperty Action="KeepSavedUserFolder" Id="ARCFORGE_FOLDER" Value="[ARCFORGE_SAVED_USER_FOLDER]"
+                 After="KeepChosenFolder" Sequence="both"
+                 Condition="NOT ARCFORGE_FOLDER AND NOT ALLUSERS AND ARCFORGE_SAVED_USER_FOLDER" />
+    <SetProperty Action="KeepSavedMachineFolder" Id="ARCFORGE_FOLDER" Value="[ARCFORGE_SAVED_MACHINE_FOLDER]"
+                 After="KeepSavedUserFolder" Sequence="both"
+                 Condition="NOT ARCFORGE_FOLDER AND ALLUSERS = 1 AND ARCFORGE_SAVED_MACHINE_FOLDER" />
+    <CustomAction Id="UseKeptFolder" Directory="INSTALLFOLDER" Value="[ARCFORGE_FOLDER]" />
+    <InstallUISequence>
+      <Custom Action="UseKeptFolder" After="CostFinalize" Condition="ARCFORGE_FOLDER" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="UseKeptFolder" After="CostFinalize" Condition="ARCFORGE_FOLDER" />
+    </InstallExecuteSequence>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="ArcForge" />
+    </StandardDirectory>
+
+    <Feature Id="ArcForge" Title="ArcForge" AllowAbsent="no">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="Associations" />
+      <ComponentGroupRef Id="CommandLinePath" />
+<?ifdef ArcForgeTestOlder ?>
+      <ComponentRef Id="ArcForgeTestObsoleteFile" />
+<?endif ?>
+    </Feature>
+
+<?ifdef ArcForgeTestFailure ?>
+    <!-- Fails after the files and registry values are written, so the
+         lifecycle check can prove that rollback leaves nothing behind. -->
+    <CustomAction Id="ArcForgeTestFailure"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c exit 1"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="ArcForgeTestFailure" Before="InstallFinalize" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+<?endif ?>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Component Id="Application">
+        <File Id="ArcForgeExe" Source="$(ApplicationExe)" Name="arcforge.exe" KeyPath="yes" />
+      </Component>
+      <Files Include="$(PayloadDir)\**">
+        <Exclude Files="$(PayloadDir)\arcforge.exe" />
+        <!-- Describes the ZIP bundle, not an installation. -->
+        <Exclude Files="$(PayloadDir)\DEVELOPMENT-BUNDLE.txt" />
+      </Files>
+<?ifdef ArcForgeTestOlder ?>
+      <Component Id="ArcForgeTestObsoleteFile">
+        <File Id="ArcForgeTestObsoleteFile" Source="$(PayloadDir)\README.md"
+              Name="obsolete-older-build.txt" KeyPath="yes" />
+      </Component>
+<?endif ?>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <!-- One shortcut directly in Programs, as Windows 11 recommends. -->
+    <ComponentGroup Id="StartMenu" Directory="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="ArcForgeShortcut"
+                  Name="ArcForge"
+                  Description="Browse, preview, create and extract archives"
+                  Target="[INSTALLFOLDER]arcforge.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="InstallFolder"
+                       Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="CommandLinePath" Directory="INSTALLFOLDER">
+      <Component Id="UserCommandLinePath" Condition="ADD_CLI_TO_PATH = 1 AND NOT ALLUSERS" Transitive="yes">
+        <Environment Id="UserPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
+                     Action="set" System="no" Permanent="no" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddCliToUserPath"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="MachineCommandLinePath" Condition="ADD_CLI_TO_PATH = 1 AND ALLUSERS = 1" Transitive="yes">
+        <Environment Id="MachinePath" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
+                     Action="set" System="yes" Permanent="no" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddCliToSystemPath"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

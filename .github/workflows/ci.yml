@@ -275,6 +275,12 @@ jobs:
           path: ${{ runner.temp }}/arcforge-automation/metrics.json
           if-no-files-found: error
           retention-days: 14
+      # WiX 5.0.2 from .config/dotnet-tools.json builds the Windows MSI.
+      - name: Install the .NET SDK for WiX
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
       - name: Package unsigned development bundle
         if: runner.os != 'macOS' || !inputs.sign_macos
         run: cargo xtask package --target "$TARGET"
@@ -459,12 +465,38 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+      # Installs, upgrades, rolls back and removes the MSI on this disposable
+      # runner after setting up a competing default app (#59). It runs last:
+      # it changes the runner's associations, PATH and local accounts.
+      - name: Install, upgrade and remove the Windows MSI
+        id: windows-msi
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: cargo xtask verify-msi --target $env:TARGET --msi-evidence "$env:RUNNER_TEMP/arcforge-msi-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET" --opengl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
+      - name: Upload Windows MSI lifecycle evidence
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-lifecycle-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-msi-${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.target }}/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
+      - name: Add the MSI evidence to the release set
+        if: runner.os == 'Windows' && steps.windows-msi.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arcforge-msi-evidence-${{ matrix.target }}
+          path: dist/*.msi.evidence.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Remove CI-only Windows OpenGL library before caching
         if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Require the Windows native input checks
-        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure')
+        if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure' || steps.windows-msi.outcome == 'failure')
         run: exit 1
   macos-current-capture:
     if: ${{ !inputs.macos_signing_smoke }}

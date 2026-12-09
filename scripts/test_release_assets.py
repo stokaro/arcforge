@@ -44,8 +44,12 @@ class ReleaseAssetTests(unittest.TestCase):
         self.prepare()
         public = self.output / "github"
         direct = self.output / "macos-direct"
-        self.assertEqual(len(list(public.iterdir())), 12)
+        # Three assets per bundle, and three more per Windows MSI.
+        self.assertEqual(len(list(public.iterdir())), 18)
         self.assertEqual(len(list(direct.iterdir())), 6)
+        installers = sorted(file.name for file in public.iterdir() if ".msi" in file.name)
+        self.assertEqual(len(installers), 6)
+        self.assertTrue(all("-pc-windows-msvc.msi" in name for name in installers))
         self.assertTrue(all("-pc-windows-msvc." in file.name or "-unknown-linux-gnu." in file.name for file in public.iterdir()))
         self.assertTrue(all("-apple-darwin." in file.name for file in direct.iterdir()))
         self.assertEqual({file.name for file in public.iterdir()} | {file.name for file in direct.iterdir()}, set(self.original))
@@ -56,6 +60,23 @@ class ReleaseAssetTests(unittest.TestCase):
         paths = (self.output / "github-assets.nul").read_bytes().split(b"\0")
         self.assertEqual(paths[-1], b"")
         self.assertEqual({Path(os.fsdecode(path)) for path in paths[:-1]}, {path.resolve() for path in public.iterdir()})
+
+    def test_windows_rows_must_deliver_an_msi_and_others_none(self):
+        manifest = json.loads((self.repository / "release/targets.json").read_text())
+        for row, change in (("pc-windows-msvc", None), ("unknown-linux-gnu", "msi"), ("pc-windows-msvc", "exe")):
+            root = self.root / f"manifest-{row}-{change}"
+            (root / "release").mkdir(parents=True)
+            shutil.copy(self.repository / "Cargo.toml", root / "Cargo.toml")
+            edited = json.loads(json.dumps(manifest))
+            for target in edited["targets"]:
+                if target["target"].endswith(row):
+                    if change is None:
+                        target.pop("installer")
+                    else:
+                        target["installer"] = change
+            (root / "release/targets.json").write_text(json.dumps(edited))
+            with self.assertRaisesRegex(ValueError, "installer"):
+                release_assets.inventory(root)
 
     def test_missing_mac_asset_rejects_staging_even_though_mac_is_not_public(self):
         (self.source / next(iter(self.groups["macos-direct"]))).unlink()
