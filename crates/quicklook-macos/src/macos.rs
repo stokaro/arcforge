@@ -37,10 +37,11 @@ use objc2_app_kit::{
     NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSByteCountFormatter, NSByteCountFormatterCountStyle,
-    NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter, NSDateFormatterStyle,
-    NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber, NSNumberFormatter,
-    NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL, NSUserDefaults,
+    NSAppleEventDescriptor, NSArray, NSBundle, NSByteCountFormatter,
+    NSByteCountFormatterCountStyle, NSByteCountFormatterUnits, NSCoder, NSDate, NSDateFormatter,
+    NSDateFormatterStyle, NSEdgeInsets, NSError, NSMutableIndexSet, NSNotification, NSNumber,
+    NSNumberFormatter, NSNumberFormatterStyle, NSObject, NSSize, NSString, NSTimeZone, NSURL,
+    NSUserDefaults,
 };
 use objc2_uniform_type_identifiers::UTType;
 
@@ -942,14 +943,20 @@ impl PreviewController {
                 });
             },
         );
+        // Launch Services starts ArcForge, or brings it forward, and sends
+        // it the event as its first. `openURLs:withApplicationAtURL:` would
+        // have to issue the extension's access to the file to ArcForge, and
+        // the Quick Look sandbox refuses that with NSCocoaErrorDomain 256
+        // (CI probe run 48205502612). ArcForge is not sandboxed and reads
+        // the path itself.
         let configuration = NSWorkspaceOpenConfiguration::configuration();
-        NSWorkspace::sharedWorkspace()
-            .openURLs_withApplicationAtURL_configuration_completionHandler(
-                &NSArray::from_retained_slice(&[url]),
-                &app,
-                &configuration,
-                Some(&completion),
-            );
+        configuration.setActivates(true);
+        configuration.setAppleEvent(Some(&open_documents_event(&url)));
+        NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
+            &app,
+            &configuration,
+            Some(&completion),
+        );
     }
 
     fn report_open_failure(&self, reason: &str) {
@@ -1391,6 +1398,38 @@ fn bundle_version() -> String {
         value("CFBundleShortVersionString"),
         value("CFBundleVersion")
     )
+}
+
+/// An open-documents Apple event naming `file`, as Finder sends one.
+fn open_documents_event(file: &NSURL) -> Retained<NSAppleEventDescriptor> {
+    const CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
+    const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
+    const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
+    const AUTO_GENERATE_RETURN_ID: i16 = -1;
+    const ANY_TRANSACTION_ID: i32 = 0;
+    let target = NSAppleEventDescriptor::nullDescriptor();
+    // SAFETY: The class method takes an AEEventClass and an AEEventID
+    // (FourCharCode, UInt32), a target descriptor, an AEReturnID (SInt16)
+    // and an AETransactionID (SInt32), and returns an autoreleased event
+    // descriptor, which `Retained` retains. The arguments match those types.
+    let event: Retained<NSAppleEventDescriptor> = unsafe {
+        msg_send![
+            NSAppleEventDescriptor::class(),
+            appleEventWithEventClass: CORE_EVENT_CLASS,
+            eventID: OPEN_DOCUMENTS,
+            targetDescriptor: &*target,
+            returnID: AUTO_GENERATE_RETURN_ID,
+            transactionID: ANY_TRANSACTION_ID
+        ]
+    };
+    let files = NSAppleEventDescriptor::listDescriptor();
+    files.insertDescriptor_atIndex(&NSAppleEventDescriptor::descriptorWithFileURL(file), 0);
+    // SAFETY: setParamDescriptor:forKeyword: takes a descriptor and an
+    // AEKeyword (FourCharCode, UInt32) and returns nothing; the event and
+    // the list are valid descriptors.
+    let _: () =
+        unsafe { msg_send![&*event, setParamDescriptor: &*files, forKeyword: DIRECT_OBJECT] };
+    event
 }
 
 fn containing_app() -> Option<Retained<NSURL>> {
