@@ -1,0 +1,191 @@
+# macOS disk image, installation and file types
+
+Decided 2026-12-09 for [#58](https://github.com/stokaro/arcforge/issues/58),
+the unsigned part. Developer ID signing and notarization of the image are
+[#61](https://github.com/stokaro/arcforge/issues/61). The packaging contract
+is in [docs/release.md](../release.md#macos-development-disk-image); the
+install, upgrade and uninstall routes users follow are in
+[docs/install-macos.md](../install-macos.md).
+
+## Summary
+
+| Question | Decision |
+| --- | --- |
+| Image layout | ArcForge.app and a link to /Applications in a 640 × 400 point icon view, 128-point icons, a background with an arrow and a caption, written as a `.DS_Store` by xtask, never by Finder |
+| Image format | HFS+, compressed with LZFSE (`ULFO`), unencrypted, not signed until #61 |
+| Architectures | One image per architecture, matching the per-architecture ZIPs; no universal app until #570 |
+| Minimum macOS | 11.0 on both architectures, published in both Info.plist files and enforced as the linker's deployment target |
+| File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With and never displaces another app's default |
+| CLI on macOS | Inside the app at `Contents/MacOS/arcforge-cli`; users link it into a folder on `PATH` themselves, as documented. No in-app installer yet |
+| Unsigned status | Said by the image's file name, volume name and window, and checked by the evidence |
+
+## Image layout
+
+The window is the familiar drag-to-install layout: the app on the left, the
+Applications folder on the right, an arrow between them and the caption
+"Drag ArcForge to the Applications folder." The second line, "Unsigned
+development build · not notarized by Apple", keeps a development image from
+being mistaken for a release. The background is drawn by
+[scripts/generate_dmg_background.swift](../../scripts/generate_dmg_background.swift)
+on a transparent canvas in Finder's secondary label gray, so it reads in light
+and dark appearance; it is one TIFF with 1x and 2x images, so it stays sharp on
+Retina displays. The toolbar, sidebar, path bar and status bar are hidden.
+The mounted volume shows the ArcForge icon.
+
+Finder reads the layout from the volume's `.DS_Store`. The common tools write
+it by scripting Finder with AppleScript on the build machine (create-dmg) or
+need Python packages (dmgbuild). Scripting Finder needs an interactive
+session and privacy approval and leaves Finder's state on the build Mac.
+xtask writes the store itself: a buddy-allocated B-tree with the window,
+icon view and icon position records, the view settings as binary property
+lists, and an alias record for the background picture
+([`xtask/src/package/dmg`](../../xtask/src/package/dmg.rs)). The alias names
+catalog IDs and dates of the built volume, so the store is written after the
+image is attached read-write, without Finder, and `verify-dmg` writes it
+again from the attached read-only image and requires the same bytes. The
+format was checked against the MIT-licensed Python packages `ds_store` 1.3.4
+and `mac_alias` 2.2.4, used only as a local reference; no code was copied.
+
+HFS+ rather than APFS: Finder resolves the background alias by HFS+ catalog
+IDs, every supported macOS reads HFS+ images, and the read-only compressed
+image gains nothing from APFS. LZFSE makes the image smaller than zlib and
+opens faster than LZMA; macOS has read it since 10.11.
+
+The image holds nothing else: no README, licenses or loose CLI. The app
+carries its notices in `Contents/Resources`, and the ZIP keeps the portable
+layout for those who want it.
+
+## Separate images per architecture
+
+A universal app is possible: the bundle loads only macOS system libraries
+and has no nested frameworks, so `lipo` could join the three executables
+(`arcforge`, `arcforge-cli`, `arcforge-quicklook`). It is not done here:
+
+- #570 owns that decision; ArcForge builds, tests and verifies each
+  architecture natively, and the evidence model is one bundle per target.
+- A universal image doubles the download for every user.
+- The Quick Look button of #656 has ArcForge check the sender's code against
+  the copy on disk by its cdhash. A universal executable has one code
+  directory per architecture. The static check takes the slice of the
+  machine's native architecture, while an app started with "Open using
+  Rosetta" runs the other one, so the check would refuse it unless it learns
+  to pick the running slice. Per-architecture bundles have one slice and one
+  cdhash.
+
+The image builder does not depend on the architecture: a universal app from
+#570 would go into the same image.
+
+## Minimum macOS
+
+The minimum is 11.0 on both architectures, the oldest macOS that runs on
+Apple silicon. It is not a guess:
+
+- the linker records it: `cargo xtask package` builds with
+  `MACOSX_DEPLOYMENT_TARGET` from `release/targets.json`, and the packager
+  and the release gate require every executable's `LC_BUILD_VERSION` to name
+  exactly that version (Rust's own default for x86_64 is 10.12);
+- the code needs it: an audit of the AppKit, Foundation, Quick Look and
+  UniformTypeIdentifiers calls in `crates/platform-macos`,
+  `crates/quicklook-macos`, the desktop app and its macOS dependencies
+  against the availability attributes in the macOS 27.2 SDK found no
+  unguarded call newer than 11.0. UniformTypeIdentifiers, `UTType`,
+  NSSearchToolbarItem, the window toolbar style and NSTableView styles are
+  11.0 and are used unguarded; newer calls (the macOS 12 Open With
+  query, the macOS 26 and 27 toolbar, icon and menu adjustments) are
+  behind `objc2::available!` checks. The Quick Look extension is view-based
+  (10.15), not data-based (12.0);
+- every library an executable loads is part of macOS (`/usr/lib`,
+  `/System/Library`), which the packager checks.
+
+Not tested on macOS 11 to 14: GitHub offers macOS 15 and 26 runners. The
+install check ran on macOS 15 and 26 on Apple silicon and on macOS 15 Intel;
+see [the evidence](../../screenshots/macos-dmg/README.md). BetterZip 6
+requires macOS 13.5 ([macitbetter.com](https://macitbetter.com/)).
+
+## File types and default apps
+
+The app declares one `CFBundleDocumentTypes` entry with the 18 content types
+the core opens and the Quick Look extension previews, role `Editor`, rank
+`Alternate`. It keeps importing the seven types macOS does not declare
+(RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib), so those files
+get a type.
+
+Launch Services picks a default app by the user's choice first, then by
+rank: `Owner`, then `Default`, then `Alternate`. An `Alternate` app is
+offered in Finder's Open With menu but is never preferred to an app that
+claims the type at `Default` or above, such as Archive Utility for ZIP. A
+type no app claims at all (RAR on a clean Mac, where double-clicking shows
+"There is no application set to open") gets ArcForge as its only app. That
+gives a user who installs ArcForge for RAR files a working double-click
+without taking anything another app had. The Linux desktop entry follows
+the same rule: it registers ArcForge for ZIP and leaves the user's default.
+
+The install check records, before and after installing, upgrading and
+uninstalling, the default app and every app for each declared type and for
+one file of each extension, and fails when a default another app held
+changes. Its results per runner are in [the evidence](../../screenshots/macos-dmg/README.md).
+
+`Owner` or `Default` would make ArcForge the default where Archive Utility
+or another archive app is today. Taking a default is the user's choice in
+Finder's Get Info, never the installer's.
+
+This delivers the macOS document types of
+[#56](https://github.com/stokaro/arcforge/issues/56). Finder actions for
+compressing and extracting, the Windows and Linux registrations and the
+setup diagnostics stay there.
+
+## The command-line tool
+
+The CLI ships inside the app, `ArcForge.app/Contents/MacOS/arcforge-cli`, a
+standalone executable: it needs neither the app running nor anything on
+`PATH`. Installing it is one link, which the user makes:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/ArcForge.app/Contents/MacOS/arcforge-cli ~/.local/bin/arcforge-cli
+```
+
+or, for all users, `sudo ln -s … /usr/local/bin/arcforge-cli`. The link
+follows upgrades because it names the path, not the file. The install check
+runs the CLI through such a link with nothing else on `PATH`.
+
+BetterZip offers "Install Command-Line Tool…" in its app menu, which links a
+script into `/usr/local/bin`, asking for an administrator password when
+needed; its script hands each job to the running app over AppleScript
+([BetterZip documentation](https://macitbetter.com/library/betterzip/docs/command-line-helper/)).
+ArcForge's CLI is better as a tool: it runs headless and without the app.
+An in-app menu item would match BetterZip's convenience; it needs a native
+menu item, an authorization prompt for `/usr/local/bin` and an uninstall
+item, and is left for a follow-up issue. The installer never writes to
+system locations on its own.
+
+## Unsigned development images
+
+`cargo xtask package` writes the image only for an unsigned (ad hoc) bundle:
+`arcforge-{version}-{target}-unsigned.dmg`, volume "ArcForge Unsigned", and
+the caption in the window. A `--sign-macos` build writes no image, and
+`verify-release --sign-macos` refuses one, so a release can never carry an
+unsigned image. Gatekeeper blocks the downloaded app on first launch, as it
+does any app it cannot verify; the user opens it with System Settings →
+Privacy & Security → Open Anyway. [docs/install-macos.md](../install-macos.md)
+says so.
+
+## What #61 adds
+
+Signing goes inside out: the CLI, then the Quick Look extension with its
+entitlements, then the app (as `scripts/macos_sign.py` already does), then
+the image is built from the signed app, signed with the Developer ID
+Application identity, notarized and stapled. The image's volume name,
+file name and caption change with it; the layout, the verification and the
+evidence stay. Until then a development image's app has an ad hoc
+signature, which is why the image is unsigned.
+
+## Compared with BetterZip 6
+
+| | BetterZip 6 | ArcForge development image |
+| --- | --- | --- |
+| Download | ZIP of the app | Disk image with the drag-to-install window, per architecture |
+| Minimum macOS | 13.5 | 11.0 |
+| Command-line tool | Menu item links a script that drives the app | Standalone executable in the app; documented link |
+| Open With | Offered for its archive types | Offered for every type ArcForge reads, at a rank that leaves defaults alone |
+| Signing | Developer ID, notarized | Ad hoc until #61; labeled unsigned |
