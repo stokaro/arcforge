@@ -305,7 +305,7 @@ class Probe:
         result["entries"] = sorted(entry.name for entry in volume.iterdir())
         self.require(
             scene,
-            result["entries"] == sorted([".DS_Store", ".VolumeIcon.icns", ".background", "Applications", APP_NAME]),
+            result["entries"] == sorted([".DS_Store", ".VolumeIcon.icns", ".background", ".fseventsd", "Applications", APP_NAME]),
             f"the volume holds {result['entries']}",
         )
         result["app_tree_sha256"] = tree_digest(volume / APP_NAME)

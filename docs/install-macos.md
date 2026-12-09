@@ -19,7 +19,9 @@ The development image is not signed or notarized, so the first time you
 open ArcForge macOS refuses it: "Apple could not verify “ArcForge” is free
 of malware". Choose Done, then open System Settings → Privacy & Security,
 find "“ArcForge” was blocked" and choose Open Anyway. macOS asks once more;
-after that ArcForge opens normally. A notarized release will not ask.
+after that ArcForge opens normally. On macOS 14 and earlier, Control-click
+ArcForge in Applications, choose Open, then Open in the alert. A notarized
+release will not ask.
 
 ArcForge then appears in Finder's Open With menu for the archive formats it
 reads. It does not replace the app a format opens with by default, such as
@@ -29,8 +31,9 @@ Change All. A format no app on the Mac opened before, such as RAR on a new
 Mac, opens in ArcForge on double-click.
 
 The Quick Look extension comes with the app: select an archive and press
-Space. System Settings → General → Login Items & Extensions → Quick Look
-turns it on or off.
+Space. On macOS 15 and later, System Settings → General → Login Items &
+Extensions → Quick Look turns it on or off; earlier releases list it under
+Extensions.
 
 ## Use the command-line tool
 

@@ -177,6 +177,22 @@ fn check_volume(
         &root.join(dmg::VOLUME_ICON),
         &volume.join(".VolumeIcon.icns"),
     )?;
+    let events = volume.join(dmg::FSEVENTS_FOLDER);
+    let markers = fs::read_dir(&events)?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect::<Result<Vec<_>>>()?;
+    let marker = events.join(dmg::FSEVENTS_NO_LOG);
+    if markers != [dmg::FSEVENTS_NO_LOG]
+        || !fs::symlink_metadata(&marker)?.is_file()
+        || fs::metadata(&marker)?.len() != 0
+    {
+        return Err(format!(
+            "{} must hold only an empty {}, not an event log",
+            dmg::FSEVENTS_FOLDER,
+            dmg::FSEVENTS_NO_LOG
+        )
+        .into());
+    }
     let finder_info = Command::new("xattr")
         .args(["-px", "com.apple.FinderInfo"])
         .arg(volume)

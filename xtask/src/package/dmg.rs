@@ -40,12 +40,18 @@ const BACKGROUND_FOLDER: &str = ".background";
 const BACKGROUND_FILE: &str = "background.tiff";
 const VOLUME_ICON_FILE: &str = ".VolumeIcon.icns";
 const STORE: &str = ".DS_Store";
+/// fseventsd writes its event log onto a volume mounted read-write when the
+/// volume is detached, unless the volume holds `.fseventsd/no_log` when it
+/// is mounted. The image carries that empty marker and no log.
+pub(crate) const FSEVENTS_FOLDER: &str = ".fseventsd";
+pub(crate) const FSEVENTS_NO_LOG: &str = "no_log";
 
 /// Every entry at the root of the volume, sorted. Nothing else ships.
-pub(crate) const ROOT_ENTRIES: [&str; 5] = [
+pub(crate) const ROOT_ENTRIES: [&str; 6] = [
     STORE,
     VOLUME_ICON_FILE,
     BACKGROUND_FOLDER,
+    FSEVENTS_FOLDER,
     APPLICATIONS,
     APP,
 ];
@@ -212,6 +218,8 @@ pub(crate) fn create(
     fs::create_dir(&background)?;
     fs::copy(root.join(BACKGROUND), background.join(BACKGROUND_FILE))?;
     fs::copy(root.join(VOLUME_ICON), source.join(VOLUME_ICON_FILE))?;
+    fs::create_dir(source.join(FSEVENTS_FOLDER))?;
+    fs::write(source.join(FSEVENTS_FOLDER).join(FSEVENTS_NO_LOG), b"")?;
     // Room for the files, the HFS+ catalog and the .DS_Store.
     let bytes: u64 = crate::package::files(&source)?
         .iter()
@@ -231,7 +239,10 @@ pub(crate) fn create(
             .arg(&writable),
     )?;
     {
-        let mount = Mount::attach(&writable, &work.join("mount"), false)?;
+        // A mount point in a private temporary folder: macOS refuses to
+        // mount on some volumes that may hold the target directory.
+        let home = crate::release::unpack::Directory::new()?;
+        let mount = Mount::attach(&writable, &home.0.join("volume"), false)?;
         let volume = &mount.point;
         crate::run(
             Command::new("xattr")
@@ -241,12 +252,7 @@ pub(crate) fn create(
         fs::write(volume.join(STORE), store(&volume_facts(volume)?)?)?;
         // Records the system writes on a mounted volume; none is part of
         // the image.
-        for name in [
-            ".fseventsd",
-            ".Spotlight-V100",
-            ".Trashes",
-            ".TemporaryItems",
-        ] {
+        for name in [".Spotlight-V100", ".Trashes", ".TemporaryItems"] {
             let path = volume.join(name);
             if fs::symlink_metadata(&path).is_ok() {
                 fs::remove_dir_all(&path)?;
@@ -254,23 +260,28 @@ pub(crate) fn create(
         }
         mount.detach()?;
     }
-    let compressed = work.join("compressed.dmg");
+    let filename = image
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid disk image filename")?;
+    // Converted beside the destination, so the final rename stays on one
+    // file system, and renamed only once complete.
+    let partial = image.with_file_name(format!(".{filename}.partial"));
+    if partial.exists() {
+        fs::remove_dir_all(&partial)?;
+    }
+    fs::create_dir(&partial)?;
+    let compressed = partial.join(filename);
     crate::run(
         Command::new("hdiutil")
             .args(["convert", "-quiet", "-format", FORMAT, "-o"])
             .arg(&compressed)
             .arg(&writable),
     )?;
-    let partial = image.with_extension("dmg.partial");
-    crate::release::remove_if_present(&partial)?;
-    fs::rename(&compressed, &partial)?;
-    fs::rename(&partial, image)?;
+    fs::rename(&compressed, image)?;
+    fs::remove_dir(&partial)?;
     fs::remove_dir_all(&work)?;
     let digest = crate::package::hash_file(image)?;
-    let filename = image
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("invalid disk image filename")?;
     fs::write(
         image.with_file_name(format!("{filename}.sha256")),
         format!("{digest}  {filename}\n"),

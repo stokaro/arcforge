@@ -235,7 +235,7 @@ mod tests {
             ]
         );
         // Case does not order names.
-        let mut mixed = vec![
+        let mut mixed = [
             Record::new("b", b"Iloc", Data::Long(0)),
             Record::new("A", b"Iloc", Data::Long(0)),
         ];
@@ -285,8 +285,8 @@ mod tests {
         let lists = free_lists(&used);
         // The header and the master fill the first 64 bytes.
         assert!(lists[5].is_empty());
-        for level in 6..=10 {
-            assert_eq!(lists[level], [1 << level], "level {level}");
+        for (level, list) in lists.iter().enumerate().take(11).skip(6) {
+            assert_eq!(list, &[1 << level], "level {level}");
         }
         // The bookkeeping block and the leaf leave no buddy of their size.
         assert!(lists[11].is_empty() && lists[12].is_empty());
