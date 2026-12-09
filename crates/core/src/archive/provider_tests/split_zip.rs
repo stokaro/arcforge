@@ -9,8 +9,11 @@
 //! as one, and neither ZIP64 nor concatenation is taken for one.
 
 use std::io::Read as _;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::AtomicUsize;
 
 use super::*;
+use crate::archive::source::{RECORDS_OPENS, record_open};
 
 fn diagnose(path: &Path) -> OpenFailure {
     let error = open_with_limits(path, &ArchiveLimits::default()).expect_err("does not open");
@@ -592,6 +595,162 @@ fn a_file_replaced_during_the_open_or_a_read_fails_with_source_changed() {
         "{:?}",
         opened.map(|snapshot| snapshot.entries.len())
     );
+}
+
+/// What the opens on a thread did while an [`on_opens`] guard was held.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct Opens {
+    /// Files opened before an attempt failed on a change, and after.
+    before: AtomicUsize,
+    after: AtomicUsize,
+    changes: AtomicUsize,
+}
+
+/// Count the files the opens on this thread open, and run `change` on the
+/// first open of a file named `name`, until the guard is dropped.
+#[cfg(target_os = "macos")]
+fn on_opens(
+    name: &'static str,
+    change: impl Fn(&Path) + 'static,
+) -> (std::sync::Arc<Opens>, source::OpenStepGuard) {
+    let opens = std::sync::Arc::new(Opens::default());
+    let seen = std::sync::Arc::clone(&opens);
+    let changed_once = std::sync::atomic::AtomicBool::new(false);
+    let guard = source::on_open_step_for_tests(move |step| match step {
+        source::OpenStep::Opened(path) => {
+            if seen.changes.load(Ordering::SeqCst) == 0 {
+                seen.before.fetch_add(1, Ordering::SeqCst);
+            } else {
+                seen.after.fetch_add(1, Ordering::SeqCst);
+            }
+            if path.file_name() == Some(std::ffi::OsStr::new(name))
+                && !changed_once.swap(true, Ordering::SeqCst)
+            {
+                change(path);
+            }
+        }
+        source::OpenStep::Changed => {
+            seen.changes.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    (opens, guard)
+}
+
+/// Launch Services stamps each file it hands to an application, which
+/// moves its change time. A set whose other file Launch Services records
+/// while the open reads it is read again, every file of it, and opens. A
+/// directory the first reading wrote to a private file is removed.
+#[cfg(target_os = "macos")]
+#[test]
+fn launch_services_record_on_another_file_of_the_set_reads_the_set_again() {
+    let folder = sets();
+    // Names of their own, so the directory's private file is this test's.
+    for part in FIELD.parts {
+        fs::rename(
+            folder.directory.join(part),
+            folder
+                .directory
+                .join(part.replacen("Field", "Restamped", 1)),
+        )
+        .unwrap();
+    }
+    let selected = folder.directory.join("Restamped.z01");
+    let spool = "Restamped.zip directory";
+    for in_file in [false, true] {
+        let _tail = in_file.then(TailInFile::set);
+        // How many files one reading opens.
+        let (plain, guard) = on_opens("Restamped.zip", |_| {});
+        drop(open_with_limits(&selected, &ArchiveLimits::default()).unwrap());
+        drop(guard);
+        let once = plain.before.load(Ordering::SeqCst);
+        assert!(once >= FIELD.parts.len(), "{once}");
+
+        let (opens, guard) = on_opens("Restamped.zip", record_open);
+        let opened = open_with_limits(&selected, &ArchiveLimits::default());
+        drop(guard);
+        let snapshot = opened.unwrap_or_else(|error| panic!("{in_file}: {error:?}"));
+        assert_eq!(opens.changes.load(Ordering::SeqCst), 1, "{in_file}");
+        // The second reading opened every file the first one would have.
+        assert_eq!(opens.after.load(Ordering::SeqCst), once, "{in_file}");
+        assert_eq!(snapshot.entries.len(), FIELD.entries, "{in_file}");
+        assert_eq!(
+            snapshot
+                .session
+                .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+            Ok(()),
+            "{in_file}"
+        );
+        // Only the second reading's directory is left, and it goes with
+        // the set.
+        assert_eq!(session_files(spool), usize::from(in_file), "{in_file}");
+        drop(snapshot);
+        assert_eq!(session_files(spool), 0, "{in_file}");
+    }
+}
+
+/// Launch Services' record of the open can land just after the open
+/// returns. A set whose selected file and another file it recorded then
+/// still lists, tests and checks its directory. Elsewhere a change of
+/// status is a change.
+#[test]
+fn launch_services_record_just_after_a_set_opens_keeps_its_snapshot() {
+    let folder = sets();
+    let selected = folder.directory.join("Field.z01");
+    let snapshot = open_with_limits(&selected, &ArchiveLimits::default()).unwrap();
+    record_open(&selected);
+    record_open(&folder.directory.join("Field.zip"));
+    let verified = snapshot
+        .session
+        .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new());
+    if !RECORDS_OPENS {
+        assert_eq!(verified, Err(ArchiveError::SourceChanged));
+        return;
+    }
+    assert_eq!(verified, Ok(()));
+    let report = test_all(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    assert_eq!(report.damaged, 0, "{report:?}");
+    snapshot.check_backing().unwrap();
+}
+
+/// A set read again charges its rewritten directory to the traversal once:
+/// what a failed reading charged is given back, so an open read again
+/// fits the metadata limit that a single open fits. Two directories and
+/// the entries' metadata of the Field set pass 5,322 bytes; one of each
+/// does not.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_set_read_again_charges_its_directory_once() {
+    let folder = sets();
+    let path = folder.directory.join("Field.z01");
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let open = |budget: &TraversalBudget| {
+        builtin_registry().open_request(&path, &OpenRequest::new(&policy, &limits, budget))
+    };
+    let unlimited = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    drop(open(&unlimited).unwrap());
+    let once = unlimited.usage().metadata_bytes;
+    assert!(once < 5_322, "{once}");
+
+    let limited = TraversalBudget::new(
+        TraversalLimits {
+            max_metadata_bytes: 5_322,
+            ..TraversalLimits::default()
+        },
+        &cancel,
+    );
+    let (opens, guard) = on_opens("Field.zip", record_open);
+    let opened = open(&limited);
+    drop(guard);
+    assert_eq!(opens.changes.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        opened.map(|snapshot| snapshot.entries.len()),
+        Ok(FIELD.entries)
+    );
+    assert_eq!(limited.usage().metadata_bytes, once);
 }
 
 /// Reopening a set, as the desktop's Reopen does, reads it again from the

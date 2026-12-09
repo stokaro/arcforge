@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened, now_nanos};
 use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
@@ -172,8 +173,20 @@ impl SourceLocation {
     }
 }
 
+/// How many times opening a selected file reads it in all when Launch
+/// Services records the open meanwhile. A stamp includes the change time,
+/// which moves with a file's permissions and extended attributes too, and
+/// macOS records in one the date Launch Services opened a file for an
+/// application (Finder, the Dock or `open`), sometimes just as ArcForge
+/// reads it. That happens once, so the next reading sees a still file. Any
+/// other change, such as of a file still being written, fails at once.
+const OPEN_ATTEMPTS: u32 = 3;
+
 /// Open the file the user selected, through detection, under the
-/// request's budget.
+/// request's budget. When the open fails on a change and the files it read
+/// changed only by Launch Services' record of the open
+/// ([`launch_services_opened`]), the file is read again from the start, at
+/// most [`OPEN_ATTEMPTS`] times in all.
 pub(in crate::archive) fn open_host(
     registry: &ProviderRegistry,
     path: &Path,
@@ -193,14 +206,278 @@ pub(in crate::archive) fn open_host(
     // The snapshot counts everything the open read: detection, each
     // attempt, a private copy and, for a split, the readings tried.
     let before = request.budget.usage().read_bytes;
-    // A file named as a numbered part of a byte split may be one, or a
-    // file of its own that happens to have such a name.
-    let snapshot = match super::SplitName::parse(path) {
-        Some(split) => open_named_part(registry, path, &split, request)?,
-        None => open_file(registry, path, request)?,
+    // Launch Services records the date of the open the user asked for, so
+    // every attempt, and an open inside this one, counts from the first,
+    // and every stamp they keep learns that start once the outermost open
+    // returns.
+    let outer = open_opened_at();
+    let started = open_started().or_else(now_nanos);
+    let opened_at = outer.clone().unwrap_or_default();
+    let mut attempt = 1;
+    let snapshot = loop {
+        // The selected file as it is before the attempt, and every file
+        // the attempt opens, the other volumes of a set among them, as it
+        // was when first opened.
+        let selected = Stamped::at(path).ok();
+        let watch = OpenWatch::start(started, opened_at.clone());
+        // A file named as a numbered part of a byte split may be one, or a
+        // file of its own that happens to have such a name.
+        let opened = match super::SplitName::parse(path) {
+            Some(split) => open_named_part(registry, path, &split, request),
+            None => open_file(registry, path, request),
+        };
+        let watched = watch.finish();
+        match opened {
+            Err(ArchiveError::SourceChanged) if attempt < OPEN_ATTEMPTS => {
+                #[cfg(test)]
+                test_step(OpenStep::Changed);
+                request.budget.check()?;
+                // Nothing of a failed attempt is kept, so the file is read
+                // again as it is now, under the same budget.
+                if !only_launch_services_moved(
+                    selected.iter().chain(&watched.files),
+                    started.as_slice(),
+                ) {
+                    return Err(ArchiveError::SourceChanged);
+                }
+                attempt += 1;
+            }
+            opened => break opened?,
+        }
     };
+    if outer.is_none()
+        && let Some(started) = started
+    {
+        opened_at.set(started);
+    }
     let read = request.budget.usage().read_bytes.saturating_sub(before);
-    Ok(snapshot.with_opened_read(read))
+    Ok(snapshot.with_opened_read(read).with_opened_at(opened_at))
+}
+
+/// A file an open read: its path, identity and stamp when the open first
+/// opened it. The identity is kept without holding the file open, since a
+/// set may have hundreds of volumes.
+#[derive(Debug)]
+struct Stamped {
+    path: PathBuf,
+    key: FileKey,
+    stamp: SourceStamp,
+}
+
+/// What changed of a [`Stamped`] file since.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Moved {
+    Nothing,
+    /// Only Launch Services' record of the open.
+    LaunchServices,
+    /// Its identity, length or modification time, or it is gone.
+    File,
+}
+
+impl Stamped {
+    /// The regular file at `path` as it is now.
+    fn at(path: &Path) -> Result<Self, ArchiveError> {
+        let file = super::open_regular(path)?;
+        Ok(Self {
+            path: path.to_owned(),
+            key: FileKey::of(&file)?,
+            stamp: SourceStamp::of(&file)?,
+        })
+    }
+
+    /// What changed since, for an open that started at `opened`.
+    fn moved(&self, opened: &[i128]) -> Moved {
+        let Ok(file) = super::open_regular(&self.path) else {
+            return Moved::File;
+        };
+        let (Ok(key), Ok(stamp)) = (FileKey::of(&file), SourceStamp::of(&file)) else {
+            return Moved::File;
+        };
+        if key != self.key {
+            Moved::File
+        } else if stamp == self.stamp {
+            Moved::Nothing
+        } else if launch_services_opened(&file, opened, &self.stamp, &stamp) {
+            Moved::LaunchServices
+        } else {
+            Moved::File
+        }
+    }
+}
+
+/// Whether the change an attempt failed on can be only Launch Services'
+/// record of the open that started at `opened`: every file it read is
+/// unchanged or changed only by that record, and at least one changed.
+fn only_launch_services_moved<'a>(
+    read: impl IntoIterator<Item = &'a Stamped>,
+    opened: &[i128],
+) -> bool {
+    let mut recorded = false;
+    for file in read {
+        match file.moved(opened) {
+            Moved::File => return false,
+            Moved::LaunchServices => recorded = true,
+            Moved::Nothing => {}
+        }
+    }
+    recorded
+}
+
+/// What an attempt of an open on this thread opened.
+#[derive(Debug, Default)]
+struct Watched {
+    /// Each host file, as it was when first opened.
+    files: Vec<Stamped>,
+    /// When the open started, in nanoseconds since 1970.
+    started: Option<i128>,
+    /// What every stamp the open keeps learns when it returns.
+    opened: OpenedAt,
+}
+
+thread_local! {
+    /// What the open on this thread opened while an [`OpenWatch`] runs.
+    static WATCHED: std::cell::RefCell<Option<Watched>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Records each host file opened on this thread and when the open started,
+/// until it is finished or dropped. The opens of one attempt run on the
+/// thread that started it.
+struct OpenWatch {
+    outer: Option<Watched>,
+}
+
+impl OpenWatch {
+    fn start(started: Option<i128>, opened: OpenedAt) -> Self {
+        let watched = Watched {
+            files: Vec::new(),
+            started,
+            opened,
+        };
+        Self {
+            outer: WATCHED.with(|cell| cell.borrow_mut().replace(watched)),
+        }
+    }
+
+    /// What the attempt opened since the watch started.
+    fn finish(self) -> Watched {
+        WATCHED
+            .with(|watched| watched.borrow_mut().take())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for OpenWatch {
+    fn drop(&mut self) {
+        let outer = self.outer.take();
+        WATCHED.with(|watched| *watched.borrow_mut() = outer);
+    }
+}
+
+/// When the open running on this thread started, in nanoseconds since
+/// 1970.
+fn open_started() -> Option<i128> {
+    WATCHED.with(|watched| {
+        watched
+            .borrow()
+            .as_ref()
+            .and_then(|watched| watched.started)
+    })
+}
+
+/// What the stamps of the open running on this thread learn when it
+/// returns.
+pub(in crate::archive) fn open_opened_at() -> Option<OpenedAt> {
+    WATCHED.with(|watched| {
+        watched
+            .borrow()
+            .as_ref()
+            .map(|watched| watched.opened.clone())
+    })
+}
+
+/// Note that an open on this thread opened `file` from `path` and stamped
+/// it with `stamp`, for the watch that runs, if any.
+pub(super) fn opened_host_file(path: &Path, file: &File, stamp: &SourceStamp) {
+    WATCHED.with(|watched| {
+        let mut watched = watched.borrow_mut();
+        let Some(Watched { files, .. }) = watched.as_mut() else {
+            return;
+        };
+        if files.iter().any(|known| known.path == path) {
+            return;
+        }
+        // A file whose identity cannot be read is left out: a change on it
+        // is not taken for a change of status.
+        if let Ok(key) = FileKey::of(file) {
+            files.push(Stamped {
+                path: path.to_owned(),
+                key,
+                stamp: stamp.clone(),
+            });
+        }
+    });
+    #[cfg(test)]
+    test_step(OpenStep::Opened(path));
+}
+
+/// A step of an open that a test can act on.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::archive) enum OpenStep<'a> {
+    /// A host file was opened and stamped: what changes now changes while
+    /// the open reads it.
+    Opened(&'a Path),
+    /// An attempt failed on a change, before the open decides whether to
+    /// read the file again.
+    Changed,
+}
+
+#[cfg(test)]
+type OpenStepHook = Box<dyn FnMut(OpenStep<'_>)>;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_OPEN_STEP: std::cell::RefCell<Option<OpenStepHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run the hook of this thread. It is taken out while it runs, so an open
+/// it starts runs without it.
+#[cfg(test)]
+fn test_step(step: OpenStep<'_>) {
+    let Some(mut hook) = TEST_OPEN_STEP.with(|cell| cell.borrow_mut().take()) else {
+        return;
+    };
+    hook(step);
+    TEST_OPEN_STEP.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.is_none() {
+            *cell = Some(hook);
+        }
+    });
+}
+
+/// Removes the hook of this thread when dropped.
+#[cfg(test)]
+#[must_use]
+pub(in crate::archive) struct OpenStepGuard(());
+
+#[cfg(test)]
+impl Drop for OpenStepGuard {
+    fn drop(&mut self) {
+        TEST_OPEN_STEP.with(|cell| *cell.borrow_mut() = None);
+    }
+}
+
+/// Run `hook` at each step of the opens on this thread until the guard is
+/// dropped.
+#[cfg(test)]
+pub(in crate::archive) fn on_open_step_for_tests(
+    hook: impl FnMut(OpenStep<'_>) + 'static,
+) -> OpenStepGuard {
+    TEST_OPEN_STEP.with(|cell| *cell.borrow_mut() = Some(Box::new(hook)));
+    OpenStepGuard(())
 }
 
 /// Open the selected file itself, through detection. A file of a split
@@ -248,7 +525,7 @@ fn open_split_zip(
     path: &Path,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let Some(set) = super::split_zip::open_set(
+    let Some((set, charge)) = super::split_zip::open_set(
         path,
         request.sidecars,
         request.limits,
@@ -260,7 +537,11 @@ fn open_split_zip(
     };
     let name = set.name().to_owned();
     let source: Arc<dyn ReadSource> = Arc::new(set);
-    open_detected(registry, source, &name, path, None, request)
+    let snapshot = open_detected(registry, source, &name, path, None, request)?;
+    // The snapshot holds the directory now. An open that failed gives its
+    // charge back, so a reading started again charges it once.
+    charge.keep();
+    Ok(snapshot)
 }
 
 /// The Open As choice that reads a split's parts joined (#84). The

@@ -634,7 +634,11 @@ impl ArchiveWorkspace {
             return;
         }
         match decision {
-            Decision::Cancel => {}
+            Decision::Cancel => {
+                if let Transition::Open(path) = &pending.transition {
+                    self.forget_not_opened(Some(path));
+                }
+            }
             Decision::Unavailable => {
                 // Without a way to ask, repeating the action is the explicit
                 // choice; otherwise the window could not be closed at all.

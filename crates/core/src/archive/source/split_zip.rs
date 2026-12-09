@@ -47,9 +47,9 @@ use super::super::{
 };
 use super::layout::{SPANNING_SIGNATURE, ZIP_TAIL, end_record};
 use super::{
-    InPlaceSet, PartFile, Parts, ReadSource, Reservation, SidecarKind, SidecarPolicy,
-    SidecarReference, SidecarResolver, SourceIdentity, SourceLayer, Spool, SpoolWriter,
-    TraversalBudget,
+    InPlaceSet, MetadataCharge, PartFile, Parts, ReadSource, Reservation, SidecarKind,
+    SidecarPolicy, SidecarReference, SidecarResolver, SourceIdentity, SourceLayer, Spool,
+    SpoolWriter, TraversalBudget,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -933,7 +933,7 @@ pub(in crate::archive) fn open_set(
     limits: &ArchiveLimits,
     budget: &TraversalBudget,
     progress: &OpenProgressSink,
-) -> Result<Option<SplitZipSet>, ArchiveError> {
+) -> Result<Option<(SplitZipSet, MetadataCharge)>, ArchiveError> {
     let Some(name) = SetName::parse(selected) else {
         return Ok(None);
     };
@@ -1056,7 +1056,7 @@ pub(in crate::archive) fn open_set(
     let length = start
         .checked_add(tail.len())
         .ok_or_else(|| ArchiveError::LimitExceeded("split ZIP past 2^64 bytes".into()))?;
-    budget.charge_metadata(tail.len())?;
+    let charge = budget.charge_pending_metadata(tail.len())?;
     let selected_disk = name
         .disk
         .map_or(disks.files.len() - 1, |disk| disk as usize);
@@ -1066,7 +1066,7 @@ pub(in crate::archive) fn open_set(
         details: details(&disks, selected_disk, total),
         selected: Arc::clone(&chosen),
     };
-    Ok(Some(SplitZipSet {
+    let set = SplitZipSet {
         parts,
         disks,
         directory: start,
@@ -1075,7 +1075,8 @@ pub(in crate::archive) fn open_set(
         identity,
         set,
         name: last_name,
-    }))
+    };
+    Ok(Some((set, charge)))
 }
 
 /// The map of `files`, the set's files in disk order. Disk 0 starts with

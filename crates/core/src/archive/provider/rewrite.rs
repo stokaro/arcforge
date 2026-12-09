@@ -39,7 +39,7 @@ use super::io::BudgetReader;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation, UTF8_FLAG};
 use super::stream::begin_zip_stream;
 use super::{
-    ProviderRecord, SourceStamp, SourceState, ZipProvider, check_source_identity, entry_edit_error,
+    ProviderRecord, SourceStamp, SourceState, ZipProvider, check_session_source, entry_edit_error,
     hex, open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
 };
 
@@ -635,12 +635,7 @@ fn prepare_rewrite<'a>(
     if output_count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded("edited ZIP entry count".into()));
     }
-    check_source_identity(
-        reader,
-        &source.path,
-        source.identity.as_ref(),
-        &source.stamp,
-    )?;
+    check_session_source(reader, source)?;
     Ok(RewritePreparation {
         footer_comment,
         directories,
@@ -1204,7 +1199,7 @@ fn rewrite_from_reader(
     staging.mark_verified()?;
     if let Some((accept, review)) = request.review.zip(review.as_mut()) {
         reader.check()?;
-        staging.verify_file(&identity, &saved.source.stamp)?;
+        staging.verify_file(&identity, &saved.source.stamp.get())?;
         verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
         review.report.file_metadata.stage_verified = true;
         review
@@ -1243,7 +1238,7 @@ fn rewrite_from_reader(
     }
     // Verify the name still references the validated inode. All writes and
     // publication are relative to the initially opened destination handles.
-    staging.verify_file(&identity, &saved.source.stamp)?;
+    staging.verify_file(&identity, &saved.source.stamp.get())?;
     if let Some(review) = review {
         review.verify(source, &target, existing.as_ref())?;
         verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
@@ -2448,7 +2443,7 @@ impl<'a> StagingZip<'a> {
             .as_ref()
             .map(|identity| SourceStamp::of(identity.as_file()))
         {
-            source.stamp = stamp;
+            source.stamp.refresh(stamp);
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));

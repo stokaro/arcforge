@@ -205,7 +205,7 @@ impl ReviewedMetadata {
                 source: (
                     &source.path,
                     source.file_identity()?.as_file(),
-                    &source.stamp,
+                    &source.stamp.get(),
                 ),
                 target,
                 existing,

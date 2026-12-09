@@ -9,7 +9,7 @@ use super::super::{
 };
 use super::io::BudgetReader;
 use super::{
-    ProviderRecord, SourceState, check_source_identity, encrypted, entry_kind, open_source_reader,
+    ProviderRecord, SourceState, check_session_source, encrypted, entry_kind, open_source_reader,
     pin_data_start, supports_codec, validate_descriptor, validate_local, validate_policy,
     verify_source,
 };
@@ -115,12 +115,7 @@ impl ZipStream<'_> {
             }
             pin_data_start(record, local.data_start)?;
         }
-        check_source_identity(
-            &self.reader,
-            &source.path,
-            source.identity.as_ref(),
-            &source.stamp,
-        )?;
+        check_session_source(&mut self.reader, source)?;
         self.check()
     }
 
@@ -238,12 +233,7 @@ impl ZipStream<'_> {
                 "cumulative streamed output bytes".into(),
             ));
         }
-        check_source_identity(
-            &self.reader,
-            &source.path,
-            source.identity.as_ref(),
-            &source.stamp,
-        )?;
+        check_session_source(&mut self.reader, source)?;
         let choice = self.policy.choice_for(entry_id);
         let local = validate_local(
             &mut self.reader,
@@ -378,12 +368,7 @@ impl ZipStream<'_> {
         if after != local {
             return Err(ArchiveError::SourceChanged);
         }
-        check_source_identity(
-            &self.reader,
-            &source.path,
-            source.identity.as_ref(),
-            &source.stamp,
-        )?;
+        check_session_source(&mut self.reader, source)?;
         self.check()?;
         self.entries += 1; // max_entries was checked before work; this cannot overflow.
         Ok(StreamedEntry {

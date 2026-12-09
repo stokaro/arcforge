@@ -9,6 +9,8 @@
 #[allow(unsafe_code)]
 mod macos;
 
+mod file_url;
+
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
@@ -21,6 +23,80 @@ pub use macos::{
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
     review_inputs, show_alert, supports_native_shell,
 };
+
+/// One request from the system to open files in ArcForge: an
+/// open-documents Apple event from Finder's Open and Open With, the Dock,
+/// `open -a`, or `NSWorkspace` (a Quick Look extension's Open button).
+/// macOS sends these instead of command-line arguments, both to launch the
+/// application and while it runs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenRequest {
+    /// The files in the order the event lists them, as native paths.
+    pub paths: Vec<std::path::PathBuf>,
+    /// How many of the event's files could not be found: a bookmark to a
+    /// file deleted since, or on a volume that is not mounted.
+    pub unresolved: usize,
+    /// ArcForge was active when the event arrived: the sender brought it to
+    /// the front, as Finder, the Dock and a plain `open -a` do. A
+    /// background open (`open -g`, `NSWorkspace` with `activates` off)
+    /// leaves it where it was.
+    pub activated: bool,
+}
+
+/// Receives [`OpenRequest`]s for the whole life of the process.
+///
+/// Start it on the main thread before the event loop runs, so the event
+/// that launched the application is not missed. The main thread only reads
+/// each event; a thread of its own resolves the files, which reads the file
+/// system, and queues the request until [`OpenRequests::take`]. The waker
+/// runs on that thread after each request arrives. The handle is not
+/// `Send`: the desktop takes the requests on the main thread.
+#[cfg(target_os = "macos")]
+pub struct OpenRequests {
+    _main_thread: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(target_os = "macos")]
+impl OpenRequests {
+    /// Begin receiving open-documents events. A second call returns another
+    /// handle to the same queue.
+    pub fn listen() -> Result<Self, ListenError> {
+        macos::open_documents::listen()?;
+        Ok(Self {
+            _main_thread: std::marker::PhantomData,
+        })
+    }
+
+    /// Run `wake` after each request arrives, and now if one is waiting, so
+    /// an idle or background event loop draws the next frame. It runs on
+    /// the thread that resolves the files.
+    pub fn set_waker(&self, wake: impl Fn() + Send + Sync + 'static) {
+        macos::open_documents::set_waker(std::sync::Arc::new(wake));
+    }
+
+    /// The requests that arrived since the last call, oldest first.
+    pub fn take(&self) -> Vec<OpenRequest> {
+        macos::open_documents::take()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ListenError {
+    NotMainThread,
+    /// The thread that resolves the files could not start.
+    NoResolver,
+}
+
+impl std::fmt::Display for ListenError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::NotMainThread => "open requests must be received on the macOS main thread",
+            Self::NoResolver => "the thread that finds the files of open requests did not start",
+        })
+    }
+}
+
+impl std::error::Error for ListenError {}
 
 /// A document alert that [`show_alert`] shows as an `NSAlert` of ArcForge:
 /// a sheet on the archive window, or modal to the application when there

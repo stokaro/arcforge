@@ -9817,6 +9817,7 @@ mod recovery;
 mod relocation;
 mod staged_changes;
 mod support;
+mod system_open;
 mod temporary_copies;
 mod testing;
 mod user_started_work;
