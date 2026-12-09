@@ -1,8 +1,9 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+pub(crate) mod disk_image;
 pub(crate) mod macos_signing;
 mod manifest;
-mod unpack;
+pub(crate) mod unpack;
 
 #[cfg(test)]
 mod tests;
@@ -320,10 +321,16 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         .directory
         .clone()
         .unwrap_or_else(|| root.join("dist"));
-    verify_inventory(&manifest, &dist)?;
+    // The unsigned development disk images are part of a development
+    // release only; Developer ID signing delivers its own image (#61).
+    let disk_images = !options.sign_macos;
+    let assets = verify_inventory(&manifest, &dist, disk_images)?;
     for target in &manifest.targets {
         let expected_build = build_info(&manifest, target, Some(commit), false);
         let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+        if disk_images && target.disk_image_filename().is_some() {
+            disk_image::validate_release(&dist, target, &expected_build, &digest, &directory.0)?;
+        }
         if options.sign_macos
             && target.target.ends_with("-apple-darwin")
             && !macos_signing::validate(&directory.0, &expected_build)?
@@ -337,19 +344,27 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         validate_evidence(&evidence, target, &expected_build, &digest)?;
     }
     println!(
-        "Verified complete release: {} native bundles, {} exact assets, source {commit}",
+        "Verified complete release: {} native bundles, {assets} exact assets, source {commit}",
         manifest.targets.len(),
-        manifest.targets.len() * 3
     );
     Ok(())
 }
 
-fn verify_inventory(manifest: &Manifest, dist: &Path) -> Result<()> {
-    let expected: BTreeSet<_> = manifest
+/// Check that `dist` holds exactly the release assets; return their number.
+fn verify_inventory(manifest: &Manifest, dist: &Path, disk_images: bool) -> Result<usize> {
+    let mut expected: BTreeSet<_> = manifest
         .targets
         .iter()
         .flat_map(Target::asset_names)
         .collect();
+    if disk_images {
+        expected.extend(
+            manifest
+                .targets
+                .iter()
+                .flat_map(Target::disk_image_asset_names),
+        );
+    }
     let mut actual = BTreeSet::new();
     for entry in fs::read_dir(dist)? {
         let entry = entry?;
@@ -369,7 +384,7 @@ fn verify_inventory(manifest: &Manifest, dist: &Path) -> Result<()> {
         )
         .into());
     }
-    Ok(())
+    Ok(expected.len())
 }
 
 fn inspect_package(
@@ -399,10 +414,10 @@ fn inspect_package(
     }
     verify_bundle_inventory(root, &directory.0, target)?;
     for relative in [&target.cli, &target.gui] {
-        crate::package::verify_packaged_binary(&directory.0.join(relative), &target.target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
     for helper in target.helpers() {
-        crate::package::verify_packaged_binary(&directory.0.join(helper), &target.target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(helper), target)?;
     }
     for library in target.libraries() {
         crate::package::verify_library(
@@ -442,10 +457,12 @@ fn inspect_package(
         )?;
         let plist = directory.0.join("ArcForge.app/Contents/Info.plist");
         regular_file(&plist)?;
-        if fs::read_to_string(plist)? != crate::package::macos_bundle_info_plist() {
+        if fs::read_to_string(plist)?
+            != crate::package::macos_bundle_info_plist(target.minimum_macos()?)
+        {
             return Err("macOS application Info.plist differs from the package contract".into());
         }
-        crate::package::quicklook::inspect(&directory.0, &target.target)?;
+        crate::package::quicklook::inspect(&directory.0, target)?;
     }
     Ok((directory, digest))
 }

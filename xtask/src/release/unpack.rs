@@ -15,7 +15,7 @@ const MAX_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-pub(super) struct Directory(pub PathBuf);
+pub(crate) struct Directory(pub PathBuf);
 
 impl Directory {
     pub fn new() -> Result<Self> {
