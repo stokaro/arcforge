@@ -440,17 +440,18 @@ fn account_home() -> Option<PathBuf> {
             buffer.resize(buffer.len() * 2, 0);
             continue;
         }
-        if status != 0 || result.is_null() {
+        if status != 0 || result != entry.as_mut_ptr() {
             return None;
         }
-        // SAFETY: `result` points to the initialized `entry`; its `dir` is
-        // null or a NUL-terminated string in `buffer`, which is still alive.
-        let dir = unsafe { (*result).dir };
-        if dir.is_null() {
+        // SAFETY: The call returned 0 and set `result` to `entry`, so it
+        // filled every field of `entry`.
+        let entry = unsafe { entry.assume_init() };
+        if entry.dir.is_null() {
             return None;
         }
-        // SAFETY: As above.
-        let bytes = unsafe { std::ffi::CStr::from_ptr(dir) }.to_bytes();
+        // SAFETY: A non-null `dir` is a NUL-terminated string in `buffer`,
+        // which is still alive and not written again before this read.
+        let bytes = unsafe { std::ffi::CStr::from_ptr(entry.dir) }.to_bytes();
         let home = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
         return home.is_absolute().then_some(home);
     }
