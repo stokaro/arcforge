@@ -228,9 +228,36 @@ script terminates qlmanage, which often removes the extension without the
 close step, so there the close is recorded but not required. A capture
 needs an unlocked console session; a refused capture is reported as
 unavailable, and the logged state is still checked.
+
+With `--open-in-app` as well, which needs `--automation`, the check
+clicks Open in ArcForge in Finder's panel twice: on a ZIP while ArcForge
+is not running (a cold open), then on a gzip TAR while ArcForge runs with
+the ZIP open (a warm open). ArcForge reads a gzip TAR through a private
+copy of the decompressed TAR. The panel is the window that appeared
+after Space. The button is found by text recognition in a capture of the
+panel's bounds (`capture_macos_window.swift --find-text`, which reads
+text smaller than Vision's default minimum height) and in the
+accessibility tree of the panel's process (`--find-button`). The click
+is a posted mouse event (`--click`), sent only on a GitHub-hosted runner
+and only when the panel is the top window at that point. ArcForge must
+start (cold) or keep its one process (warm), be the active application
+in front, and hold the clicked file open, matched by device and inode
+with `lsof` as in the
+[open-documents check](../../docs/development.md#macos-open-documents-check),
+for two seconds; the warm open must also let go of the ZIP. The check
+records whether the panel is on screen after the click and after Finder
+comes back to the front, presses Escape and requires the panel to close
+and the extension to log "preview closed", then asks ArcForge to quit as
+the Dock's Quit does. Launch Services starts ArcForge with the system's
+environment, so it uses the account's settings folder, which the check
+removes if it created it. A failed step keeps a screenshot on CI only,
+the button's rectangle, the front application and ArcForge's open files.
+
 `python3 -B -m unittest discover -s scripts -p
 test_check_macos_quicklook.py` tests its log and provider parsing, the
-timings, the retry rule and the move decision.
+timings, the retry rule, the move decision, and for Open in ArcForge the
+panel and label lookup, the mapping to screen points, the open-file
+listing and the step's verdict.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG
