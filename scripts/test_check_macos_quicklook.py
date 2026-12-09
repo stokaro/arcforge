@@ -1,6 +1,7 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -248,6 +249,62 @@ class OpenInArcForgeTests(unittest.TestCase):
             "/private/var/folders/x/T/open-in-arcforge/Cold Open.zip",
             "/private/var/folders/x/T/arcforge-session/spool/Warm Open.tar",
         ])
+
+    def test_a_forged_request_passes_only_when_it_opened_nothing(self):
+        refused = {
+            "case": "request from another sender", "request_written": True, "request_left": True,
+            "held": False, "window_names": ["ArcForge"], "processes": [42],
+        }
+        self.assertEqual(check.forged_problems(refused, "Forged Open.zip"), [])
+        unknown = {**refused, "request_written": False, "request_left": None}
+        self.assertEqual(check.forged_problems(unknown, "Forged Open.zip"), [])
+        self.assertEqual(check.forged_problems({**refused, "error": "timed out"}, "Forged Open.zip"), ["timed out"])
+        for broken in (
+            {"held": True},
+            {"window_names": ["Forged Open.zip"]},
+            {"processes": [42, 43]},
+            {"processes": []},
+            {"request_left": False},
+        ):
+            self.assertEqual(len(check.forged_problems({**refused, **broken}, "Forged Open.zip")), 1, broken)
+
+    def test_a_forged_request_names_its_file_only_in_a_private_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            requests = Path(directory) / "Open in ArcForge"
+            fixture = Path(directory) / "Forged Open.zip"
+            fixture.write_bytes(b"PK")
+            seen = {}
+
+            def run(*arguments, check=True, timeout=120, stdin=None):
+                url = arguments[1]
+                token = url.rsplit("/", 1)[1]
+                seen["url"] = url
+                request = requests / token
+                seen["exists"] = request.exists()
+                if request.exists():
+                    seen["mode"] = request.stat().st_mode & 0o777
+                    seen["content"] = request.read_bytes()
+                return subprocess.CompletedProcess(arguments, 0, "", "")
+
+            options = type("Options", (), {"timeout": 5})()
+            with (
+                patch.object(check, "REQUESTS", requests),
+                patch.object(check, "FORGED_WATCH_SECONDS", 0.1),
+                patch.object(check, "run", run),
+                patch.object(check.open_documents, "open_files", lambda pid: set()),
+                patch.object(check.open_documents, "executable_processes", lambda executable: [42]),
+                patch.object(check, "window_names", lambda helper, pid: {"names": ["ArcForge"]}),
+            ):
+                record, pid = check.forged_request("written", fixture, True, 42, Path("/x"), None, options)
+                self.assertEqual(pid, 42)
+                self.assertEqual(record["problems"], [])
+                self.assertTrue(seen["url"].startswith("com.stokaro.arcforge://quick-look-open/"))
+                self.assertRegex(seen["url"], r"/[0-9a-f]{32}$")
+                self.assertEqual((seen["exists"], seen["mode"], seen["content"]), (True, 0o600, bytes(fixture)))
+                self.assertEqual(list(requests.iterdir()), [], "the check removes its request")
+                record, _ = check.forged_request("unknown", fixture, False, 42, Path("/x"), None, options)
+                self.assertFalse(seen["exists"])
+                self.assertEqual(record["problems"], [])
 
     def test_a_step_passes_only_when_arcforge_is_in_front_and_the_panel_closes(self):
         passed = {
