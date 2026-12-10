@@ -91,7 +91,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   matrix:
-    name: Release target manifest
+    # In a run for another label every job is skipped. Pull request checks
+    # show the newest result of each name, so these jobs take another name
+    # there and the real results stay visible. The native legs keep theirs:
+    # skipped before the matrix expands, they are named "Native ${{ matrix.target }}".
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci-screenshots' && 'Not run for this label' || 'Release target manifest' }}
     # A label other than ci-screenshots skips this job, the native legs and
     # bundles that need it, and the other jobs with this condition.
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
@@ -112,7 +116,8 @@ jobs:
         continue-on-error: true
         run: |
           # The paths of an interface change, as docs/development.md lists them.
-          changed="$(git diff --name-only HEAD^1 HEAD -- crates/ui-egui 'crates/platform-*' crates/alert-gtk \
+          changed="$(git diff --name-only HEAD^1 HEAD -- crates/ui-egui \
+            crates/platform-linux crates/platform-macos crates/platform-windows crates/alert-gtk \
             crates/preview-windows crates/quicklook-macos apps/arcforge assets 'xtask/src/gui_capture*' \
             'scripts/capture_*' scripts/run_linux_gui_capture.sh scripts/run_windows_native_desktop.ps1)"
           if [[ -n "$changed" ]]; then
@@ -552,7 +557,7 @@ jobs:
   # this desktop runs: on a pull request only with the ci-screenshots label.
   macos-current-capture:
     if: ${{ !inputs.macos_signing_smoke && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots') && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots')) }}
-    name: Native GUI macOS 26 ARM64
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci-screenshots' && 'Not run for this label' || 'Native GUI macOS 26 ARM64' }}
     runs-on: macos-26
     timeout-minutes: 30
     defaults:
@@ -707,7 +712,7 @@ jobs:
           retention-days: 14
   filename-conformance:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
-    name: ZIP filename interoperability
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci-screenshots' && 'Not run for this label' || 'ZIP filename interoperability' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -734,7 +739,7 @@ jobs:
           retention-days: 14
   stream-interop:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
-    name: Stream interoperability
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci-screenshots' && 'Not run for this label' || 'Stream interoperability' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -764,7 +769,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   bundles:
-    name: Complete release bundle set
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci-screenshots' && 'Not run for this label' || 'Complete release bundle set' }}
     needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 10

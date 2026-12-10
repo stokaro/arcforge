@@ -204,8 +204,9 @@ main, runs started by hand, the release workflow and tags always capture.
 
 Adding the label to an open pull request starts a run with the captures; later
 pushes capture while the label stays. Any other label starts a run that skips
-every job and cancels nothing. A re-run keeps the labels of its original event,
-so add the label instead of re-running an older run.
+every job and cancels nothing; its jobs have other names, so the pull request
+keeps showing the results of the real run. A re-run keeps the labels of its
+original event, so add the label instead of re-running an older run.
 
 Checks that assert other behavior run either way, though they take pictures
 too: Quick Look, the macOS open-documents check, the Windows native input and
@@ -216,7 +217,8 @@ The captures also check the interface; a scene that misbehaves fails the run.
 A pull request that changes the interface must carry `ci-screenshots` before
 it is merged, and needs a green run with the label; a green run without it is
 not enough. Interface changes touch `crates/ui-egui`, the platform shells
-(`crates/platform-*`, `crates/alert-gtk`), `apps/arcforge`, the preview hosts
+(`crates/platform-linux`, `crates/platform-macos`, `crates/platform-windows`,
+`crates/alert-gtk`), `apps/arcforge`, the preview hosts
 (`crates/preview-windows`, `crates/quicklook-macos`), the capture scenes and
 their scripts (`xtask/src/gui_capture*`, `scripts/capture_*`,
 `scripts/run_linux_gui_capture.sh`, `scripts/run_windows_native_desktop.ps1`),
