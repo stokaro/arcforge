@@ -195,9 +195,10 @@ msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 | PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
 
 The registry entries are ArcForge's ProgID for every readable format, the
-extensions' `OpenWithProgids` values, `Applications\arcforge.exe`, `App Paths`,
-`Software\Stokaro\ArcForge` with its `Capabilities`, and the
-`RegisteredApplications` value. The package never changes an extension's
+extensions' `OpenWithProgids` values, the name, icon and types under
+`Applications\arcforge.exe` (without an open command: Windows uses that key
+for a portable copy too), `App Paths`, `Software\Stokaro\ArcForge` with its
+`Capabilities`, and the `RegisteredApplications` value. The package never changes an extension's
 default or the user's choice. Where the user never chose a program for a
 type, Windows asks on the next open which one to use, as after any
 application that registers for the type; on Windows 11 that applies to
@@ -205,6 +206,13 @@ application that registers for the type; on Windows 11 that applies to
 Uninstallation removes every file, key, value and shortcut it added;
 settings in `%APPDATA%\ArcForge` and user archives stay, and those types
 open as before. The ZIP stays the portable mode and registers nothing.
+
+An upgrade keeps the installation folder and the PATH choice without
+properties on its command line. Per-user and per-machine installations are
+separate to Windows Installer, and an upgrade finds only the one of its own
+context: upgrade a per-machine installation with `MSIINSTALLPERUSER=""`
+again. Without it the new version installs for the current user beside the
+per-machine one. To switch contexts, uninstall first.
 
 ### Installer lifecycle evidence
 
@@ -214,46 +222,65 @@ cargo xtask verify-msi --target x86_64-pc-windows-msvc --msi-evidence NEW_DIR --
 
 `verify-msi` changes the machine it runs on: it installs and removes the
 package, edits file associations, PATH and local accounts. It runs only on a
-disposable native machine (`GITHUB_ACTIONS=true`, or
-`ARCFORGE_MSI_DISPOSABLE=1`) of the MSI's own architecture; ARM64 is never
-checked under emulation. It builds two test packages from the delivered
+disposable native machine of the MSI's own architecture: a GitHub-hosted
+runner (`RUNNER_ENVIRONMENT=github-hosted`), or a throwaway container or
+virtual machine that sets `ARCFORGE_MSI_DISPOSABLE=1`. ARM64 is never
+checked under emulation. The keys and the settings file the check changes
+itself are exported first and restored at the end, also after a failure.
+`--opengl` places a software OpenGL 2.0 driver beside the installed
+application for the window checks; without it they use the machine's own
+driver. `--no-desktop` skips the window checks, for a machine without an
+interactive desktop, and writes no evidence. It builds two test packages from the delivered
 bundle, an older version with an extra file and a version whose last step
 fails, and runs [check_windows_msi.ps1](../scripts/check_windows_msi.ps1).
 In order, the checks are:
 
 1. The package runs no custom action code, embeds no binaries, defaults to
-   per user, writes no extension default, `UserChoice` or `FileExts` key, and
-   targets this architecture.
-2. A competing application becomes the user's handler for `.zip`.
+   per user, writes no extension default, `UserChoice` or `FileExts` key, no
+   open command under `Applications\arcforge.exe`, and targets this
+   architecture.
+2. A competing application becomes the user's handler for `.zip`, beside
+   the `.zip` entries already there.
 3. A failing installation rolls back completely.
-4. A per-user installation installs exactly the bundle's files, the shortcut
-   and the HKCU entries, and changes no default or user choice. Types the
-   user never chose a program for may switch to Windows asking, or to
-   ArcForge when it is the only program; the report lists them.
+4. A per-user installation, at the full UI level a double click uses,
+   installs exactly the bundle's files, the shortcut and the HKCU entries,
+   and changes no default or user choice. Types the user never chose a
+   program for may switch to Windows asking, or to ArcForge when it is the
+   only program; the report lists them.
 5. Open with lists ArcForge for every registered extension.
 6. The installed CLI creates, lists, tests and extracts an archive with a
    non-ASCII name and returns 2 for a usage error and 4 for a missing file.
 7. Without OpenGL 2.0 the installed application shows its startup failure
    dialog; a machine with OpenGL 2.0 records this check as skipped.
-8. The Start menu shortcut starts ArcForge without a console window.
+8. The Start menu shortcut starts ArcForge without a console window, and
+   the unchanged window lets a logoff go on.
 9. The registered open command opens an archive.
-10. The Open with dialog is captured.
+10. The Open with dialog offers ArcForge, read through UI Automation, and is
+    captured.
 11. Uninstallation removes everything and keeps the competitor, the archives
     and the settings.
 12. An older version is refused.
 13. A failing upgrade rolls back to the older version.
 14. An upgrade closes the running older version through Restart Manager,
     removes its obsolete file, keeps settings and starts ArcForge again.
-15. `ADD_CLI_TO_PATH` adds, keeps across an upgrade and removes the PATH
-    entry.
+15. `ADD_CLI_TO_PATH=1` and `ADD_CLI_TO_PATH=0` with a reinstallation add
+    and remove the PATH entry.
 16. Uninstallation removes a PATH entry.
-17. A per-machine installation uses Program Files, HKLM and the all-users
+17. The older version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII
+    `INSTALLFOLDER` upgrades without properties; the new version keeps the
+    folder and a single PATH entry.
+18. The same per machine, with `MSIINSTALLPERUSER=""` on both command
+    lines.
+19. A portable copy's `Applications\arcforge.exe` open command survives
+    installation and uninstallation.
+20. A per-machine installation uses Program Files, HKLM and the all-users
     shortcut, and nothing of the user's.
-18. An installation folder with spaces, Cyrillic and Chinese works.
-19. A standard account installs and removes the package without elevation.
+21. An installation folder with spaces, Cyrillic and Chinese works.
+22. A standard account installs and removes the package without elevation.
     Windows Server refuses that by default (`DisableMSI`); on a server the
     check applies the Windows client rule and restores the policy.
-20. Finally, every type opens as it did before the run.
+23. Every type opens as it did with the competitor in place; then the saved
+    keys are restored and every type opens as before the run.
 
 The command writes `arcforge-{version}-{target}.msi.evidence.json` beside the
 MSI. It records the MSI and bundle digests, the build metadata, WiX version,

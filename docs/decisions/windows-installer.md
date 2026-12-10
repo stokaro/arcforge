@@ -12,8 +12,10 @@ Contract: [Windows installer](../release.md#windows-installer).
 1. **One MSI per architecture, built with WiX Toolset 5.** `cargo xtask
    package` builds `arcforge-{version}-{target}.msi` for x64 and ARM64 from
    the same staged files as the portable ZIP, which stays. WiX is pinned to
-   5.0.2 in [`.config/dotnet-tools.json`](../../.config/dotnet-tools.json),
-   and the packager checks the SHA-256 of the restored NuGet package. Never
+   5.0.2 in [`.config/dotnet-tools.json`](../../.config/dotnet-tools.json).
+   The packager checks the SHA-256 of the restored NuGet package and that
+   every file of the extracted tool, which `dotnet tool run` loads, equals
+   that package's entry. Never
    move to WiX 6 or later: those releases carry the Open Source Maintenance
    Fee for commercial use. Both packages share one UpgradeCode, so either
    architecture's package replaces the other; an ARM64 PC should get the
@@ -25,7 +27,7 @@ Contract: [Windows installer](../release.md#windows-installer).
    product. The lifecycle check fails if the Binary table appears or a custom
    action runs code. No notice for WiX is needed in
    [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) while this holds.
-3. **Windows Installer's basic UI instead of WixUI.** WixUI draws Windows
+3. **Windows Installer's own progress window instead of WixUI.** WixUI draws Windows
    Installer's internal dialogs, a design unchanged since the early 2000s,
    with fixed-size bitmaps that blur at high DPI, and its folder check needs
    WiX's custom action DLL. Double-clicking the MSI shows the system's own
@@ -40,10 +42,17 @@ Contract: [Windows installer](../release.md#windows-installer).
    for the user and writes only HKCU. `MSIINSTALLPERUSER=""` installs for all
    users to `%ProgramFiles%\ArcForge`, which needs an administrator; the
    registry goes to HKLM. `INSTALLFOLDER` chooses another folder, kept for
-   repairs and upgrades.
+   repairs and upgrades. Windows Installer treats the two contexts as
+   separate installations: an upgrade finds only the installation of its
+   own context. An administrator therefore upgrades a per-machine
+   installation with `MSIINSTALLPERUSER=""` again; without it, the new
+   version installs for the current user beside the per-machine one, and
+   the two coexist. To switch contexts, uninstall first.
 5. **The CLI goes on PATH only when asked.** `ADD_CLI_TO_PATH=1` adds the
    installation folder to the user's PATH (per user) or the system PATH (per
-   machine). Upgrades keep the choice; `ADD_CLI_TO_PATH=0` with
+   machine). An upgrade keeps the choice without the property, as it keeps
+   the folder: it reads both from `Software\Stokaro\ArcForge` before it
+   removes the older version. `ADD_CLI_TO_PATH=0` with
    `REINSTALL=ALL REINSTALLMODE=omus` removes it; uninstallation always
    removes it. The default is off because a PATH entry changes how every
    shell resolves `arcforge-cli`, and most users start the desktop
@@ -51,9 +60,14 @@ Contract: [Windows installer](../release.md#windows-installer).
 6. **Open with, never the default.** Each readable format gets its own ProgID
    (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and open
    command, and each extension lists it under `OpenWithProgids`. ArcForge
-   also registers `Applications\arcforge.exe`, `App Paths` and a
-   `RegisteredApplications` entry with `Capabilities\FileAssociations`, so
-   Default apps in Settings can offer ArcForge when the user chooses it. The
+   also registers `App Paths`, a `RegisteredApplications` entry with
+   `Capabilities\FileAssociations`, so Default apps in Settings can offer
+   ArcForge when the user chooses it, and the name, icon and supported types
+   under `Applications\arcforge.exe`. Windows creates that last key itself,
+   with an open command, when the user browses to a portable `arcforge.exe`
+   in Open with, and a default the user chose may name it. The package
+   therefore writes no open command there and removes only its own values,
+   never the key. The
    package never writes an extension's default value, `UserChoice` or
    anything under `FileExts`. The formats come from `arcforge-cli formats
    --json` of the build being packaged, so the list follows the capability
@@ -81,7 +95,14 @@ Contract: [Windows installer](../release.md#windows-installer).
    Installer asks Restart Manager to close applications that hold files.
    ArcForge closes on `WM_ENDSESSION` as from its close box, asking about
    unsaved changes, and registers with `RegisterApplicationRestart` so it
-   starts again, with an empty window, after the update.
+   starts again, with an empty window, after the update. With unsaved
+   changes the window stays open on its question, and the installer
+   finishes the update when Windows restarts. At a logoff or shutdown
+   Windows may end a process soon after `WM_ENDSESSION`, before the user
+   answers, so with unsaved changes ArcForge answers `WM_QUERYENDSESSION`
+   with a shutdown block reason and shows its question; Windows lists
+   ArcForge and the user can cancel and save. Without unsaved changes it
+   never holds up a logoff.
 9. **The C runtime is linked statically.** Windows builds use `+crt-static`,
    so the package needs no Visual C++ Redistributable. The packager rejects a
    Windows binary that imports `vcruntime`, `msvcp`, `ucrtbase` or the
