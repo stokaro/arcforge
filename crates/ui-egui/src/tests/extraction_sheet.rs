@@ -2098,7 +2098,10 @@ fn row_centers(workspace: &mut ArchiveWorkspace, rows: &[(&str, &str)]) -> Vec<(
         frame.textures_delta.clear();
         output = Some(frame);
     }
-    let output = output.unwrap();
+    let mut output = output.unwrap();
+    // Look in the sheet first, which is painted last: the Windows and Linux
+    // menu bar has a File of its own.
+    output.shapes.reverse();
     let center = |text: &str| {
         painted_text_rect(&output, text)
             .unwrap_or_else(|| panic!("{text} is not drawn"))
