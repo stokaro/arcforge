@@ -584,7 +584,8 @@ jobs:
     name: Disk image install macOS 15 ARM64
     needs: native
     runs-on: macos-15
-    # The install took three to four minutes on the probe runners in
+    # The install, with Open Anyway for the first install and the upgrade,
+    # took four and a half to seven minutes on the probe runners in
     # December 2026.
     timeout-minutes: 20
     permissions:

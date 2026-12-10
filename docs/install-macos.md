@@ -4,9 +4,13 @@ ArcForge runs on macOS 11 Big Sur and later, on Apple silicon and Intel
 Macs. Each architecture has its own disk image:
 `arcforge-{version}-aarch64-apple-darwin-unsigned.dmg` for Apple silicon and
 `arcforge-{version}-x86_64-apple-darwin-unsigned.dmg` for Intel. The
-development images come from CI (the `arcforge-{target}` artifacts); the
-signed and notarized image is not available yet
-([#61](https://github.com/stokaro/arcforge/issues/61)).
+development images come from CI (the `arcforge-{target}` artifacts).
+
+The free download of ArcForge is signed ad hoc, like these images, and is
+never notarized by Apple. Only the paid editions are: the Mac App Store
+edition and the paid direct download, which is signed with a Developer ID
+([#61](https://github.com/stokaro/arcforge/issues/61)). What follows about
+Gatekeeper applies to the free download and the development images.
 
 ## Install
 
@@ -15,22 +19,37 @@ signed and notarized image is not available yet
 3. Eject the image (the eject button beside "ArcForge Unsigned" in the
    Finder sidebar).
 
-The development image is not signed or notarized, so the first time you
-open ArcForge macOS refuses it with "“ArcForge” Not Opened: Apple could not
-verify “ArcForge” is free of malware that may harm your Mac or compromise
-your privacy." Choose Done, not Move to Trash, which is the default button.
-Then open System Settings → Privacy & Security, find "“ArcForge” was
-blocked" and choose Open Anyway. macOS asks once more; after that ArcForge
-opens normally. On macOS 14 and earlier, Control-click
-ArcForge in Applications, choose Open, then Open in the alert. A notarized
-release will not ask.
+### Open ArcForge the first time
 
-ArcForge then appears in Finder's Open With menu for the archive formats it
-reads. It does not replace the app a format opens with by default, such as
-Archive Utility for ZIP; to make ArcForge the default for a format, select a
-file, choose File → Get Info, pick ArcForge under Open with and choose
-Change All. A format no app on the Mac opened before, such as RAR on a new
-Mac, opens in ArcForge on double-click.
+Apple has not notarized this copy, so the first time you open ArcForge
+macOS refuses it with "“ArcForge” Not Opened: Apple could not verify
+“ArcForge” is free of malware that may harm your Mac or compromise your
+privacy." Choose Done, not Move to Trash, which is the default button.
+Then:
+
+1. Open System Settings → Privacy & Security and scroll down to Security,
+   which says "“ArcForge” was blocked to protect your Mac."
+2. Choose Open Anyway. It is there for about an hour after you tried to
+   open ArcForge; if it is gone, open ArcForge again and choose Done.
+3. macOS asks "Open “ArcForge”?". Choose Open Anyway, not Move to Trash,
+   which is again the default button.
+4. macOS 15 and 26 then ask for an administrator's name and password:
+   "You are attempting to open an app that may cause harm to your Mac or
+   compromise your privacy. Enter an administrator’s username and password
+   to allow this." Enter them and choose OK.
+
+ArcForge opens, and opens normally from then on. On macOS 14 and earlier,
+Control-click ArcForge in Applications, choose Open, then Open in the
+alert.
+
+### Open With and Quick Look
+
+Once installed, ArcForge appears in Finder's Open With menu for the archive
+formats it reads. It does not replace the app a format opens with by
+default, such as Archive Utility for ZIP; to make ArcForge the default for a
+format, select a file, choose File → Get Info, pick ArcForge under Open with
+and choose Change All. A format no app on the Mac opened before, such as RAR
+on a new Mac, opens in ArcForge on double-click.
 
 The Quick Look extension comes with the app: select an archive and press
 Space. On macOS 15 and later, System Settings → General → Login Items &
@@ -55,13 +74,24 @@ keeps working after an upgrade. Remove it with `rm ~/.local/bin/arcforge-cli`.
 
 ## Upgrade
 
-Open the newer disk image and drag ArcForge onto Applications again; choose
-Replace. Your settings stay. Quit ArcForge first if it is running.
+Quit ArcForge, open the newer disk image and drag ArcForge onto
+Applications again. Finder asks whether to replace the ArcForge that is
+there; choose Replace. Your settings stay.
 
-A development build is signed ad hoc, so each build is a different app to
-the keychain: after an upgrade, macOS asks once before ArcForge can read an
-archive password it saved. Choose Always Allow. Signed releases will not
-ask.
+The new copy is a download Apple has not notarized, so macOS refuses it
+again the first time you open it. Choose Done, then go through
+[Open Anyway](#open-arcforge-the-first-time) as on the first install:
+Privacy & Security, Open Anyway, Open Anyway again in the alert, and an
+administrator's password. This repeats after every update of the free
+download.
+
+The free download and the development builds are signed ad hoc, so each
+build is a different app to macOS: after an upgrade, macOS asks once before
+ArcForge can read an archive password it saved (choose Always Allow), and
+it may ask again for access to folders you allowed before. Every version
+of the paid direct download is signed with the same Developer ID, which
+macOS recognizes as the same app, and it is notarized, so it does not go
+through Open Anyway.
 
 ## Uninstall
 
