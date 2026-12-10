@@ -22,7 +22,12 @@ fn problems() -> Vec<String> {
 
 #[test]
 fn shipped_records_are_complete_and_match_the_compiled_providers() {
-    assert_eq!(problems(), Vec::<String>::new());
+    let mut problems = problems();
+    // A run that records evidence for a new set has no record of it yet.
+    if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
+        problems.retain(|problem| !problem.contains("has no CI record"));
+    }
+    assert_eq!(problems, Vec::<String>::new());
 }
 
 #[test]
@@ -42,27 +47,179 @@ fn every_matrix_row_has_a_record_and_aliases_are_not_formats() {
 }
 
 #[test]
-fn verified_evidence_names_existing_fixtures_tests_and_release_targets() {
+fn evidence_names_existing_fixtures_tests_cases_and_release_targets() {
     let root = repository();
     let targets = std::fs::read_to_string(root.join("release/targets.json")).unwrap();
     for target in records::SIX_TARGETS {
         assert!(targets.contains(&format!("\"{target}\"")), "{target}");
     }
-    for record in RECORDS {
-        for evidence in record.operations.iter().filter_map(|item| item.evidence) {
-            for fixture in evidence.fixtures {
-                assert!(root.join(fixture).is_file(), "{fixture}");
-            }
-            for test in evidence.tests {
-                let (path, function) = test.rsplit_once("::").unwrap();
-                let source = std::fs::read_to_string(root.join(path)).unwrap();
-                assert!(source.contains(&format!("fn {function}()")), "{test}");
-            }
-            for target in evidence.targets {
-                assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+    for evidence in inputs::all_evidence() {
+        for fixture in evidence.fixtures {
+            assert!(root.join(fixture).is_file(), "{fixture}");
+        }
+        for test in evidence.tests {
+            if let Err(problem) = inputs::test_source(&root, test) {
+                panic!("evidence {}: {problem}", evidence.id);
             }
         }
+        if let Err(problem) = inputs::case_entries(&root, evidence.cases) {
+            panic!("evidence {}: {problem}", evidence.id);
+        }
+        for target in evidence.recorded().map_or(&[][..], |set| &set.targets) {
+            assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+        }
     }
+    // The same name for other inputs would share one CI record.
+    let mut sets = std::collections::BTreeMap::new();
+    for record in RECORDS {
+        let named = record
+            .operations
+            .iter()
+            .filter_map(|item| item.evidence)
+            .chain(record.features.iter().filter_map(|item| item.evidence))
+            .chain(record.codecs.iter().filter_map(|item| item.evidence));
+        for evidence in named {
+            let known = sets.entry(evidence.id).or_insert(evidence);
+            assert_eq!(
+                *known, evidence,
+                "two evidence sets are named {}",
+                evidence.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_test_is_found_by_its_attribute_and_not_by_its_name_in_text() {
+    let root = std::env::temp_dir().join(format!("arcforge-evidence-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("a.rs"),
+        "// fn mentioned() is only a comment\n\
+         fn helper() {}\n\
+         \n\
+         /// Documented.\n\
+         #[test]\n\
+         fn real() {\n    helper();\n}\n\
+         \n\
+         #[test]\n\
+         #[ignore]\n\
+         fn ignored() {}\n\
+         \n\
+         mod inner {\n    #[test]\n    fn nested() {\n        assert!(true);\n    }\n}\n",
+    )
+    .unwrap();
+    let source = inputs::test_source(&root, "a.rs::real").unwrap();
+    assert_eq!(
+        source,
+        "/// Documented.\n#[test]\nfn real() {\n    helper();\n}"
+    );
+    assert!(
+        inputs::test_source(&root, "a.rs::nested")
+            .unwrap()
+            .ends_with("    }")
+    );
+    for (test, problem) in [
+        ("a.rs::mentioned", "0 functions"),
+        ("a.rs::helper", "not a #[test]"),
+        ("a.rs::ignored", "#[ignore]"),
+        ("a.rs::missing", "0 functions"),
+    ] {
+        let error = inputs::test_source(&root, test).unwrap_err();
+        assert!(error.contains(problem), "{test}: {error}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn recorded_evidence_is_well_formed_and_each_set_is_named() {
+    let file: RecordedEvidenceFile = serde_json::from_str(RECORDED_EVIDENCE).unwrap();
+    assert_eq!(file.schema, EVIDENCE_SCHEMA);
+    assert_eq!(file.version, EVIDENCE_SCHEMA_VERSION);
+    assert_eq!(file.sets, recorded_evidence());
+    let named: BTreeSet<&str> = inputs::all_evidence()
+        .iter()
+        .map(|evidence| evidence.id)
+        .collect();
+    let mut seen = BTreeSet::new();
+    for set in &file.sets {
+        assert!(seen.insert(set.id.as_str()), "{} is recorded twice", set.id);
+        assert!(
+            named.contains(set.id.as_str()),
+            "{} is recorded but no record names it",
+            set.id
+        );
+    }
+}
+
+fn git(arguments: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(arguments)
+        .current_dir(repository())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// A recorded revision is a commit of this history, so it cannot be typed
+/// in from another branch. A shallow or missing history cannot tell; the
+/// full checks in `cargo xtask check` and on main can.
+#[test]
+fn recorded_revisions_are_ancestors_of_this_checkout() {
+    if git(&["rev-parse", "--is-shallow-repository"]).as_deref() != Some("false") {
+        eprintln!("no full git history here: revisions not checked");
+        return;
+    }
+    for set in recorded_evidence() {
+        let ancestor = std::process::Command::new("git")
+            .args(["merge-base", "--is-ancestor", &set.revision, "HEAD"])
+            .current_dir(repository())
+            .status()
+            .unwrap();
+        assert!(
+            ancestor.success(),
+            "evidence {}: {} is not a commit of this history",
+            set.id,
+            set.revision
+        );
+    }
+}
+
+/// Evidence is about the inputs CI ran. When a named fixture, test or
+/// conformance case changes, the record no longer says anything about it:
+/// record it again from a passing run (docs/conformance.md). A run that
+/// records evidence sets `ARCFORGE_RECORDING_EVIDENCE`, so the stale set
+/// does not fail the run that refreshes it.
+#[test]
+fn recorded_evidence_is_current() {
+    let root = repository();
+    let mut stale = Vec::new();
+    for evidence in inputs::all_evidence() {
+        let Some(recorded) = evidence.recorded() else {
+            continue;
+        };
+        let now = inputs::inputs_sha256(evidence, &root).unwrap();
+        if now != recorded.inputs_sha256 {
+            stale.push(format!(
+                "{}: recorded at {} for inputs {}, which are now {now}",
+                evidence.id, recorded.revision, recorded.inputs_sha256
+            ));
+        }
+    }
+    if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
+        for line in &stale {
+            eprintln!("stale evidence, being recorded again: {line}");
+        }
+        return;
+    }
+    assert!(
+        stale.is_empty(),
+        "stale evidence; record it again with scripts/update_support_evidence.py:\n{}",
+        stale.join("\n")
+    );
 }
 
 #[test]
@@ -377,8 +534,8 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
     );
 
     // A verified feature without evidence, a duplicate feature, a
-    // duplicate codec, an encoder the provider does not have, and a short
-    // revision.
+    // duplicate codec, an encoder the provider does not have, evidence CI
+    // never recorded, and evidence on a planned operation.
     let mut features = zip_record().features.to_vec();
     features.push(features[0]);
     let comments = features
@@ -393,14 +550,22 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
         .find(|codec| codec.id == "deflate64")
         .unwrap();
     deflate64.encode = SupportStatus::Experimental;
-    static SHORT: Evidence = Evidence {
+    static UNRECORDED: Evidence = Evidence {
+        id: "never-recorded",
         fixtures: &["tests/fixtures/python-zipfile.hex"],
         tests: &["a.rs::b"],
-        targets: &["aarch64-apple-darwin"],
-        revision: "2F967244B1E5A93B6338F4EE24FADC59EC48D991",
+        cases: &[],
     };
     let mut operations = zip_record().operations.to_vec();
-    operations[1].evidence = Some(&SHORT);
+    operations[1].evidence = Some(&UNRECORDED);
+    let planned = operations
+        .iter_mut()
+        .find(|item| item.operation == SupportOperation::Repair)
+        .unwrap();
+    planned.status = SupportStatus::Planned;
+    planned.provider = None;
+    planned.pending = &[1];
+    planned.evidence = zip_record().operations[0].evidence;
     let broken = validate_one(FormatRecord {
         features: features.leak(),
         codecs: codecs.leak(),
@@ -412,7 +577,8 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
         "feature content_encryption has 2 records",
         "codec stored is listed twice",
         "encoded codecs",
-        "lowercase hexadecimal revision",
+        "never-recorded has no CI record",
+        "repair has evidence but is planned",
     ] {
         assert!(
             broken.iter().any(|problem| problem.contains(expected)),
