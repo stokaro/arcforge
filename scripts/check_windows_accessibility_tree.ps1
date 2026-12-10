@@ -180,6 +180,21 @@ try {
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600
+    # The round trip keeps the Inspector on Guide.txt (#701): the File tab
+    # does not ask for a selection, and Tab reaches the Info tab's checksum
+    # pop-up button.
+    $trip = [ordered]@{ file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item') }
+    $trip.info_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
+    Press 'Space'
+    Start-Sleep -Milliseconds 600
+    $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
+    $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
+    $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
+    Press 'Space'
+    Start-Sleep -Milliseconds 400
+    $report.round_trip = $trip
+    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
+    if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'

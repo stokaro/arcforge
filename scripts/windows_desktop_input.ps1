@@ -555,6 +555,14 @@ function Find-Named([IntPtr]$Window, [string]$Name) {
     (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+# Names of the on-screen elements whose name contains $Text.
+function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
+    @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+        -not $_.Current.IsOffscreen -and $_.Current.Name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { $_.Current.Name })
+}
+
 # The visible archive rows: the items of the list (List view) or tree
 # (Outline) named "Archive contents" (#688). A staged row appends its change,
 # as in "Notes renamed.txt, renamed".
@@ -609,7 +617,10 @@ function Test-Selected([IntPtr]$Window, [string]$Name) {
 
 # Move keyboard focus with Tab (or another chord) until the focused element
 # of $AppId has one of the given names. Never activates anything.
-function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [int]$Maximum = 30) {
+# $BeforeKey runs before each key, for example to close a window that took
+# the foreground.
+function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [int]$Maximum = 30,
+    [scriptblock]$BeforeKey = $null) {
     $trail = [Collections.Generic.List[string]]::new()
     for ($i = 0; $i -le $Maximum; $i++) {
         $focused = Get-Focused $AppId
@@ -619,6 +630,7 @@ function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [in
             if ($name -ieq $candidate) { return $trail.ToArray() }
         }
         if ($i -lt $Maximum) {
+            if ($BeforeKey) { & $BeforeKey }
             Send-Chord $AppId $Chord
             Start-Sleep -Milliseconds 120
         }

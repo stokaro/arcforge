@@ -1,6 +1,6 @@
 # Check what Narrator reads for an archive row in the Outline, the
-# Inspector checksum pop-up button, the row in the List view and a Settings
-# control (#41).
+# Inspector checksum pop-up button, the row in the List view, the row and
+# the Inspector after returning to the Outline, and a Settings control (#41).
 # Narrator runs on the disposable hosted desktop. Keyboard input moves focus;
 # Narrator's Speech recap (Narrator+Alt+X) is read back through UI
 # Automation as the record of what Narrator spoke.
@@ -133,6 +133,18 @@ try {
     $script:target = $workspace
     Start-Sleep -Milliseconds 1500
 
+    # Narrator opens "Narrator updates" some seconds after it starts, and in
+    # run 48592984829 it spoke nothing for the title, the row or Narrator+Tab
+    # before that window came. Wait for the window, or 30 seconds, first.
+    $report.stage = 'wait for Narrator'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 30 -and $script:dismissed.Count -eq 0) {
+        Clear-NarratorWindows
+        Start-Sleep -Milliseconds 500
+    }
+    $report.narrator_wait_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    Start-Sleep -Milliseconds 1500
+
     $report.stage = 'read the window title'
     Press 'Insert+T'
     Start-Sleep -Milliseconds 2500
@@ -175,10 +187,10 @@ try {
     # which leaves the Inspector without the selected entry (#701).
     $report.stage = 'focus the checksum algorithm'
     try {
-        $report.checksum_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
+        $report.checksum_trail = Move-FocusTo $app.Id @('Info') -Maximum 120 -BeforeKey { Clear-NarratorWindows }
         Press 'Space'
         Start-Sleep -Milliseconds 800
-        $report.checksum_trail += Move-FocusTo $app.Id @('Checksum algorithm', 'Checksum algorithm, CRC32', 'CRC32') -Maximum 40
+        $report.checksum_trail += Move-FocusTo $app.Id @('Checksum algorithm', 'Checksum algorithm, CRC32', 'CRC32') -Maximum 40 -BeforeKey { Clear-NarratorWindows }
         $focused = Get-Focused $app.Id
         $report.checksum_focus = Describe-Element $focused
         $pattern = $null
@@ -198,7 +210,7 @@ try {
     $report.stage = 'read the row in the List view'
     $list = [ordered]@{}
     try {
-        $list.trail = Move-FocusTo $app.Id @($rowName) -Maximum 80
+        $list.trail = Move-FocusTo $app.Id @($rowName) -Maximum 80 -BeforeKey { Clear-NarratorWindows }
         Press 'Ctrl+1'
         $list.container = Wait-For 'the List view' { if ((Get-ContentsType $workspace) -eq 'List') { 'List' } } 8
         Start-Sleep -Milliseconds 1200
@@ -219,6 +231,33 @@ try {
         Start-Sleep -Milliseconds 1200
     }
 
+    # After the Ctrl+1 and Ctrl+2 round trip the Inspector keeps the selected
+    # file and its tab (#701): Narrator reads the row again, Tab reaches the
+    # checksum pop-up button, and the File tab shows the file, not "Select an
+    # item…".
+    $report.stage = 'return to the Outline'
+    $trip = [ordered]@{}
+    try {
+        $trip.row_trail = Move-FocusTo $app.Id @($rowName) -Maximum 80 -BeforeKey { Clear-NarratorWindows }
+        $trip.row_focus = Describe-Element (Get-Focused $app.Id)
+        $trip.row_set = Get-FocusedSet
+        Start-Sleep -Milliseconds 1200
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2500
+        $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
+        $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 120 -BeforeKey { Clear-NarratorWindows }
+        $trip.checksum_focus = Describe-Element (Get-Focused $app.Id)
+        $trip.file_trail = Move-FocusTo $app.Id @('File') -Chord 'Shift+Tab' -Maximum 20 -BeforeKey { Clear-NarratorWindows }
+        Press 'Space'
+        Start-Sleep -Milliseconds 800
+        $trip.file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item')
+        $trip.file_tab_row_name = @(Find-NamesContaining $workspace $rowName)
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-round-trip-inspector.png'))
+    } catch {
+        $trip.error = $_.Exception.GetBaseException().Message
+    }
+    $report.round_trip = $trip
+
     $report.stage = 'focus a Settings control'
     Press 'Ctrl+Comma'
     $settingsWindow = Wait-For 'the Settings window in the foreground' {
@@ -238,7 +277,7 @@ try {
     Start-Sleep -Milliseconds 1200
     Press 'Insert+Tab'
     Start-Sleep -Milliseconds 2500
-    [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '04-settings-focus.png'))
+    [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '05-settings-focus.png'))
 
     $report.stage = 'open Speech recap'
     Press 'Insert+Alt+X'
@@ -265,6 +304,10 @@ try {
         # #698: the Outline row (it has a level) is counted among the rows only.
         row_position = [bool]@($rowLines | Where-Object {
             $_ -match $selectedWord -and $_ -match $position -and $_ -match '\blevel \d+\b' }).Count
+        # #701: the last Outline row utterance comes after the round trip.
+        round_trip_row = @($utterances | Where-Object {
+            $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\blevel \d+\b' } |
+            Select-Object -Last 1)
         list_row_position = [bool]@($rowLines | Where-Object {
             $_ -match $selectedWord -and $_ -match $position -and $_ -notmatch '\blevel \d+\b' }).Count
         # #665: the checksum pop-up button is read with its purpose, its value
@@ -276,7 +319,7 @@ try {
     }
     try {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [void][ArcForgeDesktop]::Capture($foreground, [int][ArcForgeDesktop]::ProcessOf($foreground), (Join-Path $Output '05-speech-recap.png'))
+        [void][ArcForgeDesktop]::Capture($foreground, [int][ArcForgeDesktop]::ProcessOf($foreground), (Join-Path $Output '06-speech-recap.png'))
     } catch { $report.recap_capture = $_.Exception.Message }
     if (-not $recap.recap_window) { throw 'Narrator did not open Speech recap.' }
     if (-not $report.heard.title) { throw 'Speech recap does not contain the calibration title.' }
@@ -295,6 +338,13 @@ try {
     if ($report.Contains('checksum_error')) { throw "The checksum algorithm control was not reached: $($report.checksum_error)" }
     if (-not $report.heard.checksum_value) { throw 'Speech recap does not read the checksum algorithm with its value CRC32.' }
     if (-not $report.heard.checksum_collapsed) { throw 'Speech recap does not read the checksum algorithm as collapsed.' }
+    if ($trip.Contains('error')) { throw "The round trip through the List view failed: $($trip.error)" }
+    if (-not $trip.info_checksum.Count) { throw 'After the round trip the Info tab has no checksum pop-up button.' }
+    if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the File tab asks to select an item.' }
+    $last = [string]$report.heard.round_trip_row
+    if (-not ($last -match $selectedWord -and $last -match $position)) {
+        throw "After the round trip Narrator read the row as '$last', not as $($report.expected.row_position) and selected."
+    }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'
