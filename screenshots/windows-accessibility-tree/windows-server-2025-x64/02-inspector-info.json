@@ -1386,13 +1386,14 @@
       "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
       "control_type": "ComboBox",
       "localized_control_type": "combo box",
-      "name": "Checksum algorithm, CRC32",
+      "name": "Checksum algorithm",
       "automation_id": null,
       "class_name": null,
       "framework_id": "AccessKit",
       "patterns": [
         "Selection",
-        "ExpandCollapse"
+        "ExpandCollapse",
+        "Value"
       ],
       "keyboard_focusable": true,
       "enabled": true,
@@ -1406,7 +1407,9 @@
       ],
       "interactive": true,
       "findings": [],
-      "expand_state": "LeafNode"
+      "value": "CRC32",
+      "read_only": false,
+      "expand_state": "Collapsed"
     },
     {
       "depth": 2,

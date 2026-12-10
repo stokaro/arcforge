@@ -1,6 +1,6 @@
 # Keyboard-only archive workflow on Windows
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/48587259166)
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/48595964540)
 drove the whole archive workflow with `SendInput` keyboard events on
 Windows Server 2025 Datacenter 24H2 build 26100.33828 x64 (runner image
 `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build 26200.9974 ARM64
@@ -11,10 +11,10 @@ restored on exit. UI Automation, Win32 window queries and the files on disk
 observed every step; the replay never invoked a control.
 
 The application is a debug build (`cargo build --locked -p arcforge`) of
-`p1/accessibility` at `8b1c658cd66aebc01d6ada32303efff354cd10f4`. The job
+`p1/accessibility` at `9321e5856c5dc9524c4292d94ab803bed8b05b51`. The job
 checked that the product sources (`crates`, `apps`, `vendor`, the Cargo
 manifest and lock, the toolchain file) match that commit before building.
-The probe branch commit `a1b276ea` ran the
+The probe branch commit `7d0daf9a` ran the
 [replay script](../../scripts/check_windows_keyboard_workflow.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow`, with the
 CI-only Mesa llvmpipe OpenGL driver.
@@ -79,8 +79,8 @@ menu frame is 922 × 696 because the submenu extends below the window.
 The [ARM64 report](windows-11-arm64/replay.json) and
 [x64 report](windows-server-2025-x64/replay.json) record each step's keys,
 the focused element, titles, typed values and focus trails. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16425938601)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16426061146)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16429172679)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16430101283)
 for the original files and desktop logs.
 
 Every step passed on both architectures. An earlier replay of `ae347448`

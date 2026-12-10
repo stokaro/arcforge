@@ -2,9 +2,9 @@
   "status": "passed",
   "stage": "compose in Rename",
   "product": {
-    "application_sha256": "b25065c4f8f5070b083f1a1e98078dadc6d370a0805bfc5d4e75e4fe73761a8b",
-    "driver_commit": "a1b276eaa3cc15385ae1d83f51ddbf060db4e2cf",
-    "product_commit": "8b1c658cd66aebc01d6ada32303efff354cd10f4"
+    "application_sha256": "1d133f2e2e0961de3f5c333e705a528b534a871f606cd9e189d6d2fc8a980a03",
+    "driver_commit": "7d0daf9a453f280e9ae09eab79c3f59041efb780",
+    "product_commit": "9321e5856c5dc9524c4292d94ab803bed8b05b51"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",

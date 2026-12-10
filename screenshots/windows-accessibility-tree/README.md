@@ -1,14 +1,14 @@
 # UI Automation tree on Windows
 
-The [native audit](https://github.com/stokaro/arcforge/actions/runs/48587259166)
+The [native audit](https://github.com/stokaro/arcforge/actions/runs/48595964540)
 recorded what UI Automation clients such as Narrator reach in each ArcForge
 window. It ran on Windows Server 2025 Datacenter 24H2 build 26100.33828 x64
 (runner image `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build
 26200.9974 ARM64 (`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768
 screen at 96 DPI in light appearance, on a temporary interactive Win32
 desktop. The application is a debug build of `p1/accessibility` at
-`8b1c658cd66aebc01d6ada32303efff354cd10f4`, whose product sources the job
-checked before building. The probe branch commit `a1b276ea` ran
+`9321e5856c5dc9524c4292d94ab803bed8b05b51`, whose product sources the job
+checked before building. The probe branch commit `7d0daf9a` ran
 [the audit](../../scripts/check_windows_accessibility_tree.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check AccessibilityTree`.
 
@@ -19,6 +19,7 @@ The audit opens `Accessibility audit.zip` (stored `Guide.txt` and
 limits it to 1024 × 680, so the main-window frames are clipped to 993 × 681
 at the right screen edge. Keyboard input moves between scenes: Down,
 Ctrl+F and Escape; F2 and Escape; Tab and Space for the Inspector tabs;
+Ctrl+1 for the List view and Ctrl+2 back to the Outline;
 Ctrl+Comma and Alt+F4 for Settings; Alt+F and the arrow keys for
 **Extract all…**; Tab and Enter through the extraction dialogs; Tab to the
 row, Delete and Ctrl+W for the unsaved-changes alert, which Escape cancels.
@@ -40,9 +41,14 @@ Win32 dialogs that ArcForge builds, so their findings carry the `Windows`
 mark too; they are reviewed below. Static text with an Invoke pattern (egui
 labels accept clicks) is counted separately as `text_with_invoke`. Each
 scene's `archive_contents` lists the direct children of the "Archive
-contents" container, and the summary's `checksum_control` records the
-Inspector's checksum control; #665 is listed in `known_issues` only while
-that control is still a plain button.
+contents" container, with the PositionInSet, SizeOfSet and Level of each
+visible row read through UIAutomationCore, which the .NET client does not
+expose. The summary's `checksum_control` records the Inspector's checksum
+control; #665 is listed in `known_issues` unless it is a collapsed
+`ComboBox` named "Checksum algorithm" with the value "CRC32". After the
+List view scene, `round_trip` records that the File tab shows the file
+and that Tab reaches the Info tab's checksum control (#701); the audit
+fails otherwise.
 
 ## Scenes
 
@@ -52,6 +58,7 @@ that control is still a plain button.
 | Inline Rename editor (F2) | AccessKit | 51 | [PNG](windows-11-arm64/01-rename-editor.png), [tree](windows-11-arm64/01-rename-editor.json) | [PNG](windows-server-2025-x64/01-rename-editor.png), [tree](windows-server-2025-x64/01-rename-editor.json) |
 | Inspector Info tab | AccessKit | 51 | [PNG](windows-11-arm64/02-inspector-info.png), [tree](windows-11-arm64/02-inspector-info.json) | [PNG](windows-server-2025-x64/02-inspector-info.png), [tree](windows-server-2025-x64/02-inspector-info.json) |
 | Inspector Hex tab | AccessKit | 49 | [PNG](windows-11-arm64/02-inspector-hex.png), [tree](windows-11-arm64/02-inspector-hex.json) | [PNG](windows-server-2025-x64/02-inspector-hex.png), [tree](windows-server-2025-x64/02-inspector-hex.json) |
+| List view (Ctrl+1) | AccessKit | 50 | [PNG](windows-11-arm64/02-list-view.png), [tree](windows-11-arm64/02-list-view.json) | [PNG](windows-server-2025-x64/02-list-view.png), [tree](windows-server-2025-x64/02-list-view.json) |
 | Settings | Win32 dialog | 11 | [PNG](windows-11-arm64/03-settings.png), [tree](windows-11-arm64/03-settings.json) | [PNG](windows-server-2025-x64/03-settings.png), [tree](windows-server-2025-x64/03-settings.json) |
 | System folder picker | Windows | 44 / 45 | [PNG](windows-11-arm64/04-extraction-folder-picker.png), [tree](windows-11-arm64/04-extraction-folder-picker.json) | [PNG](windows-server-2025-x64/04-extraction-folder-picker.png), [tree](windows-server-2025-x64/04-extraction-folder-picker.json) |
 | Extract archive options | Win32 dialog | 13 | [PNG](windows-11-arm64/05-extract-window.png), [tree](windows-11-arm64/05-extract-window.json) | [PNG](windows-server-2025-x64/05-extract-window.png), [tree](windows-server-2025-x64/05-extract-window.json) |
@@ -62,8 +69,8 @@ that control is still a plain button.
 The counts match on both architectures except the folder picker. The
 [ARM64 summary](windows-11-arm64/accessibility.json) and
 [x64 summary](windows-server-2025-x64/accessibility.json) list every finding.
-See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16425938601)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16426061146)
+See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16429172679)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16430101283)
 for the original files and desktop logs.
 
 ## Findings
@@ -81,18 +88,24 @@ Tab stop.
 What changed since the `cfad2ae9` audit in
 [run 48567708641](https://github.com/stokaro/arcforge/actions/runs/48567708641):
 
-- The archive rows sit in a `Tree` named "Archive contents" with the
-  Selection pattern. In the default Outline view each row is a `TreeItem`
-  with SelectionItem and ExpandCollapse, and the focused row reports
-  `IsSelected` (#688). Before, the rows were `DataItem`s outside any
-  container, with no selection item.
-- The tree's direct children are the five column headers (`DataItem`s with
-  Invoke), the `Docs` disclosure `Button` "Expand Docs", the rows and, while
-  it is open, the Rename editor. Narrator counts all of them in a row's
-  position (#698).
-- The Inspector checksum control is a `ComboBox` named "Checksum algorithm,
-  CRC32" with Selection and ExpandCollapse, so `known_issues` is empty
-  (#665).
+- The archive rows sit in a container named "Archive contents" with the
+  Selection pattern: a `Tree` of `TreeItem`s in the default Outline view
+  and a `List` of `ListItem`s in the List view. Each row has SelectionItem,
+  and the focused row reports `IsSelected` (#688). Outline rows also have
+  ExpandCollapse: `Docs` is Collapsed and `Guide.txt` a LeafNode. Before,
+  the rows were `DataItem`s outside any container, with no selection item.
+- Each row reports its position among the visible rows and the container
+  their count (#698): in the Outline `Docs` is 1 of 2 and `Guide.txt` 2 of
+  2 at Level 1, and in the List view `Guide.txt` is 1 of 2 and
+  `Docs/Notes.txt` 2 of 2. The container's other direct children, the five
+  column headers (`DataItem`s with Invoke), the `Docs` disclosure `Button`
+  "Expand Docs" and the open Rename editor, no longer count.
+- The Inspector checksum control is a `ComboBox` named "Checksum algorithm"
+  with the value "CRC32", ExpandCollapse state Collapsed and the Selection,
+  ExpandCollapse and Value patterns, so `known_issues` is empty (#665).
+- After the Ctrl+1 and Ctrl+2 round trip the File tab still shows
+  `Guide.txt`, and Tab reaches the checksum control from the Info tab
+  (#701).
 
 What the `cfad2ae9` audit already read, compared with the `ae347448` audit in
 [run 48560167851](https://github.com/stokaro/arcforge/actions/runs/48560167851):
@@ -111,8 +124,8 @@ What the `cfad2ae9` audit already read, compared with the `ae347448` audit in
   and are Tab stops.
 - TaskDialog buttons are named, focusable buttons with Invoke.
 
-Not covered: the List view, the folder row's ExpandCollapse state and
-actions (the pattern is present but was not invoked), the archive list with
-many rows, the detached Preview window, context menus, other scales and
+Not covered: expanding and collapsing a folder through ExpandCollapse (the
+pattern and state are present but were not invoked), the Columns and Icons
+views, the archive list with many rows, the detached Preview window, context menus, other scales and
 dark appearance. Narrator speech is
 recorded separately in [Narrator reading](../windows-narrator-reading/README.md).
