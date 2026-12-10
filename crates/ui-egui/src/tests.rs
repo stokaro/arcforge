@@ -3262,6 +3262,83 @@ fn choose_extraction_parent(workspace: &mut ArchiveWorkspace, scope: ExtractionS
 }
 
 #[test]
+fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
+    use egui::accesskit::{Live, Role};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let fixture = Fixture::new(b"selected.txt");
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        status: "Extraction complete".into(),
+        ..ArchiveWorkspace::default()
+    };
+    let frame = |workspace: &mut ArchiveWorkspace, index, label, role, live| {
+        let output = native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(900.0, 660.0),
+            index,
+            Vec::new(),
+        );
+        let update = output.platform_output.accesskit_update.unwrap();
+        let mut announcements = update.nodes.iter().filter(|(_, node)| {
+            // Native adapters omit text runs as standalone elements.
+            (node.label() == Some(label) || node.value() == Some(label))
+                && !node.is_hidden()
+                && node.role() != Role::TextRun
+        });
+        let (id, node) = announcements.next().expect("the status is accessible");
+        assert_eq!((node.role(), node.live()), (role, live), "{label}");
+        assert!(
+            announcements.next().is_none(),
+            "the status is exposed only once"
+        );
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, parent)| parent.children().contains(id)),
+            "the announcement belongs to the window tree"
+        );
+        assert_ne!(update.focus, *id);
+        *id
+    };
+    let id = frame(
+        &mut workspace,
+        1,
+        "Extraction complete",
+        Role::Status,
+        Some(Live::Polite),
+    );
+    let reason = "Desktop portal unavailable";
+    let error = "Could not open the file chooser: Desktop portal unavailable";
+    workspace.report_native_picker_failure(reason);
+    assert_eq!(
+        frame(&mut workspace, 2, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    assert_eq!(
+        frame(&mut workspace, 3, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    workspace.report_native_picker_failure(reason);
+    assert_ne!(
+        frame(&mut workspace, 4, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.document.is_none());
+    frame(
+        &mut workspace,
+        5,
+        "Archive closed.",
+        Role::Status,
+        Some(Live::Polite),
+    );
+}
+
+#[test]
 fn native_picker_failure_reports_the_error_and_keeps_the_current_selection() {
     let fixture = Fixture::new(b"selected.txt");
     let document = fixture.document();
@@ -9062,6 +9139,85 @@ fn storage_full_reports_render_failure_and_placement() {
             "displaying a report performs no I/O"
         );
     }
+}
+
+#[test]
+fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        ..Default::default()
+    };
+    let search = egui::Id::unique("archive_search");
+    let mut frame_index = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace,
+                     command: Option<(egui::Key, egui::Modifiers)>| {
+        frame_index += 1;
+        let (events, modifiers) = command.map_or_else(
+            || (Vec::new(), egui::Modifiers::NONE),
+            |(key, modifiers)| {
+                let events = [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                });
+                (events.to_vec(), modifiers)
+            },
+        );
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            egui::vec2(1100.0, 780.0),
+            frame_index,
+            events,
+            modifiers,
+        )
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree")
+    };
+    frame(&mut workspace, None);
+    context.memory_mut(|memory| memory.request_focus(search));
+    frame(&mut workspace, None);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    for _ in 0..3 {
+        frame(&mut workspace, None);
+    }
+    let mut reached_continue = false;
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        for _ in 0..12 {
+            let update = frame(&mut workspace, Some((egui::Key::Tab, modifiers)));
+            let focused = context.memory(|memory| memory.focused());
+            if let Some(response) = focused.and_then(|id| context.read_response(id)) {
+                assert_eq!(
+                    response.layer_id.id,
+                    egui::Id::unique("extraction_sheet"),
+                    "Tab must keep focus inside the extraction options",
+                );
+            }
+            reached_continue |= update
+                .nodes
+                .iter()
+                .any(|(id, node)| *id == update.focus && node.label() == Some("Continue…"));
+        }
+    }
+    assert!(reached_continue, "the keyboard must reach Continue");
+
+    frame(
+        &mut workspace,
+        Some((egui::Key::Escape, egui::Modifiers::NONE)),
+    );
+    frame(&mut workspace, None);
+    assert!(!workspace.extraction.open);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+    assert!(workspace.worker.is_none(), "Escape performs no extraction");
 }
 
 #[test]

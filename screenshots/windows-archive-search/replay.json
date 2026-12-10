@@ -1,0 +1,58 @@
+{
+  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
+  "target": "aarch64-pc-windows-msvc",
+  "driver_commit": "d4dd9f59a4a06341b1cf34487423feb3630f2ab2",
+  "os": "Windows 11 ARM64 build 26200.0",
+  "theme": "light",
+  "ui_zoom": 1,
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48160797207/artifacts/16215986362",
+  "original_report_sha256": "9cf9e41c6945637b43de80b6e33d45d557b02081144483286a03ecff892011a4",
+  "native_edit": {
+    "class": "WindowsForms10.Edit.app.0.8435c_r3_ad1",
+    "committed_text": "二本"
+  },
+  "search": {
+    "preedit_value": "にほん",
+    "candidate_trail": [
+      "二本",
+      "日本"
+    ],
+    "committed_text": "日本",
+    "text_after_escape": "日本",
+    "visible_before_search": [
+      "Canada.txt",
+      "日本-guide.txt"
+    ],
+    "visible_matches": [
+      "日本-guide.txt"
+    ],
+    "application_unchanged": true,
+    "archive_unchanged": true
+  },
+  "frames": [
+    {
+      "file": "01-conversion-candidates.png",
+      "sha256": "bf20d589271834fa69ad031467edea9fb0ee58bca576f0d5178a5bb912053e25",
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        661
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false
+    },
+    {
+      "file": "02-confirmed-search.png",
+      "sha256": "0803075e98f8416ff631c32ac0a6ee77350f9df9d76069b6b590ea8dcbf17e90",
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        661
+      ],
+      "dpi": 96,
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false
+    }
+  ]
+}

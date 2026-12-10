@@ -1,0 +1,40 @@
+# Desktop accessibility and input verification
+
+This record tracks the tested configurations for
+[#41](https://github.com/stokaro/arcforge/issues/41). The oldest version
+listed for a desktop is the oldest version exercised by the linked scenario.
+The [release target manifest](../../release/targets.json) lists the supported
+build targets. Each replay report identifies the source and build it tested.
+
+| Desktop configuration | Verified interaction and runtime | Remaining verification |
+| --- | --- | --- |
+| macOS 15.8.2 and 26.7.2, ARM64 | The same SDK 26 package exposed the archive row and delivered the close announcement through AppKit on both. The macOS 26 replay opens and cancels native file panels, returns focus from detached Preview, and saves a verified copy. Kotoeri candidates and both Return stages are recorded on macOS 26. [AppKit event reports](../architecture.md#ui-and-platform-decisions) · [Native workflow](../../screenshots/native-archive-workflow/README.md#macos) · [Kotoeri replay](../../screenshots/zip-rename/macos-26-ime/README.md) | VoiceOver speech in the workspace and role/selection announcements. Check keyboard operation and assistive coverage on Intel independently of the packaging build. |
+| Windows Server 2025 x64 build 26100 and Windows 11 ARM64 build 26200 | Both 96 DPI sessions used the system file panels and received the close event through UI Automation. On both architectures, Narrator Speech recap included the automatic archive close announcement and a control reading of the archive title. [Owned panels and return focus](../../screenshots/native-archive-workflow/README.md#windows) · [Narrator and UI Automation evidence](../architecture.md#ui-and-platform-decisions) · [Microsoft Japanese IME in Search](../../screenshots/windows-archive-search/README.md) · [Native Rename on ARM64](../../screenshots/zip-rename/windows-arm64-ime/README.md) | Screen-reader coverage beyond the tested close announcement, IME in password fields and the x64 workspace, and focus and scale on a window moved between displays. |
+| Ubuntu 24.04, Openbox X11 x64 | IBus Mozc candidates, cancellation on a row change, and staging after candidate confirmation. Orca 46.1 handed progress, completion, and repeated native picker errors to Speech Dispatcher. [Mozc replay](../../screenshots/zip-rename/x11-mozc/README.md) · [Orca reports](../architecture.md#ui-and-platform-decisions) | Additional IME fields and a separate X11 fractional-scale exercise. |
+| Ubuntu 24.04, GNOME Shell 46 Wayland | GTK portal Open and Save As with focus recovery on ARM64. Native x64 composition of `café` in Search and Rename. Orca and Speech Dispatcher received the repeated picker error, progress, and close events on the recorded Wayland runner. [Native workflow](../../screenshots/native-archive-workflow/README.md#gnome-shell-wayland) · [Dead-key replay](../../screenshots/zip-rename/gnome-wayland-dead-keys/README.md) · [Orca reports](../architecture.md#ui-and-platform-decisions) | Candidate-window interaction in Wayland text fields and staged editing with Orca. |
+| Debian 13.8, Plasma 6.3.6 Wayland ARM64, and Ubuntu 26.04, Plasma 6.6.7 Wayland x64 | The Debian replay used the KDE portal, and the Ubuntu replay composed an accent in Search and Rename. AT-SPI exposed the outline hierarchy, row selection, and folder disclosure on Plasma 6.3.6. [KDE workflow](../../screenshots/native-archive-workflow/README.md#kde-plasma-wayland) · [Dead-key replay](../../screenshots/zip-rename/plasma-wayland-dead-keys/README.md) · [Outline accessibility](../../screenshots/gnome-archive-accessibility/README.md) | Screen-reader speech on Plasma, candidate-window interaction, and focus across displays. |
+
+The full [native workflow](../../screenshots/native-archive-workflow/README.md)
+covers opening, selection, detached Preview, edits, and Save As. Some steps
+use pointer input or an accessibility action. Repeat those paths entirely
+from the keyboard and include Extract and Close before qualifying that
+criterion. [Focus and keyboard-menu captures](../../screenshots/desktop-menu-keyboard/README.md)
+cover additional parts of that sequence.
+
+The [Wayland keyboard replay](../../screenshots/wayland-keyboard-workflow/README.md)
+verifies Open, browse, selection, search, a staged deletion and the
+canceled and confirmed Save As on the packaged main build. The subsequent
+GNOME and Plasma replays on the focus-fix candidate complete Extract and
+Close with verified bytes and focus return.
+
+The independent accessibility clients verify event delivery. Speech Dispatcher
+acknowledgments and Narrator Speech recap separately record the reader's
+output. Linux X11 and Wayland have separate observations. For file selection,
+the [owned chooser replays](../../screenshots/linux-owned-file-chooser/README.md)
+distinguish the GTK fallback and GTK or KDE portal. The Orca missing-backend
+replay verifies an actionable result on each retry.
+
+Password entry still needs native composition and focus evidence. Preset
+text fields depend on [#48](https://github.com/stokaro/arcforge/issues/48).
+The [native controls checklist](https://github.com/stokaro/arcforge/issues/166)
+also specifies speech and keyboard coverage for the platform controls.

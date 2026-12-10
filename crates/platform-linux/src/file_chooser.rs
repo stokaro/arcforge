@@ -136,9 +136,8 @@ impl ChooserRequest {
 pub fn choose_files(
     request: ChooserRequest,
     parent: Option<WindowExport>,
-    helper: impl Into<Option<PathBuf>>,
+    helper: Option<PathBuf>,
 ) -> ChooserFuture {
-    let helper: Option<PathBuf> = helper.into();
     if let Some(formats) = &request.formats
         && (formats.selected >= formats.formats.len()
             || !matches!(request.mode, ChooserMode::Save { .. }))
@@ -906,16 +905,18 @@ mod tests {
         let refused = async_io::block_on(choose_files(
             request.clone(),
             None,
-            PathBuf::from("/nonexistent/helper"),
+            Some(PathBuf::from("/nonexistent/helper")),
         ));
-        assert!(refused.is_err());
+        assert_eq!(
+            refused.err().as_deref(),
+            Some("The save chooser has no valid file type.")
+        );
         request.formats = Some(archive_types(0));
         request.mode = ChooserMode::Folders { multiple: false };
-        let refused = async_io::block_on(choose_files(
-            request,
-            None,
-            PathBuf::from("/nonexistent/helper"),
-        ));
-        assert!(refused.is_err());
+        let refused = async_io::block_on(choose_files(request, None, None));
+        assert_eq!(
+            refused.err().as_deref(),
+            Some("The save chooser has no valid file type.")
+        );
     }
 }
