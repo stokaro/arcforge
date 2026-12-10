@@ -88,6 +88,7 @@ fn executable(target: &str, path: &Path) -> Vec<u8> {
         bytes[32..36].copy_from_slice(&0x32_u32.to_le_bytes()); // LC_BUILD_VERSION
         bytes[36..40].copy_from_slice(&24_u32.to_le_bytes());
         bytes[40..44].copy_from_slice(&1_u32.to_le_bytes()); // PLATFORM_MACOS
+        bytes[44..48].copy_from_slice(&0x000b_0000_u32.to_le_bytes()); // macOS 11.0
         bytes[48..52].copy_from_slice(&0x001a_0000_u32.to_le_bytes()); // SDK 26.0
     } else {
         bytes[..2].copy_from_slice(b"MZ");
@@ -175,7 +176,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         )?;
         fs::write(
             staging.0.join("ArcForge.app/Contents/Info.plist"),
-            crate::package::macos_bundle_info_plist(),
+            crate::package::macos_bundle_info_plist(target.minimum_macos()?),
         )?;
         for relative in crate::package::quicklook::bundle_files() {
             let destination = staging.0.join(relative);
@@ -185,7 +186,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         let extension = staging.0.join(crate::package::quicklook::APPEX);
         fs::write(
             extension.join("Contents/Info.plist"),
-            crate::package::quicklook::info_plist(&fixture_sdk()),
+            crate::package::quicklook::info_plist(&fixture_sdk(), target.minimum_macos()?),
         )?;
         let executable_path = extension
             .join("Contents/MacOS")
@@ -234,6 +235,27 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             ))?,
         )?;
     }
+    if let Some(image) = target.disk_image_filename() {
+        let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
+        let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
+        let path = dist.join(&image);
+        fs::write(&path, format!("fixture disk image for {}", target.target))?;
+        let image_digest = crate::package::hash_file(&path)?;
+        fs::write(
+            dist.join(format!("{image}.sha256")),
+            format!("{image_digest}  {image}\n"),
+        )?;
+        fs::write(
+            dist.join(format!("{image}.evidence.json")),
+            serde_json::to_vec(&disk_image_evidence_fixture(
+                target,
+                build,
+                &image_digest,
+                &digest,
+                &app,
+            ))?,
+        )?;
+    }
     Ok(digest)
 }
 
@@ -264,6 +286,33 @@ fn msi_evidence_fixture(
             "name": name, "status": "passed", "skipped": null
         })).collect::<Vec<_>>(),
         "inventory": inventory,
+    })
+}
+
+fn disk_image_evidence_fixture(
+    target: &Target,
+    build: &Value,
+    digest: &str,
+    archive_digest: &str,
+    app_digest: &str,
+) -> Value {
+    json!({
+        "schema_version": 1,
+        "evidence_class": disk_image::EVIDENCE_CLASS,
+        "disk_image": target.disk_image_filename(),
+        "disk_image_sha256": digest,
+        "archive": target.filename(),
+        "archive_sha256": archive_digest,
+        "build": build,
+        "host_target": target.target,
+        "format": crate::package::dmg::FORMAT,
+        "file_system": "hfs",
+        "volume_name": crate::package::dmg::VOLUME_NAME,
+        "root_entries": crate::package::dmg::ROOT_ENTRIES,
+        "app_tree_sha256": app_digest,
+        "minimum_macos": target.minimum_macos,
+        "signature": "ad-hoc",
+        "cli_version_stdout_sha256": "0".repeat(64),
     })
 }
 
@@ -311,12 +360,39 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
         sign_macos: true,
         ..Options::default()
     };
+    // A signed release never carries an unsigned development image.
+    let error = verify_release(&root, &signed).unwrap_err().to_string();
+    assert!(
+        error.contains("unexpected") && error.contains("-unsigned.dmg"),
+        "{error}"
+    );
+    let held = directory.0.join("held");
+    fs::create_dir(&held)?;
+    for name in manifest
+        .targets
+        .iter()
+        .flat_map(Target::disk_image_asset_names)
+    {
+        fs::rename(dist.join(&name), held.join(&name))?;
+    }
     assert!(
         verify_release(&root, &signed)
             .unwrap_err()
             .to_string()
             .contains("requires Developer ID")
     );
+    // An unsigned release needs every image.
+    assert!(
+        verify_release(&root, &options)
+            .unwrap_err()
+            .to_string()
+            .contains("missing")
+    );
+    for entry in fs::read_dir(&held)? {
+        let entry = entry?;
+        fs::rename(entry.path(), dist.join(entry.file_name()))?;
+    }
+    verify_release(&root, &options)?;
     let target = &manifest.targets[0];
     let evidence_path = dist.join(target.evidence_filename());
     let original = fs::read(&evidence_path)?;
@@ -425,6 +501,45 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     let error = verify_release(&root, &options).unwrap_err().to_string();
     assert!(error.contains("missing"), "{error}");
     fs::write(&msi, msi_bytes)?;
+
+    // The image's checksum and its evidence: the image, the archive and
+    // the app must all be the ones delivered.
+    let mac = manifest.target("aarch64-apple-darwin")?;
+    let image = dist.join(mac.disk_image_filename().unwrap());
+    let image_bytes = fs::read(&image)?;
+    fs::write(&image, b"another image")?;
+    assert!(
+        verify_release(&root, &options)
+            .unwrap_err()
+            .to_string()
+            .contains("checksum mismatch")
+    );
+    fs::write(&image, &image_bytes)?;
+    let image_evidence = dist.join(format!(
+        "{}.evidence.json",
+        mac.disk_image_filename().unwrap()
+    ));
+    let original = fs::read(&image_evidence)?;
+    for (key, value) in [
+        ("app_tree_sha256", json!("0".repeat(64))),
+        ("archive_sha256", json!("0".repeat(64))),
+        ("minimum_macos", json!("12.0")),
+        ("signature", json!("developer-id")),
+        ("translation", json!(crate::package::ROSETTA)),
+        ("root_entries", json!(["ArcForge.app"])),
+    ] {
+        let mut evidence: Value = serde_json::from_slice(&original)?;
+        evidence[key] = value;
+        fs::write(&image_evidence, serde_json::to_vec(&evidence)?)?;
+        assert!(
+            verify_release(&root, &options)
+                .unwrap_err()
+                .to_string()
+                .contains("disk image evidence"),
+            "{key}"
+        );
+    }
+    fs::write(&image_evidence, original)?;
     verify_release(&root, &options)?;
 
     let other_commit = Options {
@@ -755,24 +870,26 @@ fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<(
         let plist = extension.join("Contents/Info.plist");
         fs::write(
             &plist,
-            crate::package::quicklook::info_plist(&fixture_sdk()).replace("11.0", "10.15"),
+            crate::package::quicklook::info_plist(&fixture_sdk(), "10.15"),
         )?;
-        assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
+        assert!(crate::package::quicklook::inspect(&unpacked.0, target).is_err());
         // A plist that does not record its SDK is refused too.
         fs::write(
             &plist,
-            crate::package::quicklook::info_plist(&fixture_sdk()).replace("DTSDKName", "DTSDK"),
+            crate::package::quicklook::info_plist(&fixture_sdk(), "11.0")
+                .replace("DTSDKName", "DTSDK"),
         )?;
-        assert!(crate::package::quicklook::inspect(&unpacked.0, &target.target).is_err());
+        assert!(crate::package::quicklook::inspect(&unpacked.0, target).is_err());
         fs::write(
             &plist,
-            crate::package::quicklook::info_plist(&fixture_sdk()),
+            crate::package::quicklook::info_plist(&fixture_sdk(), "11.0"),
         )?;
-        let wrong = if target.target.starts_with("aarch64") {
+        crate::package::quicklook::inspect(&unpacked.0, target)?;
+        let wrong = manifest.target(if target.target.starts_with("aarch64") {
             "x86_64-apple-darwin"
         } else {
             "aarch64-apple-darwin"
-        };
+        })?;
         assert!(crate::package::quicklook::inspect(&unpacked.0, wrong).is_err());
         fs::remove_file(
             extension

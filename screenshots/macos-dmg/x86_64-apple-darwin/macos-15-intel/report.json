@@ -1,0 +1,2857 @@
+{
+ "declared": {
+  "minimum_macos": "11.0",
+  "rank": "Alternate",
+  "types": [
+   "public.zip-archive",
+   "com.pkware.zip-archive",
+   "org.7-zip.7-zip-archive",
+   "public.tar-archive",
+   "org.gnu.gnu-zip-archive",
+   "org.gnu.gnu-zip-tar-archive",
+   "public.bzip2-archive",
+   "public.tar-bzip2-archive",
+   "org.tukaani.xz-archive",
+   "org.tukaani.tar-xz-archive",
+   "public.z-archive",
+   "com.rarlab.rar-archive",
+   "com.facebook.zst-archive",
+   "com.facebook.tar-zst-archive",
+   "com.google.br-archive",
+   "org.nongnu.lzip-archive",
+   "org.tukaani.lzma-archive",
+   "net.zlib.zlib-archive"
+  ]
+ },
+ "environment": {
+  "build_version": "24G830",
+  "dark_mode": false,
+  "disk_image": "arcforge-0.1.0-dev-x86_64-apple-darwin-unsigned.dmg",
+  "disk_image_sha256": "b7e3447367e8a66ec2709cab4f0c3183abe23322f877c9d009db73b9c271e29f",
+  "gatekeeper": "assessments enabled",
+  "machine": "x86_64",
+  "older_app": "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+  "product_version": "15.7.9",
+  "rosetta": true
+ },
+ "failures": [],
+ "image": {
+  "format": "ULFO",
+  "properties": {
+   "Checksummed": true,
+   "Compressed": true,
+   "Encrypted": false,
+   "Kernel Compatible": true,
+   "Partitioned": false,
+   "Software License Agreement": false
+  }
+ },
+ "older_build": {
+  "older_run": "48368188519",
+  "runner": "macos-15-intel"
+ },
+ "scenes": {
+  "baseline": {
+   "files": {
+    "sample.7z": {
+     "content_type": "org.7-zip.7-zip-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.Z": {
+     "content_type": "public.z-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.br": {
+     "content_type": "dyn.ah62d4rv4ge80e6u",
+     "default": null,
+     "handlers": []
+    },
+    "sample.bz2": {
+     "content_type": "public.bzip2-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.gz": {
+     "content_type": "org.gnu.gnu-zip-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.lz": {
+     "content_type": "dyn.ah62d4rv4ge8028u",
+     "default": null,
+     "handlers": []
+    },
+    "sample.lzma": {
+     "content_type": "dyn.ah62d4rv4ge8028xrqe",
+     "default": null,
+     "handlers": []
+    },
+    "sample.rar": {
+     "content_type": "dyn.ah62d4rv4ge81e2pw",
+     "default": null,
+     "handlers": []
+    },
+    "sample.tar": {
+     "content_type": "public.tar-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.tar.bz2": {
+     "content_type": "public.bzip2-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.tar.gz": {
+     "content_type": "org.gnu.gnu-zip-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.tar.xz": {
+     "content_type": "org.tukaani.xz-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.tgz": {
+     "content_type": "org.gnu.gnu-zip-tar-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.tzst": {
+     "content_type": "dyn.ah62d4rv4ge81k8xxsu",
+     "default": null,
+     "handlers": []
+    },
+    "sample.xz": {
+     "content_type": "org.tukaani.xz-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.zip": {
+     "content_type": "public.zip-archive",
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ]
+    },
+    "sample.zst": {
+     "content_type": "dyn.ah62d4rv4ge81y65y",
+     "default": null,
+     "handlers": []
+    },
+    "sample.zz": {
+     "content_type": "dyn.ah62d4rv4ge81y8u",
+     "default": null,
+     "handlers": []
+    }
+   },
+   "launch_services_records": [],
+   "quick_look": [],
+   "quick_look_paths": [],
+   "types": {
+    "com.facebook.tar-zst-archive": {
+     "known": false
+    },
+    "com.facebook.zst-archive": {
+     "known": false
+    },
+    "com.google.br-archive": {
+     "known": false
+    },
+    "com.pkware.zip-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "com.rarlab.rar-archive": {
+     "known": false
+    },
+    "net.zlib.zlib-archive": {
+     "known": false
+    },
+    "org.7-zip.7-zip-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "org.gnu.gnu-zip-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "org.gnu.gnu-zip-tar-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "org.nongnu.lzip-archive": {
+     "known": false
+    },
+    "org.tukaani.lzma-archive": {
+     "known": false
+    },
+    "org.tukaani.tar-xz-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "org.tukaani.xz-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "public.bzip2-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Applications/Utilities/Console.app",
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "public.tar-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "public.tar-bzip2-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "public.z-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    },
+    "public.zip-archive": {
+     "declared": true,
+     "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+     "dynamic": false,
+     "handlers": [
+      "/System/Library/CoreServices/Applications/Archive Utility.app"
+     ],
+     "known": true
+    }
+   }
+  },
+  "cli": {
+   "path": "/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-dmg-install-ta4wc6sn/cli/bin",
+   "steps": [
+    {
+     "arguments": [
+      "--version"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "create",
+      "--output",
+      "created.zip",
+      "--json",
+      "--",
+      "note.txt"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "list",
+      "created.zip",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "test",
+      "created.zip",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "extract",
+      "created.zip",
+      "--output",
+      "out-created-zip",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "create",
+      "--format",
+      "7z",
+      "--output",
+      "created.7z",
+      "--json",
+      "--",
+      "note.txt"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "list",
+      "created.7z",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "test",
+      "created.7z",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    },
+    {
+     "arguments": [
+      "extract",
+      "created.7z",
+      "--output",
+      "out-created-7z",
+      "--json"
+     ],
+     "exit_code": 0,
+     "stderr": ""
+    }
+   ],
+   "version": "ArcForge 0.1.0-dev (zip-staged-editing)"
+  },
+  "first_launch": {
+   "capture_archive": {
+    "capture_api": "/usr/sbin/screencapture -x -o -l",
+    "capture_kind": "native-window",
+    "capture_presentation": "window",
+    "capture_region": null,
+    "native_window_chrome": true,
+    "process_id": 5205,
+    "screen_recording_permission": "already granted; unchanged",
+    "selection": "single-ordinary-window",
+    "shadow_included": false,
+    "status": "captured",
+    "visibility_wait_seconds": 0.47108736400002726,
+    "visible_sheet_id": null,
+    "visible_stable_bounds_seconds": 0.15,
+    "window_bounds": {
+     "Height": 800,
+     "Width": 1280,
+     "X": 320,
+     "Y": 68
+    },
+    "window_id": 34,
+    "window_layer": 0
+   },
+   "capture_first_window": {
+    "capture_api": "/usr/sbin/screencapture -x -o -l",
+    "capture_kind": "native-window",
+    "capture_presentation": "window",
+    "capture_region": null,
+    "native_window_chrome": true,
+    "process_id": 5205,
+    "screen_recording_permission": "already granted; unchanged",
+    "selection": "single-ordinary-window",
+    "shadow_included": false,
+    "status": "captured",
+    "visibility_wait_seconds": 0.5958961180000415,
+    "visible_sheet_id": null,
+    "visible_stable_bounds_seconds": 0.15,
+    "window_bounds": {
+     "Height": 800,
+     "Width": 1280,
+     "X": 320,
+     "Y": 68
+    },
+    "window_id": 34,
+    "window_layer": 0
+   },
+   "executable_architectures": "x86_64",
+   "opened_archive_window": [
+    "photos.zip"
+   ]
+  },
+  "install": {
+   "copy": {
+    "copied_by": "Finder",
+    "quarantined": true,
+    "status": 0,
+    "stderr": ""
+   },
+   "eject": {
+    "status": 0,
+    "stderr": ""
+   },
+   "gatekeeper": {
+    "alert_dismissed": {
+     "click": "clicked Done",
+     "dismissed": true
+    },
+    "alert_text": [
+     "?",
+     "\"ArcForge\" Not Opened",
+     "Apple could not verify \"ArcForge\" is free",
+     "of malware that may harm your Mac or",
+     "compromise your privacy.",
+     "Done",
+     "Move to Trash"
+    ],
+    "alert_window": {
+     "bounds": {
+      "Height": 232,
+      "Width": 260,
+      "X": 830,
+      "Y": 210
+     },
+     "layer": 8,
+     "name": "",
+     "pid": 389,
+     "window_id": 28
+    },
+    "alert_windows": [
+     {
+      "bounds": {
+       "Height": 234,
+       "Width": 262,
+       "X": 829,
+       "Y": 209
+      },
+      "layer": 8,
+      "name": "",
+      "pid": 389,
+      "window_id": 28
+     }
+    ],
+    "assessment": {
+     "output": "/Applications/ArcForge.app: rejected",
+     "status": 3
+    },
+    "launched_while_quarantined": false,
+    "open": {
+     "status": 1,
+     "stderr": "_LSOpenURLsWithCompletionHandler() failed with error -128."
+    },
+    "quarantine": "0081;6b19f295;Safari;",
+    "screen_text": [
+     "\uf8ffFinder File Edit View Go",
+     "Window",
+     "Help",
+     "\u2022 \u2014\u2022 Ihu Dec 10 12:30 AM|",
+     "\"ArcForge\" Not opened",
+     "Done",
+     "Move to Trash",
+     "10",
+     "\uf8fftv"
+    ],
+    "signature": "Executable=/Applications/ArcForge.app/Contents/MacOS/arcforge\nIdentifier=com.stokaro.arcforge\nFormat=app bundle with Mach-O thin (x86_64)\nCodeDirectory v=20500 size=349365 flags=0x10002(adhoc,runtime) hashes=10911+3 location=embedded\nSignature=adhoc\nInfo.plist entries=14\nTeamIdentifier=not set\nRuntime Version=26.2.0\nSealed Resources version=2 rules=13 files=60\nInternal requirements count=0 size=12",
+    "status": "assessments enabled",
+    "status_before": "assessments enabled"
+   },
+   "installed_tree_sha256": "f0fc0511c095ccbfa67d5ffa642ca8d8f75d0a5bdf0c183fd0916ae4de805c42",
+   "mount": {
+    "app_tree_sha256": "f0fc0511c095ccbfa67d5ffa642ca8d8f75d0a5bdf0c183fd0916ae4de805c42",
+    "capture_dark": {
+     "capture_api": "/usr/sbin/screencapture -x -o -l",
+     "capture_kind": "native-window",
+     "capture_presentation": "window",
+     "capture_region": null,
+     "native_window_chrome": true,
+     "process_id": 398,
+     "screen_recording_permission": "already granted; unchanged",
+     "selection": "explicit-owned-window-id",
+     "shadow_included": false,
+     "status": "captured",
+     "visibility_wait_seconds": 0.5077552889999879,
+     "visible_sheet_id": null,
+     "visible_stable_bounds_seconds": 0.15,
+     "window_bounds": {
+      "Height": 400,
+      "Width": 640,
+      "X": 200,
+      "Y": 380
+     },
+     "window_id": 26,
+     "window_layer": 0
+    },
+    "capture_light": {
+     "capture_api": "/usr/sbin/screencapture -x -o -l",
+     "capture_kind": "native-window",
+     "capture_presentation": "window",
+     "capture_region": null,
+     "native_window_chrome": true,
+     "process_id": 398,
+     "screen_recording_permission": "already granted; unchanged",
+     "selection": "explicit-owned-window-id",
+     "shadow_included": false,
+     "status": "captured",
+     "visibility_wait_seconds": 0.4651857659999905,
+     "visible_sheet_id": null,
+     "visible_stable_bounds_seconds": 0.15,
+     "window_bounds": {
+      "Height": 400,
+      "Width": 640,
+      "X": 200,
+      "Y": 380
+     },
+     "window_id": 26,
+     "window_layer": 0
+    },
+    "entries": [
+     ".DS_Store",
+     ".VolumeIcon.icns",
+     ".background",
+     ".fseventsd",
+     "Applications",
+     "ArcForge.app"
+    ],
+    "volume": "/Volumes/ArcForge Unsigned",
+    "window": {
+     "bounds": {
+      "Height": 400,
+      "Width": 640,
+      "X": 200,
+      "Y": 380
+     },
+     "matching": 1,
+     "screen_recording": true,
+     "status": "observed",
+     "window_id": 26
+    },
+    "window_opened_by_mount": true
+   }
+  },
+  "registered": {
+   "changes_from_baseline": {
+    "com.facebook.tar-zst-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "com.facebook.zst-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "com.google.br-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "com.rarlab.rar-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "net.zlib.zlib-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "org.nongnu.lzip-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "org.tukaani.lzma-archive": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.br": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.lz": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.lzma": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.rar": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.tzst": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.zst": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    },
+    "sample.zz": {
+     "after": "/Applications/ArcForge.app",
+     "before": null
+    }
+   },
+   "registrations": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Applications/ArcForge.app"
+    ],
+    "quick_look": [
+     {
+      "Display Name": "ArcForge Quick Look",
+      "Parent Bundle": "/Applications/ArcForge.app",
+      "Parent Name": "ArcForge",
+      "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+      "Platform": "macOS",
+      "SDK": "com.apple.quicklook.preview",
+      "Short Name": "ArcForge Quick Look",
+      "Timestamp": "2026-12-10 00:30:51 +0000",
+      "UUID": "FA03A4AB-F322-4BDD-B508-9D1CF3CD6ABB",
+      "election": "",
+      "id": "com.stokaro.arcforge.quicklook",
+      "line": "com.stokaro.arcforge.quicklook(0.1.0)"
+     }
+    ],
+    "quick_look_paths": [
+     "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+    ],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   }
+  },
+  "uninstall": {
+   "archives_unchanged": {
+    "photos.zip": true
+   },
+   "changes_from_baseline": {},
+   "keychain_items": false,
+   "leftovers": {
+    "Library/Application Scripts/com.stokaro.arcforge.quicklook": true,
+    "Library/Application Support/ArcForge": false,
+    "Library/Caches/com.stokaro.arcforge": false,
+    "Library/Containers/com.stokaro.arcforge.quicklook": true,
+    "Library/HTTPStorages/com.stokaro.arcforge": false,
+    "Library/Preferences/com.stokaro.arcforge.plist": true,
+    "Library/Saved Application State/com.stokaro.arcforge.savedState": false
+   },
+   "moved_by": "Finder",
+   "registrations": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": null,
+      "handlers": []
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app"
+    ],
+    "quick_look": [],
+    "quick_look_paths": [],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "registrations_in_trash": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": null,
+      "handlers": []
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app"
+    ],
+    "quick_look": [],
+    "quick_look_paths": [],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "status": 0,
+   "stderr": "",
+   "trashed_copy_deleted": true,
+   "trashed_to": "/Users/runner/.Trash/ArcForge.app"
+  },
+  "upgrade": {
+   "copy": {
+    "copied_by": "Finder",
+    "quarantined": true,
+    "status": 0,
+    "stderr": ""
+   },
+   "eject": {
+    "status": 0,
+    "stderr": ""
+   },
+   "installed_tree_sha256": "f0fc0511c095ccbfa67d5ffa642ca8d8f75d0a5bdf0c183fd0916ae4de805c42",
+   "mount": {
+    "app_tree_sha256": "f0fc0511c095ccbfa67d5ffa642ca8d8f75d0a5bdf0c183fd0916ae4de805c42",
+    "entries": [
+     ".DS_Store",
+     ".VolumeIcon.icns",
+     ".background",
+     ".fseventsd",
+     "Applications",
+     "ArcForge.app"
+    ],
+    "volume": "/Volumes/ArcForge Unsigned",
+    "window": {
+     "bounds": {
+      "Height": 400,
+      "Width": 640,
+      "X": 200,
+      "Y": 380
+     },
+     "matching": 1,
+     "screen_recording": true,
+     "status": "observed",
+     "window_id": 47
+    },
+    "window_opened_by_mount": true
+   },
+   "older_registrations": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": null,
+      "handlers": []
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app",
+     "/Applications/ArcForge.app"
+    ],
+    "quick_look": [
+     {
+      "Display Name": "ArcForge Quick Look",
+      "Parent Bundle": "/Applications/ArcForge.app",
+      "Parent Name": "ArcForge",
+      "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+      "Platform": "macOS",
+      "SDK": "com.apple.quicklook.preview",
+      "Short Name": "ArcForge Quick Look",
+      "Timestamp": "2026-12-10 00:31:53 +0000",
+      "UUID": "0DF5AC2D-1078-42A2-9AF8-0B39E749B5A2",
+      "election": "",
+      "id": "com.stokaro.arcforge.quicklook",
+      "line": "com.stokaro.arcforge.quicklook(0.1.0)"
+     }
+    ],
+    "quick_look_paths": [
+     "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+    ],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "older_tree_sha256": "94bae7b833fdfc07dc89506f6f2dfe895dd8ad1c6aa8fd628d4749b6c11c0ee0",
+   "registrations": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": "/Applications/ArcForge.app",
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ]
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app",
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Applications/ArcForge.app"
+    ],
+    "quick_look": [
+     {
+      "Display Name": "ArcForge Quick Look",
+      "Parent Bundle": "/Applications/ArcForge.app",
+      "Parent Name": "ArcForge",
+      "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+      "Platform": "macOS",
+      "SDK": "com.apple.quicklook.preview",
+      "Short Name": "ArcForge Quick Look",
+      "Timestamp": "2026-12-10 00:32:15 +0000",
+      "UUID": "DB611206-5004-4A62-8C35-B789413F38C9",
+      "election": "",
+      "id": "com.stokaro.arcforge.quicklook",
+      "line": "com.stokaro.arcforge.quicklook(0.1.0)"
+     }
+    ],
+    "quick_look_paths": [
+     "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+    ],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": "/Applications/ArcForge.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/Applications/ArcForge.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "settings_after": {
+    "folders_first": false,
+    "schema_version": 1,
+    "show_hidden_files": true
+   }
+  },
+  "upgrade_uninstall": {
+   "archives_unchanged": {
+    "photos.zip": true
+   },
+   "changes_from_baseline": {},
+   "keychain_items": false,
+   "leftovers": {
+    "Library/Application Scripts/com.stokaro.arcforge.quicklook": true,
+    "Library/Application Support/ArcForge": true,
+    "Library/Caches/com.stokaro.arcforge": false,
+    "Library/Containers/com.stokaro.arcforge.quicklook": true,
+    "Library/HTTPStorages/com.stokaro.arcforge": false,
+    "Library/Preferences/com.stokaro.arcforge.plist": true,
+    "Library/Saved Application State/com.stokaro.arcforge.savedState": false
+   },
+   "moved_by": "Finder",
+   "registrations": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": null,
+      "handlers": []
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app",
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app"
+    ],
+    "quick_look": [],
+    "quick_look_paths": [],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "registrations_in_trash": {
+    "files": {
+     "sample.7z": {
+      "content_type": "org.7-zip.7-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.Z": {
+      "content_type": "public.z-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.br": {
+      "content_type": "com.google.br-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.lz": {
+      "content_type": "org.nongnu.lzip-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.lzma": {
+      "content_type": "org.tukaani.lzma-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.rar": {
+      "content_type": "com.rarlab.rar-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.tar": {
+      "content_type": "public.tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.bz2": {
+      "content_type": "public.bzip2-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.gz": {
+      "content_type": "org.gnu.gnu-zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tar.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tgz": {
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.tzst": {
+      "content_type": "com.facebook.tar-zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.xz": {
+      "content_type": "org.tukaani.xz-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zip": {
+      "content_type": "public.zip-archive",
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ]
+     },
+     "sample.zst": {
+      "content_type": "com.facebook.zst-archive",
+      "default": null,
+      "handlers": []
+     },
+     "sample.zz": {
+      "content_type": "net.zlib.zlib-archive",
+      "default": null,
+      "handlers": []
+     }
+    },
+    "launch_services_records": [
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-x86_64-apple-darwin/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app",
+     "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/.Trash/ArcForge.app"
+    ],
+    "quick_look": [],
+    "quick_look_paths": [],
+    "types": {
+     "com.facebook.tar-zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.facebook.zst-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.google.br-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "com.pkware.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "com.rarlab.rar-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "net.zlib.zlib-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.7-zip.7-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.gnu.gnu-zip-tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.nongnu.lzip-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.lzma-archive": {
+      "declared": true,
+      "default": null,
+      "dynamic": false,
+      "handlers": [],
+      "known": true
+     },
+     "org.tukaani.tar-xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "org.tukaani.xz-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Applications/Utilities/Console.app",
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.tar-bzip2-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.z-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     },
+     "public.zip-archive": {
+      "declared": true,
+      "default": "/System/Library/CoreServices/Applications/Archive Utility.app",
+      "dynamic": false,
+      "handlers": [
+       "/System/Library/CoreServices/Applications/Archive Utility.app"
+      ],
+      "known": true
+     }
+    }
+   },
+   "status": 0,
+   "stderr": "",
+   "trashed_copy_deleted": true,
+   "trashed_to": "/Users/runner/.Trash/ArcForge.app"
+  }
+ }
+}

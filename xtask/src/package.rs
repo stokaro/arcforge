@@ -11,6 +11,8 @@ use zip::write::SimpleFileOptions;
 
 use crate::{Options, Result};
 
+pub(crate) mod dmg;
+pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
 #[cfg(test)]
@@ -51,6 +53,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     }
     if target.contains("apple") {
         build.args(["-p", quicklook::PACKAGE]);
+        // The published minimum is the one the linker records, so the
+        // check below can hold every executable to it.
+        build.env("MACOSX_DEPLOYMENT_TARGET", delivery.minimum_macos()?);
     }
     crate::run(&mut build)?;
 
@@ -76,7 +81,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     for name in ["arcforge", "arcforge-cli"] {
         let filename = format!("{name}{suffix}");
         let source = binary_dir.join(&filename);
-        verify_packaged_binary(&source, &target)?;
+        verify_packaged_binary(&source, delivery)?;
         let destination = if name == "arcforge" {
             staging.join(&delivery.gui)
         } else {
@@ -86,7 +91,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     }
     for helper in delivery.helpers() {
         let source = binary_dir.join(format!("{helper}{suffix}"));
-        verify_packaged_binary(&source, &target)?;
+        verify_packaged_binary(&source, delivery)?;
         copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
     }
     for library in delivery.libraries() {
@@ -104,8 +109,11 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             &staging.join("arcforge-cli"),
             &app.join("MacOS/arcforge-cli"),
         )?;
-        fs::write(app.join("Info.plist"), macos_bundle_info_plist())?;
-        quicklook::stage(&binary_dir, &staging, &target)?;
+        fs::write(
+            app.join("Info.plist"),
+            macos_bundle_info_plist(delivery.minimum_macos()?),
+        )?;
+        quicklook::stage(&binary_dir, &staging, delivery)?;
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         copy_file(&root.join(filename), &staging.join(filename))?;
@@ -189,6 +197,15 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         )?;
         write_checksum(&output)?;
     }
+    // The development disk image carries the ad hoc signed app. A signed
+    // build gets its notarized image from the release signing of #61.
+    if let Some(image) = delivery.disk_image_filename() {
+        let image = dist.join(image);
+        remove_if_present_all(&image)?;
+        if !options.sign_macos {
+            dmg::create(root, &target_dir, &staging, delivery, &image)?;
+        }
+    }
     Ok(())
 }
 
@@ -207,9 +224,22 @@ fn write_checksum(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Remove a disk image with its checksum and evidence, so a failed or
+/// signed build never leaves an older image beside the new archive.
+fn remove_if_present_all(image: &Path) -> Result<()> {
+    let name = image
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid disk image filename")?;
+    for suffix in ["", ".sha256", ".evidence.json"] {
+        crate::release::remove_if_present(&image.with_file_name(format!("{name}{suffix}")))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
     let installation = if target.contains("apple") {
-        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. No file associations are installed."
+        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md."
     } else {
         "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
     };
@@ -224,13 +254,15 @@ pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
     text
 }
 
-pub(crate) fn macos_bundle_info_plist() -> String {
+/// The app's Info.plist. `minimum` is the target's minimum macOS.
+pub(crate) fn macos_bundle_info_plist(minimum: &str) -> String {
     let version = crate::release::VERSION;
     let numeric_version = version
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}</dict></plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}</dict></plist>\n",
+        quicklook::document_types_plist(),
         quicklook::imported_types_plist()
     )
 }
@@ -336,7 +368,7 @@ fn copy_file(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
+pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
     if !fs::symlink_metadata(source)?.is_dir() {
         return Err(format!("expected a real directory: {}", source.display()).into());
     }
@@ -352,7 +384,7 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-fn files(root: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn files(root: &Path) -> Result<Vec<PathBuf>> {
     let mut result = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -368,7 +400,7 @@ fn files(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(result)
 }
 
-fn mode(path: &Path) -> u32 {
+pub(crate) fn mode(path: &Path) -> u32 {
     if matches!(
         path.file_name().and_then(|name| name.to_str()),
         Some(
@@ -459,7 +491,11 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
     } else if target.contains("apple") {
         header[..4] == [0xcf, 0xfa, 0xed, 0xfe]
             && u32::from_le_bytes([header[4], header[5], header[6], header[7]])
-                == if arm { 0x0100_000c } else { 0x0100_0007 }
+                == if arm {
+                    macho::CPU_ARM64
+                } else {
+                    macho::CPU_X86_64
+                }
     } else {
         let offset = u32::from_le_bytes([header[60], header[61], header[62], header[63]]);
         file.seek(SeekFrom::Start(u64::from(offset)))?;
@@ -477,13 +513,15 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
     }
 }
 
-pub(crate) fn verify_packaged_binary(path: &Path, target: &str) -> Result<()> {
-    verify_binary(path, target)?;
-    if target.ends_with("-apple-darwin") && path.file_name().is_some_and(|name| name == "arcforge")
-    {
-        verify_macos_gui_sdk(path)?;
+/// Check an executable a bundle ships: its CPU and, on macOS, the
+/// deployment target, the SDK and the libraries it loads.
+pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Target) -> Result<()> {
+    verify_binary(path, &target.target)?;
+    if let Some(minimum) = &target.minimum_macos {
+        let gui = path.file_name().is_some_and(|name| name == "arcforge");
+        verify_macos_executable(path, minimum, gui)?;
     }
-    if target.contains("windows") {
+    if target.target.contains("windows") {
         verify_static_runtime(&read_image(path)?, path)?;
     }
     Ok(())
@@ -539,82 +577,53 @@ pub(crate) fn verify_static_runtime(bytes: &[u8], path: &Path) -> Result<()> {
     }
 }
 
-fn verify_macos_gui_sdk(path: &Path) -> Result<()> {
-    const HEADER_SIZE: u64 = 32;
-    const LC_VERSION_MIN_MACOSX: u32 = 0x24;
-    const LC_BUILD_VERSION: u32 = 0x32;
-    const PLATFORM_MACOS: u32 = 1;
-    const MINIMUM_SDK_MAJOR: u32 = 26;
-    let mut file = File::open(path)?;
-    let mut header = [0_u8; HEADER_SIZE as usize];
-    file.read_exact(&mut header)?;
-    let command_count = u32::from_le_bytes(header[16..20].try_into()?);
-    let mut remaining = u64::from(u32::from_le_bytes(header[20..24].try_into()?));
-    let invalid_table = || {
-        format!(
-            "{} has an invalid Mach-O load command table",
+/// The macOS SDK the GUI must be linked against for AppKit's current
+/// toolbar appearance.
+const MINIMUM_GUI_SDK_MAJOR: u32 = 26;
+
+/// Hold a macOS executable to the published minimum: the linker recorded
+/// exactly that deployment target, and it loads only libraries in macOS's
+/// own locations, nothing a user would have to install. That a system
+/// framework exists on the minimum release is the audit's job (see
+/// docs/decisions/macos-dmg.md). The GUI must also be linked against a
+/// current SDK.
+pub(crate) fn verify_macos_executable(path: &Path, minimum: &str, gui: bool) -> Result<()> {
+    let macho = macho::MachO::read(path)?;
+    let expected =
+        macho::Version::parse(minimum).ok_or_else(|| format!("invalid minimum macOS {minimum}"))?;
+    let (Some(deployment), Some(sdk)) = (macho.minimum, macho.sdk) else {
+        return Err(format!(
+            "{} has no macOS deployment target or SDK load command",
             path.display()
         )
+        .into());
     };
-    if u64::from(command_count) * 8 > remaining || HEADER_SIZE + remaining > file.metadata()?.len()
+    if deployment != expected {
+        return Err(format!(
+            "{} runs on macOS {deployment} and later; the package publishes {minimum}. Build it with MACOSX_DEPLOYMENT_TARGET={minimum}.",
+            path.display()
+        )
+        .into());
+    }
+    if let Some(foreign) = macho
+        .libraries
+        .iter()
+        .find(|name| !macho::system_library(name))
     {
-        return Err(invalid_table().into());
+        return Err(format!(
+            "{} loads {foreign}, which a clean Mac does not have",
+            path.display()
+        )
+        .into());
     }
-
-    for _ in 0..command_count {
-        if remaining < 8 {
-            return Err(invalid_table().into());
-        }
-        let mut command = [0_u8; 8];
-        file.read_exact(&mut command)?;
-        let kind = u32::from_le_bytes(command[..4].try_into()?);
-        let size = u32::from_le_bytes(command[4..].try_into()?);
-        if size < 8 || u64::from(size) > remaining {
-            return Err(invalid_table().into());
-        }
-        let sdk = match kind {
-            LC_BUILD_VERSION => {
-                if size < 24 {
-                    return Err(invalid_table().into());
-                }
-                let mut build = [0_u8; 16];
-                file.read_exact(&mut build)?;
-                let platform = u32::from_le_bytes(build[..4].try_into()?);
-                file.seek(SeekFrom::Current(i64::from(size - 24)))?;
-                (platform == PLATFORM_MACOS).then_some(u32::from_le_bytes(build[8..12].try_into()?))
-            }
-            // Apple's linker uses this command for the older Intel deployment
-            // target. It records the SDK separately from the minimum OS too.
-            LC_VERSION_MIN_MACOSX => {
-                if size != 16 {
-                    return Err(invalid_table().into());
-                }
-                let mut version = [0_u8; 8];
-                file.read_exact(&mut version)?;
-                Some(u32::from_le_bytes(version[4..8].try_into()?))
-            }
-            _ => {
-                file.seek(SeekFrom::Current(i64::from(size - 8)))?;
-                None
-            }
-        };
-        if let Some(sdk) = sdk {
-            if sdk >> 16 < MINIMUM_SDK_MAJOR {
-                return Err(format!(
-                    "{} was linked with macOS SDK {}.{}.{}. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for AppKit's current toolbar appearance.",
-                    path.display(), sdk >> 16, (sdk >> 8) & 0xff, sdk & 0xff
-                )
-                .into());
-            }
-            return Ok(());
-        }
-        remaining -= u64::from(size);
+    if gui && sdk.0 >> 16 < MINIMUM_GUI_SDK_MAJOR {
+        return Err(format!(
+            "{} was linked with macOS SDK {sdk}. Use macOS SDK {MINIMUM_GUI_SDK_MAJOR} or newer for AppKit's current toolbar appearance.",
+            path.display()
+        )
+        .into());
     }
-    Err(format!(
-        "{} has no macOS SDK load command. Use macOS SDK {MINIMUM_SDK_MAJOR} or newer for the GUI bundle.",
-        path.display()
-    )
-    .into())
+    Ok(())
 }
 
 /// Check a Windows DLL: the target's machine, the DLL flag, `exports` and

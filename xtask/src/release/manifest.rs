@@ -8,6 +8,10 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+const SCHEMA_VERSION: u64 = 2;
+/// The oldest macOS a 64-bit Arm Mac runs, and so the lowest minimum a
+/// macOS row can name.
+const OLDEST_APPLE_SILICON_MACOS: &str = "11.0";
 
 /// A DLL a bundle carries: its Cargo package, file name and the exports
 /// the package check requires.
@@ -27,6 +31,9 @@ pub(crate) struct Target {
     pub gui: String,
     /// The installer built beside the bundle: `msi` on Windows (#59).
     pub installer: Option<String>,
+    /// On macOS: the oldest system the bundle runs on. The build sets it
+    /// as the deployment target and both Info.plist files publish it.
+    pub minimum_macos: Option<String>,
 }
 
 impl Target {
@@ -100,6 +107,35 @@ impl Target {
         }
         names
     }
+
+    /// The development disk image of a macOS target: unsigned, as its name
+    /// says, so it is never mistaken for the notarized image of #61.
+    pub fn disk_image_filename(&self) -> Option<String> {
+        self.minimum_macos
+            .as_ref()
+            .map(|_| format!("{}-unsigned.dmg", self.stem()))
+    }
+
+    /// The disk image, its checksum and its native evidence; none for
+    /// targets without one.
+    pub fn disk_image_asset_names(&self) -> Vec<String> {
+        self.disk_image_filename()
+            .map(|image| {
+                vec![
+                    format!("{image}.sha256"),
+                    format!("{image}.evidence.json"),
+                    image,
+                ]
+            })
+            .unwrap_or_default()
+    }
+
+    /// The minimum macOS, for a macOS target.
+    pub fn minimum_macos(&self) -> Result<&str> {
+        self.minimum_macos
+            .as_deref()
+            .ok_or_else(|| format!("{} is not a macOS target", self.target).into())
+    }
 }
 
 pub(crate) struct Manifest {
@@ -115,7 +151,7 @@ impl Manifest {
     fn parse(bytes: &[u8]) -> Result<Self> {
         let value: Value = serde_json::from_slice(bytes)?;
         exact_keys(&value, &["schema_version", "targets"])?;
-        if value["schema_version"] != 1 {
+        if value["schema_version"] != SCHEMA_VERSION {
             return Err("unsupported release manifest schema".into());
         }
         let rows = value["targets"]
@@ -128,6 +164,7 @@ impl Manifest {
         let mut targets = Vec::new();
         for row in rows {
             let target = string(row, "target")?;
+            let macos = target.ends_with("-apple-darwin");
             let runner = string(row, "runner")?;
             if !target
                 .bytes()
@@ -156,8 +193,13 @@ impl Manifest {
                 ),
                 _ => return Err(format!("unsupported executable platform {platform}").into()),
             };
+            // Windows rows name their installer, macOS rows their disk
+            // image and minimum system; no row carries another's keys.
             let mut keys = vec!["target", "runner", "archive", "cli", "gui"];
             keys.extend(installer.map(|_| "installer"));
+            if macos {
+                keys.extend(["disk_image", "minimum_macos"]);
+            }
             exact_keys(row, &keys)?;
             if let Some(installer) = installer
                 && string(row, "installer")? != installer
@@ -172,6 +214,24 @@ impl Manifest {
             if actual != expected {
                 return Err(format!("invalid archive/executable layout for {target}").into());
             }
+            let minimum_macos = if macos {
+                if string(row, "disk_image")? != "dmg" {
+                    return Err(format!("{target} must deliver a dmg disk image").into());
+                }
+                let minimum = string(row, "minimum_macos")?;
+                let parsed = crate::package::macho::Version::parse(minimum)
+                    .filter(|version| version.to_string() == minimum);
+                let oldest = crate::package::macho::Version::parse(OLDEST_APPLE_SILICON_MACOS);
+                if parsed.is_none() || parsed < oldest {
+                    return Err(format!(
+                        "{target} minimum_macos must be a version such as 11.0, at least {OLDEST_APPLE_SILICON_MACOS}"
+                    )
+                    .into());
+                }
+                Some(minimum.to_owned())
+            } else {
+                None
+            };
             targets.push(Target {
                 target: target.to_owned(),
                 runner: runner.to_owned(),
@@ -179,6 +239,7 @@ impl Manifest {
                 cli: actual.1.to_owned(),
                 gui: actual.2.to_owned(),
                 installer: installer.map(str::to_owned),
+                minimum_macos,
             });
         }
         Ok(Self {
@@ -235,7 +296,7 @@ mod tests {
         value["targets"][0]["gui"] = json!("../arcforge");
         assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
         value = serde_json::from_slice(bytes)?;
-        value["schema_version"] = json!(2);
+        value["schema_version"] = json!(1);
         assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
         value = serde_json::from_slice(bytes)?;
         value["targets"].as_array_mut().unwrap().pop();
@@ -281,6 +342,66 @@ mod tests {
         value = serde_json::from_slice(bytes)?;
         value["targets"][linux]["installer"] = json!("msi");
         assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
+        // The installer and the disk image each belong to one platform.
+        let mac = valid
+            .targets
+            .iter()
+            .position(|target| target.target.contains("apple"))
+            .unwrap();
+        value = serde_json::from_slice(bytes)?;
+        value["targets"][mac]["installer"] = json!("msi");
+        assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
+        value = serde_json::from_slice(bytes)?;
+        value["targets"][windows]["disk_image"] = json!("dmg");
+        assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn macos_rows_name_a_disk_image_and_a_valid_minimum() -> Result<()> {
+        let bytes = include_bytes!("../../../release/targets.json");
+        let valid = Manifest::parse(bytes)?;
+        let mac = valid.target("aarch64-apple-darwin")?;
+        assert_eq!(mac.minimum_macos()?, "11.0");
+        assert_eq!(
+            mac.disk_image_filename().as_deref(),
+            Some(format!("arcforge-{VERSION}-aarch64-apple-darwin-unsigned.dmg").as_str())
+        );
+        assert_eq!(mac.disk_image_asset_names().len(), 3);
+        let linux = valid.target("x86_64-unknown-linux-gnu")?;
+        assert!(linux.disk_image_filename().is_none() && linux.minimum_macos().is_err());
+        assert!(linux.disk_image_asset_names().is_empty());
+
+        let index = valid
+            .targets
+            .iter()
+            .position(|row| row.target == "x86_64-apple-darwin")
+            .unwrap();
+        let original: Value = serde_json::from_slice(bytes)?;
+        let parse = |change: &dyn Fn(&mut Value)| {
+            let mut value = original.clone();
+            change(&mut value);
+            Manifest::parse(&serde_json::to_vec(&value).unwrap())
+        };
+        for minimum in ["10.15", "11", "11.0.0", "eleven", "", "11.0-beta"] {
+            assert!(
+                parse(&|value| value["targets"][index]["minimum_macos"] = json!(minimum)).is_err(),
+                "{minimum}"
+            );
+        }
+        assert!(parse(&|value| value["targets"][index]["minimum_macos"] = json!("13.5")).is_ok());
+        assert!(parse(&|value| value["targets"][index]["disk_image"] = json!("pkg")).is_err());
+        assert!(
+            parse(&|value| {
+                value["targets"][index]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("disk_image");
+            })
+            .is_err()
+        );
+        // Other platforms carry neither key.
+        assert!(parse(&|value| value["targets"][0]["minimum_macos"] = json!("11.0")).is_err());
         Ok(())
     }
 }

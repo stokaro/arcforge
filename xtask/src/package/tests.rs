@@ -130,71 +130,164 @@ fn executable_machine_check_rejects_mislabeled_target_artifacts() -> Result<()> 
     Ok(())
 }
 
+/// A macOS executable with one LC_BUILD_VERSION command.
+fn mach_o(cpu: u32, minimum: u32, sdk: u32, libraries: &[&str]) -> Vec<u8> {
+    let mut commands = vec![macho_build_version(minimum, sdk)];
+    commands.extend(libraries.iter().map(|name| macho_load(name)));
+    macho_fixture(cpu, &commands)
+}
+
+fn macho_fixture(cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
+    let size: usize = commands.iter().map(Vec::len).sum();
+    let mut bytes = vec![0_u8; 32];
+    bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+    bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+    bytes[16..20].copy_from_slice(&(commands.len() as u32).to_le_bytes());
+    bytes[20..24].copy_from_slice(&(size as u32).to_le_bytes());
+    commands
+        .iter()
+        .for_each(|command| bytes.extend_from_slice(command));
+    // The architecture check reads a 64-byte header.
+    bytes.resize(bytes.len().max(64), 0);
+    bytes
+}
+
+fn macho_build_version(minimum: u32, sdk: u32) -> Vec<u8> {
+    // LC_BUILD_VERSION, its size, PLATFORM_MACOS, no tools.
+    [0x32_u32, 24, 1, minimum, sdk, 0]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect()
+}
+
+fn macho_load(name: &str) -> Vec<u8> {
+    let size = (24 + name.len() + 1).next_multiple_of(8);
+    let mut command: Vec<u8> = [0xc_u32, size as u32, 24, 2, 0x10000, 0x10000]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    command.extend_from_slice(name.as_bytes());
+    command.resize(size, 0);
+    command
+}
+
+const MACOS_11: u32 = 0x000b_0000;
+const SDK_26: u32 = 0x001a_0000;
+
 #[test]
 fn macos_gui_bundle_requires_the_sdk_that_enables_liquid_glass() -> Result<()> {
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
     let directory = TestDirectory::new();
     let gui = directory.0.join("arcforge");
     let cli = directory.0.join("arcforge-cli");
-    for (target, cpu, minimum_os) in [
-        ("aarch64-apple-darwin", 0x0100_000c_u32, 0x000b_0000_u32),
-        ("x86_64-apple-darwin", 0x0100_0007_u32, 0x000a_0c00_u32),
+    for (name, cpu) in [
+        ("aarch64-apple-darwin", 0x0100_000c_u32),
+        ("x86_64-apple-darwin", 0x0100_0007_u32),
     ] {
-        let mut bytes = [0_u8; 64];
-        bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
-        bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
-        bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
-        bytes[20..24].copy_from_slice(&24_u32.to_le_bytes());
-        bytes[32..36].copy_from_slice(&0x32_u32.to_le_bytes()); // LC_BUILD_VERSION
-        bytes[36..40].copy_from_slice(&24_u32.to_le_bytes());
-        bytes[40..44].copy_from_slice(&1_u32.to_le_bytes()); // PLATFORM_MACOS
-        bytes[44..48].copy_from_slice(&minimum_os.to_le_bytes());
-        bytes[48..52].copy_from_slice(&0x000f_0500_u32.to_le_bytes());
-        fs::write(&gui, bytes)?;
-        verify_binary(&gui, target)?;
+        let target = manifest.target(name)?;
+        assert_eq!(target.minimum_macos()?, "11.0");
+        let older_sdk = mach_o(cpu, MACOS_11, 0x000f_0500, &["/usr/lib/libSystem.B.dylib"]);
+        fs::write(&gui, &older_sdk)?;
+        verify_binary(&gui, name)?;
         let error = verify_packaged_binary(&gui, target).expect_err("legacy toolbar SDK accepted");
-        assert!(error.to_string().contains("macOS SDK 26"));
-        fs::write(&cli, bytes)?;
+        assert!(error.to_string().contains("macOS SDK 26"), "{error}");
+        // Only the GUI needs the current SDK.
+        fs::write(&cli, &older_sdk)?;
         verify_packaged_binary(&cli, target)?;
 
-        bytes[48..52].copy_from_slice(&0x001a_0000_u32.to_le_bytes());
-        fs::write(&gui, bytes)?;
+        fs::write(&gui, mach_o(cpu, MACOS_11, SDK_26, &[]))?;
         verify_packaged_binary(&gui, target)?;
 
-        bytes[36..40].copy_from_slice(&28_u32.to_le_bytes());
-        fs::write(&gui, bytes)?;
+        let mut overlong = mach_o(cpu, MACOS_11, SDK_26, &[]);
+        overlong[36..40].copy_from_slice(&28_u32.to_le_bytes());
+        fs::write(&gui, overlong)?;
         assert!(verify_packaged_binary(&gui, target).is_err());
     }
     Ok(())
 }
 
 #[test]
+fn macos_executables_run_on_exactly_the_published_minimum() -> Result<()> {
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+    let target = manifest.target("aarch64-apple-darwin")?;
+    let directory = TestDirectory::new();
+    let cli = directory.0.join("arcforge-cli");
+    let system = [
+        "/usr/lib/libSystem.B.dylib",
+        "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
+    ];
+    fs::write(&cli, mach_o(0x0100_000c, MACOS_11, SDK_26, &system))?;
+    verify_packaged_binary(&cli, target)?;
+    // A newer deployment target would refuse to start on the published
+    // minimum; an older one means the build ignored the manifest.
+    for minimum in [0x000c_0000_u32, 0x000a_0c00] {
+        fs::write(&cli, mach_o(0x0100_000c, minimum, SDK_26, &system))?;
+        let error = verify_packaged_binary(&cli, target).expect_err("other minimum accepted");
+        assert!(
+            error.to_string().contains("MACOSX_DEPLOYMENT_TARGET=11.0"),
+            "{error}"
+        );
+    }
+    // A library a clean Mac lacks.
+    fs::write(
+        &cli,
+        mach_o(
+            0x0100_000c,
+            MACOS_11,
+            SDK_26,
+            &[
+                "/usr/lib/libSystem.B.dylib",
+                "/opt/homebrew/lib/liblzma.5.dylib",
+            ],
+        ),
+    )?;
+    let error = verify_packaged_binary(&cli, target).expect_err("foreign library accepted");
+    assert!(
+        error
+            .to_string()
+            .contains("/opt/homebrew/lib/liblzma.5.dylib")
+    );
+    // No deployment target at all.
+    fs::write(
+        &cli,
+        macho_fixture(0x0100_000c, &[macho_load("/usr/lib/libSystem.B.dylib")]),
+    )?;
+    assert!(verify_packaged_binary(&cli, target).is_err());
+    // Other platforms have no minimum macOS.
+    let linux = directory.0.join("arcforge-linux");
+    fs::write(&linux, mach_o(0x0100_000c, 0x000c_0000, 0, &[]))?;
+    assert!(verify_packaged_binary(&linux, manifest.target("x86_64-unknown-linux-gnu")?).is_err());
+    Ok(())
+}
+
+#[test]
 fn macos_gui_bundle_reads_sdk_from_the_intel_minimum_version_command() -> Result<()> {
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+    let target = manifest.target("x86_64-apple-darwin")?;
     let directory = TestDirectory::new();
     let gui = directory.0.join("arcforge");
-    let target = "x86_64-apple-darwin";
-    let mut bytes = [0_u8; 64];
-    bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
-    bytes[4..8].copy_from_slice(&0x0100_0007_u32.to_le_bytes());
-    bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
-    bytes[20..24].copy_from_slice(&16_u32.to_le_bytes());
-    bytes[32..36].copy_from_slice(&0x24_u32.to_le_bytes()); // LC_VERSION_MIN_MACOSX
-    bytes[36..40].copy_from_slice(&16_u32.to_le_bytes());
-    bytes[40..44].copy_from_slice(&0x000a_0c00_u32.to_le_bytes()); // Minimum OS 10.12
-    bytes[44..48].copy_from_slice(&0x001a_0200_u32.to_le_bytes()); // SDK 26.2
-    fs::write(&gui, bytes)?;
+    let version_min = |minimum: u32, sdk: u32, size: u32| {
+        // LC_VERSION_MIN_MACOSX.
+        let command: Vec<u8> = [0x24_u32, size, minimum, sdk]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .take(size as usize)
+            .collect();
+        macho_fixture(0x0100_0007, &[command])
+    };
+    fs::write(&gui, version_min(MACOS_11, 0x001a_0200, 16))?;
     verify_packaged_binary(&gui, target)?;
 
-    bytes[44..48].copy_from_slice(&0x000f_0500_u32.to_le_bytes()); // SDK 15.5
-    fs::write(&gui, bytes)?;
+    fs::write(&gui, version_min(MACOS_11, 0x000f_0500, 16))?;
     let error = verify_packaged_binary(&gui, target).expect_err("older toolbar SDK accepted");
     assert!(
         error
             .to_string()
-            .contains("was linked with macOS SDK 15.5.0")
+            .contains("was linked with macOS SDK 15.5."),
+        "{error}"
     );
 
-    bytes[36..40].copy_from_slice(&12_u32.to_le_bytes());
-    fs::write(&gui, bytes)?;
+    fs::write(&gui, version_min(MACOS_11, 0x001a_0200, 12))?;
     let error = verify_packaged_binary(&gui, target).expect_err("missing SDK field accepted");
     assert!(
         error
@@ -226,7 +319,8 @@ fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     fs::write(&cli, bytes)?;
     verify_binary(&gui, target)?;
     assert!(verify_binary(&cli, target).is_err());
-    verify_packaged_binary(&gui, target)?;
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+    verify_packaged_binary(&gui, manifest.target(target)?)?;
     Ok(())
 }
 
@@ -312,4 +406,11 @@ fn windows_bundles_explain_the_unregistered_preview_handler() {
     assert!(windows.contains("No file associations, shell extensions"));
     let linux = development_bundle_text("0.1.0", "x86_64-unknown-linux-gnu");
     assert!(!linux.contains("arcforge_preview.dll"));
+    let macos = development_bundle_text("0.1.0", "aarch64-apple-darwin");
+    assert!(macos.contains("Open With"), "{macos}");
+    assert!(
+        macos.contains("without replacing any default app"),
+        "{macos}"
+    );
+    assert!(!macos.contains("No file associations"), "{macos}");
 }

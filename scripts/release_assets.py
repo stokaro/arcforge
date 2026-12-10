@@ -24,8 +24,8 @@ def inventory(root):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise ValueError("unsupported workspace version for release filenames")
     rows = manifest.get("targets", [])
-    if manifest.get("schema_version") != 1 or len(rows) != 6:
-        raise ValueError("release routing requires the six-target version 1 manifest")
+    if manifest.get("schema_version") != 2 or len(rows) != 6:
+        raise ValueError("release routing requires the six-target version 2 manifest")
     groups = {"github": set(), "macos-direct": set()}
     seen = set()
     for row in rows:
@@ -41,6 +41,11 @@ def inventory(root):
         installer = "msi" if platform == "pc-windows-msvc" else None
         if row.get("installer") != installer:
             raise ValueError("release installer does not match its platform")
+        # A macOS row names its disk image, but a signed release carries
+        # none yet: the unsigned development image is never a release asset,
+        # and the notarized image comes with Developer ID signing (#61).
+        if (platform == "apple-darwin") != ("disk_image" in row):
+            raise ValueError("only macOS rows name a disk image")
         stem = f"arcforge-{version}-{target}"
         archive = f"{stem}.{extension}"
         group = "macos-direct" if platform == "apple-darwin" else "github"

@@ -151,6 +151,23 @@ class ReleaseAssetTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsupported or duplicate"):
                     release_assets.inventory(configuration)
 
+    def test_only_macos_rows_name_a_disk_image(self):
+        configuration = self.root / "configuration"
+        (configuration / "release").mkdir(parents=True)
+        shutil.copyfile(self.repository / "Cargo.toml", configuration / "Cargo.toml")
+        source_manifest = json.loads((self.repository / "release/targets.json").read_text())
+        mac = next(index for index, row in enumerate(source_manifest["targets"]) if row["target"].endswith("-apple-darwin"))
+        for index, change in ((mac, "remove"), (0, "add")):
+            with self.subTest(target=source_manifest["targets"][index]["target"]):
+                manifest = json.loads(json.dumps(source_manifest))
+                if change == "remove":
+                    del manifest["targets"][index]["disk_image"]
+                else:
+                    manifest["targets"][index]["disk_image"] = "dmg"
+                (configuration / "release/targets.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "only macOS rows name a disk image"):
+                    release_assets.inventory(configuration)
+
     def test_cli_prepare_and_compare_use_repository_manifest(self):
         script = self.repository / "scripts/release_assets.py"
         prepare = subprocess.run(
