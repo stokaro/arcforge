@@ -60,6 +60,20 @@ impl ShellFailure {
     }
 }
 
+fn failed_id() -> egui::Id {
+    egui::Id::unique("native-shell-failed")
+}
+
+/// Record for this context that the shell failed, so the side panes stop
+/// leaving room for AppKit's materials.
+pub(super) fn mark_shell_failed(context: &egui::Context) {
+    context.data_mut(|data| data.insert_temp(failed_id(), true));
+}
+
+pub(super) fn shell_failed(context: &egui::Context) -> bool {
+    context.data(|data| data.get_temp::<bool>(failed_id()).unwrap_or(false))
+}
+
 impl ArchiveWorkspace {
     /// The platform shell could not attach: keep the drawn menus and
     /// toolbar, tell the user once, and keep `reason` for Copy Diagnostics.

@@ -3097,6 +3097,9 @@ impl ArchiveWorkspace {
         // draws the same menu bar as Windows and Linux (#664).
         #[cfg(not(windows))]
         let show_menu_bar = !cfg!(target_os = "macos") || self.native_shell_failure.is_some();
+        if self.native_shell_failure.is_some() {
+            shell_failure::mark_shell_failed(ui.ctx());
+        }
         if show_menu_bar {
             self.show_desktop_menu_bar(ui);
         }
@@ -11040,8 +11043,15 @@ fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
     palette(ui).chrome
 }
 
+/// Whether AppKit draws the source-list material behind the side panes,
+/// which then stay clear. It does on macOS unless the shell failed to
+/// attach (#664); the panes are then painted like on other systems.
+fn native_pane_material(ui: &egui::Ui) -> bool {
+    cfg!(target_os = "macos") && !shell_failure::shell_failed(ui.ctx())
+}
+
 fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
-    if cfg!(target_os = "macos") {
+    if native_pane_material(ui) {
         return egui::Color32::TRANSPARENT;
     }
     let active = !cfg!(target_os = "macos") || ui.ctx().input(|input| input.focused);
@@ -11076,7 +11086,7 @@ fn content_color(ui: &egui::Ui) -> egui::Color32 {
 }
 
 fn inspector_color(ui: &egui::Ui) -> egui::Color32 {
-    if cfg!(target_os = "macos") {
+    if native_pane_material(ui) {
         egui::Color32::TRANSPARENT
     } else {
         content_color(ui)

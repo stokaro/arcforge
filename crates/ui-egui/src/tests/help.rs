@@ -196,7 +196,24 @@ fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
             alert.details
         );
     }
+    let clear_panes = |context: &egui::Context| {
+        let mut colors = None;
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            colors = Some([crate::sidebar_color(ui), crate::inspector_color(ui)]);
+        });
+        output.textures_delta.clear();
+        colors.unwrap() == [egui::Color32::TRANSPARENT; 2]
+    };
+    assert_eq!(
+        clear_panes(&context),
+        cfg!(target_os = "macos"),
+        "macOS side panes show the shell's AppKit material"
+    );
     let after = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(
+        !clear_panes(&context),
+        "without the shell no material lies behind the side panes"
+    );
     let (file, _) = painted_text_rect(&after, "File")
         .expect("the drawn menu bar replaces the missing AppKit menus");
     assert!(

@@ -203,10 +203,12 @@ impl eframe::App for DesktopApp {
             // Clear pixels let DWM paint the backdrop and system buttons.
             return [0.0, 0.0, 0.0, 0.0];
         }
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") && self.workspace.native_shell_failure().is_none() {
             // Native AppKit sidebar materials live below the GPU view. The
             // archive content paints its own opaque panel; only the side-pane
             // regions remain transparent to reveal those semantic materials.
+            // A shell that failed to attach installed no materials (#664),
+            // so that window clears opaque like the other systems.
             return [0.0, 0.0, 0.0, 0.0];
         }
         // A full-size AppKit content view exposes a narrow compositor band
