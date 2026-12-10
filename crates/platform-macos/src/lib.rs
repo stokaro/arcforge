@@ -502,6 +502,118 @@ pub struct FilenameReviewForm<'a> {
     pub rows: Option<FilenameReviewRows>,
 }
 
+/// Selector values are interpreted by the host that supplied the form.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExtractionFormAction {
+    ScopeAll(bool),
+    NewFolder(bool),
+    FolderName(String),
+    Flatten(bool),
+    SkipEmptyFolders(bool),
+    ConflictChoice { slot: usize, choice: usize },
+    ChooseParent,
+    Continue,
+    Cancel,
+}
+
+pub struct ExtractionPolicyControl<'a> {
+    pub slot: usize,
+    pub title: &'a str,
+    pub choices: &'a [&'a str],
+    pub selected: usize,
+}
+
+pub struct ExtractionForm<'a> {
+    pub serial: u64,
+    pub title: &'a str,
+    pub parent: &'a str,
+    pub parent_name: &'a str,
+    pub all: bool,
+    pub selected: usize,
+    pub total: usize,
+    pub new_folder: bool,
+    pub folder_name: &'a str,
+    pub flatten: bool,
+    pub skip_empty_folders: bool,
+    pub policies: &'a [ExtractionPolicyControl<'a>],
+    pub note: &'a str,
+    pub folder_error: Option<&'a str>,
+    pub limits: &'a str,
+    pub action: &'a str,
+    pub can_continue: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictChoice {
+    Replace,
+    KeepNewer,
+    KeepBoth,
+    Skip,
+    Merge,
+}
+
+impl ExtractionConflictChoice {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Replace => "Replace",
+            Self::KeepNewer => "Replace if newer",
+            Self::KeepBoth => "Keep both",
+            Self::Skip => "Skip",
+            Self::Merge => "Merge",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictIntent {
+    Choose {
+        row: usize,
+        choice: ExtractionConflictChoice,
+    },
+    ApplyToAll(ExtractionConflictChoice),
+    Back,
+    Cancel,
+    Continue,
+}
+
+pub struct ExtractionConflictRow {
+    pub path: String,
+    pub existing: &'static str,
+    pub allowed: Vec<ExtractionConflictChoice>,
+    pub choice: Option<ExtractionConflictChoice>,
+}
+
+pub struct ExtractionConflictRows {
+    pub serial: u64,
+    pub revision: u64,
+    pub count: usize,
+    pub row: Box<dyn Fn(usize) -> Option<ExtractionConflictRow>>,
+}
+
+pub struct ExtractionConflictForm<'a> {
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub summary: &'a str,
+    pub notice: &'a str,
+    pub chosen: &'a str,
+    pub action: &'a str,
+    pub can_continue: bool,
+    pub bulk: [bool; 3],
+    pub rows: ExtractionConflictRows,
+}
+
+pub struct ExtractionProgressForm<'a> {
+    pub serial: u64,
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub phase: &'a str,
+    pub fraction: Option<u16>,
+    pub counts: Option<&'a str>,
+    pub item: Option<&'a str>,
+    pub notice: &'a str,
+    pub can_cancel: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -550,6 +662,15 @@ pub enum Command {
     ReopenArchive,
     FilenameEncoding,
     FilenameReview(FilenameReviewAction),
+    ExtractionForm {
+        serial: u64,
+        action: ExtractionFormAction,
+    },
+    CancelExtractionProgress(u64),
+    ExtractionConflict {
+        serial: u64,
+        intent: ExtractionConflictIntent,
+    },
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,
     ExportViewCsv,

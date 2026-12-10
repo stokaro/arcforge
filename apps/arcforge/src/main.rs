@@ -16,6 +16,10 @@ mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
 mod window_size;
+#[cfg(windows)]
+mod windows_extraction;
+#[cfg(windows)]
+mod windows_settings;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -277,6 +281,13 @@ impl eframe::App for DesktopApp {
             .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
         #[cfg(not(feature = "native-capture"))]
         let show_native_picker = true;
+        #[cfg(target_os = "macos")]
+        self.native_shell.sync_extraction_sheets(&self.workspace);
+        #[cfg(windows)]
+        let show_native_picker =
+            self.native_shell
+                .service_windows_extraction_form(&mut self.workspace, ui.ctx(), frame)
+                && show_native_picker;
         if show_native_picker {
             self.workspace.service_native_picker(frame, ui.ctx());
         }

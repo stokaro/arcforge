@@ -237,6 +237,20 @@ enum Phase {
     Finished,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+enum ExtractionReplay {
+    #[default]
+    Continue,
+    Confirm {
+        options_window: u32,
+    },
+    Confirmed {
+        options_window: u32,
+        alert_window: u32,
+    },
+}
+
 pub(crate) struct Session {
     started: Instant,
     scene_started: Instant,
@@ -257,6 +271,8 @@ pub(crate) struct Session {
     alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    #[cfg(target_os = "macos")]
+    extraction_replay: ExtractionReplay,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -335,6 +351,8 @@ impl Session {
             alert_answer: AlertAnswer::Button(1),
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
+            #[cfg(target_os = "macos")]
+            extraction_replay: ExtractionReplay::default(),
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -477,6 +495,16 @@ impl Session {
         let file_panel = shell.active_file_panel();
         let alert_sheet = shell.active_alert_sheet();
         let filename_review_window_id = shell.filename_review_window_id();
+        #[cfg(any(target_os = "macos", windows))]
+        let extraction_progress_window_ids = shell.extraction_progress_window_ids();
+        #[cfg(target_os = "macos")]
+        let extraction_form_window_ids = shell.extraction_form_window_ids();
+        #[cfg(target_os = "macos")]
+        let extraction_conflict_window_ids = shell.extraction_conflict_window_ids();
+        #[cfg(windows)]
+        let extraction_form_window_ids = shell.windows_extraction_form_ids();
+        #[cfg(windows)]
+        let extraction_conflict_window_ids = shell.windows_extraction_conflict_ids();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -578,6 +606,20 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
+                    if current == Scene::ExtractProgress {
+                        #[cfg(target_os = "macos")]
+                        if !extraction_progress_window_ids.is_some_and(|(window, _)| {
+                            shell.capture_cancel_extraction_progress(window)
+                        }) {
+                            self.finish(
+                                Err("could not activate the observed AppKit Cancel button".into()),
+                                context,
+                            );
+                            return;
+                        }
+                        #[cfg(not(any(windows, target_os = "macos")))]
+                        workspace.capture_cancel_destination_check(context);
+                    }
                     if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;
@@ -705,6 +747,48 @@ impl Session {
             Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
             _ => true,
         };
+        #[cfg(target_os = "macos")]
+        if scene == Scene::ExtractConflicts {
+            match self.extraction_replay {
+                ExtractionReplay::Continue => {
+                    if let Some((options_window, parent)) = extraction_form_window_ids
+                        && Some(parent) == native_window_id
+                        && shell.capture_continue_extraction_form(options_window)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirm { options_window };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirm { options_window } => {
+                    if let Some(alert) = &alert_sheet
+                        && Some(alert.parent_window_id) == native_window_id
+                        && alert.default_button.as_deref() == Some("Extract")
+                        && workspace
+                            .capture_pending_alert()
+                            .is_some_and(|content| content.question == "Extract archive entries")
+                        && shell.answer_alert_sheet(alert.window_id, 0)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirmed {
+                            options_window,
+                            alert_window: alert.window_id,
+                        };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirmed { .. } => {
+                    if let Some((_, parent)) = extraction_conflict_window_ids
+                        && Some(parent) == native_window_id
+                        && let Some(row) = workspace.capture_extraction_conflict_row()
+                    {
+                        shell.capture_choose_extraction_conflict(row);
+                        context.request_repaint_after(Duration::from_millis(25));
+                        return;
+                    }
+                }
+            }
+        }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(_) if !workspace.capture_panes_settled() => {
                 context.request_repaint_after(Duration::from_millis(25));
@@ -1065,6 +1149,28 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractOptions && extraction_form_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgressCanceled
+            && (extraction_progress_window_ids.is_some() || extraction_form_window_ids.is_some())
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgress && extraction_progress_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         match &self.phase {
             Phase::Preparing => {
                 self.phase = Phase::AwaitingPaint(ready);
@@ -1082,6 +1188,45 @@ impl Session {
                     metadata["native_filename_review"] = json!({
                         "window_id": filename_review_window_id,
                         "parent_window_id": native_window_id,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractOptions
+                    && let Some((sheet, parent)) = extraction_form_window_ids
+                {
+                    metadata["native_extraction_form"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                if scene == Scene::ExtractConflicts
+                    && let ExtractionReplay::Confirmed {
+                        options_window,
+                        alert_window,
+                    } = self.extraction_replay
+                {
+                    metadata["native_extraction_replay"] = json!({
+                        "options_window_id": options_window,
+                        "confirmation_window_id": alert_window,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractConflicts
+                    && let Some((sheet, parent)) = extraction_conflict_window_ids
+                {
+                    metadata["native_extraction_conflicts"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractProgress
+                    && let Some((sheet, parent)) = extraction_progress_window_ids
+                {
+                    metadata["native_extraction_progress"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
                     });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
@@ -1474,6 +1619,15 @@ fn scene_metadata(
             value["extraction_nothing_written"] = json!(extraction.nothing_written);
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);
+        }
+        ReadyScene::ExtractionProgress(progress) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(progress.snapshot_id);
+            value["archive_name"] = json!(progress.archive_name);
+            value["extraction_progress_serial"] = json!(progress.serial);
+            value["extraction_progress_canceled"] = json!(progress.canceled);
+            value["extraction_nothing_written"] = json!(true);
+            value["workspace_status"] = json!(progress.status);
         }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);

@@ -1,0 +1,86 @@
+{
+  "source": "1da9779517d67fd410932d77c9ca97705528fd78",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "architecture": "AMD64",
+  "accessibility_client": ".NET Framework UI Automation",
+  "direct_accessibility": [
+    {
+      "name": "",
+      "patterns": [],
+      "children": [],
+      "msaa_client": {
+        "Result": 0,
+        "Name": null,
+        "Role": "60",
+        "ChildNames": [
+          "General",
+          "Toolbar"
+        ]
+      },
+      "role": "ControlType.Pane",
+      "control": "Settings tabs"
+    },
+    {
+      "name": "",
+      "patterns": [],
+      "children": [],
+      "msaa_client": {
+        "Result": 0,
+        "Name": "Command order",
+        "Role": "33",
+        "ChildNames": [
+          "Files",
+          "Open",
+          "Add files",
+          "Extract",
+          "Save changes",
+          "Delete selected",
+          "View",
+          "Search archive",
+          "Inspector"
+        ]
+      },
+      "role": "ControlType.Pane",
+      "control": "Command order"
+    },
+    {
+      "name": "Show Files",
+      "patterns": [],
+      "children": [],
+      "msaa_client": {
+        "Result": 0,
+        "Name": "Show Files",
+        "Role": "44",
+        "ChildNames": []
+      },
+      "role": "ControlType.Pane",
+      "control": "Show selected command"
+    },
+    {
+      "name": "Restore defaults",
+      "patterns": [],
+      "children": [],
+      "msaa_client": {
+        "Result": 0,
+        "Name": "Restore defaults",
+        "Role": "43",
+        "ChildNames": []
+      },
+      "role": "ControlType.Pane",
+      "control": "Restore defaults"
+    },
+    {
+      "name": "Close",
+      "patterns": [],
+      "children": [],
+      "msaa_client": {
+        "Result": 0,
+        "Name": "Close",
+        "Role": "43",
+        "ChildNames": []
+      },
+      "role": "ControlType.Pane",
+      "control": "Command catalog Close"
+    }
+  ]
+}

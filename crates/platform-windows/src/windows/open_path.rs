@@ -8,13 +8,13 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::UI::Controls::{EM_SETLIMITTEXT, EM_SETSEL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DialogBoxIndirectParamW,
-    EN_CHANGE, ES_AUTOHSCROLL, EndDialog, GetDlgItem, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, IDCANCEL, IDOK, IsWindow, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
-    WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DialogBoxIndirectParamW, EN_CHANGE, ES_AUTOHSCROLL, EndDialog,
+    GetDlgItem, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, IDCANCEL, IDOK, IsWindow,
+    SendMessageW, SetWindowLongPtrW, SetWindowTextW, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
+    WS_EX_CLIENTEDGE, WS_TABSTOP,
 };
 
+use super::dialog_template::Template;
 use crate::{OpenPathAnswer, OwnerWindow};
 
 // DWLP_USER follows the pointer-sized message result and dialog procedure.
@@ -30,7 +30,7 @@ pub fn open_path(owner: OwnerWindow, draft: &OsStr) -> Result<OpenPathAnswer, St
     if owner.is_null() || unsafe { IsWindow(owner) } == 0 {
         return Err("the archive window is unavailable".into());
     }
-    let template = Template::path_dialog();
+    let template = path_dialog();
     let mut state = Prompt {
         text: draft.encode_wide().take(PATH_LIMIT).chain([0]).collect(),
         answer: None,
@@ -40,7 +40,7 @@ pub fn open_path(owner: OwnerWindow, draft: &OsStr) -> Result<OpenPathAnswer, St
     let result = unsafe {
         DialogBoxIndirectParamW(
             null_mut(),
-            template.words.as_ptr().cast(),
+            template.words().as_ptr().cast(),
             owner,
             Some(dialog_proc),
             (&raw mut state) as LPARAM,
@@ -122,98 +122,32 @@ unsafe fn update_open(dialog: HWND) {
     }
 }
 
-// The template starts on a DWORD boundary and each item is also aligned.
-// Store UTF-16 words inside DWORD-aligned storage since Vec<u16> only
-// guarantees WORD alignment. Win32 on both release targets is little-endian.
-#[derive(Default)]
-struct Template {
-    words: Vec<u32>,
-    high_word: bool,
-}
-
-impl Template {
-    fn path_dialog() -> Self {
-        let mut template = Self::default();
-        template.dword(
-            WS_POPUP
-                | WS_CAPTION
-                | WS_SYSMENU
-                | DS_CENTER as u32
-                | DS_MODALFRAME as u32
-                | DS_SETFONT as u32,
-        );
-        template.dword(0);
-        // Item count, position and dimensions in dialog units, then no menu
-        // and the standard dialog class.
-        template.push_words(&[4, 0, 0, 290, 76, 0, 0]);
-        template.string("Open Archive by Path");
-        template.push_word(9);
-        template.string("Segoe UI");
-        template.item(0x82, u16::MAX, [10, 10, 270, 10], 0, 0, "Archive &path");
-        template.item(
-            0x81,
-            PATH_EDIT as u16,
-            [10, 23, 270, 15],
-            WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            WS_EX_CLIENTEDGE,
-            "",
-        );
-        template.item(
-            0x80,
-            IDOK as u16,
-            [167, 51, 54, 15],
-            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-            0,
-            "Open",
-        );
-        template.item(
-            0x80,
-            IDCANCEL as u16,
-            [226, 51, 54, 15],
-            WS_TABSTOP | BS_PUSHBUTTON as u32,
-            0,
-            "Cancel",
-        );
-        template
-    }
-
-    fn item(&mut self, class: u16, id: u16, rect: [u16; 4], style: u32, extended: u32, text: &str) {
-        if self.high_word {
-            self.push_word(0);
-        }
-        self.dword(WS_CHILD | WS_VISIBLE | style);
-        self.dword(extended);
-        self.push_words(&rect);
-        self.push_words(&[id, u16::MAX, class]);
-        self.string(text);
-        self.push_word(0);
-    }
-
-    fn dword(&mut self, value: u32) {
-        self.push_word(value as u16);
-        self.push_word((value >> 16) as u16);
-    }
-
-    fn push_words(&mut self, words: &[u16]) {
-        for &word in words {
-            self.push_word(word);
-        }
-    }
-
-    fn push_word(&mut self, word: u16) {
-        if self.high_word {
-            if let Some(last) = self.words.last_mut() {
-                *last |= u32::from(word) << 16;
-            }
-        } else {
-            self.words.push(u32::from(word));
-        }
-        self.high_word = !self.high_word;
-    }
-
-    fn string(&mut self, text: &str) {
-        for word in text.encode_utf16().chain([0]) {
-            self.push_word(word);
-        }
-    }
+fn path_dialog() -> Template {
+    let mut template = Template::new("Open Archive by Path", [290, 76], 4);
+    template.item(0x82, u16::MAX, [10, 10, 270, 10], 0, 0, "Archive &path");
+    template.item(
+        0x81,
+        PATH_EDIT as u16,
+        [10, 23, 270, 15],
+        WS_TABSTOP | ES_AUTOHSCROLL as u32,
+        WS_EX_CLIENTEDGE,
+        "",
+    );
+    template.item(
+        0x80,
+        IDOK as u16,
+        [167, 51, 54, 15],
+        WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
+        0,
+        "Open",
+    );
+    template.item(
+        0x80,
+        IDCANCEL as u16,
+        [226, 51, 54, 15],
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        0,
+        "Cancel",
+    );
+    template
 }

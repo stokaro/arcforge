@@ -147,10 +147,23 @@ impl ArchiveWorkspace {
                         }
                     });
             });
+        self.update_desktop_toolbar(layout, ui.ctx());
+    }
+
+    pub(super) fn desktop_toolbar_names(&self) -> [&'static str; ToolbarItem::DEFAULT_ORDER.len()] {
+        let state = self.toolbar_state();
+        ToolbarItem::DEFAULT_ORDER.map(|item| tool(item, &state).label)
+    }
+
+    pub(super) fn update_desktop_toolbar(
+        &mut self,
+        layout: DesktopToolbar,
+        context: &egui::Context,
+    ) {
         if layout != self.desktop_toolbar_layout {
             self.desktop_toolbar_layout = layout;
-            self.save_setting(super::preferences::Change::DesktopToolbar(layout), ui.ctx());
-            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+            self.save_setting(super::preferences::Change::DesktopToolbar(layout), context);
+            context.request_repaint_of(egui::ViewportId::ROOT);
         }
     }
 

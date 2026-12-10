@@ -1,0 +1,78 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "5ace9be04a1018fdba2fd0c0dfd76e80cc1c5c84",
+  "source_dirty": false,
+  "application_commit": "49491ecd5e4246ea7fd6d5b51668ffae43addd01",
+  "github_actions_run": 47805829708,
+  "github_actions_job": 146583381943,
+  "capture_run_sha256": "4c8c7745c9fe1fb5a6f26f2ca51f3f4393444ddd9e3bbb237cd7750d21c8a3a3",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "4a95f1690c497baa98c39463de710bc2c800dd8328450ee2a4c9c666aca4d555",
+  "runtime": {
+    "architecture": "aarch64",
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "eframe Metal"
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scene": {
+    "name": "36-extract-conflicts",
+    "file": "01-appkit-conflict-review.png",
+    "capture_api": "/usr/sbin/screencapture -x -o -l",
+    "capture_presentation": "workspace-with-sheet",
+    "window_bounds": {
+      "Height": 800,
+      "Width": 1280,
+      "X": 160,
+      "Y": 104
+    },
+    "pixel_dimensions": [
+      1280,
+      800
+    ],
+    "sha256": "9a88a5874c67939a28547a8b2842c01afde0325325dfa76503621c57f326a06b",
+    "metadata_sha256": "fb44dd8a69f593e72bb4e9b163098153a656ed309f0b3fe187ad26124e4cc6c1",
+    "pixels_per_point": 1.0,
+    "ui_zoom": 1.0,
+    "theme": "light",
+    "native_extraction_conflicts": {
+      "parent_window_id": 32,
+      "window_id": 89
+    },
+    "native_extraction_replay": {
+      "confirmation_window_id": 88,
+      "options_window_id": 85
+    },
+    "extraction_conflicts": [
+      "Documents/README.txt",
+      "Documents/Release-notes.md"
+    ],
+    "extraction_chosen": [
+      "Documents/README.txt=keep-both"
+    ],
+    "extraction_nothing_written": true,
+    "options_sha256": "6f4d0ddf28a5b279475153ff578b646c06170b426e86a29facaf459b2f4a97fc"
+  }
+}

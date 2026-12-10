@@ -4267,6 +4267,150 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
 }
 
 #[test]
+fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let value = "Selected archive name";
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(125.0, 280.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            let available = ui.available_rect_before_wrap();
+            let button = row_menu::native_choice_button(ui, "Filename encoding", value, 160.0);
+            assert!(
+                available.contains_rect(button.rect),
+                "{available:?} vs {:?}",
+                button.rect
+            );
+        },
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    assert!(update.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some("Filename encoding, Selected archive name")
+    }));
+}
+
+#[test]
+fn inspector_entry_encoding_menu_reviews_one_entry_and_rejects_stale_answers() {
+    use super::filename_review::{PreparedChange, ReviewScope};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"first"), (b"other.txt", b"second")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_context_menus(true);
+    let initial = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp437),
+        ..FilenameChoice::default()
+    };
+    workspace.preview_filename_choice(ReviewScope::Entry(0), initial, &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0]);
+
+    let size = egui::vec2(1400.0, 1300.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    if painted_text_rect(&output, "Override this entry's filename interpretation").is_none() {
+        let (header, clip) = painted_text_rect(&output, "Filename and archive metadata")
+            .expect("filename metadata disclosure");
+        assert!(clip.contains_rect(header));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            header.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (trigger, clip) = painted_text_rect(&output, FilenameEncoding::Cp437.label())
+        .expect("the active filename encoding");
+    assert!(clip.contains_rect(trigger));
+    let click = trigger.center();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        7,
+    );
+    let menu = workspace
+        .take_context_menu()
+        .expect("the system owns the encoding popup");
+    let checked = menu.entries.iter().find(|item| {
+        matches!(
+            item,
+            MenuEntry::Item {
+                checked: Some(true),
+                radio: true,
+                ..
+            }
+        )
+    });
+    assert!(
+        matches!(checked, Some(MenuEntry::Item { title, .. }) if title == FilenameEncoding::Cp437.label())
+    );
+    let cp850 = menu
+        .entries
+        .iter()
+        .position(|item| {
+            matches!(item,
+                MenuEntry::Item { title, .. } if title == FilenameEncoding::Cp850.label()
+            )
+        })
+        .unwrap();
+
+    // The target changed while the system menu tracked the pointer.
+    workspace.selected = Some(1);
+    workspace.answer_context_menu(Some(cp850), &context);
+    assert!(!workspace.filename_review.open);
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+
+    workspace.selected = Some(0);
+    native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        11,
+    );
+    assert!(workspace.take_context_menu().is_some());
+    workspace.answer_context_menu(Some(cp850), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    assert_eq!(workspace.filename_review.scope, ReviewScope::Entry(0));
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    let PreparedChange::Interpretation(preview) =
+        &workspace.filename_review.prepared.as_ref().unwrap().change
+    else {
+        panic!("entry interpretation preview");
+    };
+    assert_eq!(preview.rows.len(), 1);
+    assert_eq!(preview.rows[0].proposed_path, "Søren.txt");
+    workspace.cancel_filename_review();
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn encoding_change_keeps_entry_identity_raw_names_and_source_bytes() {
     let fixture = Fixture::new("Привет.txt".as_bytes());
     let document = fixture.document();
@@ -6964,6 +7108,126 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
 }
 
 #[test]
+fn native_desktop_settings_updates_and_persists_toolbar_without_a_drawn_window() {
+    use arcforge_core::settings::ToolbarLabels;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("native-toolbar-settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.set_native_desktop_settings_attached(true);
+
+    workspace.extraction.open = true;
+    assert!(!workspace.toolbar_state().can_open_settings);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    assert!(!workspace.show_settings);
+    workspace.extraction.open = false;
+
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    assert!(!frame(&mut workspace).contains("Button labels"));
+    let request = workspace
+        .take_native_desktop_settings()
+        .expect("native window request");
+    assert_eq!(request.page, SettingsPage::Toolbar);
+    assert!(!request.can_choose_filename);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    workspace.request_open_archive();
+    assert!(workspace.take_native_desktop_settings().is_none());
+    assert!(!workspace.native_picker_pending());
+
+    for change in [
+        ToolbarSetting::Move {
+            item: ToolbarItem::Files,
+            earlier: true,
+        },
+        ToolbarSetting::Move {
+            item: ToolbarItem::Open,
+            earlier: true,
+        },
+        ToolbarSetting::Show(ToolbarItem::Files, false),
+        ToolbarSetting::Labels(ToolbarLabels::Text),
+        ToolbarSetting::Select(ToolbarItem::Inspector),
+    ] {
+        workspace.apply_native_toolbar_setting(change, &context);
+    }
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    workspace.finish_native_desktop_settings(Ok(DesktopSettingsExit::Close), &context);
+    assert!(!workspace.modal_archive_alert_pending());
+
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.labels,
+        ToolbarLabels::Text,
+        "a late event is ignored"
+    );
+    drop(workspace);
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings, &context);
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    workspace.set_native_desktop_settings_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    workspace.take_native_desktop_settings().unwrap();
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
+}
+
+#[test]
+fn native_desktop_settings_reuses_the_generation_bound_filename_review() {
+    let fixture = Fixture::new(b"unused");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"legacy")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_desktop_settings_attached(true);
+
+    let generation = workspace.generation;
+    for selected_generation in [generation.wrapping_add(1), generation] {
+        workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+        let request = workspace
+            .take_native_desktop_settings()
+            .expect("native Settings");
+        assert_eq!(request.page, SettingsPage::General);
+        assert!(request.can_choose_filename);
+        assert_eq!(request.generation, generation);
+        workspace.finish_native_desktop_settings(
+            Ok(DesktopSettingsExit::ReviewFilename {
+                generation: selected_generation,
+                encoding: Some(FilenameEncoding::Cp850),
+                recovery: false,
+            }),
+            &context,
+        );
+        assert_eq!(
+            workspace.filename_review.open,
+            generation == selected_generation
+        );
+        assert_eq!(workspace.policy, FilenamePolicy::default());
+    }
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+    workspace.cancel_filename_review();
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(workspace.policy, FilenamePolicy::default());
+}
+
+#[test]
 fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
     use arcforge_core::settings::ToolbarLabels;
 
@@ -8674,7 +8938,7 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         cancel_requested: true,
     };
     let text = frame(&mut workspace);
-    assert!(text.contains("Cancelling extraction"));
+    assert!(text.contains("Canceling extraction"));
     assert!(text.contains("Waiting for the worker"));
     assert!(
         !text.contains("0 of 0"),
@@ -10264,6 +10528,195 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
     assert!(alert.detail.contains("Active · No Limits"));
     assert_eq!(alert.actions[0].label, platform_case("Use Standard"));
     assert_eq!(alert.actions[1].label, platform_case("Use Large Archives"));
+}
+
+#[test]
+fn command_catalog_drawn_window_scrolls_to_the_last_command_and_closes_with_escape() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    let size = egui::vec2(1100.0, 620.0);
+    for index in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, index, vec![]);
+    }
+
+    let first = arcforge_core::COMMANDS.first().unwrap().name;
+    let last = arcforge_core::COMMANDS.last().unwrap().name;
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (label, clip) = painted_text_rect(&output, first).expect("the first catalog command");
+    assert!(clip.contains_rect(label));
+    let shows_last_command = |frame: &egui::FullOutput| {
+        painted_text_rect(frame, last).is_some_and(|(label, clip)| clip.contains_rect(label))
+    };
+    assert!(!shows_last_command(&output));
+    let hover = label.center();
+    for index in 4..12 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            index,
+            vec![
+                egui::Event::PointerMoved(hover),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -180.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let scrolled = native_workspace_frame(&context, &mut workspace, size, 12, vec![]);
+    assert!(
+        shows_last_command(&scrolled),
+        "scrolling shows the last command"
+    );
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(
+        !workspace.show_commands,
+        "Escape closes the workspace catalog"
+    );
+    assert_eq!(workspace.selection_count(), 1);
+}
+
+#[test]
+fn detached_command_catalog_does_not_close_on_escape_in_the_archive_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.show_commands && workspace.show_open_path);
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100.0, 620.0),
+        0,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+
+    assert!(
+        !workspace.show_open_path,
+        "Escape cancels the archive path prompt"
+    );
+    assert!(workspace.show_commands, "the detached catalog remains open");
+}
+
+#[test]
+fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let calls = Rc::new(Cell::new(0));
+    let finished = Arc::new(AtomicBool::new(false));
+    workspace.set_command_catalog_presenter({
+        let calls = calls.clone();
+        let finished = finished.clone();
+        move |_| {
+            calls.set(calls.get() + 1);
+            let finished = finished.clone();
+            Box::pin(std::future::poll_fn(move |_| {
+                if finished.load(Ordering::Relaxed) {
+                    Poll::Ready(NativeAlertAnswer::Cancel)
+                } else {
+                    Poll::Pending
+                }
+            }))
+        }
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+
+    finished.store(true, Ordering::Relaxed);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.modal_archive_alert_pending());
+    assert!(workspace.error.is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn command_catalog_yields_to_an_archive_owner_dialog() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| panic!("the picker already owns the window"));
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(workspace.show_commands, "the menu queued the catalog");
+
+    workspace.request_open_archive();
+    assert!(!workspace.can_show_command_catalog());
+    workspace.service_command_catalog(AlertParent::default(), &context);
+    assert!(
+        !workspace.show_commands,
+        "don't reopen later without a request"
+    );
+    assert!(!workspace.command_catalog.active());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(
+        !workspace.show_commands,
+        "Settings can't queue a second dialog"
+    );
+}
+
+#[test]
+fn command_catalog_reports_an_unavailable_native_window() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+            "the archive window is unavailable".into(),
+        )))
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    assert!(!workspace.modal_archive_alert_pending());
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("Could not open Command availability: the archive window is unavailable")
+    );
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
 }
 
 #[test]
