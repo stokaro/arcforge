@@ -156,7 +156,8 @@ public static class ArcForgeDesktop
     {
         var closed = new List<string>();
         EnumWindows((hwnd, state) => {
-            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd)) return true;
+            // Untitled windows, such as Narrator's focus highlight, stay.
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd) || Title(hwnd).Length == 0) return true;
             closed.Add(ClassOf(hwnd) + " | " + Title(hwnd));
             PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);
             return true;

@@ -53,9 +53,12 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     if ($LASTEXITCODE -ne 0) { throw "The UI Automation walker failed for $Scene." }
     $elements = @(Get-Content -LiteralPath $raw -Raw -Encoding utf8 | ConvertFrom-Json)
     Remove-Item -LiteralPath $raw
+    # AccessKit elements are ArcForge's own; Win32 and DirectUI elements
+    # are drawn by Windows (title bar, TaskDialog, common dialogs).
     $findings = @($elements | Where-Object { @($_.findings).Count -gt 0 } | ForEach-Object {
-        [ordered]@{ control_type = $_.control_type; name = $_.name; patterns = $_.patterns
-            bounds = $_.bounds; class_name = $_.class_name; path = $_.path; findings = $_.findings }
+        [ordered]@{ owner = $(if ($_.framework_id -eq 'AccessKit') { 'ArcForge' } else { 'Windows' })
+            control_type = $_.control_type; name = $_.name; patterns = $_.patterns
+            bounds = $_.bounds; framework_id = $_.framework_id; class_name = $_.class_name; path = $_.path; findings = $_.findings }
     })
     $interactive = @($elements | Where-Object { $_.interactive -and -not $_.offscreen })
     $invokableText = @($elements | Where-Object {
@@ -75,7 +78,8 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
         scene = $Scene; note = $Note; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); capture = "$Scene.png"; capture_pixels = $size
         tree = $file; elements = $elements.Count; interactive_on_screen = $interactive.Count
-        interactive_by_type = $types; text_with_invoke = $invokableText.Count; findings = $findings
+        interactive_by_type = $types; text_with_invoke = $invokableText.Count
+        arcforge_findings = @($findings | Where-Object { $_.owner -eq 'ArcForge' }).Count; findings = $findings
         focused = Describe-Element (Get-Focused $app.Id)
     })
 }
@@ -240,7 +244,9 @@ try {
     }
     throw
 } finally {
-    $report.finding_count = @($report.scenes | ForEach-Object { $_.findings } | Where-Object { $_ }).Count
+    $all = @($report.scenes | ForEach-Object { $_.findings } | Where-Object { $_ })
+    $report.finding_count = $all.Count
+    $report.arcforge_finding_count = @($all | Where-Object { $_.owner -eq 'ArcForge' }).Count
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'accessibility.json') -Encoding utf8
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
 }

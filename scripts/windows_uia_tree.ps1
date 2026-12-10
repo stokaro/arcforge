@@ -67,7 +67,7 @@ public static class ArcForgeTreeWalk
         { "Slider", new[] { "RangeValue", "Value" } },
         { "Spinner", new[] { "RangeValue", "Value" } },
     };
-    static readonly string[] NotFocusable = { "MenuItem", "ListItem", "ScrollBar", "Thumb" };
+    static readonly string[] NotFocusable = { "MenuItem", "ListItem", "ScrollBar", "Thumb", "Window", "TitleBar" };
     static readonly string[] Activating = { "Invoke", "Toggle", "SelectionItem", "ExpandCollapse" };
 
     static object Cached(AutomationElement element, AutomationProperty property)
@@ -120,7 +120,7 @@ public static class ArcForgeTreeWalk
     static string Label(Dictionary<string, object> row)
     {
         string name = (string)row["name"];
-        return (string)row["control_type"] + (string.IsNullOrEmpty(name) ? "" : " “" + name + "”");
+        return (string)row["control_type"] + (string.IsNullOrEmpty(name) ? "" : " \u201c" + name + "\u201d");
     }
 
     static Dictionary<string, object> Describe(AutomationElement element, int depth, string path)
