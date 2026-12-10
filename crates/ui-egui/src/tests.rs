@@ -2202,6 +2202,17 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         find_row(collapsed, "Documents").1.is_expanded(),
         Some(false)
     );
+
+    workspace.query = "guide".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let (_, node) = find_row(tree(&mut workspace, None), "Documents");
+    assert_eq!(
+        node.is_expanded(),
+        Some(true),
+        "a search holds its folders open"
+    );
+    assert!(!node.supports_action(Action::Collapse));
 }
 
 #[test]
@@ -6489,6 +6500,7 @@ fn desktop_close_shortcut_asks_before_discarding_staged_changes() {
 fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     use egui::{Event, Key, Modifiers};
 
+    let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
@@ -6524,7 +6536,7 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     render(&mut workspace, vec![Event::PointerMoved(help.center())]);
 
     let shifted = render(&mut workspace, tap(Key::F10, Modifiers::SHIFT));
-    assert!(painted_text_rect(&shifted, "New archive…").is_none());
+    assert!(painted_text_rect(&shifted, &new_archive).is_none());
     assert!(context.input(|input| {
         input
             .events
@@ -6534,7 +6546,7 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     render(&mut workspace, tap(Key::F10, Modifiers::NONE));
     assert!(egui::Popup::is_any_open(&context));
     let file = settle(&mut workspace);
-    assert!(painted_text_rect(&file, "New archive…").is_some());
+    assert!(painted_text_rect(&file, &new_archive).is_some());
     assert!(painted_text_rect(&file, "ArcForge Help").is_none());
     assert!(painted_text_rect(&file, "Ctrl+O").is_some());
 
@@ -6555,9 +6567,9 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     );
     assert!(!context.input(|input| input.events.contains(&Event::Text("v".into()))));
     let view = settle(&mut workspace);
-    assert!(painted_text_rect(&view, "Files pane").is_some());
+    assert!(painted_text_rect(&view, &crate::new_archive::platform_case("Files Pane")).is_some());
     assert!(painted_text_rect(&view, "Ctrl+2").is_some());
-    assert!(painted_text_rect(&view, "New archive…").is_none());
+    assert!(painted_text_rect(&view, &new_archive).is_none());
 
     render(&mut workspace, tap(Key::F10, Modifiers::NONE));
     assert!(!egui::Popup::is_any_open(&context));
@@ -6579,6 +6591,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
 
     use egui::{Event, Key, Modifiers, PointerButton};
 
+    let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
@@ -6621,7 +6634,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
         }],
     );
     let initial = render(&mut workspace, vec![]);
-    let pointer = visible(&initial, "New archive…").expect("first File command");
+    let pointer = visible(&initial, &new_archive).expect("first File command");
     assert!(visible(&initial, "Settings…").is_none());
 
     render(&mut workspace, vec![Event::PointerMoved(pointer)]);
@@ -6674,7 +6687,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     remaining_wheel_delta.set(-4.0);
     render(&mut workspace, tap(Key::F10));
     let reopened = render(&mut workspace, vec![]);
-    assert!(visible(&reopened, "New archive…").is_some());
+    assert!(visible(&reopened, &new_archive).is_some());
     assert!(visible(&reopened, "Settings…").is_none());
 
     // Up from the File heading wraps to the last enabled command and reveals it.
@@ -6685,7 +6698,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     render(&mut workspace, tap(Key::ArrowLeft));
     render(&mut workspace, vec![]);
     let restored = render(&mut workspace, vec![]);
-    assert!(visible(&restored, "New archive…").is_some());
+    assert!(visible(&restored, &new_archive).is_some());
     assert!(visible(&restored, "Settings…").is_none());
     render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
@@ -6767,6 +6780,7 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
 
 #[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
+    let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();
     configure_style(&context);
     let mut workspace = ArchiveWorkspace::new(None);
@@ -6827,7 +6841,7 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         .take_context_menu()
         .expect("Alt+F should request a native menu");
     assert!(
-        matches!(request.entries.first(), Some(MenuEntry::Item { title, .. }) if title == "New archive…")
+        matches!(request.entries.first(), Some(MenuEntry::Item { title, .. }) if *title == new_archive)
     );
     assert_eq!(request.anchor.y, 32.0);
 
@@ -7012,7 +7026,7 @@ fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() 
         let menu = workspace.take_context_menu().expect("Alt+F opens File");
         assert!(menu.entries.iter().any(|entry| matches!(
             entry,
-            MenuEntry::Submenu { title, enabled: true, .. } if title == "Export listing"
+            MenuEntry::Submenu { title, enabled: true, .. } if *title == crate::new_archive::platform_case("Export Listing")
         )));
         assert!(workspace.take_context_menu().is_none());
     }
@@ -7225,7 +7239,10 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        checked(&workspace.desktop_menus(), "Sort by"),
+        checked(
+            &workspace.desktop_menus(),
+            &crate::new_archive::platform_case("Sort By")
+        ),
         [WorkspaceCommand::SortBy(None)]
     );
 
@@ -7233,7 +7250,10 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
     finish_job(&mut workspace);
     assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
     assert_eq!(
-        checked(&workspace.desktop_menus(), "Sort by"),
+        checked(
+            &workspace.desktop_menus(),
+            &crate::new_archive::platform_case("Sort By")
+        ),
         [
             WorkspaceCommand::SortBy(Some(Column::Size)),
             WorkspaceCommand::SortDescending(false)
@@ -7386,7 +7406,10 @@ fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let menus = workspace.desktop_menus();
-    let update = submenu(submenu(&menus, "File"), "Update from disk");
+    let update = submenu(
+        submenu(&menus, "File"),
+        &crate::new_archive::platform_case("Update from Disk"),
+    );
     for mode in [UpdateMode::UpdateNewer, UpdateMode::Freshen] {
         assert!(includes(update, &WorkspaceCommand::AddFiles(mode)));
         assert!(includes(update, &WorkspaceCommand::AddFolder(mode)));
@@ -7530,7 +7553,10 @@ fn desktop_view_menu_hides_and_restores_the_toolbar_across_restarts() {
     let mut workspace = ArchiveWorkspace::new(None);
     workspace.load_settings(settings.clone(), &context);
     assert!(painted_text_rect(&render(&mut workspace), "Open").is_some());
-    choose_view(&mut workspace, "Hide toolbar");
+    choose_view(
+        &mut workspace,
+        &crate::new_archive::platform_case("Hide Toolbar"),
+    );
     assert!(painted_text_rect(&render(&mut workspace), "Open").is_none());
     drop(workspace);
 
@@ -7541,7 +7567,10 @@ fn desktop_view_menu_hides_and_restores_the_toolbar_across_restarts() {
     let searching = render(&mut workspace);
     assert!(painted_text_rect(&searching, "Close search").is_some());
     assert!(painted_text_rect(&searching, "Open").is_none());
-    choose_view(&mut workspace, "Show toolbar");
+    choose_view(
+        &mut workspace,
+        &crate::new_archive::platform_case("Show Toolbar"),
+    );
     let restored = render(&mut workspace);
     assert!(painted_text_rect(&restored, "Open").is_some());
     assert!(painted_text_rect(&restored, "Close search").is_some());
@@ -7600,7 +7629,8 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     );
     render(&mut workspace, vec![]);
     let menu = render(&mut workspace, vec![]);
-    let (label, _) = painted_text_rect(&menu, "Show toolbar").expect("visible View action");
+    let (label, _) = painted_text_rect(&menu, &crate::new_archive::platform_case("Show Toolbar"))
+        .expect("visible View action");
     let position = label.center();
     render(&mut workspace, vec![Event::PointerMoved(position)]);
     for pressed in [true, false] {
@@ -8914,8 +8944,11 @@ fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
         egui::PointerButton::Primary,
         2,
     );
-    let (label, clip) =
-        painted_text_rect(&output, "View selected item").expect("compact menu preview action");
+    let (label, clip) = painted_text_rect(
+        &output,
+        &crate::new_archive::platform_case("View Selected Item"),
+    )
+    .expect("compact menu preview action");
     assert!(clip.contains(label.center()));
     click_workspace(
         &context,

@@ -75,7 +75,7 @@ payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
 The command catalog reports features implemented by ArcForge. On Windows and
-Linux, **Command availability** opens a separate window with system chrome.
+Linux, **Command Availability** opens a separate window with system chrome.
 The catalog scrolls independently of the archive and stacks command details
 when space is tight. Escape or the window close button returns focus to the
 archive. The AppKit Settings panel presents the catalog in its own sheet.

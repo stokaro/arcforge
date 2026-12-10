@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -77,6 +77,8 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
+# Report the disclosure state, level and index of outline rows (#715).
+accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.
 eframe = { path = "vendor/eframe" }
 # Keep transactional presentation across the lifetime of the macOS root surface.
