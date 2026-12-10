@@ -1,0 +1,560 @@
+// Check where the AppKit controls over the macOS workspace sit (#705).
+//
+// Search Files, Refresh Folder, the archive path bar and the Inspector page
+// control are AppKit views in the window's frame view, above the AccessKit
+// content. In five window states (ordinary, full screen, after full screen,
+// during and after a live resize, toolbar hidden and shown again) this tool
+// reads each control's AX frame and checks it against the pane it belongs
+// to, hit-tests its center through AX, keeps the window's AXChildren order,
+// and operates it: a click and a typed letter in Search Files, clicks on two
+// page segments, AXPress on Refresh Folder and on a path bar item.
+//
+// Usage: check_macos_overlay_placement ARCFORGE OUTPUT_DIR
+// Run it only on a disposable hosted runner: it drives the real desktop
+// with Quartz keyboard and pointer events.
+
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func text(_ node: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(node, name) else { return nil }
+    if CFGetTypeID(value) == CFStringGetTypeID() {
+        let string = value as! String
+        return string.isEmpty ? nil : string
+    }
+    if CFGetTypeID(value) == CFNumberGetTypeID() { return (value as! NSNumber).stringValue }
+    if CFGetTypeID(value) == CFBooleanGetTypeID() { return CFBooleanGetValue((value as! CFBoolean)) ? "true" : "false" }
+    return nil
+}
+
+func element(_ node: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(node, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func children(_ node: AXUIElement) -> [AXUIElement] {
+    attribute(node, "AXChildren") as? [AXUIElement] ?? []
+}
+
+func descendants(_ root: AXUIElement, limit: Int = 4000) -> [AXUIElement] {
+    var nodes = [root]
+    var index = 0
+    while index < nodes.count && nodes.count < limit {
+        nodes += children(nodes[index])
+        index += 1
+    }
+    return nodes
+}
+
+func label(_ node: AXUIElement) -> String? {
+    if let title = text(node, "AXTitle") { return title }
+    if let description = text(node, "AXDescription") { return description }
+    let role = text(node, "AXRole")
+    if role == "AXStaticText" || role == "AXRow", let value = text(node, "AXValue"),
+       !["true", "false", "0", "1"].contains(value) {
+        return value
+    }
+    if role == "AXRow" {
+        for child in descendants(node, limit: 40).dropFirst() {
+            if let name = text(child, "AXTitle") ?? text(child, "AXDescription")
+                ?? (text(child, "AXRole") == "AXStaticText" ? text(child, "AXValue") : nil) {
+                return name
+            }
+        }
+    }
+    return nil
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func rect(_ frame: CGRect?) -> [Int] {
+    guard let frame else { return [] }
+    return [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) }
+}
+
+func describe(_ node: AXUIElement?) -> [String: Any] {
+    guard let node else { return ["role": "none"] }
+    var entry: [String: Any] = ["role": text(node, "AXRole") ?? "unknown"]
+    if let subrole = text(node, "AXSubrole") { entry["subrole"] = subrole }
+    if let name = label(node) { entry["label"] = String(name.prefix(120)) }
+    if let value = text(node, "AXValue") { entry["value"] = String(value.prefix(120)) }
+    return entry
+}
+
+let environment = ProcessInfo.processInfo.environment
+try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "Run this check only on a disposable hosted runner")
+try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+            "Accessibility, input or screen capture permission is unavailable")
+try require(CommandLine.arguments.count == 3, "Pass ArcForge and an output directory")
+
+let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+let fixture = output.appendingPathComponent("Placement.zip")
+let display = CGDisplayBounds(CGMainDisplayID())
+let application = Process()
+var appElement: AXUIElement!
+var report: [String: Any] = [
+    "status": "failed",
+    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    "source_commit": environment["REPLAY_SOURCE"] ?? "unknown",
+    "display_points": [display.width, display.height],
+    "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
+    "input": "Quartz keyboard and pointer events, AX hit tests and AXPress",
+]
+var states: [[String: Any]] = []
+var failures: [String] = []
+var frames: [String] = []
+
+func python(_ source: String, _ arguments: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    process.arguments = ["-I", "-c", source] + arguments
+    try process.run()
+    process.waitUntilExit()
+    try require(process.terminationStatus == 0, "Could not write the fixture")
+}
+
+func foreground() -> Bool {
+    application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = [], unicode: String? = nil) throws {
+    try require(foreground(), "ArcForge lost foreground focus before keyboard input")
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+            throw Failure("Could not construct a Quartz keyboard event")
+        }
+        event.flags = flags
+        if let unicode {
+            let units = Array(unicode.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
+    pause(0.2)
+}
+
+func mouse(_ type: CGEventType, _ point: CGPoint) {
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+    event?.post(tap: .cghidEventTap)
+}
+
+func click(_ point: CGPoint) {
+    mouse(.mouseMoved, point)
+    pause(0.1)
+    mouse(.leftMouseDown, point)
+    pause(0.06)
+    mouse(.leftMouseUp, point)
+    pause(0.3)
+}
+
+func awaitState<T>(_ description: String, timeout: TimeInterval = 10, _ state: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if let result = state() { return result }
+        pause(0.15)
+    }
+    throw Failure(description)
+}
+
+func mainWindow() -> AXUIElement? {
+    if let window = element(appElement, "AXMainWindow") { return window }
+    return (attribute(appElement, "AXWindows") as? [AXUIElement] ?? []).first {
+        text($0, "AXSubrole") == "AXStandardWindow"
+    }
+}
+
+func capture(_ name: String) {
+    let area = (mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
+    guard !area.isNull, area.width > 0 else { return }
+    let region = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", "-t", "png", "-R" + region, output.appendingPathComponent(name + ".png").path]
+    if (try? command.run()) != nil {
+        command.waitUntilExit()
+        if command.terminationStatus == 0 { frames.append(name) }
+    }
+}
+
+struct Controls {
+    var search: AXUIElement?
+    var refresh: AXUIElement?
+    var path: AXUIElement?
+    var page: AXUIElement?
+    var list: AXUIElement?
+}
+
+let pageNames = ["Overview", "Information", "Hex"]
+
+func findControls() -> Controls {
+    var found = Controls()
+    guard let window = mainWindow() else { return found }
+    let nodes = descendants(window)
+    found.search = nodes.first { ["AXTextField", "AXSearchField"].contains(text($0, "AXRole") ?? "") && label($0) == "Search Files" }
+    found.refresh = nodes.first { text($0, "AXRole") == "AXButton" && label($0) == "Refresh Folder" }
+    found.page = nodes.first { node in pageNames.allSatisfy(children(node).compactMap(label).contains) }
+    found.list = nodes.first {
+        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && label($0) == "Archive contents"
+    }
+    let listFrame = found.list.flatMap(bounds)
+    found.path = nodes.first { (text($0, "AXRole") ?? "").contains("Path") } ?? children(window).first { node in
+        guard let frame = bounds(node), let listFrame, !["AXGroup", "AXToolbar"].contains(text(node, "AXRole") ?? ""),
+              !["Search Files", "Refresh Folder", "Open Preview Window"].contains(label(node) ?? "") else { return false }
+        return frame.minY >= listFrame.maxY - 4 && frame.midX > listFrame.minX && frame.midX < listFrame.maxX
+    }
+    return found
+}
+
+func segment(_ page: AXUIElement, _ name: String) -> AXUIElement? {
+    children(page).first { label($0) == name }
+}
+
+func selectedSegment(_ page: AXUIElement?) -> String? {
+    guard let page else { return nil }
+    return children(page).first { text($0, "AXSelected") == "true" || text($0, "AXValue") == "1" }.flatMap(label)
+}
+
+func rows() -> [(String, AXUIElement)] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { text($0, "AXRole") == "AXRow" }.compactMap { node in label(node).map { ($0, node) } }
+}
+
+/// The topmost Inspector text, below which the page control must sit.
+func inspectorTop(right of: CGFloat, below top: CGFloat) -> CGRect? {
+    guard let window = mainWindow() else { return nil }
+    return descendants(window).filter { text($0, "AXRole") == "AXStaticText" }
+        .compactMap(bounds)
+        .filter { $0.minX >= of + 4 && $0.minY > top }
+        .min { $0.minY < $1.minY }
+}
+
+func isSameOrAncestor(_ ancestor: AXUIElement, of node: AXUIElement?) -> Bool {
+    var current = node
+    for _ in 0..<6 {
+        guard let item = current else { return false }
+        if CFEqual(item, ancestor) { return true }
+        current = element(item, "AXParent")
+    }
+    return false
+}
+
+/// What AX reports at the control's center.
+func hitTest(_ control: AXUIElement) -> [String: Any] {
+    guard let frame = bounds(control) else { return ["ok": false, "reason": "no frame"] }
+    var hit: AXUIElement?
+    let result = AXUIElementCopyElementAtPosition(appElement, Float(frame.midX), Float(frame.midY), &hit)
+    return ["ok": result == .success && isSameOrAncestor(control, of: hit), "element": describe(hit),
+            "point": [Int(frame.midX), Int(frame.midY)]]
+}
+
+func toolbarFrame() -> CGRect? {
+    guard let window = mainWindow() else { return nil }
+    return children(window).first { text($0, "AXRole") == "AXToolbar" }.flatMap(bounds)
+}
+
+/// Frames, pane checks, hit tests and AXChildren order in this state.
+func layout(_ name: String) -> [String: Any] {
+    let found = findControls()
+    var entry: [String: Any] = ["state": name]
+    var problems: [String] = []
+    guard let window = mainWindow(), let windowFrame = bounds(window) else {
+        return ["state": name, "problems": ["no window"]]
+    }
+    entry["window"] = rect(windowFrame)
+    entry["full_screen"] = text(window, "AXFullScreen") ?? "unknown"
+    let toolbar = toolbarFrame()
+    entry["toolbar"] = rect(toolbar)
+    guard let list = found.list.flatMap(bounds) else {
+        entry["problems"] = ["no archive list"]
+        return entry
+    }
+    entry["archive_list"] = rect(list)
+    let named: [(String, AXUIElement?)] = [("search_files", found.search), ("refresh", found.refresh),
+                                          ("path_bar", found.path), ("page_control", found.page)]
+    var controls: [String: Any] = [:]
+    let top = (toolbar?.maxY ?? windowFrame.minY + 28)
+    let inspectorText = inspectorTop(right: list.maxX, below: top)
+    entry["inspector_first_text"] = rect(inspectorText)
+    for (key, node) in named {
+        guard let node, let frame = bounds(node) else {
+            problems.append("\(key) missing")
+            continue
+        }
+        var item = describe(node)
+        item["frame"] = rect(frame)
+        item["hit_test"] = hitTest(node)
+        if (item["hit_test"] as? [String: Any])?["ok"] as? Bool != true { problems.append("\(key) hit test") }
+        var inside = false
+        switch key {
+        case "search_files", "refresh":
+            inside = frame.minX >= windowFrame.minX && frame.maxX <= list.minX + 1 && frame.maxY <= windowFrame.maxY
+                && frame.minY >= list.minY
+            item["from_window_bottom"] = Int((windowFrame.maxY - frame.maxY).rounded())
+        case "path_bar":
+            inside = frame.minX >= list.minX - 1 && frame.maxX <= list.maxX + 1 && frame.minY >= list.maxY - 4
+                && frame.maxY <= windowFrame.maxY
+            item["from_window_bottom"] = Int((windowFrame.maxY - frame.maxY).rounded())
+            item["items"] = children(node).map { describe($0) }
+        default:
+            inside = frame.minX >= list.maxX - 1 && frame.maxX <= windowFrame.maxX && frame.minY >= top - 1
+                && (inspectorText.map { frame.maxY <= $0.minY + 1 } ?? true)
+            item["above_inspector_text"] = inspectorText.map { Int(($0.minY - frame.minY).rounded()) } ?? -1
+            item["below_top_edge"] = Int((frame.minY - top).rounded())
+            item["selected"] = selectedSegment(node) ?? ""
+            item["segments"] = children(node).map { describe($0) }
+        }
+        item["inside_pane"] = inside
+        if !inside { problems.append("\(key) outside its pane") }
+        controls[key] = item
+    }
+    entry["controls"] = controls
+    let order = children(window).compactMap { node -> String? in
+        for (key, control) in named where control.map({ CFEqual($0, node) }) == true { return key }
+        return nil
+    }
+    entry["children_order"] = order
+    entry["window_children"] = children(window).map { "\(text($0, "AXRole") ?? "?"): \(label($0) ?? "")" }
+    entry["problems"] = problems
+    return entry
+}
+
+/// Operate each control and check the result.
+func operate(_ name: String) throws -> [String: Any] {
+    var result: [String: Any] = [:]
+    let found = findControls()
+    // Search Files: click it, type a letter, then clear it.
+    if let search = found.search, let frame = bounds(search) {
+        click(CGPoint(x: frame.midX, y: frame.midY))
+        let focused = (try? awaitState("Search Files focus", timeout: 3) { () -> Bool? in
+            guard let focus = element(appElement, "AXFocusedUIElement") else { return nil }
+            return isSameOrAncestor(search, of: focus) || label(focus) == "Search Files" ? true : nil
+        }) != nil
+        try key(5, [], unicode: "g")
+        let typed = (try? awaitState("typed letter", timeout: 3) { text(search, "AXValue") == "g" ? true : nil }) != nil
+        try key(51)
+        let cleared = (try? awaitState("cleared", timeout: 3) { text(search, "AXValue") == nil ? true : nil }) != nil
+        result["search_files"] = ["click_focused": focused, "typed_g": typed, "cleared": cleared]
+        if !(focused && typed) { throw Failure("Search Files did not take a click and a typed letter in \(name)") }
+    }
+    // The page control: click Hex, then Overview.
+    if let page = found.page {
+        var clicks: [String: Bool] = [:]
+        for name in ["Hex", "Overview"] {
+            guard let item = segment(page, name), let frame = bounds(item) else { continue }
+            click(CGPoint(x: frame.midX, y: frame.midY))
+            clicks[name] = (try? awaitState("segment \(name)", timeout: 3) {
+                selectedSegment(findControls().page) == name ? true : nil
+            }) != nil
+        }
+        result["page_control"] = clicks
+        if clicks.values.contains(false) || clicks.count < 2 {
+            throw Failure("The page control did not switch pages by click in \(name): \(clicks)")
+        }
+    }
+    if let refresh = found.refresh {
+        let pressed = AXUIElementPerformAction(refresh, "AXPress" as CFString)
+        result["refresh_axpress"] = pressed == .success ? "success" : "error \(pressed.rawValue)"
+    }
+    if let path = found.path {
+        let items = children(path)
+        if items.count >= 2 {
+            let pressed = AXUIElementPerformAction(items[0], "AXPress" as CFString)
+            result["path_bar_axpress"] = pressed == .success ? "success" : "error \(pressed.rawValue)"
+            result["path_bar_item"] = describe(items[0])
+        } else {
+            result["path_bar_axpress"] = "skipped: \(items.count) item"
+        }
+    }
+    try selectGuide()
+    return result
+}
+
+/// Click the Guide.txt row so that a file is selected again.
+func selectGuide() throws {
+    if let row = rows().first(where: { $0.0.hasPrefix("Guide.txt") })?.1, let frame = bounds(row) {
+        if text(row, "AXSelected") != "true" {
+            click(CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY))
+        }
+    }
+    _ = try awaitState("Guide.txt was not selected again") {
+        rows().first { $0.0.hasPrefix("Guide.txt") }.map { text($0.1, "AXSelected") == "true" } == true ? true : nil
+    }
+}
+
+func record(_ name: String, operateControls: Bool = true, baseline: [String: Any]? = nil) -> [String: Any] {
+    var entry = layout(name)
+    var problems = entry["problems"] as? [String] ?? []
+    if let baseline {
+        if (baseline["children_order"] as? [String]) != (entry["children_order"] as? [String]) {
+            problems.append("AXChildren order changed")
+        }
+        let before = baseline["controls"] as? [String: [String: Any]] ?? [:]
+        let now = entry["controls"] as? [String: [String: Any]] ?? [:]
+        for (key, measure) in [("search_files", "from_window_bottom"), ("refresh", "from_window_bottom"),
+                               ("path_bar", "from_window_bottom"), ("page_control", "above_inspector_text")] {
+            if let a = before[key]?[measure] as? Int, let b = now[key]?[measure] as? Int, abs(a - b) > 2 {
+                problems.append("\(key) \(measure) moved from \(a) to \(b)")
+            }
+        }
+    }
+    if operateControls {
+        do {
+            entry["operated"] = try operate(name)
+        } catch {
+            problems.append(String(describing: error))
+        }
+    }
+    entry["problems"] = problems
+    if !problems.isEmpty { failures.append("\(name): \(problems.joined(separator: "; "))") }
+    states.append(entry)
+    return entry
+}
+
+func stableFrame(_ check: (CGRect) -> Bool) throws -> CGRect {
+    var last: CGRect?
+    return try awaitState("The window frame did not settle", timeout: 15) { () -> CGRect? in
+        guard let frame = mainWindow().flatMap(bounds) else { return nil }
+        defer { last = frame }
+        if let last, last == frame, check(frame) { return frame }
+        pause(0.35)
+        return nil
+    }
+}
+
+do {
+    try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "w") as archive:
+        for name in ("Guide.txt", "Notes.txt"):
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
+    """, [fixture.path])
+    let preferences = output.appendingPathComponent("settings", isDirectory: true)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.arguments = [fixture.path]
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+    _ = try awaitState("ArcForge did not list the archive", timeout: 30) { rows().count >= 2 ? true : nil }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
+    pause(1)
+    try selectGuide()
+    pause(0.8)
+
+    let ordinary = record("ordinary")
+    capture("01-ordinary")
+
+    // Full screen with Control-Command-F, then back.
+    try key(3, [.maskControl, .maskCommand])
+    _ = try stableFrame { $0.width >= display.width - 1 }
+    pause(1.5)
+    capture("02-full-screen")
+    _ = record("full screen", baseline: ordinary)
+    try key(3, [.maskControl, .maskCommand])
+    _ = try stableFrame { $0.width < display.width - 1 }
+    pause(1.5)
+    capture("03-after-full-screen")
+    _ = record("after full screen", baseline: ordinary)
+
+    // A live resize: drag the right window edge with the button held, and
+    // check the controls in the middle of the drag.
+    guard let before = mainWindow().flatMap(bounds) else { throw Failure("No window frame before the resize") }
+    let start = CGPoint(x: before.maxX + 2, y: before.midY)
+    mouse(.mouseMoved, start)
+    pause(0.2)
+    mouse(.leftMouseDown, start)
+    pause(0.1)
+    var during: [String: Any] = [:]
+    for stepIndex in 1...16 {
+        mouse(.leftMouseDragged, CGPoint(x: start.x - CGFloat(stepIndex * 10), y: start.y))
+        pause(0.05)
+        if stepIndex == 8 {
+            pause(0.3)
+            capture("04-live-resize")
+            during = record("during live resize", operateControls: false, baseline: ordinary)
+        }
+    }
+    mouse(.leftMouseUp, CGPoint(x: start.x - 160, y: start.y))
+    pause(1)
+    let resized = mainWindow().flatMap(bounds)
+    report["live_resize"] = ["before": rect(before), "during": during["window"] ?? [], "after": rect(resized),
+                             "drag_resized": resized.map { abs($0.width - before.width) > 40 } ?? false]
+    if resized.map({ abs($0.width - before.width) > 40 }) != true {
+        // The drag did not resize the window: resize it through AX instead.
+        var size = CGSize(width: before.width - 160, height: before.height)
+        if let window = mainWindow(), let value = AXValueCreate(.cgSize, &size) {
+            let result = AXUIElementSetAttributeValue(window, "AXSize" as CFString, value)
+            report["ax_resize"] = result == .success ? "success" : "error \(result.rawValue)"
+            pause(0.1)
+            _ = record("right after AX resize", operateControls: false, baseline: ordinary)
+        }
+    }
+    _ = try stableFrame { _ in true }
+    capture("05-after-live-resize")
+    _ = record("after live resize", baseline: ordinary)
+
+    // View > Hide Toolbar and Show Toolbar with Command-Option-T.
+    try key(17, [.maskCommand, .maskAlternate])
+    _ = try awaitState("Command-Option-T did not hide the toolbar") { toolbarFrame() == nil ? true : nil }
+    pause(1)
+    capture("06-toolbar-hidden")
+    _ = record("toolbar hidden", baseline: ordinary)
+    try key(17, [.maskCommand, .maskAlternate])
+    _ = try awaitState("Command-Option-T did not show the toolbar again") { toolbarFrame() != nil ? true : nil }
+    pause(1)
+    capture("07-toolbar-shown")
+    _ = record("toolbar shown again", baseline: ordinary)
+    report["status"] = failures.isEmpty ? "passed" : "failed"
+} catch {
+    failures.append(String(describing: error))
+}
+report["states"] = states
+report["frames"] = frames
+report["failures"] = failures
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+try data.write(to: output.appendingPathComponent("placement.json"))
+if !failures.isEmpty {
+    fputs(failures.joined(separator: "\n") + "\n", stderr)
+    exit(1)
+}

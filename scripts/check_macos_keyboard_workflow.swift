@@ -475,10 +475,10 @@ func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum:
     throw Failure("\(name) did not highlight \(title); highlighted \(highlighted(items()) ?? "nothing")")
 }
 
-/// Open View > Sort By from the keyboard. Control-F2 moves focus to the
-/// menu bar, Right walks to View, Down opens it and moves to Sort By, and
-/// Right opens the submenu.
-func openSortBy() throws -> [String: Any] {
+/// Open a View submenu from the keyboard. Control-F2 moves focus to the
+/// menu bar, Right walks to View, Down opens it and moves to the submenu,
+/// and Right opens it.
+func openViewSubmenu(_ title: String) throws -> [String: Any] {
     var shortcut = ""
     for (flags, name) in [(CGEventFlags.maskControl, "Control-F2"),
                           ([.maskControl, .maskSecondaryFn], "Control-F2 with Fn")] as [(CGEventFlags, String)] {
@@ -493,12 +493,103 @@ func openSortBy() throws -> [String: Any] {
     let rights = try moveHighlight(to: "View", key: Key.right, name: "Right", maximum: 10) { menuBarItems() }
     try key(Key.down, name: "Down (open View)")
     pause(0.3)
-    let downs = try moveHighlight(to: "Sort By", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
-    try key(Key.right, name: "Right (open Sort By)")
+    let downs = try moveHighlight(to: title, key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+    try key(Key.right, name: "Right (open \(title))")
     pause(0.3)
-    _ = try awaitState("Right did not open Sort By") { highlighted(sortByItems()) }
-    return ["shortcut": shortcut, "menu_bar_first": first, "rights_to_view": rights, "downs_to_sort_by": downs,
-            "sort_by_items": sortByItems().compactMap { text($0, "AXTitle") }]
+    _ = try awaitState("Right did not open \(title)") { highlighted(viewSubmenuItems(title)) }
+    return ["shortcut": shortcut, "menu_bar_first": first, "rights_to_view": rights, "downs_to_submenu": downs,
+            "items": viewSubmenuItems(title).compactMap { text($0, "AXTitle") }]
+}
+
+func openSortBy() throws -> [String: Any] { try openViewSubmenu("Sort By") }
+
+func viewSubmenuItems(_ title: String) -> [AXUIElement] {
+    menuItems(of: menuItems(of: menuBarItem("View")).first { text($0, "AXTitle") == title })
+}
+
+/// Choose View > Inspector > page from the keyboard.
+func chooseInspectorPage(_ page: String) throws -> [String: Any] {
+    var detail = try openViewSubmenu("Inspector")
+    detail["marks_before"] = marks(viewSubmenuItems("Inspector"))
+    _ = try moveHighlight(to: page, key: Key.down, name: "Down") { viewSubmenuItems("Inspector") }
+    try key(Key.returnKey, name: "Return (\(page))")
+    _ = try awaitState("The menus did not close after \(page)") { highlighted(menuBarItems()) == nil ? true : nil }
+    return detail
+}
+
+/// The AppKit controls over the workspace (#705), found by walking
+/// AXChildren from the window.
+func appKitControls() -> [String: Any] {
+    guard let window = mainWindow() else { return [:] }
+    let nodes = descendants(window)
+    func entry(_ node: AXUIElement) -> [String: Any] {
+        var found = describe(node)
+        found["title"] = text(node, "AXTitle") ?? ""
+        found["description"] = text(node, "AXDescription") ?? ""
+        if let frame = bounds(node) {
+            found["frame"] = [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) }
+        }
+        found["parent_role"] = element(node, "AXParent").flatMap { text($0, "AXRole") } ?? ""
+        found["actions"] = { () -> [String] in
+            var names: CFArray?
+            return AXUIElementCopyActionNames(node, &names) == .success ? (names as? [String] ?? []) : []
+        }()
+        return found
+    }
+    var result: [String: Any] = [:]
+    if let search = nodes.first(where: { ["AXTextField", "AXSearchField"].contains(text($0, "AXRole") ?? "") && label($0) == "Search Files" }) {
+        result["search_files"] = entry(search)
+    }
+    if let refresh = nodes.first(where: { text($0, "AXRole") == "AXButton" && label($0) == "Refresh Folder" }) {
+        result["refresh"] = entry(refresh)
+    }
+    let pages = ["Overview", "Information", "Hex"]
+    if let control = nodes.first(where: { node in
+        let names = children(node).compactMap(label)
+        return pages.allSatisfy(names.contains)
+    }) {
+        var found = entry(control)
+        found["segments"] = children(control).map { segment -> [String: Any] in
+            var item = describe(segment)
+            item["selected"] = text(segment, "AXSelected") ?? ""
+            return item
+        }
+        result["page_control"] = found
+    }
+    // NSPathControl: by its role, or else the window child below the list.
+    let list = contentsList().flatMap(bounds)
+    let below = children(window).first { node in
+        guard let frame = bounds(node), let list, !["AXGroup", "AXToolbar"].contains(text(node, "AXRole") ?? ""),
+              !["Search Files", "Refresh Folder", "Open Preview Window"].contains(label(node) ?? "") else { return false }
+        return frame.minY >= list.maxY - 4 && frame.midX > list.minX && frame.midX < list.maxX
+    }
+    if let path = nodes.first(where: { (text($0, "AXRole") ?? "").contains("Path") }) ?? below {
+        var found = entry(path)
+        found["items"] = children(path).map { describe($0) }
+        result["path_bar"] = found
+    }
+    let order = children(window).map { node -> String in
+        "\(text(node, "AXRole") ?? "?"): \(label(node) ?? text(node, "AXRoleDescription") ?? "")"
+    }
+    result["window_children"] = order
+    return result
+}
+
+func selectedPage(_ controls: [String: Any]) -> String? {
+    let segments = (controls["page_control"] as? [String: Any])?["segments"] as? [[String: Any]] ?? []
+    return segments.first { $0["selected"] as? String == "true" || $0["value"] as? String == "1" }?["label"] as? String
+}
+
+func checksumPopUp() -> [String: Any]? {
+    guard let window = mainWindow() else { return nil }
+    guard let node = descendants(window).first(where: {
+        text($0, "AXRole") == "AXPopUpButton" && (label($0) ?? "").hasPrefix("Checksum algorithm")
+    }) else { return nil }
+    var found = describe(node)
+    found["title"] = text(node, "AXTitle") ?? ""
+    found["description"] = text(node, "AXDescription") ?? ""
+    found["role_description"] = text(node, "AXRoleDescription") ?? ""
+    return found
 }
 
 func closeMenus() throws {
@@ -661,7 +752,7 @@ do {
                 "pop_up_buttons": popUps()]
     }
 
-    try step("Tab trail through the archive list") {
+    try step("Tab trail through the archive list", recover: {}) {
         // Shift-Tab from the selected row back to the archive-name button
         // in the location bar, then Tab once around the key view loop.
         var back: [[String: Any]] = []
@@ -709,6 +800,36 @@ do {
         return detail.merging(["first_stop_is_selected_row": stops.first?["is_selected_row"] as? Bool ?? false]) { _, new in new }
     }
 
+    try step("AppKit controls in the window's AX tree", recover: {}) {
+        let controls = try awaitState("The AppKit controls are not all in the window's AX tree: \(appKitControls())", timeout: 6) {
+            () -> [String: Any]? in
+            let found = appKitControls()
+            return ["search_files", "refresh", "page_control", "path_bar"].allSatisfy { found[$0] != nil } ? found : nil
+        }
+        return controls
+    }
+
+    try step("View > Inspector > Information from the keyboard", recover: {
+        for _ in 0..<3 { try key(Key.escape, name: "Escape (recover)") }
+        try? closeMenus()
+    }) {
+        var detail = try chooseInspectorPage("Information")
+        let popUp = try awaitState("The checksum pop-up is not in the AX tree on the Information page") { checksumPopUp() }
+        let controls = appKitControls()
+        try require(selectedPage(controls) == "Information",
+                    "The page control is not on Information: \(controls["page_control"] ?? "missing")")
+        pause(0.3)
+        capture("06-inspector-information")
+        audit("workspace-information")
+        detail["checksum_pop_up"] = popUp
+        detail["page_control"] = controls["page_control"]
+        detail["back_to_overview"] = try chooseInspectorPage("Overview")
+        _ = try awaitState("View > Inspector > Overview did not return to the overview") {
+            selectedPage(appKitControls()) == "Overview" ? true : nil
+        }
+        return detail
+    }
+
     try step("search with Command-F") {
         try key(Key.f, .maskCommand, name: "Command-F")
         let field = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? describe(focused()) : nil }
@@ -716,7 +837,7 @@ do {
         _ = try awaitState("The search did not filter the outline to Notes.txt") {
             shown(notes) && !shown(guide) ? true : nil
         }
-        capture("06-search")
+        capture("07-search")
         try key(Key.escape, name: "Escape (clear)")
         _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
         return ["field": field, "focus_after_escape": describe(focused())]
@@ -767,14 +888,14 @@ do {
         let typed = try awaitState("The rename field did not show the new name") {
             describe(focused())["value"] as? String == renamed ? renamed : nil
         }
-        capture("07-rename-field")
+        capture("08-rename-field")
         try key(Key.returnKey, name: "Return (confirm)")
         _ = try awaitState("The rename was not staged in the outline") {
             !focusIsTextField() && shown(renamed) && !shown(notes) && shown(guide) ? true : nil
         }
         try require(try Data(contentsOf: original) == originalBytes, "Staging the rename changed the source ZIP")
         pause(0.3)
-        capture("08-rename-staged")
+        capture("09-rename-staged")
         return ["editor": editor, "typed": typed, "rows": rows()]
     }
     audit("workspace-staged-rename")
@@ -791,7 +912,7 @@ do {
         let title = text(settings, "AXTitle") ?? ""
         pause(0.4)
         audit("settings")
-        capture("09-settings", frame: bounds(settings))
+        capture("10-settings", frame: bounds(settings))
         try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
         _ = try awaitState("Command-W did not close Settings and return to the archive") {
             focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
@@ -809,7 +930,7 @@ do {
         let choices = buttons(alert)
         pause(0.3)
         audit("unsaved-changes-alert")
-        capture("10-unsaved-changes-alert")
+        capture("11-unsaved-changes-alert")
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not keep the archive open with its staged rename") {
             sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
@@ -823,7 +944,7 @@ do {
         let panelButtons = buttons(panel)
         pause(0.4)
         let field = describe(focused())
-        capture("11-save-as-panel")
+        capture("12-save-as-panel")
         try key(Key.right, .maskCommand, name: "Command-Right")
         try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
         try type(savedName, name: savedName)
@@ -838,7 +959,7 @@ do {
         try require(try Data(contentsOf: original) == originalBytes && (try zipEntries(original)) == originalEntries,
                     "Save As changed the source ZIP")
         pause(0.3)
-        capture("12-saved-copy")
+        capture("13-saved-copy")
         return ["panel_buttons": panelButtons, "name_field": field, "saved_entries": entries]
     }
 
@@ -853,7 +974,7 @@ do {
         let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
         let panelButtons = buttons(panel)
         pause(0.4)
-        capture("13-extract-folder-panel")
+        capture("14-extract-folder-panel")
         try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
         pause(0.5)
         try paste(destination.path, name: "destination path")
@@ -877,7 +998,7 @@ do {
         let formFocus = describe(focused())
         pause(0.4)
         audit("extraction-options")
-        capture("14-extraction-options")
+        capture("15-extraction-options")
         var order: [String] = []
         if nativeForm {
             try key(Key.returnKey, name: "Return (\(start))")
@@ -896,7 +1017,7 @@ do {
             review = buttons(alert)
             pause(0.3)
             audit("extraction-review")
-            capture("15-extraction-review")
+            capture("16-extraction-review")
             try key(Key.returnKey, name: "Return (default button)")
         }
         let written = try awaitState("The extraction did not write both files", timeout: 20) { () -> [String: URL]? in
@@ -915,7 +1036,7 @@ do {
         }
         pause(0.3)
         audit("extraction-report")
-        capture("16-extraction-report")
+        capture("17-extraction-report")
         for (name, url) in written {
             let expected = name == guide ? contents[guide]! : contents[notes]!
             try require(try Data(contentsOf: url) == Data(expected.utf8), "\(name) has the wrong bytes")
@@ -946,7 +1067,7 @@ do {
         detail["marks_before"] = marks(sortByItems())
         _ = try moveHighlight(to: "Size", key: Key.down, name: "Down") { sortByItems() }
         pause(0.3)
-        capture("17-sort-by-menu", frame: display)
+        capture("18-sort-by-menu", frame: display)
         try key(Key.returnKey, name: "Return (Size)")
         let after = try awaitState("The rows did not reorder by size") { () -> [String]? in
             let order = rowOrder()
@@ -958,7 +1079,7 @@ do {
         detail["reopen"] = try openSortBy()
         let openMarks = marks(sortByItems())
         pause(0.3)
-        capture("18-sorted-by-size", frame: display)
+        capture("19-sorted-by-size", frame: display)
         try closeMenus()
         try require(openMarks["Size"] == "\u{2713}", "Size is not checked in Sort By: \(openMarks)")
         try require(openMarks["Ascending"] == "\u{2713}" && openMarks["Descending"] != "\u{2713}",
@@ -978,7 +1099,7 @@ do {
         }
         try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
         pause(0.4)
-        capture("19-closed")
+        capture("20-closed")
         return ["title": windowTitle(), "extraction_recovered": extractionRecovered]
     }
     report["status"] = failures.isEmpty ? "passed" : "failed"

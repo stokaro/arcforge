@@ -131,6 +131,42 @@ func rowStates(_ app: AXUIElement) -> [[String: String]] {
     return rows
 }
 
+func frame(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions), dimensions.width > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func name(_ node: AXUIElement) -> String? { string(node, "AXTitle") ?? string(node, "AXDescription") }
+
+/// The controls #705 moved over the workspace, plus the checksum pop-up,
+/// found by walking AXChildren from the main window.
+func targets(_ app: AXUIElement) -> [String: AXUIElement] {
+    guard let window = attribute(app, "AXMainWindow"), CFGetTypeID(window) == AXUIElementGetTypeID() else { return [:] }
+    var nodes = [window as! AXUIElement]
+    var index = 0
+    while index < nodes.count && nodes.count < 4000 {
+        nodes += kids(nodes[index])
+        index += 1
+    }
+    var found: [String: AXUIElement] = [:]
+    found["search_files"] = nodes.first { name($0) == "Search Files" && string($0, "AXRole") != "AXButton" }
+    found["refresh"] = nodes.first { name($0) == "Refresh Folder" }
+    found["page_control"] = nodes.first { node in
+        let names = kids(node).compactMap(name)
+        return ["Overview", "Information", "Hex"].allSatisfy(names.contains)
+    }
+    found["path_bar"] = nodes.first { (string($0, "AXRole") ?? "").contains("Path") }
+    found["checksum_pop_up"] = nodes.first {
+        string($0, "AXRole") == "AXPopUpButton" && (name($0) ?? "").hasPrefix("Checksum algorithm")
+    }
+    return found
+}
+
 let environment = ProcessInfo.processInfo.environment
 guard environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted",
       CommandLine.arguments.count == 4 else {
@@ -252,9 +288,76 @@ do {
     press(48, [], "Tab (out of the list)", phase: "tab trail", listening: 2.5)
     press(48, .maskShift, "Shift-Tab (back to the list)", phase: "tab trail", listening: 2.5)
 
+    // The controls over the workspace (#705): select a file, open View >
+    // Inspector > Information from the keyboard, then put the VoiceOver
+    // cursor on each control by hit testing: move the pointer to the
+    // control's center and press VO-Command-F5 (move the VoiceOver cursor
+    // to the mouse).
+    var reach: [String: Any] = [:]
+    for _ in 0..<4 where rowNamed("Guide.txt")?["AXSelected"] != "true" {
+        press(126, [], "Up", phase: "controls", listening: 1)
+    }
+    for _ in 0..<4 where rowNamed("Guide.txt")?["AXSelected"] != "true" {
+        press(125, [], "Down", phase: "controls", listening: 1)
+    }
+    reach["file_selected"] = rowNamed("Guide.txt")?["AXSelected"] == "true"
+    press(120, .maskControl, "Control-F2", phase: "controls", listening: 1.2)
+    if highlightedTitle(menuBarItems(app)) == nil {
+        press(120, [.maskControl, .maskSecondaryFn], "Control-F2 with Fn", phase: "controls", listening: 1.2)
+    }
+    for _ in 0..<8 where highlightedTitle(menuBarItems(app)) != nil && highlightedTitle(menuBarItems(app)) != "View" {
+        press(124, [], "Right", phase: "controls", listening: 0.8)
+    }
+    if highlightedTitle(menuBarItems(app)) == "View" {
+        press(125, [], "Down (open View)", phase: "controls", listening: 1)
+        let view = titled(menuBarItems(app), "View")
+        for _ in 0..<30 where highlightedTitle(menuItems(view)) != "Inspector" {
+            press(125, [], "Down", phase: "controls", listening: 0.8)
+        }
+        if highlightedTitle(menuItems(view)) == "Inspector" {
+            press(124, [], "Right (open Inspector)", phase: "controls", listening: 1.2)
+            let inspector = titled(menuItems(view), "Inspector")
+            for _ in 0..<6 where highlightedTitle(menuItems(inspector)) != "Information" {
+                press(125, [], "Down", phase: "controls", listening: 1)
+            }
+            if highlightedTitle(menuItems(inspector)) == "Information" {
+                press(36, [], "Return (Information)", phase: "controls", listening: 2)
+            }
+        }
+    }
+    for _ in 0..<4 where highlightedTitle(menuBarItems(app)) != nil {
+        press(53, [], "Escape", phase: "controls", listening: 0.8)
+    }
+    pause(1)
+    let found = targets(app)
+    reach["found_in_tree"] = found.keys.sorted()
+    var heardAt: [String: Any] = [:]
+    for key in ["page_control", "search_files", "refresh", "path_bar", "checksum_pop_up"] {
+        guard let node = found[key], let box = frame(node) else {
+            heardAt[key] = ["found": false]
+            continue
+        }
+        let center = CGPoint(x: box.midX, y: box.midY)
+        CGWarpMouseCursorPosition(center)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.6)
+        let heard = press(96, vo.union(.maskCommand), "VO-Command-F5 on \(key)", phase: "controls", listening: 2.5)
+        heardAt[key] = ["found": true, "point": [Int(center.x), Int(center.y)], "heard": heard,
+                        "name": name(node) ?? "", "value": string(node, "AXValue") ?? "",
+                        "role": string(node, "AXRole") ?? ""]
+    }
+    reach["hit_test"] = heardAt
+    note("controls", reach)
+    report["controls"] = reach
+
     // VO-Space on the folder's disclosure triangle: select the folder row
     // with the arrows, interact with the row and move to its triangle.
     var disclosure: [String: Any] = [:]
+    // Back to the archive list: the archive-name button, then one Tab.
+    for _ in 0..<12 where focusDescription(app)["AXRole"] != "AXRow" {
+        press(48, [], "Tab (to the list)", phase: "disclosure", listening: 1)
+    }
     for _ in 0..<4 where rowNamed("Docs")?["AXSelected"] != "true" {
         press(126, [], "Up", phase: "disclosure", listening: 1.2)
     }
@@ -341,6 +444,13 @@ do {
     for _ in 0..<2 {
         press(123, vo, "VO-Left", phase: "sweep", listening: 1.5)
     }
+    let sweepHeard = log.filter { $0["phase"] as? String == "sweep" }.flatMap { $0["heard"] as? [String] ?? [] }
+    report["sweep_named"] = [
+        "page_control": sweepHeard.contains { ["Overview", "Information", "Hex"].contains(where: $0.contains) },
+        "search_files": sweepHeard.contains { $0.contains("Search Files") },
+        "refresh": sweepHeard.contains { $0.contains("Refresh") },
+        "checksum_pop_up": sweepHeard.contains { $0.contains("Checksum") },
+    ]
     report["navigation"] = log
 
     // Does VoiceOver speak the status announcement when the archive closes?
