@@ -10087,6 +10087,7 @@ mod open_failure;
 mod open_with;
 mod palette;
 mod passwords;
+mod popup_buttons;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
 mod recovery;
