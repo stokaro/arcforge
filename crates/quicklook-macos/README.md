@@ -17,7 +17,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Bundle ID | `com.stokaro.arcforge.quicklook` (the app is `com.stokaro.arcforge`) |
 | Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
-| Minimum system | macOS 11, the app's minimum until #58 publishes one |
+| Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
 | Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge in the direct edition ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
 | Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
 | Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |
@@ -306,8 +306,10 @@ records the diagnosis, the risk and the precedent. The App Store edition
 has neither the exception nor the button.
 
 Even with `lsopen`, Launch Services opens a document from a sandboxed
-caller only with an application that claims its type, and ArcForge claims
-none (`-10820`, with a "cannot open" alert from CoreServicesUIAgent). So
+caller only with an application that claims its type, and when the probes
+ran ArcForge claimed none (`-10820`, with a "cannot open" alert from
+CoreServicesUIAgent). Since #58 ArcForge claims its types at rank
+Alternate; the direct open has not been tried again. So
 the button, on a background queue rather than the main thread, opens
 `com.stokaro.arcforge://quick-look-open?path=<path>` with the ArcForge.app
 around the extension

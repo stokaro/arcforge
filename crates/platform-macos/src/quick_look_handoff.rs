@@ -1,8 +1,10 @@
 //! The Quick Look extension's Open in ArcForge request.
 //!
 //! The Quick Look sandbox lets the extension open URLs through Launch
-//! Services (its one temporary exception) but not open the file with
-//! ArcForge, which claims no document types. The extension opens
+//! Services (its one temporary exception). Opening the file itself with
+//! ArcForge failed in the probes, when ArcForge claimed no document types
+//! (it claims them since #58; the direct open was not tried again). The
+//! extension opens
 //! `com.stokaro.arcforge://quick-look-open?path=<path>` with the ArcForge.app
 //! around it, the previewed file's absolute path percent-encoded byte by
 //! byte. Launch Services starts ArcForge, or brings it forward, with that

@@ -1,6 +1,6 @@
 # Release bundle contract
 
-ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence; installers, installation/upgrade behavior and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence. macOS also gets an unsigned development disk image, whose install, upgrade and uninstall behavior is checked natively ([below](#macos-development-disk-image)); the other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## macOS distribution channels
 
@@ -23,7 +23,7 @@ See [credential setup](mac-app-store-setup.md) and
 
 ## One target manifest
 
-[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. The packager and release verifier read the same file. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
+[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. Each macOS row also names its disk image (`"disk_image": "dmg"`) and its minimum macOS (`"minimum_macos"`); other rows carry neither key. The packager and release verifier read the same file, schema version 2. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
 
 The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64. Changing target coverage requires an explicit contract change and review of the packaging layout, native prerequisites, and evidence. A missing job or artifact is a failure, not a reduced release matrix.
 
@@ -36,7 +36,7 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the unregistered Explorer preview handler `arcforge_preview.dll` beside them, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
-For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. Intel Mac hardware is no longer exercised in CI: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target remains independent of the linked SDK. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. Intel Mac hardware is no longer exercised in CI: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
 ### Application identity
 
@@ -58,9 +58,11 @@ the macOS SDK it was linked against (`DTSDKName`, `DTSDKBuild`, from `xcrun
 --show-sdk-version` and `--show-sdk-build-version`). The
 application's Info.plist imports the content types macOS does not declare
 (RAR, Zstandard, Brotli, lzip, LZMA and zlib), so files with those
-suffixes get a type the extension can name. It declares no document types:
-ArcForge does not become a handler for them. The [extension README](../crates/quicklook-macos/README.md)
-records the contract.
+suffixes get a type the extension can name. It declares the same types as
+document types at rank `Alternate`: ArcForge is offered in Finder's Open
+With menu and never displaces another app's default
+([decision](decisions/macos-dmg.md#file-types-and-default-apps)). The [extension README](../crates/quicklook-macos/README.md)
+records the extension's contract.
 
 An app extension must run in App Sandbox, and the entitlement is part of
 the code signature, so the development bundle is signed ad hoc without
@@ -181,6 +183,110 @@ uses its bundled backend.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
+## macOS development disk image
+
+`cargo xtask package --target {aarch64,x86_64}-apple-darwin` without
+`--sign-macos` also writes `dist/arcforge-{version}-{target}-unsigned.dmg`
+and its `.sha256` sidecar. The image holds the ad hoc signed `ArcForge.app`
+from the ZIP, a link to `/Applications`, the window background in a hidden
+`.background` folder, the volume icon, an empty `.fseventsd/no_log` that
+keeps fseventsd from writing its event log into the image while it is
+built, and the `.DS_Store` that lays out the window: a 640 × 400 point icon view without toolbar or sidebar, the app at
+(170, 185) and Applications at (470, 185), 128-point icons. The volume is
+HFS+, named "ArcForge Unsigned", compressed with LZFSE (`ULFO`) and not
+encrypted. Only `hdiutil`, `xattr` and the system's file tools build it; it
+attaches the read-write image with `-nobrowse -noautoopen` at a mount point
+in a private temporary folder, so Finder never sees it, and Finder is never
+scripted. Every file of the app gets the mode its ZIP entry records, and the
+image carries no extended attributes but the volume's Finder info (a build
+on a desktop Mac may also carry `com.apple.provenance`; see below). Before
+compressing, `package` attaches the finished image read-only and checks its
+root entries, since fseventsd writes only when a volume is detached. A `--sign-macos` build writes no
+image: the notarized image is part of
+[#61](https://github.com/stokaro/arcforge/issues/61). The
+[decision record](decisions/macos-dmg.md) explains the layout, the format,
+the per-architecture images, the minimum macOS, the file types and the CLI
+route, and compares them with BetterZip 6. User instructions are in
+[docs/install-macos.md](install-macos.md).
+
+```sh
+cargo xtask package --target aarch64-apple-darwin
+cargo xtask verify-package --target aarch64-apple-darwin
+cargo xtask verify-dmg --target aarch64-apple-darwin
+```
+
+`verify-dmg` runs on a Mac, after `verify-package`'s checks of the ZIP,
+which it repeats. It requires the image's checksum sidecar to match,
+`hdiutil verify` to pass and `hdiutil imageinfo` to report an unencrypted,
+checksummed `ULFO` image. It attaches the image read-only, hidden from
+Finder, and requires:
+
+- a read-only HFS+ volume named "ArcForge Unsigned" holding exactly
+  `.DS_Store`, `.VolumeIcon.icns`, `.background` (only `background.tiff`),
+  `.fseventsd` (only an empty `no_log`), `Applications` (a link to
+  `/Applications`) and `ArcForge.app`;
+- the background and volume icon to be the committed
+  `assets/brand/macos/dmg/background-unsigned.tiff` and
+  `assets/brand/ArcForge.icns`, and the volume's custom icon flag set;
+- the `.DS_Store` to equal the one written again from the attached
+  volume's catalog IDs and dates;
+- the app's files, with their modes, to be exactly the ZIP's app, and
+  `codesign --verify --deep --strict` and the extension's entitlements to
+  pass on the copy in the image;
+- every executable in the app to be built for the target, record the
+  manifest's minimum macOS and load only libraries from macOS's own
+  locations;
+- no extended attribute but the volume's Finder info (the custom icon
+  flag), apart from `com.apple.provenance`, which the kernel adds to files
+  a provenance-tracked process writes, such as a build started from some
+  terminal apps, and which a CI build does not have;
+- the bundled CLI to print its version when started from the image with an
+  empty `PATH`.
+
+It then writes `{image}.evidence.json`, evidence class
+**`native-disk-image`**: the image's and the ZIP's names and SHA-256, the
+build metadata, the host target (and `"translation": "rosetta-2"` for
+x86_64 on Apple silicon, as for the ZIP), the format, file system, volume
+name and root entries, the minimum macOS, `"signature": "ad-hoc"`, the
+digest of the app's files (`app_tree_sha256`: each file's path, mode and
+SHA-256 in path order) and the SHA-256 of the CLI's version output. A
+failing attempt removes earlier evidence first. `verify-release` checks the
+sidecar and this evidence on any host, and computes `app_tree_sha256` again
+from the ZIP's app, so the image's app must be the delivered ZIP's.
+
+[scripts/check_macos_dmg_install.py](../scripts/check_macos_dmg_install.py)
+checks the install itself. It changes the Mac it runs on: it installs into
+`/Applications`, turns Gatekeeper's assessments on if they are off, and
+scripts Finder. So it runs only on a GitHub-hosted runner
+(`GITHUB_ACTIONS=true` with `RUNNER_ENVIRONMENT=github-hosted`) or a test
+VM started with `ARCFORGE_DISPOSABLE_MAC=1`, and refuses to run anywhere
+else, a self-hosted runner included.
+
+The image is opened with Finder as a quarantined download and Finder must
+open the window the `.DS_Store` describes; Finder copies the app to
+`/Applications`; Gatekeeper must reject the quarantined app; the app is
+launched, opens an archive, the CLI runs through a link with nothing else
+on `PATH`, Launch Services' default apps are compared before and after, the
+Quick Look extension's registration is followed through upgrade and
+uninstall, and Finder moves the app to the Trash. A step that Finder or
+`hdiutil` refuses fails the check rather than falling back.
+
+CI runs it on main only; pull requests skip it. The **Disk image install
+macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
+native leg built to a fresh Apple silicon `macos-15` runner. It runs on
+pushes to main and on runs started by hand on main, and not for a signed
+build, which has no development image. It waits for the slowest native
+leg, so on a pull request it would add its whole run to every check. The
+upgrade scene starts from the
+app of the latest green push to main; when no such app can be fetched with
+the workflow's token (none yet, or its artifact expired after 14 days), the
+job skips that scene with a notice and records the reason in `older.json`,
+and this alone never fails it. The job uploads `report.json`, the captures
+and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
+release, a probe workflow runs the same check on both images, on Apple
+silicon macOS 15 and 26 and on Intel macOS 15;
+[its evidence](../screenshots/macos-dmg/README.md) records such a run.
+
 ## macOS Developer ID signing
 
 The tag workflow calls CI with `sign_macos: true` and passes these organization
@@ -296,7 +402,13 @@ For every manifest target, the expected assets are:
 2. The archive's exact filename followed by `.sha256`.
 3. `arcforge-{version}-{target}.evidence.json`.
 
-The six targets therefore require **18 files**. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, and missing or inconsistent native command evidence. It validates packages without executing binaries for other operating systems.
+An unsigned build adds, for each macOS target:
+
+4. `arcforge-{version}-{target}-unsigned.dmg`.
+5. The image's exact filename followed by `.sha256`.
+6. The image's exact filename followed by `.evidence.json`.
+
+The six targets therefore require **24 files** in an unsigned build and **18 files** with `--sign-macos`, which refuses any unsigned image. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, and missing or inconsistent native command or disk image evidence. It validates packages without executing binaries for other operating systems and without attaching the images.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA

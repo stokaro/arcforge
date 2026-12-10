@@ -1450,10 +1450,12 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
     // NSOSStatusErrorDomain -54), and the host's NSExtensionContext refuses
     // `openURL:`. The entitlements' one temporary exception allows `lsopen`
     // (docs/decisions/native-preview-hosts.md). Opening the file itself
-    // with ArcForge would still fail: Launch Services lets a sandboxed
+    // with ArcForge failed in the probes: Launch Services lets a sandboxed
     // caller open a document only with an application that claims its type
-    // (NSOSStatusErrorDomain -10820), and ArcForge claims none; it claims
-    // the request URL's scheme. The extension shows a failure under the
+    // (NSOSStatusErrorDomain -10820), and ArcForge claimed none then. Since
+    // #58 it claims its types at rank Alternate; the direct open has not
+    // been tried again, and the verified route stays the request URL, whose
+    // scheme ArcForge registers. The extension shows a failure under the
     // outline, so Launch Services shows no alert of its own.
     let configuration = NSWorkspaceOpenConfiguration::configuration();
     configuration.setPromptsUserIfNeeded(false);

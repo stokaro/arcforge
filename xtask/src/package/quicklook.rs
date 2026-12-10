@@ -19,9 +19,6 @@ pub(crate) const EXECUTABLE: &str = "arcforge-quicklook";
 pub(crate) const APPEX: &str = "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex";
 pub(crate) const BUNDLE_ID: &str = "com.stokaro.arcforge.quicklook";
 pub(crate) const PRINCIPAL_CLASS: &str = "ArcForgeQuickLookPreviewController";
-/// The app's minimum until #58 publishes one: the oldest macOS on Apple
-/// silicon. See docs/decisions/native-preview-hosts.md.
-pub(crate) const MINIMUM_SYSTEM: &str = "11.0";
 pub(crate) const ENTITLEMENTS: &str = "crates/quicklook-macos/ArcForgeQuickLook.entitlements";
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
@@ -90,6 +87,22 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
     ),
     ("net.zlib.zlib-archive", "Zlib Archive", &["zz"], None),
 ];
+
+/// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it
+/// previews, so it is offered in Finder's Open With menu, at the
+/// `Alternate` rank. Launch Services never prefers an `Alternate` handler
+/// to an app that claims a type at `Default` or `Owner`, such as Archive
+/// Utility, so installing ArcForge leaves those defaults as they were. See
+/// docs/decisions/macos-dmg.md.
+pub(crate) fn document_types_plist() -> String {
+    let types: String = CONTENT_TYPES
+        .iter()
+        .map(|content_type| format!("<string>{content_type}</string>"))
+        .collect();
+    format!(
+        "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Archive</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array>{types}</array></dict></array>\n"
+    )
+}
 
 /// The app's `UTImportedTypeDeclarations` entry.
 pub(crate) fn imported_types_plist() -> String {
@@ -200,7 +213,9 @@ impl Sdk {
     }
 }
 
-pub(crate) fn info_plist(sdk: &Sdk) -> String {
+/// The extension's Info.plist. `minimum` is the target's minimum macOS,
+/// the app's own.
+pub(crate) fn info_plist(sdk: &Sdk, minimum: &str) -> String {
     let version = crate::release::VERSION;
     let numeric_version = version
         .split_once('-')
@@ -210,20 +225,27 @@ pub(crate) fn info_plist(sdk: &Sdk) -> String {
         .map(|content_type| format!("<string>{content_type}</string>"))
         .collect();
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleDisplayName</key><string>ArcForge Quick Look</string>\n<key>CFBundleExecutable</key><string>{EXECUTABLE}</string>\n<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>ArcForgeQuickLook</string>\n<key>CFBundlePackageType</key><string>XPC!</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>DTSDKBuild</key><string>{sdk_build}</string>\n<key>DTSDKName</key><string>macosx{sdk_version}</string>\n<key>LSMinimumSystemVersion</key><string>{MINIMUM_SYSTEM}</string>\n<key>NSExtension</key><dict>\n<key>NSExtensionAttributes</key><dict>\n<key>QLIsDataBasedPreview</key><false/>\n<key>QLSupportedContentTypes</key><array>{types}</array>\n<key>QLSupportsSearchableItems</key><false/>\n</dict>\n<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>\n<key>NSExtensionPrincipalClass</key><string>{PRINCIPAL_CLASS}</string>\n</dict>\n</dict></plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleDisplayName</key><string>ArcForge Quick Look</string>\n<key>CFBundleExecutable</key><string>{EXECUTABLE}</string>\n<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>ArcForgeQuickLook</string>\n<key>CFBundlePackageType</key><string>XPC!</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>DTSDKBuild</key><string>{sdk_build}</string>\n<key>DTSDKName</key><string>macosx{sdk_version}</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSExtension</key><dict>\n<key>NSExtensionAttributes</key><dict>\n<key>QLIsDataBasedPreview</key><false/>\n<key>QLSupportedContentTypes</key><array>{types}</array>\n<key>QLSupportsSearchableItems</key><false/>\n</dict>\n<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>\n<key>NSExtensionPrincipalClass</key><string>{PRINCIPAL_CLASS}</string>\n</dict>\n</dict></plist>\n",
         sdk_build = sdk.build,
         sdk_version = sdk.version,
     )
 }
 
 /// Place the extension executable and its Info.plist in the staged app.
-pub(crate) fn stage(binary_dir: &Path, staging: &Path, target: &str) -> Result<()> {
+pub(crate) fn stage(
+    binary_dir: &Path,
+    staging: &Path,
+    target: &crate::release::Target,
+) -> Result<()> {
     let source = binary_dir.join(EXECUTABLE);
     crate::package::verify_packaged_binary(&source, target)?;
     let contents = staging.join(APPEX).join("Contents");
     fs::create_dir_all(contents.join("MacOS"))?;
     fs::copy(&source, contents.join("MacOS").join(EXECUTABLE))?;
-    fs::write(contents.join("Info.plist"), info_plist(&Sdk::current()?))?;
+    fs::write(
+        contents.join("Info.plist"),
+        info_plist(&Sdk::current()?, target.minimum_macos()?),
+    )?;
     Ok(())
 }
 
@@ -248,7 +270,7 @@ pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
 
 /// Check the delivered extension: its Info.plist and architecture. This
 /// runs on any host; the signature check needs macOS.
-pub(crate) fn inspect(directory: &Path, target: &str) -> Result<()> {
+pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Result<()> {
     let contents = directory.join(APPEX).join("Contents");
     let plist = contents.join("Info.plist");
     let text =
@@ -256,10 +278,10 @@ pub(crate) fn inspect(directory: &Path, target: &str) -> Result<()> {
     let Some(sdk) = Sdk::from_plist(&text) else {
         return Err("Quick Look extension Info.plist does not record its macOS SDK".into());
     };
-    if text != info_plist(&sdk) {
+    if text != info_plist(&sdk, target.minimum_macos()?) {
         return Err("Quick Look extension Info.plist differs from the package contract".into());
     }
-    crate::package::verify_binary(&contents.join("MacOS").join(EXECUTABLE), target)
+    crate::package::verify_packaged_binary(&contents.join("MacOS").join(EXECUTABLE), target)
 }
 
 /// Verify the signatures of the app and the nested extension, and that the
@@ -395,7 +417,7 @@ mod tests {
 
     #[test]
     fn the_extension_plist_records_its_sdk_and_only_a_valid_one() {
-        let plist = info_plist(&sdk());
+        let plist = info_plist(&sdk(), "11.0");
         assert!(plist.contains("<key>DTSDKBuild</key><string>25C57</string>"));
         assert!(plist.contains("<key>DTSDKName</key><string>macosx26.2</string>"));
         assert_eq!(Sdk::from_plist(&plist), Some(sdk()));
@@ -410,7 +432,7 @@ mod tests {
                 build: build.into(),
             };
             assert!(!odd.valid(), "{odd:?}");
-            assert_eq!(Sdk::from_plist(&info_plist(&odd)), None, "{odd:?}");
+            assert_eq!(Sdk::from_plist(&info_plist(&odd, "11.0")), None, "{odd:?}");
         }
     }
 
@@ -431,7 +453,7 @@ mod tests {
 
     #[test]
     fn extension_plist_declares_the_quick_look_contract() {
-        let plist = info_plist(&sdk());
+        let plist = info_plist(&sdk(), "12.3");
         for required in [
             "<key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string>",
             "<key>NSExtensionPrincipalClass</key><string>ArcForgeQuickLookPreviewController</string>",
@@ -443,12 +465,12 @@ mod tests {
             "<key>CFBundleIdentifier</key><string>com.stokaro.arcforge.quicklook</string>",
             "<key>CFBundlePackageType</key><string>XPC!</string>",
             "<key>CFBundleExecutable</key><string>arcforge-quicklook</string>",
-            "<key>LSMinimumSystemVersion</key><string>11.0</string>",
+            "<key>LSMinimumSystemVersion</key><string>12.3</string>",
         ] {
             assert!(plist.contains(required), "missing {required}");
         }
         assert!(
-            crate::package::macos_bundle_info_plist()
+            crate::package::macos_bundle_info_plist("12.3")
                 .contains("<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>"),
             "the extension ID extends the app's"
         );
@@ -456,7 +478,7 @@ mod tests {
 
     #[test]
     fn the_app_imports_every_declared_type_macos_lacks() {
-        let app = crate::package::macos_bundle_info_plist();
+        let app = crate::package::macos_bundle_info_plist("11.0");
         assert_eq!(
             app.matches("<key>UTTypeIdentifier</key>").count(),
             IMPORTED_TYPES.len()
@@ -471,14 +493,36 @@ mod tests {
                 assert!(app.contains(&format!("<string>{extension}</string>")));
             }
         }
-        // The app imports types; it does not claim to open them.
-        assert!(!app.contains("CFBundleDocumentTypes"));
+        // The app imports types; it exports none.
         assert!(!app.contains("UTExportedTypeDeclarations"));
     }
 
     #[test]
+    fn the_app_opens_what_it_previews_without_taking_a_default() {
+        let app = crate::package::macos_bundle_info_plist("11.0");
+        assert_eq!(app.matches("<key>CFBundleDocumentTypes</key>").count(), 1);
+        let types = document_types_plist();
+        assert!(app.contains(&types));
+        // One declaration, at the rank that never displaces another app.
+        assert_eq!(types.matches("<key>LSHandlerRank</key>").count(), 1);
+        assert!(types.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
+        for rank in ["Owner", "Default"] {
+            assert!(!app.contains(&format!("<string>{rank}</string>")), "{rank}");
+        }
+        assert!(!app.contains("CFBundleTypeExtensions") && !app.contains("CFBundleTypeOSTypes"));
+        let declared: String = CONTENT_TYPES
+            .iter()
+            .map(|content_type| format!("<string>{content_type}</string>"))
+            .collect();
+        assert!(types.contains(&format!(
+            "<key>LSItemContentTypes</key><array>{declared}</array>"
+        )));
+        assert!(app.contains("<key>LSMinimumSystemVersion</key><string>11.0</string>"));
+    }
+
+    #[test]
     fn the_app_registers_the_hand_off_scheme_and_no_other() -> Result<()> {
-        let app = crate::package::macos_bundle_info_plist();
+        let app = crate::package::macos_bundle_info_plist("11.0");
         assert_eq!(app.matches("<key>CFBundleURLSchemes</key>").count(), 1);
         assert!(app.contains(&format!(
             "<key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array>"

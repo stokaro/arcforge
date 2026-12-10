@@ -32,6 +32,7 @@ Usage: cargo xtask <command> [options]
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
   ci-matrix  Print native target/runner matrix from release/targets.json
   verify-package  Inspect and smoke-test an unpacked native development bundle
+  verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
   verify-release  Check the exact complete release assets and native evidence
   gui-capture  Capture real workspace and first-use scenes with provenance (developer feature)
   type-capture  Compare list text with the platform's own list at the same scale (developer feature)
@@ -41,6 +42,7 @@ package: [--target TARGET] [--release] [--sign-macos] (always uses release profi
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
+verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
@@ -49,7 +51,8 @@ Other commands take no options.
 
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
-Development bundles are portable archives, not signed production installers.";
+Development bundles are portable archives, not signed production installers. An
+unsigned macOS package also writes an unsigned development disk image.";
 
 #[derive(Debug, Default)]
 struct Options {
@@ -115,6 +118,7 @@ fn execute() -> Result<()> {
         Some("package") => package::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
+        Some("verify-dmg") => release::disk_image::verify(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
         Some("gui-capture") => gui_capture::run(&root, &options),
         Some("type-capture") => gui_capture::type_capture::run(&root, &options),
@@ -217,12 +221,24 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
 fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_target = matches!(
         command,
-        "check" | "build" | "test" | "package" | "verify-package" | "gui-capture" | "type-capture"
+        "check"
+            | "build"
+            | "test"
+            | "package"
+            | "verify-package"
+            | "verify-dmg"
+            | "gui-capture"
+            | "type-capture"
     );
     let supports_release = matches!(command, "check" | "build" | "test" | "package");
     let supports_directory = matches!(
         command,
-        "verify-package" | "verify-release" | "gui-capture" | "type-capture" | "rars-pin"
+        "verify-package"
+            | "verify-dmg"
+            | "verify-release"
+            | "gui-capture"
+            | "type-capture"
+            | "rars-pin"
     );
     if (options.target.is_some() && !supports_target)
         || (options.release && !supports_release)
@@ -361,6 +377,7 @@ mod tests {
         )?;
         assert!(validate_options("verify-package", &options).is_ok());
         assert!(validate_options("gui-capture", &options).is_ok());
+        assert!(validate_options("verify-dmg", &options).is_ok());
         assert!(validate_options("verify-release", &options).is_err());
         assert!(validate_options("ci-matrix", &options).is_err());
         assert!(validate_options("verify-release", &Options::default()).is_err());
@@ -368,6 +385,8 @@ mod tests {
         assert!(validate_options("package", &signing).is_ok());
         assert!(validate_options("verify-package", &signing).is_ok());
         assert!(validate_options("check", &signing).is_err());
+        // A development disk image is unsigned by definition.
+        assert!(validate_options("verify-dmg", &signing).is_err());
         let large_only = parse_options(["--large-zip64"].into_iter().map(OsString::from))?;
         assert!(validate_options("verify-package", &large_only).is_err());
         let zip_writes = parse_options(

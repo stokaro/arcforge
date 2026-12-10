@@ -149,7 +149,9 @@ the rest: Launch Services opens a document from a sandboxed caller only
 with an application that claims its type, so opening the archive with
 ArcForge, by URL or by an open-documents event, failed with -10820
 (`kLSAppDoesNotClaimTypeErr`) and CoreServicesUIAgent showed "The
-application ArcForge cannot open the specified document or URL". Opening a
+application ArcForge cannot open the specified document or URL". ArcForge
+declared no document types at the time; since #58 it declares its types at
+rank Alternate, and the direct open has not been tried again. Opening a
 URL of a scheme ArcForge registers worked, cold and warm.
 
 **Decision.** The direct edition's extension carries exactly one temporary
@@ -235,9 +237,10 @@ formats with large native decoders inside the preview.
 
 - **macOS:** the view-based Quick Look preview extension
   (`QLPreviewingController`) exists since macOS 10.15. The extension
-  declares the app's minimum. Until #58 publishes one, that is macOS 11,
-  the oldest system that runs on Apple silicon, and Rust's default
-  deployment target there. Tested systems are recorded by #96.
+  declares the app's minimum, macOS 11, which #58 publishes and enforces
+  as the deployment target of every executable
+  ([decision](macos-dmg.md#minimum-macos)). Tested systems are recorded
+  by #96.
 - **Windows:** preview handlers exist since Windows Vista. ArcForge targets
   Windows 10 and 11, x64 and ARM64, with a native DLL for each
   architecture. #97 tested Windows Server 2025 x64 and Windows 11 ARM64;

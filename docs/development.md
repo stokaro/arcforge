@@ -126,7 +126,7 @@ The packager creates **unsigned portable development bundles by default**, conta
 - Windows: a ZIP containing the executables.
 - Linux: a `.tar.gz` containing the executables, with the GTK alert helper next to `arcforge`.
 
-Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the final artifact. These bundles are for development testing. DMG, MSI/NSIS, AppImage, DEB/RPM, automatic updates, and production installation/upgrade tests remain work in the epic. Ordinary development packaging requires no signing credentials. Tag releases require signed and notarized macOS bundles; the [signing procedure](release.md#macos-developer-id-signing) explains credential setup and non-publishing validation runs.
+Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the final artifact. These bundles are for development testing. macOS builds also produce an unsigned development DMG, checked by `cargo xtask verify-dmg` and a native install, upgrade and uninstall check ([release contract](release.md#macos-development-disk-image)). MSI/NSIS, AppImage, DEB/RPM, automatic updates, and the signed DMG remain work in the epic. Ordinary development packaging requires no signing credentials. Tag releases require signed and notarized macOS bundles; the [signing procedure](release.md#macos-developer-id-signing) explains credential setup and non-publishing validation runs.
 
 CI runs commands from the unpacked bundle and writes native evidence for its archive hash and source revision. A final job requires the complete six-target set of archives, checksums, and evidence. Tag builds verify that set, attach only Windows/Linux files to a draft GitHub Release, and compare the downloaded public assets with the prepared files. macOS files remain a signed Actions handoff for the planned website channel; they are not public GitHub Release assets. See [release verification](release.md) for the commands, separate build/public inventories, and limits of the evidence.
 
@@ -244,3 +244,83 @@ one-second `sample` of its threads in `sample.txt`, and the consent (TCC)
 log lines that name it. `--screenshot-on-failure` also saves the screen as
 `failure.png`; it needs screen recording permission, so CI passes it and a
 desktop run does not.
+
+### macOS test VMs
+
+Quick Look, Finder, open and save panels, clicks, privacy prompts and DMG
+installs need a logged-in macOS desktop, and a GitHub runner round trip
+takes about an hour. For iteration, use a disposable macOS VM on the shared
+Apple silicon VM host, named with `--host` or `ARCFORGE_VM_HOST` (an SSH
+destination). Inside a VM, Quick Look, Finder
+automation, synthetic clicks, panels and privacy grants are allowed. On the
+VM host itself and on a developer Mac they stay forbidden, since they change
+the owner's settings and can raise prompts there. Final PR evidence still
+comes from the GitHub runners: a VM result speeds up a fix, it does not
+replace that evidence.
+
+The VMs run with [Tart](https://github.com/openai/tart) 2.42.0, licensed
+under FSL-1.1-ALv2, which permits internal use with no limit on hosts or
+cores. Tart is unpacked from its signed release into `~/.tart/app` on the
+host, because Homebrew refuses to install while the host's Command Line
+Tools are older than its macOS; its VMs live in `~/.tart/vms`. Two golden
+images stay on the host, built from the Cirrus Labs base images:
+`arcforge-macos15-golden` from `ghcr.io/cirruslabs/macos-sequoia-base`
+(macOS 15.7.7, 24G720 when built) and `arcforge-macos26-golden` from
+`ghcr.io/cirruslabs/macos-tahoe-base` (macOS 26.6.2, 25G83). Each has 4
+CPUs, 8 GB of memory, a 1920×1080 display and about 30 GB of disk; the user
+`admin` (password `admin`) logs in automatically, the screen never locks
+or sleeps, and System Integrity Protection is off.
+
+The privacy grants are written into the system and user TCC databases of
+the golden image, which SIP being off allows: Accessibility, Screen
+Recording, Input Monitoring, synthetic events, and Automation of Finder,
+System Events and ArcForge. They go to SSH sessions
+(`/usr/libexec/sshd-keygen-wrapper`, which macOS holds responsible for
+every process an SSH session starts, such as `python3`, `osascript`,
+`swiftc` helpers and `screencapture`), Terminal, `osascript`, Python and
+the Tart guest agent. macOS 15 and later also ask every 30 days whether a
+process may bypass the private window picker. The golden build takes one
+capture over SSH, dismisses that alert and moves the date in replayd's
+`ScreenCaptureApprovals.plist` to 2100. Clones start with every grant in
+place and show no prompt.
+
+`scripts/macos_test_vm.py` runs on a developer Mac and reaches the host
+and the guests over SSH, with the host as the jump host. `run` clones a
+golden image (a copy-on-write APFS clone), starts it headless with its
+virtual display, waits for SSH and the desktop, copies files in, runs the
+command, copies the results out and deletes the clone, also when the
+command failed. For example, the Quick Look check as CI runs it:
+
+```sh
+cargo xtask package --target aarch64-apple-darwin
+python3 scripts/macos_test_vm.py run 26 --screenshot \
+  --put dist/arcforge-0.1.0-dev-aarch64-apple-darwin.zip --put scripts \
+  --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \
+  'ditto -x -k arcforge-*.zip bundle && python3 -B scripts/check_macos_quicklook.py \
+     --app bundle/arcforge-*/ArcForge.app --output out --automation --open-in-app'
+```
+
+The command runs as `admin` in a login zsh in the home folder, where
+`--put SRC[:DIR]` copies its files. Results land in
+`target/macos-test-vm/CLONE` (or `--results`), with `vm.json` recording the
+macOS build, the exit status and the seconds of each step; the exit status
+is the command's. A clone reaches SSH about 10 seconds after the clone
+starts and is deleted in a few seconds; the Quick Look check above takes
+about 6.5 minutes from clone to delete, 5.5 of them in the check.
+
+`--keep` leaves the clone running for `python3 scripts/macos_test_vm.py
+ssh CLONE`, `status` lists the VMs and their disk use, and `clean` deletes
+every clone. To reset a golden image, rebuild it; the base image (25 to
+27 GB) is downloaded again and deleted afterwards:
+
+```sh
+python3 scripts/macos_test_vm.py golden 15 --rebuild
+```
+
+Apple's license allows two macOS VMs on one Mac at a time, and the host
+also runs other work, so the script refuses to start a VM while two run
+(VirtualBuddy's count too) and caps a VM at 6 CPUs and 12 GB of memory.
+Each clone gets a new MAC address and a one-day DHCP lease on the host's
+VM network, which allows about 250 clones a day. The images show macOS
+notifications, such as Software Update and, on macOS 26, the Tart agent's
+background activity; they do not take the keyboard focus.
