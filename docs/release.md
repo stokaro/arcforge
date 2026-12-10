@@ -235,21 +235,38 @@ failing attempt removes earlier evidence first. `verify-release` checks the
 sidecar and this evidence on any host, and computes `app_tree_sha256` again
 from the ZIP's app, so the image's app must be the delivered ZIP's.
 
-The install itself is not part of CI, because it changes the Mac it runs
-on: it installs into `/Applications`, turns Gatekeeper's assessments on if
-they are off, and scripts Finder.
 [scripts/check_macos_dmg_install.py](../scripts/check_macos_dmg_install.py)
-runs it on a disposable Mac, a GitHub macOS runner in a probe workflow or a
-test VM, and refuses to run anywhere else. The image is opened with Finder
-as a quarantined download and Finder must open the window the `.DS_Store`
-describes; Finder copies the app to `/Applications`; Gatekeeper must reject
-the quarantined app; the app is launched, opens an archive, the CLI runs
-through a link with nothing else on `PATH`, Launch Services' default apps
-are compared before and after, the Quick Look extension's registration is
-followed through upgrade and uninstall, and Finder moves the app to the
-Trash. A step that Finder or `hdiutil` refuses fails the check rather than
-falling back. [Its evidence](../screenshots/macos-dmg/README.md) records
-the runs.
+checks the install itself. It changes the Mac it runs on: it installs into
+`/Applications`, turns Gatekeeper's assessments on if they are off, and
+scripts Finder. So it runs only on a GitHub-hosted runner
+(`GITHUB_ACTIONS=true` with `RUNNER_ENVIRONMENT=github-hosted`) or a test
+VM started with `ARCFORGE_DISPOSABLE_MAC=1`, and refuses to run anywhere
+else, a self-hosted runner included.
+
+The image is opened with Finder as a quarantined download and Finder must
+open the window the `.DS_Store` describes; Finder copies the app to
+`/Applications`; Gatekeeper must reject the quarantined app; the app is
+launched, opens an archive, the CLI runs through a link with nothing else
+on `PATH`, Launch Services' default apps are compared before and after, the
+Quick Look extension's registration is followed through upgrade and
+uninstall, and Finder moves the app to the Trash. A step that Finder or
+`hdiutil` refuses fails the check rather than falling back.
+
+CI runs it on main only; pull requests skip it. The **Disk image install
+macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
+native leg built to a fresh Apple silicon `macos-15` runner. It runs on
+pushes to main and on runs started by hand on main, and not for a signed
+build, which has no development image. It waits for the slowest native
+leg, so on a pull request it would add its whole run to every check. The
+upgrade scene starts from the
+app of the latest green push to main; when no such app can be fetched with
+the workflow's token (none yet, or its artifact expired after 14 days), the
+job skips that scene with a notice and records the reason in `older.json`,
+and this alone never fails it. The job uploads `report.json`, the captures
+and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
+release, a probe workflow runs the same check on both images, on Apple
+silicon macOS 15 and 26 and on Intel macOS 15;
+[its evidence](../screenshots/macos-dmg/README.md) records such a run.
 
 ## macOS Developer ID signing
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Install ArcForge from its development disk image and record what macOS does.
 
-Run only on a disposable Mac: a GitHub macOS runner, or a test VM started
-with ARCFORGE_DISPOSABLE_MAC=1. The script opens disk images in Finder,
+Run only on a disposable Mac: a GitHub-hosted macOS runner, or a test VM
+started with ARCFORGE_DISPOSABLE_MAC=1. A self-hosted runner is not
+disposable and is refused. The script opens disk images in Finder,
 installs into /Applications, changes Launch Services registrations, switches
 the appearance and moves ArcForge to the Trash. It refuses to run anywhere
 else.
@@ -758,15 +759,23 @@ end tell''', timeout=30)
         shutil.rmtree(self.work, ignore_errors=True)
 
 
+def disposable_mac(environment) -> bool:
+    """A fresh GitHub-hosted runner, or a VM its owner marked disposable."""
+    hosted = (environment.get("GITHUB_ACTIONS") == "true"
+              and environment.get("RUNNER_ENVIRONMENT") == "github-hosted")
+    return hosted or environment.get("ARCFORGE_DISPOSABLE_MAC") == "1"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dmg", required=True, type=Path, help="the development disk image")
     parser.add_argument("--older-app", type=Path, help="an older ArcForge.app to upgrade from")
     parser.add_argument("--output", required=True, type=Path, help="a new folder for report.json and captures")
     options = parser.parse_args()
-    if os.environ.get("GITHUB_ACTIONS") != "true" and os.environ.get("ARCFORGE_DISPOSABLE_MAC") != "1":
+    if not disposable_mac(os.environ):
         print("This check installs into /Applications and changes Launch Services and the appearance; "
-              "run it only on a GitHub runner or a disposable VM (ARCFORGE_DISPOSABLE_MAC=1).", file=sys.stderr)
+              "run it only on a GitHub-hosted runner or a disposable VM (ARCFORGE_DISPOSABLE_MAC=1).",
+              file=sys.stderr)
         return 2
     if sys.platform != "darwin":
         print("This check runs on macOS.", file=sys.stderr)

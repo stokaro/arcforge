@@ -68,8 +68,9 @@ detaching:
 | `ULMO` (LZMA) | 27.7 MB | 1.43 s | 31.2 MB | 2.19 s |
 
 LZMA would save 7 to 8 MB of download and costs one to two seconds more on
-every copy and every verification; the format is one constant in
-`xtask/src/package/dmg.rs` if that balance changes.
+every copy and every verification. The owner kept LZFSE on 2026-12-10; the
+format is one constant in `xtask/src/package/dmg.rs` if that balance
+changes.
 
 `hdiutil` builds and checks the image. macOS 27 marks `hdiutil attach`,
 `detach` and `imageinfo` deprecated in favor of `diskutil image` and
@@ -134,6 +135,18 @@ Not tested on macOS 11 to 14: GitHub offers macOS 15 and 26 runners. The
 install check ran on macOS 15.8 and 26.7 on Apple silicon and on macOS 15.7
 Intel; see [the evidence](../../screenshots/macos-dmg/README.md). BetterZip
 6 requires macOS 13.5 ([macitbetter.com](https://macitbetter.com/)).
+
+## Where the install is checked
+
+The owner decided on 2026-12-10: CI runs the install check on main only,
+on one Apple silicon `macos-15` runner with the aarch64 image; pull
+requests skip it. The job has to wait for the slowest native leg, so on a
+pull request it would add its whole run to every check, and the owner made
+the same choice that day for the Quick Look check on macOS 26. Before a
+release, a probe workflow runs the check on both images, on Apple silicon
+macOS 15 and 26 and on Intel macOS 15, as it did for the evidence of this
+decision. [docs/release.md](../release.md#macos-development-disk-image)
+describes the job.
 
 ## File types and default apps
 

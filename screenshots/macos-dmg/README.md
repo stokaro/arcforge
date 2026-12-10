@@ -164,9 +164,11 @@ check; they are not the evidence above.
   quarantine instead, which lets the app start without Gatekeeper's own
   override. Open Anyway and the confirmation macOS shows after it are not
   captured.
-- The install check is not part of CI (see
-  [docs/release.md](../../docs/release.md#macos-development-disk-image));
-  these runs are its evidence for this source.
+- CI runs the install check on main only, on Apple silicon macOS 15 with
+  the aarch64 image; pull requests skip it (see
+  [docs/release.md](../../docs/release.md#macos-development-disk-image)).
+  The x86_64 image, macOS 26 and Intel are covered by probe runs like the
+  one above, before a release.
 - Launch Services keeps records whose path no longer exists, for the
   ejected volume and the emptied Trash. They name no file and open
   nothing; the check requires that no record names an existing copy other

@@ -50,9 +50,20 @@ class TreeDigestTests(unittest.TestCase):
 
 
 class SafetyTests(unittest.TestCase):
+    def test_only_a_github_hosted_runner_or_a_marked_vm_is_disposable(self):
+        self.assertTrue(check.disposable_mac({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}))
+        self.assertTrue(check.disposable_mac({"ARCFORGE_DISPOSABLE_MAC": "1"}))
+        self.assertFalse(check.disposable_mac({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted"}))
+        self.assertFalse(check.disposable_mac({"GITHUB_ACTIONS": "true"}))
+        self.assertFalse(check.disposable_mac({"RUNNER_ENVIRONMENT": "github-hosted"}))
+        self.assertFalse(check.disposable_mac({"ARCFORGE_DISPOSABLE_MAC": "true"}))
+        self.assertFalse(check.disposable_mac({}))
+
     def test_refuses_to_run_outside_a_disposable_mac(self):
         environment = {key: value for key, value in os.environ.items()
-                       if key not in ("GITHUB_ACTIONS", "ARCFORGE_DISPOSABLE_MAC")}
+                       if key not in ("GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "ARCFORGE_DISPOSABLE_MAC")}
+        # A self-hosted runner sets GITHUB_ACTIONS too.
+        environment.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run(
                 [sys.executable, "-B", str(Path(check.__file__)), "--dmg", "missing.dmg",
