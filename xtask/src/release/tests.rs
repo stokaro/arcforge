@@ -1467,3 +1467,25 @@ fn release_conformance_reports_must_come_from_this_revision_and_pass() -> Result
     check(&unavailable)?;
     Ok(())
 }
+
+/// Checks a report the core harness wrote, named by
+/// `ARCFORGE_CORE_CONFORMANCE_REPORT`, against this checkout's commit and
+/// manifest for the host target. Without the variable the test has
+/// nothing to check.
+#[test]
+fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
+    let Some(path) = std::env::var_os("ARCFORGE_CORE_CONFORMANCE_REPORT") else {
+        return Ok(());
+    };
+    let root = crate::workspace_root()?;
+    let report: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let (commit, _) = source_state(&root)?;
+    let cases = conformance::validate_core_report(
+        &report,
+        &crate::package::host_target(&root)?,
+        &commit.ok_or("no commit")?,
+        &conformance::manifest_sha256(&root)?,
+    )?;
+    println!("{cases} cases");
+    Ok(())
+}

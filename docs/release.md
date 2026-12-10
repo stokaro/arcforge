@@ -172,6 +172,11 @@ says to rebuild with `cargo xtask package --target TARGET`:
   built for the target, and complete: the file holds every byte its ELF,
   Mach-O or PE headers place in it. These are the CLI, the GUI, the Linux
   alert helper, the Windows preview DLL and the macOS Quick Look extension.
+- Each of them loads only what every supported system provides. On Linux
+  that is glibc and libgcc, plus the GTK 4 and libadwaita libraries for
+  the alert helper ([prerequisites](development.md)), with no RPATH or
+  RUNPATH. On macOS it is system libraries under `/usr/lib` and
+  `/System/Library`. On Windows, the static C runtime: no Visual C++ runtime DLL.
 - The Linux helper starts.
 - The unpacked CLI, with an empty `PATH`, reports through `doctor --json`
   the providers it registered and through `formats --json` each bundled
@@ -190,13 +195,15 @@ copy in one way:
 | `missing-component` | No helper, DLL or Quick Look executable |
 | `truncated-component` | That component cut to half its length |
 | `wrong-architecture` | A CLI that claims the other CPU |
+| `runtime-dependency-gap` | A CLI that loads a library the system does not provide: `libzstd.so.1` on Linux, `/opt/lib/libSystem.B.dylib` on macOS, `MSVCR120.dll` on Windows |
+| `unexpected-license-input` | An extra file under `licenses/` in the unpacked bundle |
 | `tar-backend-not-compiled-in` | A `doctor` report without tar-rs |
 | `rar-backend-not-compiled-in` | A `doctor` report without rars |
 | `provider-version-drift` | A `formats` report whose stream-rs crate differs from `Cargo.lock` |
 
 Every copy must fail with the expected message. The evidence records the
 providers and crates, and each fault with its message. `verify-release`
-requires all six faults to be detected.
+requires all eight faults to be detected.
 
 ### Packaged provider conformance
 
