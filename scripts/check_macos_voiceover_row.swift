@@ -232,9 +232,28 @@ final class NativeOutline: NSObject, NSOutlineViewDataSource, NSOutlineViewDeleg
         outline.dataSource = self
         outline.delegate = self
         outline.setAccessibilityLabel("Archive contents")
-        let scroll = NSScrollView(frame: window.contentView!.bounds)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 100, width: 600, height: 200))
         scroll.documentView = outline
         window.contentView!.addSubview(scroll)
+        // Does the VoiceOver cursor enter a container of unknown role (#717)?
+        for (index, role, title) in [(0, NSAccessibility.Role.group, "Inside group"), (1, .unknown, "Inside unknown")] {
+            let container = NSView(frame: NSRect(x: 20 + index * 280, y: 20, width: 260, height: 60))
+            container.setAccessibilityElement(true)
+            container.setAccessibilityRole(role)
+            let button = NSButton(title: title, target: nil, action: nil)
+            button.frame = NSRect(x: 10, y: 10, width: 200, height: 32)
+            container.addSubview(button)
+            window.contentView!.addSubview(container)
+        }
+        let menu = NSMenu()
+        for (title, items) in [("Native", []), ("Edit", [("Select All", #selector(NSResponder.selectAll(_:)), "a")])] as [(String, [(String, Selector, String)])] {
+            let heading = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title)
+            for (name, action, key) in items { submenu.addItem(withTitle: name, action: action, keyEquivalent: key) }
+            heading.submenu = submenu
+            menu.addItem(heading)
+        }
+        app.mainMenu = menu
         outline.reloadData()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(outline)
@@ -273,6 +292,7 @@ let settings = output.deletingLastPathComponent().appendingPathComponent("voiceo
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
 application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
 var phrases: [String] = []
+var problems: [String] = []
 var spokeRow = false
 // Key events come from the HID system state source, and modifiers are
 // pressed and released as their own key events: VoiceOver tracks the
@@ -459,31 +479,6 @@ do {
     note("files tree", files)
     report["files_tree"] = files
 
-    // The controls over the workspace (#705): the pointer moves to each
-    // control's center and VO-Shift-F5 moves the VoiceOver cursor to it.
-    var reach: [String: Any] = [:]
-    let found = targets(app)
-    reach["found_in_tree"] = found.keys.sorted()
-    for key in ["page_control", "search_files", "refresh", "path_bar", "checksum_pop_up"] {
-        guard let node = found[key], let box = frame(node) else {
-            reach[key] = ["found": false]
-            continue
-        }
-        let center = CGPoint(x: box.midX, y: box.midY)
-        CGWarpMouseCursorPosition(center)
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        pause(0.6)
-        let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(key)", phase: "controls",
-                          listening: 2.5, extra: .maskSecondaryFn)
-        reach[key] = ["found": true, "point": [Int(center.x), Int(center.y)], "heard": heard,
-                      "vo_cursor": log.last?["vo_cursor"] ?? "",
-                      "name": name(node) ?? "", "value": string(node, "AXValue") ?? "",
-                      "role": string(node, "AXRole") ?? ""]
-    }
-    note("controls", reach)
-    report["controls"] = reach
-
     /// A collapsed folder: what VoiceOver says, then VO-Backslash twice.
     func folderCheck(_ phase: String) -> [String: Any] {
         var result: [String: Any] = [:]
@@ -536,6 +531,49 @@ do {
     toArchiveList("multiple selection")
     report["multiple_selection"] = multipleSelectionCheck("multiple selection")
 
+    // The controls over the workspace (#705): the pointer moves to each
+    // control's center and VO-Shift-F5 moves the VoiceOver cursor to it.
+    var reach: [String: Any] = [:]
+    let found = targets(app)
+    reach["found_in_tree"] = found.keys.sorted()
+    for key in ["page_control", "search_files", "refresh", "path_bar", "checksum_pop_up"] {
+        guard let node = found[key], let box = frame(node) else {
+            reach[key] = ["found": false]
+            continue
+        }
+        let center = CGPoint(x: box.midX, y: box.midY)
+        CGWarpMouseCursorPosition(center)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.6)
+        let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(key)", phase: "controls",
+                          listening: 2.5, extra: .maskSecondaryFn)
+        reach[key] = ["found": true, "point": [Int(center.x), Int(center.y)], "heard": heard,
+                      "vo_cursor": log.last?["vo_cursor"] ?? "",
+                      "name": name(node) ?? "", "value": string(node, "AXValue") ?? "",
+                      "role": string(node, "AXRole") ?? ""]
+    }
+    note("controls", reach)
+    report["controls"] = reach
+
+    // The last control with a place under the pointer was the path bar: do
+    // the keys leave it once VoiceOver has given it the keyboard (#718)?
+    if let path = targets(app)["path_bar"], let box = frame(path) {
+        var leaving: [[String: Any]] = []
+        for (code, flags, name) in [(48, [], "Tab"), (48, .maskShift, "Shift-Tab"), (53, [], "Escape"),
+                                    (124, [.maskCommand, .maskAlternate], "Command-Option-Right")] as [(CGKeyCode, CGEventFlags, String)] {
+            let center = CGPoint(x: box.midX, y: box.midY)
+            CGWarpMouseCursorPosition(center)
+            pause(0.4)
+            press(96, vo.union(.maskShift), "VO-Shift-F5 on path_bar", phase: "leave path bar", listening: 1.5, extra: .maskSecondaryFn)
+            let before = focusDescription(app)
+            let heard = press(code, flags, name, phase: "leave path bar", listening: 1.8)
+            let after = focusDescription(app)
+            leaving.append(["key": name, "focus_before": before, "focus_after": after, "left": before != after, "heard": heard])
+        }
+        report["leave_path_bar"] = leaving
+    }
+
     // The rotor: VO-U, then Right to Form Controls, Down to an item and
     // Return to move there.
     var rotor: [String: Any] = [:]
@@ -585,27 +623,48 @@ do {
     }
     note("menu", menu)
 
-    // VO-Right from the top of the window, then VO-Left.
-    press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: "sweep", listening: 2, extra: .maskSecondaryFn)
-    var silent = 0
-    for _ in 0..<45 {
-        let heard = press(124, vo, "VO-Right", phase: "sweep", listening: 1.3)
-        silent = heard.isEmpty ? silent + 1 : 0
-        // The arrows move a splitter once VoiceOver interacts with it.
-        if silent >= 4 || heard.contains(where: { $0.hasPrefix("In ") && $0.contains("splitter") }) { break }
+    /// VO-Right from the top of the window. The first sweep only presses
+    /// VO-Right; the second also enters each group with VO-Shift-Down, so the
+    /// two show whether a user has to do that (#717).
+    func sweep(entering: Bool, phase: String, limit: Int) -> [String: Any] {
+        press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: phase, listening: 1.6, extra: .maskSecondaryFn)
+        var silent = 0
+        var depth = 0
+        var unnamedGroups = 0
+        var entered: [String] = []
+        for _ in 0..<limit {
+            let heard = press(124, vo, "VO-Right", phase: phase, listening: 1.2)
+            silent = heard.isEmpty ? silent + 1 : 0
+            let first = heard.first ?? ""
+            // The arrows move a splitter once VoiceOver interacts with it.
+            if first.hasPrefix("In ") && first.contains("splitter") { break }
+            let isGroup = first.split(whereSeparator: { " ,".contains($0) }).contains("group")
+            if first.trimmingCharacters(in: .whitespaces) == "group" { unnamedGroups += 1 }
+            if entering && isGroup && depth < 4 {
+                press(125, vo.union(.maskShift), "VO-Shift-Down (enter the group)", phase: phase, listening: 1.2)
+                entered.append(first)
+                depth += 1
+                silent = 0
+            } else if silent >= 3 && depth > 0 {
+                press(126, vo.union(.maskShift), "VO-Shift-Up (leave the group)", phase: phase, listening: 1.2)
+                depth -= 1
+                silent = 0
+            } else if silent >= 4 { break }
+        }
+        let heard = log.filter { $0["phase"] as? String == phase }.flatMap { $0["heard"] as? [String] ?? [] }
+        let says = { (names: [String]) in heard.contains { phrase in names.contains { phrase.contains($0) } } }
+        return [
+            "page_control": says(["Overview", "Information", "Hex"]), "search_files": says(["Search Files"]),
+            "refresh": says(["Refresh Folder"]), "path_bar": says(["path list"]), "checksum_pop_up": says(["Checksum algorithm"]),
+            "archive_list": says(["Archive contents"]), "archive_rows": says(["Guide.txt", "Notes.txt"]),
+            "files_tree": says(["Files outline", "Files table"]), "files_rows": says(["Desktop", "Documents"]),
+            "unnamed_groups": unnamedGroups, "groups_entered": entered,
+        ]
     }
-    for _ in 0..<2 {
-        press(123, vo, "VO-Left", phase: "sweep", listening: 1.5)
-    }
-    let sweepHeard = log.filter { $0["phase"] as? String == "sweep" }.flatMap { $0["heard"] as? [String] ?? [] }
-    report["sweep_named"] = [
-        "page_control": sweepHeard.contains { ["Overview", "Information", "Hex"].contains(where: $0.contains) },
-        "search_files": sweepHeard.contains { $0.contains("Search Files") },
-        "refresh": sweepHeard.contains { $0.contains("Refresh") },
-        "checksum_pop_up": sweepHeard.contains { $0.contains("Checksum") },
-        "archive_list": sweepHeard.contains { $0.contains("Archive contents") },
-        "files_tree": sweepHeard.contains { $0.hasPrefix("Files") },
-    ]
+    let plainSweep = sweep(entering: false, phase: "sweep", limit: 60)
+    let groupSweep = sweep(entering: true, phase: "sweep into groups", limit: 90)
+    report["sweep"] = plainSweep
+    report["sweep_into_groups"] = groupSweep
 
     // Does VoiceOver speak the status announcement when the archive closes?
     let closing = press(13, .maskCommand, "Command-W", phase: "close", listening: 5)
@@ -613,6 +672,26 @@ do {
     report["speaks_close_announcement"] = closing.contains { $0.localizedCaseInsensitiveContains("closed") }
     spokeRow = mentionsRow(phrases)
     report["navigation"] = log
+
+    // What a VoiceOver user must be able to do. Judged only when VoiceOver
+    // spoke at all: without speech the check is unverified, not failed.
+    if spokeRow {
+        func heard(on key: String) -> [String] { (reach[key] as? [String: Any])?["heard"] as? [String] ?? [] }
+        for (key, word) in [("page_control", "radio button"), ("search_files", "Search Files"), ("refresh", "Refresh Folder"),
+                            ("path_bar", "path"), ("checksum_pop_up", "Checksum algorithm")]
+        where !heard(on: key).contains(where: { $0.contains(word) }) {
+            problems.append("VO-Shift-F5 did not reach \(key) (#705, #717): \(heard(on: key))")
+        }
+        for key in ["archive_rows", "files_rows", "checksum_pop_up", "search_files", "refresh", "page_control", "path_bar"]
+        where plainSweep[key] as? Bool != true && groupSweep[key] as? Bool != true {
+            problems.append("no VO-Right sweep named \(key) (#717)")
+        }
+        for item in report["leave_path_bar"] as? [[String: Any]] ?? []
+        where (item["key"] as? String)?.hasSuffix("Tab") == true && item["left"] as? Bool != true {
+            problems.append("\(item["key"] ?? "") did not leave the path bar (#718)")
+        }
+        if report["speaks_close_announcement"] as? Bool != true { problems.append("closing the archive was not announced") }
+    }
 
     // The same folder and multiple selection on a plain NSOutlineView.
     application.terminate()
@@ -633,6 +712,23 @@ do {
     report["native_folder"] = folderCheck("native folder")
     report["native_multiple_selection"] = multipleSelectionCheck("native multiple selection")
     report["native_rows"] = rowStates(target)
+    // The same sweep as in ArcForge, entering each group on the way.
+    press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: "native sweep", listening: 1.5, extra: .maskSecondaryFn)
+    for _ in 0..<12 { press(124, vo, "VO-Right", phase: "native sweep", listening: 1.2) }
+    var containers: [String: Any] = [:]
+    for title in ["Inside group", "Inside unknown"] {
+        guard let node = mainWindow(target).flatMap({ tree($0).first { name($0) == title } }), let box = frame(node) else {
+            containers[title] = "not in the AX tree"
+            continue
+        }
+        CGWarpMouseCursorPosition(CGPoint(x: box.midX, y: box.midY))
+        pause(0.4)
+        let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(title)", phase: "native sweep", listening: 2, extra: .maskSecondaryFn)
+        containers[title] = ["heard": heard, "vo_cursor": log.last?["vo_cursor"] ?? "",
+                             "named_in_sweep": log.contains { $0["phase"] as? String == "native sweep" && $0["key"] as? String == "VO-Right"
+                                 && ($0["heard"] as? [String] ?? []).contains { $0.contains(title) } }]
+    }
+    report["native_container_roles"] = containers
     phrases = spokenInArcForge
     report["navigation"] = log
 } catch {
@@ -652,6 +748,11 @@ if application.isRunning {
 report["events"] = events
 report["phrases"] = phrases
 report["status"] = spokeRow ? "spoken" : "unverified"
+report["problems"] = problems
 let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
 try data.write(to: output)
 print("VoiceOver row speech: \(report["status"]!)")
+if !problems.isEmpty {
+    fputs(problems.joined(separator: "\n") + "\n", stderr)
+    exit(1)
+}

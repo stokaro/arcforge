@@ -520,8 +520,10 @@ func promptWindows() -> [String] {
 func isArchiveNameButton(_ node: AXUIElement?) -> Bool {
     guard let node, text(node, "AXRole") == "AXButton", archiveContents(containing: node) == nil,
           let name = label(node), !name.isEmpty, windowTitle().hasPrefix(name) else { return false }
-    guard let frame = bounds(node), let list = contentsList().flatMap(bounds) else { return true }
-    return frame.maxY <= list.minY + 1
+    // The archive list's element also covers the location bar, so compare
+    // with its first row.
+    guard let frame = bounds(node), let row = archiveRows().compactMap(bounds).map(\.minY).min() else { return true }
+    return frame.maxY <= row + 1
 }
 
 /// The focused element as a stop of the Tab trail.
@@ -851,6 +853,15 @@ do {
     }
     audit("workspace-opened")
 
+    // The same shortcut later opens View > Inspector and Sort By. Trying it
+    // in a fresh window shows whether an earlier step gets in its way.
+    try step("Control-F2 in a fresh window", recover: {}) {
+        try key(Key.f2, [.maskControl, .maskSecondaryFn], name: "Control-F2")
+        let first = try? awaitState("menu bar focus", timeout: 4) { highlighted(menuBarItems()) }
+        if first != nil { try key(Key.escape, name: "Escape (leave the menu bar)") }
+        return ["menu_bar_first": try first ?? { throw Failure("Control-F2 did not move focus to the menu bar of a fresh window") }()]
+    }
+
     try step("browse with the arrow keys") {
         try key(Key.down, name: "Down")
         let first = try awaitState("Down did not select the first row") {
@@ -976,11 +987,17 @@ do {
         }
         try require(current()?.hasPrefix("Downloads") == true, "Down did not reach Downloads: \(detail)")
         func notice() -> Bool { filesTree().map { tree in
-            descendants(mainWindow() ?? tree).contains { label($0)?.hasPrefix("No archives") == true } } ?? false }
+            descendants(mainWindow() ?? tree).contains {
+                label($0)?.hasPrefix("No archives") == true && text($0, "AXRole") == "AXStaticText"
+            } } ?? false }
         let controlStart = trace.lines(naming: folders).count
         var toggles: [[String: Any]] = [["key": "none", "notice_shown": notice(), "rows": names()]]
-        for (code, name, open) in [(Key.left, "Left", false), (Key.right, "Right", true),
-                                   (Key.returnKey, "Return", false), (Key.returnKey, "Return", true)] as [(CGKeyCode, String, Bool)] {
+        // Each key must change the folder: start from a closed one.
+        if notice() { try key(Key.left, name: "Left (start closed)"); pause(1) }
+        try require(!notice(), "Downloads did not start closed: \(detail)")
+        for (code, name, open) in [(Key.right, "Right", true), (Key.left, "Left", false),
+                                   (Key.returnKey, "Return", true), (Key.returnKey, "Return", false),
+                                   (Key.right, "Right", true)] as [(CGKeyCode, String, Bool)] {
             try key(code, name: "\(name) (Files)")
             let changed = (try? awaitState("Downloads toggle", timeout: 4) { notice() == open ? true : nil }) != nil
             toggles.append(["key": name, "expected_open": open, "changed": changed, "rows": names(), "prompts": promptWindows()])

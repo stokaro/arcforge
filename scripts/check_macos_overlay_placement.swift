@@ -116,6 +116,11 @@ func describe(_ node: AXUIElement?) -> [String: Any] {
 }
 
 let environment = ProcessInfo.processInfo.environment
+if CommandLine.arguments.dropFirst().first == "--keyboard-access" {
+    // A new process reports the setting as an application started now gets it.
+    print(NSApplication.shared.isFullKeyboardAccessEnabled)
+    exit(0)
+}
 try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
             "Run this check only on a disposable hosted runner")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
@@ -126,7 +131,7 @@ let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 let fixture = output.appendingPathComponent("Placement.zip")
 let display = CGDisplayBounds(CGMainDisplayID())
-let application = Process()
+var application = Process()
 var appElement: AXUIElement!
 var report: [String: Any] = [
     "status": "failed",
@@ -149,6 +154,25 @@ func python(_ source: String, _ arguments: [String]) throws {
     try require(process.terminationStatus == 0, "Could not write the fixture")
 }
 
+/// Start ArcForge on the fixture and wait until it is in front.
+func launch() throws -> Process {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    process.arguments = [fixture.path]
+    process.environment = environment.merging(
+        ["ARCFORGE_PORTABLE_HOME": output.appendingPathComponent("settings").path]) { _, new in new }
+    process.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try process.run()
+    application = process
+    appElement = AXUIElementCreateApplication(process.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+    _ = try awaitState("ArcForge did not list the archive", timeout: 30) { rows().count >= 3 ? true : nil }
+    _ = NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
+    pause(1)
+    return process
+}
+
 func foreground() -> Bool {
     application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
@@ -168,6 +192,18 @@ func postModifiers(_ flags: CGEventFlags, down: Bool) {
         event?.post(tap: .cghidEventTap)
         pause(0.02)
     }
+}
+
+/// A key for another application, such as Finder or TextEdit.
+func tap(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+    postModifiers(flags, down: true)
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+        pause(0.04)
+    }
+    postModifiers(flags, down: false)
 }
 
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = [], unicode: String? = nil) throws {
@@ -296,7 +332,16 @@ func hitTest(_ control: AXUIElement) -> [String: Any] {
     guard let frame = bounds(control) else { return ["ok": false, "reason": "no frame"] }
     var hit: AXUIElement?
     let result = AXUIElementCopyElementAtPosition(appElement, Float(frame.midX), Float(frame.midY), &hit)
-    return ["ok": result == .success && isSameOrAncestor(control, of: hit), "element": describe(hit),
+    // The control itself or one of its own parts, such as a path item.
+    let parts = descendants(control, limit: 200)
+    let ok = hit.map { node in isSameOrAncestor(control, of: node) || parts.contains { CFEqual($0, node) } } ?? false
+    var chain: [[String: Any]] = []
+    var current = hit
+    while let node = current, chain.count < 8 {
+        chain.append(describe(node).merging(["frame": rect(bounds(node))]) { _, new in new })
+        current = element(node, "AXParent")
+    }
+    return ["ok": result == .success && ok, "element": describe(hit), "chain": chain,
             "point": [Int(frame.midX), Int(frame.midY)]]
 }
 
@@ -345,7 +390,8 @@ func layout(_ name: String) -> [String: Any] {
             item["from_window_bottom"] = Int((windowFrame.maxY - frame.maxY).rounded())
         case "path_bar":
             inside = frame.minX >= list.minX - 1 && frame.maxX <= list.maxX + 1 && frame.minY >= list.maxY - 4
-                && frame.maxY <= windowFrame.maxY
+                && frame.maxY <= windowFrame.maxY + 1
+            // NSPathControl's AX frame is 1 point larger on each side.
             item["from_window_bottom"] = Int((windowFrame.maxY - frame.maxY).rounded())
             item["items"] = children(node).map { describe($0) }
         default:
@@ -408,17 +454,55 @@ func operate(_ name: String) throws -> [String: Any] {
         let pressed = AXUIElementPerformAction(refresh, "AXPress" as CFString)
         result["refresh_axpress"] = pressed == .success ? "success" : "error \(pressed.rawValue)"
     }
-    if let path = found.path {
-        let items = children(path)
-        if items.count >= 2 {
-            let pressed = AXUIElementPerformAction(items[0], "AXPress" as CFString)
-            result["path_bar_axpress"] = pressed == .success ? "success" : "error \(pressed.rawValue)"
-            result["path_bar_item"] = describe(items[0])
-        } else {
-            result["path_bar_axpress"] = "skipped: \(items.count) item"
-        }
-    }
     try selectGuide()
+    // One failed click must not leave the next state inside the folder.
+    defer { goToRoot() }
+    result["path_bar"] = try clickPathBar(name)
+    goToRoot()
+    try selectGuide()
+    return result
+}
+
+/// Back to the archive's root through the location bar, if a click on the
+/// path bar left the list inside a folder.
+func goToRoot() {
+    guard !rows().contains(where: { $0.0.hasPrefix("Guide.txt") }), let window = mainWindow(),
+          let button = descendants(window).first(where: {
+              text($0, "AXRole") == "AXButton" && label($0) == fixture.lastPathComponent
+          }) else { return }
+    AXUIElementPerformAction(button, "AXPress" as CFString)
+    pause(0.8)
+}
+
+/// The path bar's items offer no AXPress, so click them: select
+/// Docs/Readme.txt, click Docs to go into it, then the archive name to
+/// return to the root.
+func clickPathBar(_ state: String) throws -> [String: Any] {
+    func row(_ name: String) -> AXUIElement? { rows().first { $0.0.hasPrefix(name) }?.1 }
+    func item(_ name: String) -> AXUIElement? { findControls().path.flatMap { children($0).first { label($0) == name } } }
+    func clickItem(_ name: String) throws -> [Int] {
+        let node = try awaitState("The path bar has no \(name) item in \(state)", timeout: 5) { item(name) }
+        guard let frame = bounds(node) else { throw Failure("The path item \(name) has no frame in \(state)") }
+        click(CGPoint(x: frame.midX, y: frame.midY))
+        return rect(frame)
+    }
+    if row("Readme.txt") == nil, let docs = row("Docs"), let frame = bounds(docs) {
+        click(CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY))
+        try key(124)
+    }
+    let readme = try awaitState("Docs did not open in \(state)", timeout: 5) { row("Readme.txt") }
+    if let frame = bounds(readme) { click(CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY)) }
+    var result: [String: Any] = ["items": findControls().path.map { children($0).compactMap(label) } ?? []]
+    result["docs_frame"] = try clickItem("Docs")
+    let entered = (try? awaitState("folder", timeout: 4) { row("Guide.txt") == nil && row("Readme.txt") != nil ? true : nil }) != nil
+    result["rows_after_docs"] = rows().map { $0.0 }
+    if entered, item(fixture.lastPathComponent) != nil {
+        result["archive_frame"] = try clickItem(fixture.lastPathComponent)
+        _ = try? awaitState("root", timeout: 4) { row("Guide.txt") }
+    }
+    result["rows_after_archive_name"] = rows().map { $0.0 }
+    guard entered else { throw Failure("A click on Docs in the path bar did not go to that folder in \(state): \(result)") }
+    guard row("Guide.txt") != nil else { throw Failure("A click on the archive name did not return to the root in \(state): \(result)") }
     return result
 }
 
@@ -467,6 +551,203 @@ func menuTitles(_ menu: String) -> [String] {
     guard let bar = element(appElement, "AXMenuBar"),
           let item = children(bar).first(where: { text($0, "AXTitle") == menu }) else { return [] }
     return children(item).flatMap(children).compactMap { text($0, "AXTitle") }
+}
+
+/// The shortcut a View menu item shows, from any application.
+func shortcut(of title: String, in app: AXUIElement) -> [String: Any] {
+    guard let bar = element(app, "AXMenuBar"),
+          let view = children(bar).first(where: { text($0, "AXTitle") == "View" }),
+          let item = children(view).flatMap(children).first(where: { text($0, "AXTitle") == title })
+    else { return ["found": false] }
+    var entry: [String: Any] = ["found": true]
+    for name in ["AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXMenuItemCmdVirtualKey", "AXEnabled"] {
+        entry[name] = text(item, name) ?? "none"
+    }
+    return entry
+}
+
+/// The two shortcuts ArcForge did not answer to, in an application:
+/// Control-Command-F for full screen and Control-F2 for the menu bar.
+func shortcutCheck(_ pid: pid_t) -> [String: Any] {
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.8)
+    func fullScreen() -> Bool {
+        (attribute(app, "AXWindows") as? [AXUIElement] ?? []).contains { text($0, "AXFullScreen") == "true" }
+    }
+    func menuFocus() -> String? {
+        element(app, "AXMenuBar").flatMap { children($0).first { text($0, "AXSelected") == "true" } }.flatMap { text($0, "AXTitle") }
+    }
+    NSRunningApplication(processIdentifier: pid)?.activate()
+    pause(1)
+    var entry: [String: Any] = ["frontmost": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                                "enter_full_screen_item": shortcut(of: "Enter Full Screen", in: app)]
+    tap(120, [.maskControl, .maskSecondaryFn])
+    entry["control_f2"] = (try? awaitState("menu bar", timeout: 4) { menuFocus() }) ?? "no menu bar item highlighted"
+    tap(53)
+    pause(0.5)
+    // Globe-F is what AppKit's own item shows on recent systems.
+    for (name, flags) in [("control_command_f", CGEventFlags([.maskControl, .maskCommand])), ("globe_f", .maskSecondaryFn)] {
+        tap(3, flags)
+        let entered = (try? awaitState("full screen", timeout: 6) { fullScreen() ? true : nil }) != nil
+        entry[name] = entered ? "entered full screen" : "no effect"
+        if entered {
+            pause(1.5)
+            for window in attribute(app, "AXWindows") as? [AXUIElement] ?? [] {
+                AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+            }
+            _ = try? awaitState("windowed", timeout: 8) { fullScreen() ? nil : true }
+            pause(1.5)
+        }
+    }
+    return entry
+}
+
+/// The same check in TextEdit, as the control for the runner and the events.
+func textEditCheck() throws -> [String: Any] {
+    let file = output.appendingPathComponent("control.txt")
+    try Data("Control for the shortcuts.\n".utf8).write(to: file)
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = ["-a", "TextEdit", file.path]
+    try open.run()
+    open.waitUntilExit()
+    let textEdit = try awaitState("TextEdit did not start", timeout: 20) {
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" && $0.isFinishedLaunching }
+    }
+    pause(2)
+    defer { textEdit.terminate() }
+    return shortcutCheck(textEdit.processIdentifier)
+}
+
+/// Give each AppKit control the keyboard, as VoiceOver does, then check that
+/// Tab and Shift-Tab leave it and that the workspace gets the next key (#718).
+func leaveControls(_ mode: String) throws -> [String: Any] {
+    var entry: [String: Any] = [:]
+    var problems: [String] = []
+    func focus() -> AXUIElement? { element(appElement, "AXFocusedUIElement") }
+    func state() -> [String] {
+        rows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 } + [String(describing: describe(focus()))]
+    }
+    for name in ["path bar", "Refresh Folder", "page control"] {
+        for (keyName, flags) in [("Tab", []), ("Shift-Tab", .maskShift)] as [(String, CGEventFlags)] {
+            try selectGuide()
+            let found = findControls()
+            let control = name == "path bar" ? found.path : name == "page control"
+                ? found.page.flatMap { segment($0, "Overview") ?? $0 } : found.refresh
+            guard let control else { problems.append("\(name) missing"); continue }
+            let result = AXUIElementSetAttributeValue(control, "AXFocused" as CFString, kCFBooleanTrue)
+            pause(0.5)
+            let took = isSameOrAncestor(control, of: focus())
+            var item: [String: Any] = ["focus_request": result.rawValue, "took_keyboard": took, "focus_before": describe(focus())]
+            if took {
+                try key(48, flags)
+                pause(0.5)
+                let left = !isSameOrAncestor(control, of: focus())
+                item["left"] = left
+                item["focus_after"] = describe(focus())
+                // The next keys: an arrow moves a selection, or Tab goes on.
+                let before = state()
+                try key(125)
+                pause(0.4)
+                let arrow = state() != before
+                var reached = arrow
+                if !arrow {
+                    try key(48)
+                    pause(0.4)
+                    reached = state() != before
+                }
+                item["next_key_reached_workspace"] = reached ? (arrow ? "Down" : "Tab") : "no"
+                if !left { problems.append("\(keyName) did not leave \(name)") }
+                else if !reached { problems.append("no key reached the workspace after \(keyName) left \(name)") }
+            }
+            entry["\(name), \(keyName)"] = item
+        }
+    }
+    entry["problems"] = problems
+    if !problems.isEmpty { failures.append("\(mode) (#718): \(problems.joined(separator: "; "))") }
+    return entry
+}
+
+func command(_ path: String, _ arguments: [String]) -> (Int32, String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle(forWritingAtPath: "/dev/null")
+    guard (try? process.run()) != nil else { return (-1, "") }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+/// Finder's list view when a folder closes over its selected file. It is
+/// measured on a folder of this tool, and Finder's default view is restored.
+func finderCollapse() throws -> [String: Any] {
+    let folder = output.appendingPathComponent("finder-collapse", isDirectory: true)
+    try? FileManager.default.removeItem(at: folder)
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("Folder"), withIntermediateDirectories: true)
+    for file in ["Folder/Inside.txt", "Other.txt"] { try Data("x\n".utf8).write(to: folder.appendingPathComponent(file)) }
+    let viewStyle = command("/usr/bin/defaults", ["read", "com.apple.finder", "FXPreferredViewStyle"])
+    _ = command("/usr/bin/open", ["-a", "Finder", folder.path])
+    guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+        throw Failure("Finder is not running")
+    }
+    let app = AXUIElementCreateApplication(finder.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 1.5)
+    func window() -> AXUIElement? {
+        (attribute(app, "AXWindows") as? [AXUIElement] ?? []).first { text($0, "AXTitle") == "finder-collapse" }
+    }
+    _ = try awaitState("Finder did not show the folder", timeout: 15) { window() }
+    finder.activate()
+    pause(1)
+    defer {
+        if window() != nil, NSWorkspace.shared.frontmostApplication == finder { tap(13, .maskCommand) }
+        let now = command("/usr/bin/defaults", ["read", "com.apple.finder", "FXPreferredViewStyle"])
+        if now.0 != viewStyle.0 || now.1 != viewStyle.1 {
+            _ = viewStyle.0 == 0
+                ? command("/usr/bin/defaults", ["write", "com.apple.finder", "FXPreferredViewStyle", viewStyle.1])
+                : command("/usr/bin/defaults", ["delete", "com.apple.finder", "FXPreferredViewStyle"])
+        }
+    }
+    tap(19, .maskCommand)
+    func finderRows() -> [(String, AXUIElement)] {
+        guard let list = window().flatMap({ descendants($0).first { text($0, "AXRole") == "AXOutline" && !children($0).isEmpty
+            && descendants($0, limit: 400).contains { text($0, "AXValue") == "Other.txt" } } }) else { return [] }
+        return descendants(list).filter { text($0, "AXRole") == "AXRow" }.compactMap { row in
+            descendants(row, limit: 60).first { ["AXTextField", "AXStaticText"].contains(text($0, "AXRole") ?? "") && text($0, "AXValue") != nil }
+                .flatMap { text($0, "AXValue") }.map { ($0, row) }
+        }
+    }
+    _ = try awaitState("Finder showed no list view", timeout: 10) { finderRows().count >= 2 ? true : nil }
+    func row(_ name: String) -> AXUIElement? { finderRows().first { $0.0 == name }?.1 }
+    func triangle() throws -> CGPoint {
+        guard let node = row("Folder").flatMap({ descendants($0, limit: 60).first { text($0, "AXRole") == "AXDisclosureTriangle" } }),
+              let frame = bounds(node) else { throw Failure("Finder's folder row has no disclosure triangle in AX") }
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+    var steps: [[String: Any]] = []
+    func note(_ name: String) {
+        pause(0.8)
+        steps.append(["after": name, "rows": finderRows().map { $0.0 },
+                      "selected": finderRows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 }])
+    }
+    note("list view")
+    click(try triangle())
+    _ = try awaitState("The triangle did not open the folder", timeout: 5) { row("Inside.txt") }
+    note("triangle opens Folder")
+    guard let inside = row("Inside.txt").flatMap(bounds) else { throw Failure("Inside.txt has no frame") }
+    click(CGPoint(x: inside.minX + min(90, inside.width / 3), y: inside.midY))
+    note("click on Inside.txt")
+    click(try triangle())
+    _ = try awaitState("The triangle did not close the folder", timeout: 5) { row("Inside.txt") == nil ? true : nil }
+    note("triangle closes Folder")
+    tap(125)
+    note("Down")
+    click(try triangle())
+    note("triangle opens Folder again")
+    capture("12-finder-collapse")
+    return ["steps": steps, "default_view_before": viewStyle.1]
 }
 
 /// Enter or leave full screen: Control-Command-F, else the window's own
@@ -654,17 +935,7 @@ do {
     let preferences = output.appendingPathComponent("settings", isDirectory: true)
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
     try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
-    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    application.arguments = [fixture.path]
-    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
-    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
-    try application.run()
-    appElement = AXUIElementCreateApplication(application.processIdentifier)
-    AXUIElementSetMessagingTimeout(appElement, 0.8)
-    _ = try awaitState("ArcForge did not list the archive", timeout: 30) { rows().count >= 3 ? true : nil }
-    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-    _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
-    pause(1)
+    application = try launch()
     try selectGuide()
     pause(0.8)
 
@@ -747,13 +1018,41 @@ do {
             do { report["disclosure_during_search"] = try disclosureDuringSearch() } catch { failures.append(String(describing: error)) }
         }
     }
-    report["status"] = failures.isEmpty ? "passed" : "failed"
 } catch {
     failures.append(String(describing: error))
 }
+if application.isRunning {
+    report["shortcuts: ArcForge"] = shortcutCheck(application.processIdentifier)
+    application.terminate()
+    application.waitUntilExit()
+}
+// Full Keyboard Access off and on. An application reads it at launch, so
+// ArcForge starts anew for each, and the runner's value returns at the end.
+let accessBefore = command("/usr/bin/defaults", ["read", "-g", "AppleKeyboardUIMode"])
+report["keyboard_access_before"] = accessBefore.0 == 0 ? accessBefore.1 : "not set"
+for (mode, value) in [("Full Keyboard Access off", "0"), ("Full Keyboard Access on", "2")] {
+    _ = command("/usr/bin/defaults", ["write", "-g", "AppleKeyboardUIMode", "-int", value])
+    let effective = command(CommandLine.arguments[0], ["--keyboard-access"]).1
+    do {
+        application = try launch()
+        var entry = try leaveControls(mode)
+        entry["effective"] = effective
+        report["leave controls: \(mode)"] = entry
+    } catch { failures.append("\(mode): \(error)") }
+    if application.isRunning {
+        application.terminate()
+        application.waitUntilExit()
+    }
+}
+_ = accessBefore.0 == 0
+    ? command("/usr/bin/defaults", ["write", "-g", "AppleKeyboardUIMode", "-int", accessBefore.1])
+    : command("/usr/bin/defaults", ["delete", "-g", "AppleKeyboardUIMode"])
+do { report["finder_collapse"] = try finderCollapse() } catch { report["finder_collapse"] = "not measured: \(error)" }
+do { report["shortcuts: TextEdit"] = try textEditCheck() } catch { report["shortcuts: TextEdit"] = String(describing: error) }
 report["states"] = states
 report["frames"] = frames
 report["failures"] = failures
+report["status"] = failures.isEmpty ? "passed" : "failed"
 if application.isRunning {
     application.terminate()
     application.waitUntilExit()
