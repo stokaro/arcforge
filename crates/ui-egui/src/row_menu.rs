@@ -88,6 +88,15 @@ pub(super) fn popup_button(
     button
 }
 
+/// Keep the scroll bar of a drawn menu visible, so a menu taller than the
+/// window shows that it scrolls, as GTK's scroll arrows do (#697).
+pub(super) fn show_menu_scroll_bar(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        dormant_handle_opacity: 0.6,
+        ..egui::style::ScrollStyle::solid()
+    };
+}
+
 /// The accessible name of a pop-up button that chooses `name` and shows
 /// `value`. As in native pop-up buttons, the name is the purpose and the
 /// value is the choice: AppKit reads the value as AXValue and UI
@@ -1743,10 +1752,7 @@ impl ArchiveWorkspace {
                     // come from a short popup or submenu.
                     ui.set_max_height(scroll_height);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                        dormant_handle_opacity: 0.6,
-                        ..egui::style::ScrollStyle::solid()
-                    };
+                    show_menu_scroll_bar(ui);
                     // One width for the menu and its submenus, so a page
                     // that slides in keeps the menu's edges.
                     let layout = DrawnLayout::measure(
@@ -1787,6 +1793,7 @@ impl ArchiveWorkspace {
                                 }
                             }
                         });
+                    crate::appearance::name_scroll_bars(ui.ctx(), scroll.id);
                     pending.scroll_offsets[page] = scroll.state.clamped_offset().y;
                 });
             });
