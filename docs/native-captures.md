@@ -779,8 +779,8 @@ Linux runs twice, at `WINIT_X11_SCALE_FACTOR`/`GDK_SCALE` 1 and 2, so the
 comparison includes 2x. On macOS CI the helper first asks CoreGraphics for a
 HiDPI mode, listed with `kCGDisplayShowDuplicateLowResolutionModes`, and
 records whether the runner offered one; Windows runs at the desktop's DPI.
-CI runs the comparison after the scene captures in every native job and keeps
-it in the same artifact under `type-capture/`.
+CI runs the comparison after the scene captures in every native job that
+captures and keeps it in the same artifact under `type-capture/`.
 
 ## Provenance and validation
 
@@ -818,7 +818,9 @@ driver's scene handshake, not application data.
 The existing six native CI jobs capture both architectures of Linux, Windows and
 macOS after their unchanged release package checks. A separate capture-only
 `macos-26` ARM64 job supplies current macOS appearance without changing the six
-targets or exact release asset inventory. Runner labels are defined by the
+targets or exact release asset inventory. Pushes to main, runs started by hand
+and tags always capture; a pull request captures only with the `ci-screenshots`
+label ([rules](development.md#ci-captures-and-the-ci-screenshots-label)). Runner labels are defined by the
 [GitHub-hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners);
 the artifact records the OS/image version actually used.
 

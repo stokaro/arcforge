@@ -137,6 +137,10 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
+## Captures from CI
+
+Every push to main captures the native scenes. A pull request captures them only with the `ci-screenshots` label: add it to the open pull request to start a run with the captures, and download the `native-gui-<target>` artifacts from that run. The captures also check the interface, so a pull request that changes it must carry the label and needs a green run with the label before it is merged; a green run without the label is not enough. [CI captures](../docs/development.md#ci-captures-and-the-ci-screenshots-label) lists the paths that count as interface changes.
+
 ## Add or update a scene
 
 1. Create `screenshots/<topic>/README.md` and number captures `01-scene.png`, `02-scene.png`, and so on. For multiple platforms use `screenshots/<topic>/<target>/01-scene.png`. Prefer PNGs from the running native application; preserve the original JPEG format when the capture tool supplies JPEG, and record that encoding. Do not substitute mockups, generated images, composited screens, or drawn reconstructions.
