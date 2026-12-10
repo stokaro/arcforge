@@ -83,8 +83,14 @@ pub(super) fn popup_button(
     let label = popup_name(ui.ctx().os(), name, value);
     button
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, button.enabled(), &label));
-    ui.ctx()
-        .accesskit_node_builder(button.id, |node| node.set_value(value));
+    ui.ctx().accesskit_node_builder(button.id, |node| {
+        node.set_value(value);
+        // UI Automation reports a combo box's ExpandCollapse state, which
+        // Narrator reads as "collapsed", as for a native combo box. The
+        // Win32 menu is modal, so the button is collapsed whenever the tree
+        // updates. The AppKit and AT-SPI adapters ignore the state.
+        node.set_expanded(false);
+    });
     button
 }
 

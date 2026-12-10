@@ -313,5 +313,6 @@ fn a_pop_up_button_reports_its_purpose_as_name_and_its_choice_as_value() {
             .expect("a pop-up button");
         assert_eq!(node.label(), Some(expected), "{os:?}");
         assert_eq!(node.value(), Some("CRC32"), "{os:?}");
+        assert_eq!(node.is_expanded(), Some(false), "{os:?}");
     }
 }
