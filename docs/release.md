@@ -179,7 +179,8 @@ says to rebuild with `cargo xtask package --target TARGET`:
   `/System/Library`. On Windows, the static C runtime: no Visual C++ runtime DLL.
 - The Linux helper starts.
 - The unpacked CLI, with an empty `PATH`, reports through `doctor --json`
-  the providers it registered and through `formats --json` each bundled
+  that every codec library passed its self-check and the CLI is ready for
+  archive operations, and the providers it registered and through `formats --json` each bundled
   provider record. Each provider built for the target must be available.
   Each provider opened by signature must be registered. A registered
   provider must have a record, with the same version. Each crate a record
@@ -200,10 +201,11 @@ copy in one way:
 | `tar-backend-not-compiled-in` | A `doctor` report without tar-rs |
 | `rar-backend-not-compiled-in` | A `doctor` report without rars |
 | `provider-version-drift` | A `formats` report whose stream-rs crate differs from `Cargo.lock` |
+| `codec-library-failed` | A `doctor` report whose first codec library failed its self-check |
 
 Every copy must fail with the expected message. The evidence records the
 providers and crates, and each fault with its message. `verify-release`
-requires all eight faults to be detected.
+requires all nine faults to be detected.
 
 ### Packaged provider conformance
 
@@ -284,7 +286,8 @@ Each native CI leg also runs the provider conformance harness,
 `cargo test -p arcforge-core --lib conformance`, with
 `ARCFORGE_CONFORMANCE_REPORT` set, and uploads `TARGET.json`
 ([`arcforge.conformance-report`](conformance.md)) as the workflow
-artifact `conformance-report-TARGET`. These reports are not release
+artifact `conformance-TARGET`, as the job's last step, so only from a leg
+that passed every step. These reports are not release
 assets: the asset set stays as listed below. `verify-release
 --conformance-reports DIR` reads `DIR/TARGET.json` for every target. Each
 report must:
@@ -300,16 +303,16 @@ refuses to run without `--conformance-reports`. The bundles job and the
 release workflow pass it. A local run may omit the option and reports that
 the reports were not checked.
 
-The same reports record support evidence ([conformance](conformance.md)).
-Dispatch CI by hand on any branch with `record_evidence` set. Every native
-leg then runs with `ARCFORGE_RECORDING_EVIDENCE=1`, so stale evidence
-does not fail it. Push and pull request runs never set it, so stale
-evidence fails them. After all six legs and the bundles job pass, the
-`support-evidence` job runs `scripts/update_support_evidence.py` on the six
-reports, then checks the result with `--check`, and uploads
-`evidence.json` as the `support-evidence` artifact. A developer commits that
-file; the job does not push. Main does not record evidence: a recording
-run there would let stale evidence through on every push.
+The same reports record support evidence, as
+[Recording evidence again](conformance.md#recording-evidence-again)
+describes. A run dispatched with `record_evidence` sets
+`ARCFORGE_RECORDING_EVIDENCE=1` on every native leg. Push and pull request
+runs never set it. After all six legs and the bundles job pass, its
+`support-evidence` job writes `evidence.json` from the six reports with
+`scripts/update_support_evidence.py`. It checks the result with `--check`
+and uploads it as the `support-evidence` artifact. The job does not push.
+Main does not record evidence: a recording run there would let stale
+evidence through on every push.
 
 ### Performance report
 
