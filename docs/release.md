@@ -300,6 +300,17 @@ refuses to run without `--conformance-reports`. The bundles job and the
 release workflow pass it. A local run may omit the option and reports that
 the reports were not checked.
 
+The same reports record support evidence ([conformance](conformance.md)).
+Dispatch CI by hand on any branch with `record_evidence` set. Every native
+leg then runs with `ARCFORGE_RECORDING_EVIDENCE=1`, so stale evidence
+does not fail it. Push and pull request runs never set it, so stale
+evidence fails them. After all six legs and the bundles job pass, the
+`support-evidence` job runs `scripts/update_support_evidence.py` on the six
+reports, then checks the result with `--check`, and uploads
+`evidence.json` as the `support-evidence` artifact. A developer commits that
+file; the job does not push. Main does not record evidence: a recording
+run there would let stale evidence through on every push.
+
 ### Performance report
 
 `cargo xtask bench-package --report NEW_DIR` unpacks the verified package
