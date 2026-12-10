@@ -23,9 +23,11 @@ fn problems() -> Vec<String> {
 #[test]
 fn shipped_records_are_complete_and_match_the_compiled_providers() {
     let mut problems = problems();
-    // A run that records evidence for a new set has no record of it yet.
+    // A run that records evidence has no current record of it yet.
     if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
-        problems.retain(|problem| !problem.contains("has no CI record"));
+        problems.retain(|problem| {
+            !problem.contains("has no CI record") && !problem.contains("is stale since")
+        });
     }
     assert_eq!(problems, Vec::<String>::new());
 }
@@ -152,40 +154,47 @@ fn recorded_evidence_is_well_formed_and_each_set_is_named() {
     }
 }
 
-fn git(arguments: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("git")
-        .args(arguments)
-        .current_dir(repository())
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+/// Whether a verified claim names the set. Only those fail when it is
+/// missing or stale; a partial or experimental claim shows it on the page.
+fn backs_verified(id: &str) -> bool {
+    let verified = SupportStatus::Verified;
+    let named = |evidence: Option<&Evidence>| evidence.is_some_and(|item| item.id == id);
+    RECORDS.iter().any(|record| {
+        record
+            .operations
+            .iter()
+            .any(|item| item.status == verified && named(item.evidence))
+            || record
+                .features
+                .iter()
+                .any(|item| item.status == verified && named(item.evidence))
+            || record.codecs.iter().any(|item| {
+                (item.decode == verified || item.encode == verified) && named(item.evidence)
+            })
+    }) || PREVIEW_HOSTS
+        .iter()
+        .any(|host| host.status == verified && named(host.evidence))
 }
 
-/// A recorded revision is a commit of this history, so it cannot be typed
-/// in from another branch. A shallow or missing history cannot tell; the
-/// full checks in `cargo xtask check` and on main can.
-#[test]
-fn recorded_revisions_are_ancestors_of_this_checkout() {
-    if git(&["rev-parse", "--is-shallow-repository"]).as_deref() != Some("false") {
-        eprintln!("no full git history here: revisions not checked");
-        return;
-    }
-    for set in recorded_evidence() {
-        let ancestor = std::process::Command::new("git")
-            .args(["merge-base", "--is-ancestor", &set.revision, "HEAD"])
-            .current_dir(repository())
-            .status()
-            .unwrap();
-        assert!(
-            ancestor.success(),
-            "evidence {}: {} is not a commit of this history",
-            set.id,
-            set.revision
-        );
-    }
+/// The recorded sets whose inputs differ now, with a line for each.
+fn stale_now() -> Vec<(&'static Evidence, String)> {
+    let root = repository();
+    inputs::all_evidence()
+        .into_iter()
+        .filter_map(|evidence| {
+            let recorded = evidence.recorded()?;
+            let now = inputs::inputs_sha256(evidence, &root).unwrap();
+            (now != recorded.inputs_sha256).then(|| {
+                (
+                    evidence,
+                    format!(
+                        "{}: recorded at {} for inputs {}, which are now {now}",
+                        evidence.id, recorded.revision, recorded.inputs_sha256
+                    ),
+                )
+            })
+        })
+        .collect()
 }
 
 /// Evidence is about the inputs CI ran. When a named fixture, test or
@@ -193,33 +202,89 @@ fn recorded_revisions_are_ancestors_of_this_checkout() {
 /// record it again from a passing run (docs/conformance.md). A run that
 /// records evidence sets `ARCFORGE_RECORDING_EVIDENCE`, so the stale set
 /// does not fail the run that refreshes it.
+///
+/// Only a set a verified claim names fails here. A stale set behind a
+/// partial or experimental claim is a warning, and `docs/formats.md` says
+/// "stale since" for it (see `format_support_page`).
 #[test]
 fn recorded_evidence_is_current() {
-    let root = repository();
-    let mut stale = Vec::new();
-    for evidence in inputs::all_evidence() {
-        let Some(recorded) = evidence.recorded() else {
-            continue;
-        };
-        let now = inputs::inputs_sha256(evidence, &root).unwrap();
-        if now != recorded.inputs_sha256 {
-            stale.push(format!(
-                "{}: recorded at {} for inputs {}, which are now {now}",
-                evidence.id, recorded.revision, recorded.inputs_sha256
-            ));
-        }
-    }
-    if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
-        for line in &stale {
+    let recording = std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some();
+    let mut failures = Vec::new();
+    for (evidence, line) in stale_now() {
+        if recording {
             eprintln!("stale evidence, being recorded again: {line}");
+        } else if backs_verified(evidence.id) {
+            failures.push(line);
+        } else {
+            eprintln!("warning: stale evidence behind a claim that is not verified: {line}");
         }
-        return;
     }
     assert!(
-        stale.is_empty(),
-        "stale evidence; record it again with scripts/update_support_evidence.py:\n{}",
-        stale.join("\n")
+        failures.is_empty(),
+        "stale evidence behind a verified claim; record it again (docs/conformance.md):\n{}",
+        failures.join("\n")
     );
+}
+
+#[test]
+fn a_set_behind_a_verified_claim_is_told_apart_from_a_partial_one() {
+    assert!(backs_verified("zip"));
+    assert!(backs_verified("split-zip"));
+    assert!(!backs_verified("never-recorded"));
+    let partial = Evidence {
+        id: "partial-only",
+        fixtures: &["tests/fixtures/python-zipfile.hex"],
+        tests: &[],
+        cases: &["zip/cpython-zipfile/"],
+    };
+    let mut problems = Vec::new();
+    check_evidence(
+        "zip",
+        "list",
+        SupportStatus::Partial,
+        Some(&partial),
+        None,
+        &mut |_, problem| problems.push(problem),
+    );
+    assert_eq!(
+        problems,
+        Vec::<String>::new(),
+        "a partial claim without a CI record"
+    );
+    check_evidence(
+        "zip",
+        "list",
+        SupportStatus::Verified,
+        Some(&partial),
+        None,
+        &mut |_, problem| problems.push(problem),
+    );
+    assert_eq!(
+        problems,
+        ["list evidence partial-only has no CI record in support/evidence.json"]
+    );
+}
+
+#[test]
+fn the_page_marks_stale_evidence_with_its_revision() {
+    let zip = inputs::all_evidence()
+        .into_iter()
+        .find(|evidence| evidence.id == "zip")
+        .unwrap();
+    let Some(recorded) = zip.recorded() else {
+        eprintln!("no CI record of the zip set here");
+        return;
+    };
+    let page = render_markdown_with(&|evidence| evidence.id == "zip");
+    assert!(
+        page.contains(&format!(
+            "`zip`, stale since `{}`",
+            &recorded.revision[..12]
+        )),
+        "{page}"
+    );
+    assert!(page.contains("stale: its inputs changed since"));
+    assert!(!render_markdown_with(&|_| false).contains("stale since"));
 }
 
 #[test]
@@ -240,13 +305,35 @@ fn provider_dependencies_match_the_lockfile() {
     }
 }
 
+/// The page and `support/stale-evidence.json` say which recorded sets
+/// changed since CI ran them; both are regenerated together.
 #[test]
 fn format_support_page() {
     let path = repository().join("docs/formats.md");
-    let generated = render_markdown();
+    let stale_path = repository().join("crates/core/src/archive/support/stale-evidence.json");
+    let mut stale: Vec<String> = stale_now()
+        .into_iter()
+        .map(|(evidence, _)| evidence.id.to_owned())
+        .collect();
+    stale.sort();
+    let stale_file = serde_json::to_string_pretty(&StaleEvidenceFile {
+        note: serde_json::from_str::<StaleEvidenceFile>(STALE_EVIDENCE)
+            .unwrap()
+            .note,
+        stale: stale.clone(),
+    })
+    .unwrap()
+        + "\n";
+    let generated = render_markdown_with(&|evidence| stale.iter().any(|id| id == evidence.id));
     if std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some() {
         std::fs::write(&path, &generated).unwrap();
+        std::fs::write(&stale_path, &stale_file).unwrap();
     }
+    assert!(
+        STALE_EVIDENCE.replace("\r\n", "\n") == stale_file
+            || std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some(),
+        "support/stale-evidence.json is out of date; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page"
+    );
     let committed = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .replace("\r\n", "\n");

@@ -170,6 +170,7 @@ fn single_input<'a>(
 ) -> Result<&'a StagedInput, ArchiveError> {
     cancel.check()?;
     check_write_options(options)?;
+    super::super::backends::require_stream(options.format)?;
     let format = options.format;
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
