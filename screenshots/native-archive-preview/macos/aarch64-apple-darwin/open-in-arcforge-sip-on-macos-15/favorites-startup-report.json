@@ -1,0 +1,33 @@
+{
+  "pinned": [
+    "~/Documents/Archives"
+  ],
+  "prompts": [],
+  "quit": "quit (asked)",
+  "settings": {
+    "favorite_places": [
+      {
+        "label": "Archives",
+        "path": {
+          "encoding": "unix-bytes-hex",
+          "value": "2f55736572732f61646d696e2f446f63756d656e74732f4172636869766573"
+        }
+      }
+    ],
+    "schema_version": 1
+  },
+  "since": "2026-12-10 15:47:03",
+  "stderr": [
+    "2026-12-10 15:47:03.990 arcforge[781:5835] NSWindow warning: adding an unknown subview: <NSView: 0x129825a40>. Break on NSLog to debug."
+  ],
+  "tcc_after": [
+    ""
+  ],
+  "tcc_before": [
+    ""
+  ],
+  "tccutil_reset": "",
+  "tccutil_reset_after": "",
+  "unregistered": "unregistered",
+  "windows": "Untitled"
+}

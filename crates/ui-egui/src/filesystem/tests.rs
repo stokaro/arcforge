@@ -344,6 +344,93 @@ fn roots_are_actual_existing_directories_without_creating_missing_places() {
     assert!(!missing.exists());
 }
 
+fn place(path: &str, label: &str) -> Place {
+    Place {
+        path: path.into(),
+        label: label.into(),
+        custom: false,
+        status: PlaceStatus::Available,
+    }
+}
+
+#[test]
+fn files_does_not_list_a_protected_downloads_folder_at_start_on_macos() {
+    let home = Path::new("/Users/fixture");
+    let places = [
+        place("/Users/fixture/Desktop", "Desktop"),
+        place("/Users/fixture/Documents", "Documents"),
+        place("/Users/fixture/Downloads", "Downloads"),
+    ];
+    let expected = |list| {
+        Some(StartupPlace {
+            path: "/Users/fixture/Downloads".into(),
+            list,
+        })
+    };
+    assert_eq!(
+        startup_place_for(&places, Some(home), true),
+        expected(false)
+    );
+    // Windows and Linux ask no privacy question, so Files still opens it.
+    assert_eq!(
+        startup_place_for(&places, Some(home), false),
+        expected(true)
+    );
+    assert_eq!(startup_place_for(&[], Some(home), true), None);
+}
+
+#[test]
+fn files_lists_an_unprotected_first_place_at_start_on_macos() {
+    let home = Path::new("/Users/fixture");
+    let listed = startup_place_for(&[place("/Users/fixture", "Home")], Some(home), true);
+    assert_eq!(
+        listed,
+        Some(StartupPlace {
+            path: "/Users/fixture".into(),
+            list: true,
+        })
+    );
+    let first = startup_place_for(
+        &[
+            place("/Volumes/Backup", "Backup"),
+            place("/Users/fixture/Archives", "Archives"),
+        ],
+        Some(home),
+        true,
+    );
+    assert_eq!(first.map(|place| place.list), Some(false));
+}
+
+#[test]
+fn privacy_protected_folders_follow_macos_tcc() {
+    let home = Some(Path::new("/Users/fixture"));
+    for protected in [
+        "/Users/fixture/Desktop",
+        "/Users/fixture/Documents/Projects",
+        "/Users/fixture/Downloads",
+        "/Users/fixture/Library/Mobile Documents/com~apple~CloudDocs",
+        "/Users/fixture/Library/CloudStorage/Provider-Account",
+        "/Volumes/USB Stick",
+        "/Volumes/share",
+    ] {
+        assert!(privacy_protected(Path::new(protected), home), "{protected}");
+    }
+    for open in [
+        "/Users/fixture",
+        "/Users/fixture/Archives",
+        "/Users/fixture/DownloadsArchive",
+        "/Users/fixture/Library/Caches",
+        "/private/tmp/archives",
+        "/Users/Shared",
+    ] {
+        assert!(!privacy_protected(Path::new(open), home), "{open}");
+    }
+    assert!(!privacy_protected(
+        Path::new("/Users/fixture/Downloads"),
+        None
+    ));
+}
+
 #[test]
 fn retries_reject_stale_generations_without_cancelling_another_folder() {
     let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
