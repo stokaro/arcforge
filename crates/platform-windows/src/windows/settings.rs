@@ -3,7 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    COLOR_3DFACE, COLOR_WINDOWTEXT, CreateCompatibleBitmap, CreateCompatibleDC, CreatePatternBrush,
+    DeleteDC, DeleteObject, FillRect, GetDC, GetSysColor, GetSysColorBrush, HBITMAP, HBRUSH, HDC,
+    LPtoDP, MapWindowPoints, ReleaseDC, SelectObject, SetBkMode, SetBrushOrgEx, SetTextColor,
+    TRANSPARENT,
+};
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, BST_UNCHECKED, CheckRadioButton, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
     InitCommonControlsEx, NMHDR, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
@@ -13,12 +19,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-    DialogBoxIndirectParamW, EndDialog, GetClientRect, GetDlgItem, GetWindowLongPtrW,
+    DialogBoxIndirectParamW, EndDialog, GetClientRect, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW,
     GetWindowRect, HWND_BOTTOM, IDCANCEL, IDOK, IsWindow, LB_ADDSTRING, LB_GETCURSEL,
     LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, MINMAXINFO,
-    MapDialogRect, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_CLOSE,
-    WM_COMMAND, WM_GETMINMAXINFO, WM_INITDIALOG, WM_NOTIFY, WM_SIZE, WS_CLIPSIBLINGS,
+    MapDialogRect, PRF_CLIENT, PRF_ERASEBKGND, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_GETMINMAXINFO, WM_INITDIALOG,
+    WM_NOTIFY, WM_PRINTCLIENT, WM_SIZE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_CLIPSIBLINGS,
     WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_THICKFRAME, WS_VSCROLL,
 };
 
@@ -58,6 +65,19 @@ const TOOLBAR_CONTROLS: &[u16] = &[
     MOVE_UP,
     MOVE_DOWN,
     RESTORE,
+];
+/// Labels, check boxes and radio buttons on the tab pages. They fill their
+/// rectangles with the tab body, as on a property sheet page.
+const ON_PAGE_BODY: &[u16] = &[
+    ENCODING_LABEL,
+    RECOVERY,
+    LABEL_MODES,
+    AUTOMATIC,
+    ICONS,
+    ICONS_AND_TEXT,
+    TEXT,
+    ORDER_LABEL,
+    SHOW_ITEM,
 ];
 const SIZE: [u16; 2] = [296, 216];
 const MIN_SIZE: [i32; 2] = [206, 177];
@@ -128,6 +148,92 @@ struct State<'a> {
     notify: &'a dyn Fn(SettingsToolbarChange),
     items: RefCell<Vec<SettingsToolbarItem>>,
     answer: Cell<SettingsExit>,
+    page: PageBody,
+}
+
+/// The tab control's body as it paints it, for the page controls that sit on
+/// top of it. The controls are children of the dialog, whose default answer
+/// to `WM_CTLCOLORSTATIC` is the dialog face. Built on first use, and again
+/// after a resize or a theme or system color change.
+#[derive(Default)]
+struct PageBody {
+    bitmap: Cell<HBITMAP>,
+    brush: Cell<HBRUSH>,
+}
+
+impl PageBody {
+    fn brush(&self, tabs: HWND) -> HBRUSH {
+        if self.brush.get().is_null() {
+            self.paint(tabs);
+        }
+        self.brush.get()
+    }
+
+    fn paint(&self, tabs: HWND) {
+        let mut rect = RECT::default();
+        // SAFETY: `tabs` is the dialog's tab control. The memory DC and
+        // bitmap are released here or kept until `release`; the screen DC
+        // is returned before the control paints into the memory DC.
+        unsafe {
+            if GetClientRect(tabs, &mut rect) == 0 || rect.right <= 0 || rect.bottom <= 0 {
+                return;
+            }
+            let screen = GetDC(tabs);
+            if screen.is_null() {
+                return;
+            }
+            let memory = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, rect.right, rect.bottom);
+            ReleaseDC(tabs, screen);
+            if memory.is_null() || bitmap.is_null() {
+                if !memory.is_null() {
+                    DeleteDC(memory);
+                }
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+                return;
+            }
+            let previous = SelectObject(memory, bitmap);
+            FillRect(memory, &rect, GetSysColorBrush(COLOR_3DFACE));
+            SendMessageW(
+                tabs,
+                WM_PRINTCLIENT,
+                memory as WPARAM,
+                (PRF_CLIENT | PRF_ERASEBKGND) as LPARAM,
+            );
+            SelectObject(memory, previous);
+            DeleteDC(memory);
+            let brush = CreatePatternBrush(bitmap);
+            if brush.is_null() {
+                DeleteObject(bitmap);
+                return;
+            }
+            self.bitmap.set(bitmap);
+            self.brush.set(brush);
+        }
+    }
+
+    fn release(&self) {
+        let brush = self.brush.replace(null_mut());
+        let bitmap = self.bitmap.replace(null_mut());
+        // SAFETY: Both objects were created by `paint`, are owned here, and
+        // are not selected into any device context between paints.
+        unsafe {
+            if !brush.is_null() {
+                DeleteObject(brush);
+            }
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+        }
+    }
+}
+
+impl Drop for PageBody {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 /// Run the owned dialog. Live toolbar choices travel back to the host without
@@ -155,6 +261,7 @@ pub fn show_settings(
         notify: &notify,
         items: RefCell::new(spec.toolbar.to_vec()),
         answer: Cell::new(SettingsExit::Close),
+        page: PageBody::default(),
     };
     // SAFETY: The aligned template and stack-owned state live through the
     // synchronous modal loop. The window callback runs on this thread only.
@@ -345,8 +452,14 @@ unsafe extern "system" fn dialog_proc(
             }
             WM_SIZE => {
                 resize(dialog);
+                state.page.release();
                 1
             }
+            WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+                state.page.release();
+                0
+            }
+            WM_CTLCOLORSTATIC => page_colors(dialog, state, wparam as HDC, lparam as HWND),
             WM_GETMINMAXINFO if lparam != 0 => {
                 let info = &mut *(lparam as *mut MINMAXINFO);
                 let mut window = RECT::default();
@@ -625,6 +738,35 @@ unsafe fn update_recovery(dialog: HWND, can_choose: bool) {
         if !enabled {
             set_checked(dialog, RECOVERY, false);
         }
+    }
+}
+
+/// Let a label or option on a tab page show the tab body behind it.
+unsafe fn page_colors(dialog: HWND, state: &State<'_>, dc: HDC, control: HWND) -> isize {
+    // SAFETY: The dialog manager passes the control and its paint DC. The
+    // brush stays alive until the next resize or theme change, which cannot
+    // happen during this paint.
+    unsafe {
+        let id = GetDlgCtrlID(control);
+        if !ON_PAGE_BODY.iter().any(|&page| i32::from(page) == id) {
+            return 0;
+        }
+        let tabs = GetDlgItem(dialog, i32::from(TABS));
+        let brush = state.page.brush(tabs);
+        if brush.is_null() {
+            return 0;
+        }
+        let mut origin = POINT::default();
+        MapWindowPoints(control, tabs, &mut origin, 1);
+        let mut align = POINT {
+            x: -origin.x,
+            y: -origin.y,
+        };
+        LPtoDP(dc, &mut align, 1);
+        SetBrushOrgEx(dc, align.x, align.y, null_mut());
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+        brush as isize
     }
 }
 
