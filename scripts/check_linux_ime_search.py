@@ -394,7 +394,9 @@ def run(application, output, source):
             frame("05-escape-cancels-composition")
             if checks["second_preedit_in_field"]:
                 # A composition after the cancel still reaches the field
-                # (#686); BackSpace then removes its reading.
+                # (#686), and Escape cancels it again. BackSpace is not used:
+                # over XIM, Mozc sends no preedit update when the last
+                # reading character is deleted, for GTK as well.
                 type_keys("k", "a", "n", "a")
                 try:
                     wait("a third composition after the cancel", lambda: search_text() == "日本かな", timeout=6)
@@ -403,12 +405,15 @@ def run(application, output, source):
                     checks["third_preedit_in_field"] = search_text()
                     raise
                 frame("05-third-composition")
-                type_keys("BackSpace", "BackSpace")
-                try:
-                    wait("the reading removed by BackSpace", lambda: search_text() == "日本", timeout=6)
-                except AssertionError:
-                    checks["after_backspaces"] = search_text()
-                    raise
+                for _ in range(2):
+                    press("Escape")
+                    try:
+                        wait("the third reading canceled", lambda: search_text() == "日本", timeout=4)
+                        break
+                    except AssertionError:
+                        pass
+                checks["after_third_cancel"] = search_text()
+                assert search_text() == "日本", f"Escape left {search_text()!r} after the third composition"
                 wait("only the Japanese row after the third composition", lambda: (
                     JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER}
                 ))
