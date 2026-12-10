@@ -6001,7 +6001,7 @@ impl ArchiveWorkspace {
             } else if ui
                 .add_enabled(
                     self.workspace_idle(),
-                    egui::Button::new("Open archive…").min_size(open_size),
+                    egui::Button::new(STARTUP_ACTIONS[0]).min_size(open_size),
                 )
                 .clicked()
             {
@@ -6009,7 +6009,10 @@ impl ArchiveWorkspace {
             }
             if !self.native_toolbar_attached
                 && ui
-                    .add_enabled(self.workspace_idle(), egui::Button::new("New Archive…"))
+                    .add_enabled(
+                        self.workspace_idle(),
+                        egui::Button::new(STARTUP_ACTIONS[1]).min_size(open_size),
+                    )
                     .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::NewArchive, ui.ctx());
@@ -10876,6 +10879,16 @@ pub fn pane_animation_time() -> f32 {
 }
 
 /// The disclosure triangle's column in outline and sidebar rows.
+/// The drawn Open and New Archive buttons of the empty workspace, in the
+/// platform's capitalization: sentence case on Windows, title case as in
+/// GNOME and KDE buttons and on the AppKit buttons macOS shows in their
+/// place.
+pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
+    ["Open archive…", "New archive…"]
+} else {
+    ["Open Archive…", "New Archive…"]
+};
+
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
