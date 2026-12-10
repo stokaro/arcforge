@@ -23,6 +23,8 @@ const WIDTH: f64 = 590.0;
 const HEIGHT: f64 = 397.0;
 const INSET: f64 = 20.0;
 const BODY: f64 = WIDTH - 2.0 * INSET;
+/// The default line fragment padding of a text view less a label's inset.
+const NOTICE_OFFSET: f64 = 3.0;
 const BACK: isize = 1;
 const CANCEL: isize = 2;
 const CONTINUE: isize = 3;
@@ -82,30 +84,37 @@ impl ConflictSheet {
         }
         let summary = label(&content, mtm, "", rect(INSET, 306.0, BODY, 19.0));
         summary.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        let notice_scroll =
-            NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 251.0, BODY, 48.0));
+        // A text view starts its lines 5 points in and a label 2 points in,
+        // so the view begins 3 points further left to align the notice with
+        // the lines above it. It uses their font and size as well.
+        let notice_width = BODY + NOTICE_OFFSET;
+        let notice_scroll = NSScrollView::initWithFrame(
+            NSScrollView::alloc(mtm),
+            rect(INSET - NOTICE_OFFSET, 251.0, notice_width, 48.0),
+        );
         notice_scroll.setHasVerticalScroller(true);
         notice_scroll.setAutohidesScrollers(true);
         notice_scroll.setDrawsBackground(false);
-        let notice = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 48.0));
+        let notice =
+            NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, notice_width, 48.0));
         notice.setEditable(false);
         notice.setSelectable(true);
         notice.setDrawsBackground(false);
         notice.setVerticallyResizable(true);
         notice.setHorizontallyResizable(false);
-        notice.setMaxSize(NSSize::new(BODY, 1_000_000.0));
+        notice.setMaxSize(NSSize::new(notice_width, 1_000_000.0));
         notice.setTextContainerInset(NSSize::new(0.0, 1.0));
-        notice.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
+        notice.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         notice_scroll.setDocumentView(Some(&notice));
         content.addSubview(&notice_scroll);
 
+        // Labels sit 3 points lower than their row's frame so that their
+        // text shares a baseline with the button and pop-up titles beside them.
         let bulk_label = label(
             &content,
             mtm,
             "Apply to all",
-            rect(INSET, 226.0, 90.0, 20.0),
+            rect(INSET, 223.0, 90.0, 20.0),
         );
         let bulk = std::array::from_fn(|index| {
             let button = button(
@@ -153,7 +162,7 @@ impl ConflictSheet {
             &content,
             mtm,
             "Action for selection",
-            rect(INSET, 61.0, 154.0, 20.0),
+            rect(INSET, 58.0, 154.0, 20.0),
         );
         let action = popup(
             &content,
@@ -165,7 +174,7 @@ impl ConflictSheet {
         if let Some(menu) = action.menu() {
             menu.setAutoenablesItems(false);
         }
-        let chosen = label(&content, mtm, "", rect(367.0, 62.0, WIDTH - 387.0, 18.0));
+        let chosen = label(&content, mtm, "", rect(367.0, 60.0, WIDTH - 387.0, 18.0));
         chosen.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let back = button(
             &content,
