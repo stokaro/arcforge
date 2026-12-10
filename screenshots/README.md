@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Exact Inspector byte counts](inspector-exact-byte-counts/README.md) | Complete Size and Compressed values in the Inspector alongside a selected image preview |
+| [Inspector filename encoding](inspector-filename-encoding/README.md) | AppKit and Win32 popup pixels and the Linux X11 workspace dropdown |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Pinned folders in Files](files-pinned-locations/README.md) | Pin, reorder in both directions, unpin, and restore the order after restart on Windows, GNOME Wayland, and Plasma Wayland |
 | [Pinned folder status](files-row-status/README.md) | The unavailable message fits next to the folder name in a narrow Files pane |
@@ -44,6 +45,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
+| [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
+| [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [General Settings](general-settings/README.md) | CP850 review and Cancel, native Reset, focus restoration, and a separate scrollable command catalog |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
@@ -75,6 +78,12 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Save external edits into an archive](external-editor-save-back/README.md) | Native approval on macOS 26, Windows and Linux, followed by a verified Save As |
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
+| [Windows keyboard-only workflow](windows-keyboard-workflow/README.md) | Open, browse, search, rename, the native Extract archive dialog, Save As and Close from the keyboard alone, with UI Automation focus on the selected row, on Windows Server 2025 x64 and Windows 11 ARM64 |
+| [Windows UI Automation audit](windows-accessibility-tree/README.md) | Names, roles and patterns of every focusable control in the workspace, Rename, Inspector, Settings, the folder picker, Extract and the task dialogs on x64 and ARM64 |
+| [Windows dead keys](windows-dead-keys/README.md) | US-International acute accent composed in Search and Rename without triggering shortcuts on x64 and ARM64 |
+| [Narrator reading](windows-narrator-reading/README.md) | Narrator Speech recap for the window title, the keyboard-selected row, a Settings tab and the filename fallback pop-up on x64 and ARM64 |
+| [Windows Japanese archive search](windows-archive-search/README.md) | Microsoft Japanese IME candidates and confirmation in Search and Rename on Windows 11 ARM64, Windows Server 2025 x64 and Windows Server 2022 x64 |
+| [Wayland keyboard archive workflow](wayland-keyboard-workflow/README.md) | Open, browse, search, staged deletion, Save As, Extract and Close from the keyboard on GNOME Shell and Plasma Wayland, x64 and ARM64 |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
 | [Compact Windows archive views](windows-archive-views/README.md) | List, Flat List, and Columns at 96 DPI in both appearances, including detached Preview, clipboard readback, and focus return |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |

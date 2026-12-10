@@ -1,0 +1,261 @@
+# Audit what UI Automation clients, such as Narrator, reach in ArcForge (#41).
+# The replay moves between scenes with keyboard input only. In each scene it
+# records every element of the window's control view: its control type,
+# name, patterns, keyboard focusability and enabled state. Interactive
+# elements without a name or without an action pattern are findings; the
+# audit reports them and does not stop on them.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    -not [Environment]::UserInteractive) {
+    throw 'The accessibility audit requires a disposable interactive GitHub-hosted Windows desktop.'
+}
+$Application = [IO.Path]::GetFullPath($Application)
+$null = New-Item -ItemType Directory -Path $Output
+$work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullName
+$settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+$env:ARCFORGE_PORTABLE_HOME = $settings
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
+    '{"appearance":"light","window":{"width":1040,"height":680}}')
+
+
+$guide = "ArcForge accessibility audit fixture.`n"
+$fixture = Join-Path $work 'Accessibility audit.zip'
+New-FixtureZip $fixture ([ordered]@{ 'Guide.txt' = $guide; 'Docs/Notes.txt' = "Second entry in a folder.`n" })
+$originalHash = (Get-FileHash -LiteralPath $fixture).Hash
+$destination = (New-Item -ItemType Directory -Path (Join-Path $work 'Extracted')).FullName
+$title = 'Accessibility audit.zip - ArcForge'
+
+$report = [ordered]@{
+    status = 'failed'
+    stage = 'launch'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    known_issues = [ordered]@{ '665' = 'The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role.' }
+    scenes = [Collections.Generic.List[object]]::new()
+}
+$app = $null
+$workspace = [IntPtr]::Zero
+
+function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+# The walker runs in Windows PowerShell 5.1; see windows_uia_tree.ps1.
+$windowsPowerShell = Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
+
+function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
+    $raw = Join-Path $Output "$Scene.elements.json"
+    & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PSScriptRoot/windows_uia_tree.ps1" `
+        -Handle $Window.ToInt64() -Output $raw
+    if ($LASTEXITCODE -ne 0) { throw "The UI Automation walker failed for $Scene." }
+    $elements = @(Get-Content -LiteralPath $raw -Raw -Encoding utf8 | ConvertFrom-Json)
+    Remove-Item -LiteralPath $raw
+    # AccessKit elements are ArcForge's own; Win32 and DirectUI elements
+    # are drawn by Windows (title bar, TaskDialog, common dialogs).
+    $findings = @($elements | Where-Object { @($_.findings).Count -gt 0 } | ForEach-Object {
+        [ordered]@{ owner = $(if ($_.framework_id -eq 'AccessKit') { 'ArcForge' } else { 'Windows' })
+            control_type = $_.control_type; name = $_.name; patterns = $_.patterns
+            bounds = $_.bounds; framework_id = $_.framework_id; class_name = $_.class_name; path = $_.path; findings = $_.findings }
+    })
+    $interactive = @($elements | Where-Object { $_.interactive -and -not $_.offscreen })
+    $invokableText = @($elements | Where-Object {
+        $_.control_type -eq 'Text' -and -not $_.offscreen -and @($_.patterns) -contains 'Invoke' })
+    $file = "$Scene.json"
+    [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
+        window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
+        elements = $elements } |
+        ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output $file) -Encoding utf8
+    $size = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output "$Scene.png"))
+    $types = [ordered]@{}
+    foreach ($element in $interactive) {
+        $key = $element.control_type
+        $types[$key] = 1 + $(if ($types.Contains($key)) { $types[$key] } else { 0 })
+    }
+    $report.scenes.Add([ordered]@{
+        scene = $Scene; note = $Note; window_title = [ArcForgeDesktop]::Title($Window)
+        window_class = [ArcForgeDesktop]::ClassOf($Window); capture = "$Scene.png"; capture_pixels = $size
+        tree = $file; elements = $elements.Count; interactive_on_screen = $interactive.Count
+        interactive_by_type = $types; text_with_invoke = $invokableText.Count
+        arcforge_findings = @($findings | Where-Object { $_.owner -eq 'ArcForge' }).Count; findings = $findings
+        focused = Describe-Element (Get-Focused $app.Id)
+    })
+}
+
+function Wait-Workspace([string]$Expected) {
+    Wait-For "$Expected in the foreground" {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+}
+
+function Wait-Alert([string]$Button) {
+    Wait-For "a native alert with $Button" {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            (Find-Named $foreground $Button)) { $foreground }
+    }
+}
+
+try {
+    $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru `
+        -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+    $workspace = Wait-For 'the archive workspace in the foreground' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $title, $true)
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and (Find-Row $handle 'Guide.txt')) { $handle }
+        }
+    }
+    [ArcForgeDesktop]::MoveIntoView($workspace)
+    $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
+    $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
+
+    $report.stage = 'main window'
+    for ($i = 0; $i -lt 4 -and -not (Test-Selected $workspace 'Guide.txt'); $i++) { Press 'Down'; Start-Sleep -Milliseconds 250 }
+    if (-not (Test-Selected $workspace 'Guide.txt')) { throw 'Guide.txt did not become the selected row.' }
+    Press 'Ctrl+F'
+    $null = Wait-For 'the Search field' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    Press 'Escape'
+    Start-Sleep -Milliseconds 500
+    Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+
+    $report.stage = 'rename editor'
+    Press 'F2'
+    $null = Wait-For 'the Rename editor for Guide.txt' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            (Get-ElementValue $focused) -ceq 'Guide.txt'
+    }
+    Audit-Window '01-rename-editor' $workspace 'Inline Rename editor opened with F2'
+    Press 'Escape'
+    $null = Wait-For 'Rename canceled without a staged change' {
+        $focused = Get-Focused $app.Id
+        [ArcForgeDesktop]::Title($workspace) -ceq $title -and
+            -not ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit)
+    }
+
+    $report.stage = 'inspector tabs'
+    foreach ($tab in @('Info', 'Hex')) {
+        $trail = Move-FocusTo $app.Id @($tab) -Maximum 120
+        Press 'Space'
+        Start-Sleep -Milliseconds 600
+        Audit-Window "02-inspector-$($tab.ToLowerInvariant())" $workspace "Inspector $tab tab reached with Tab and chosen with Space"
+        $report.scenes[$report.scenes.Count - 1].focus_trail = $trail
+    }
+    $trail = Move-FocusTo $app.Id @('File') -Maximum 10 -Chord 'Shift+Tab'
+    Press 'Space'
+    Start-Sleep -Milliseconds 400
+
+    $report.stage = 'settings'
+    Press 'Ctrl+Comma'
+    $settingsWindow = Wait-Workspace 'ArcForge Settings'
+    Start-Sleep -Milliseconds 600
+    Audit-Window '03-settings' $settingsWindow 'Settings opened with Ctrl+Comma'
+    Press 'Alt+F4'
+    $null = Wait-For 'Settings closed and the workspace focused' {
+        [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true) -eq [IntPtr]::Zero -and
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace
+    }
+
+    $report.stage = 'extract window'
+    Press 'Alt+F'
+    $null = Wait-For 'the native File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
+    Move-MenuTo $app.Id 'Extract'
+    Press 'Right'
+    $null = Wait-For 'the Extract submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
+    Move-MenuTo $app.Id 'Extract all'
+    Press 'Enter'
+    $picker = Wait-For 'the extraction folder picker' {
+        $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog) { $dialog }
+    }
+    Audit-Window '04-extraction-folder-picker' $picker 'System folder picker owned by the workspace'
+    for ($i = 0; $i -lt 16; $i++) {
+        $focused = Get-Focused $app.Id
+        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            $focused.Current.Name -in @('Folder:', 'File name:')) { break }
+        Press 'Tab'
+        Start-Sleep -Milliseconds 120
+    }
+    Press 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, $destination)
+    Press 'Enter'
+    Start-Sleep -Milliseconds 1500
+    if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -ne [IntPtr]::Zero) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Press 'Enter'
+    }
+    # Newer products show the options in a native Win32 dialog owned by the
+    # workspace; older ones draw an Extract window inside it.
+    $options = Wait-For 'the Extract window' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
+            $foreground
+        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
+            $workspace
+        }
+    } 20
+    Start-Sleep -Milliseconds 500
+    $kind = if ($options -eq $workspace) { 'drawn Extract window' } else { 'native Extract archive dialog' }
+    Audit-Window '05-extract-window' $options "Extract options for the whole archive ($kind)"
+
+    $report.stage = 'extraction alerts'
+    $null = Move-FocusTo $app.Id @('Continue') -Maximum 80
+    Press 'Enter'
+    $confirm = Wait-Alert 'Extract'
+    Audit-Window '06-alert-extract-confirmation' $confirm 'Native confirmation before writing'
+    $null = Move-FocusTo $app.Id @('Extract') -Maximum 10
+    Press 'Enter'
+    $done = Wait-Alert 'Done'
+    Audit-Window '07-alert-extraction-report' $done 'Native extraction report'
+    $null = Move-FocusTo $app.Id @('Done') -Maximum 10
+    Press 'Enter'
+    $null = Wait-Workspace $title
+
+    $report.stage = 'unsaved changes alert'
+    # Delete acts in the pane that last had keyboard focus. The Inspector
+    # tabs had it, so Tab to the archive row first.
+    $rowTrail = Move-FocusTo $app.Id @('Guide.txt') -Maximum 120
+    if (-not (Test-Selected $workspace 'Guide.txt')) { throw 'Guide.txt is not selected before Delete.' }
+    Press 'Delete'
+    $null = Wait-Workspace "*$title"
+    Press 'Ctrl+W'
+    $alert = Wait-Alert 'Cancel'
+    Audit-Window '08-alert-unsaved-changes' $alert 'Close Archive with a staged deletion'
+    $report.scenes[$report.scenes.Count - 1].row_focus_trail = $rowTrail
+    Press 'Escape'
+    $null = Wait-For 'the archive kept open with the staged deletion' {
+        [ArcForgeDesktop]::Find($app.Id, "*$title", $true) -eq $workspace -and
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace
+    }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The audit changed the source ZIP.' }
+    $report.source_unchanged = $true
+    $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+    $report.status = 'audited'
+} catch {
+    $report.reason = $_.Exception.GetBaseException().Message
+    if ($app -and -not $app.HasExited) {
+        $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+        $report.focused = Describe-Element (Get-Focused $app.Id)
+        try {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($foreground -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::Capture($foreground, $app.Id, (Join-Path $Output 'failure.png')) }
+        } catch { $report.failure_capture = $_.Exception.Message }
+    }
+    throw
+} finally {
+    $all = @($report.scenes | ForEach-Object { $_.findings } | Where-Object { $_ })
+    $report.finding_count = $all.Count
+    $report.arcforge_finding_count = @($all | Where-Object { $_.owner -eq 'ArcForge' }).Count
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'accessibility.json') -Encoding utf8
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+}

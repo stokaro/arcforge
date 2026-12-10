@@ -1,0 +1,737 @@
+{
+  "scene": "05-extract-window",
+  "window_title": "Extract archive",
+  "window_class": "#32770",
+  "client": "Windows PowerShell 5.1 System.Windows.Automation",
+  "elements": [
+    {
+      "depth": 0,
+      "path": "",
+      "control_type": "Window",
+      "localized_control_type": "Dialog",
+      "name": "Extract archive",
+      "automation_id": null,
+      "class_name": "#32770",
+      "framework_id": "Win32",
+      "patterns": [
+        "Window"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        204,
+        119,
+        615,
+        482
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Extract archive",
+      "automation_id": "100",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        165,
+        567,
+        24
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Scope",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        204,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+S"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "Scope",
+      "automation_id": "101",
+      "class_name": "ComboBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        392,
+        199,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+S",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Scope”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Scope",
+      "automation_id": "ListBox",
+      "class_name": "ComboLBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        0,
+        23,
+        403,
+        32
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Scope” > List “Scope”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Selected (1)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        24,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Scope” > List “Scope”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "All entries (2)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        39,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Scope”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Drop Down Button",
+      "automation_id": "DropDown",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        779,
+        200,
+        15,
+        21
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Destination",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        242,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "D:\\a\\_temp\\e41\\accessibility-tree\\files",
+      "automation_id": "102",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        242,
+        287,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Choose…",
+      "automation_id": "103",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        686,
+        236,
+        109,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+C"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Placement",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        279,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+P"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "Placement",
+      "automation_id": "104",
+      "class_name": "ComboBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        274,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+P",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Placement”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Placement",
+      "automation_id": "ListBox",
+      "class_name": "ComboLBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        0,
+        23,
+        403,
+        32
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Placement” > List “Placement”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Directly in “files”",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        24,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Placement” > List “Placement”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "In a new folder",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        39,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Placement”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Drop Down Button",
+      "automation_id": "DropDown",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        779,
+        275,
+        15,
+        21
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Folder name",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        317,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+n"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Folder name",
+      "automation_id": "105",
+      "class_name": "Edit",
+      "framework_id": "Win32",
+      "patterns": [
+        "Value",
+        "Text"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        311,
+        403,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+n",
+      "value": "Accessibility audit-extracted",
+      "read_only": false
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Leave out the archive’s folders",
+      "automation_id": "106",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        345,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+f",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Leave out empty folders",
+      "automation_id": "107",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        373,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+e",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder.",
+      "automation_id": "112",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        471,
+        567,
+        58
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Show extraction limits",
+      "automation_id": "113",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        534,
+        350,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+l",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Continue…",
+      "automation_id": "1",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        585,
+        551,
+        100,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Cancel",
+      "automation_id": "2",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        695,
+        551,
+        100,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "TitleBar",
+      "localized_control_type": "title bar",
+      "name": "Extract archive",
+      "automation_id": "TitleBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        212,
+        127,
+        599,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > TitleBar “Extract archive”",
+      "control_type": "MenuBar",
+      "localized_control_type": "menu bar",
+      "name": "System Menu Bar",
+      "automation_id": "SystemMenuBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > TitleBar “Extract archive” > MenuBar “System Menu Bar”",
+      "control_type": "MenuItem",
+      "localized_control_type": "menu item",
+      "name": "System",
+      "automation_id": "Item 1",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt + Space",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > TitleBar “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Close",
+      "automation_id": "Close",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        778,
+        120,
+        34,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    }
+  ]
+}

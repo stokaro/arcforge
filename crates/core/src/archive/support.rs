@@ -749,12 +749,10 @@ pub fn support_report_with(backends: &[crate::archive::backends::BackendStatus])
     let formats = RECORDS
         .iter()
         .map(|record| {
-            let offered = record
+            let unavailable_codecs: Vec<UnavailableCodec> = record
                 .codecs
                 .iter()
-                .filter(|codec| codec.decode.offered() || codec.encode.offered());
-            let unavailable_codecs: Vec<UnavailableCodec> = offered
-                .clone()
+                .filter(|codec| codec.decode.offered() || codec.encode.offered())
                 .filter_map(|codec| {
                     codec_failure(backends, codec.id).map(|reason| UnavailableCodec {
                         codec: codec.id,

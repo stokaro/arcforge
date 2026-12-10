@@ -209,21 +209,92 @@ fn stale_now() -> Vec<(&'static Evidence, String)> {
 #[test]
 fn recorded_evidence_is_current() {
     let recording = std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some();
-    let mut failures = Vec::new();
-    for (evidence, line) in stale_now() {
-        if recording {
-            eprintln!("stale evidence, being recorded again: {line}");
-        } else if backs_verified(evidence.id) {
-            failures.push(line);
-        } else {
-            eprintln!("warning: stale evidence behind a claim that is not verified: {line}");
-        }
+    let (failures, warnings) = stale_verdict(stale_now(), recording);
+    for line in warnings {
+        eprintln!("warning: {line}");
     }
     assert!(
         failures.is_empty(),
         "stale evidence behind a verified claim; record it again (docs/conformance.md):\n{}",
         failures.join("\n")
     );
+}
+
+/// What the stale sets fail and what they only warn about.
+fn stale_verdict(stale: Vec<(&Evidence, String)>, recording: bool) -> (Vec<String>, Vec<String>) {
+    let mut failures = Vec::new();
+    let mut warnings = Vec::new();
+    for (evidence, line) in stale {
+        if recording {
+            warnings.push(format!("stale evidence, being recorded again: {line}"));
+        } else if backs_verified(evidence.id) {
+            failures.push(line);
+        } else {
+            warnings.push(format!(
+                "stale evidence behind a claim that is not verified: {line}"
+            ));
+        }
+    }
+    (failures, warnings)
+}
+
+/// Changing a named test's body, or a named fixture, changes the set's
+/// digest; changing another function in the same file does not. A stale
+/// set behind a verified claim fails, behind a partial one it warns, and a
+/// recording run lets both through.
+#[test]
+fn a_changed_input_makes_its_set_stale_and_the_gate_fails() {
+    let root = std::env::temp_dir().join(format!("arcforge-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("fixture.bin"), b"reference bytes").unwrap();
+    let source = "#[test]\nfn named() {\n    assert!(true);\n}\n\nfn other() {}\n";
+    std::fs::write(root.join("src/lib.rs"), source).unwrap();
+    let evidence = |id| Evidence {
+        id,
+        fixtures: &["fixture.bin"],
+        tests: &["src/lib.rs::named"],
+        cases: &[],
+    };
+    let zip = evidence("zip");
+    let recorded = inputs::inputs_sha256(&zip, &root).unwrap();
+
+    std::fs::write(
+        root.join("src/lib.rs"),
+        source.replace("fn other() {}", "fn other() { }"),
+    )
+    .unwrap();
+    assert_eq!(inputs::inputs_sha256(&zip, &root).unwrap(), recorded);
+    std::fs::write(
+        root.join("src/lib.rs"),
+        source.replace(
+            "    assert!(true);\n",
+            "    assert!(true);\n    assert!(1 == 1);\n",
+        ),
+    )
+    .unwrap();
+    let after_test = inputs::inputs_sha256(&zip, &root).unwrap();
+    assert_ne!(after_test, recorded);
+    std::fs::write(root.join("fixture.bin"), b"other bytes").unwrap();
+    assert_ne!(inputs::inputs_sha256(&zip, &root).unwrap(), after_test);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let partial = evidence("partial-only");
+    let stale = || {
+        vec![
+            (&zip, "zip changed".to_owned()),
+            (&partial, "partial changed".to_owned()),
+        ]
+    };
+    let (failures, warnings) = stale_verdict(stale(), false);
+    assert_eq!(failures, ["zip changed"]);
+    assert_eq!(
+        warnings,
+        ["stale evidence behind a claim that is not verified: partial changed"]
+    );
+    let (failures, warnings) = stale_verdict(stale(), true);
+    assert!(failures.is_empty());
+    assert_eq!(warnings.len(), 2);
 }
 
 #[test]

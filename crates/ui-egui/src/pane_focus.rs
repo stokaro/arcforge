@@ -104,6 +104,20 @@ impl ArchiveWorkspace {
         self.focused_pane(context) == Pane::Archive
     }
 
+    /// The accessibility node that holds the archive's keyboard focus: the
+    /// archive pane, or the window while no widget has focus. `None` while
+    /// another pane or a text field has the keyboard.
+    pub(super) fn archive_focus_holder(&self, context: &Context) -> Option<Id> {
+        if self.native_text_editing || !self.archive_receives_navigation(context) {
+            return None;
+        }
+        match context.memory(|memory| memory.focused()) {
+            None => Some(egui::accesskit_root_id()),
+            Some(id) if id == Pane::Archive.id() => Some(id),
+            Some(_) => None,
+        }
+    }
+
     pub(super) fn focus_archive_pane_anchor(&self, context: &Context) -> bool {
         context.memory(|memory| memory.has_focus(Pane::Archive.id()))
     }

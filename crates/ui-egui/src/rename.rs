@@ -276,6 +276,8 @@ impl ArchiveWorkspace {
                 .char_limit(255)
                 .return_key(None),
         );
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label("New name"));
         super::appearance::editor_outline(ui, &response);
         match composition {
             Composition::Pending if new_preedit_after_commit => {

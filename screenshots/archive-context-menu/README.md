@@ -20,6 +20,41 @@ ArcForge draws it the way GTK menus look. Three scenes:
 
 ![The macOS menu for a row outside the selection, with the ring](macos-26-aarch64-apple-darwin/03-unselected-row-window.png)
 
+## Keyboard on macOS
+
+Open the synthetic `ArchiveKeyboard.zip` in Outline with no selection. Press
+Shift+F10 to open the archive background menu and Escape to dismiss it.
+Press Down Arrow to select `Guide.txt`, then Shift+F10 and Escape. The same
+row stays selected, its text preview remains visible, and the archive
+keeps its original bytes.
+
+| Action | Original capture |
+| --- | --- |
+| Shift+F10 with no selection | [Background menu, 176 × 355](macos-keyboard/01-background-menu.png) |
+| Shift+F10 after selecting `Guide.txt` | [Entry menu, 186 × 353](macos-keyboard/02-entry-menu.png) |
+| Escape from the entry menu | [Workspace, 1280 × 800](macos-keyboard/03-workspace-after-escape.png) |
+
+The replay built application source `e489c174` on macOS 26.7.2 ARM64
+(build 25G332) with the pinned Rust toolchain. The hosted desktop ran at
+1600 × 1200 and 1× in light appearance. The two menu images are original
+screen regions from distinct AppKit menu windows owned by ArcForge.
+The workspace capture includes native window chrome. The fixture contains
+`Guide.txt` and `Notes.txt`. [Replay result](macos-keyboard/replay.json) ·
+[Background menu ownership](macos-keyboard/01-background-menu.json) ·
+[Entry menu ownership](macos-keyboard/02-entry-menu.json) ·
+[Workflow and fixture](https://github.com/stokaro/arcforge/blob/078b9b6f2230d17f0120fe5e7ad244be2b972959/.github/workflows/macos-archive-keyboard-menu.yml) ·
+[Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47821765650)
+
+A follow-up on the same macOS version, display, and application source
+focused the Name heading through AppKit accessibility. Shift+F10 showed
+the column controls. Escape restored visible focus to Name and left the
+selected `Guide.txt` and its preview intact.
+[Column menu, 153 × 416](macos-keyboard/04-column-menu.png) ·
+[Workspace after Escape, 1280 × 800](macos-keyboard/05-heading-after-escape.png) ·
+[Menu ownership](macos-keyboard/04-column-menu.json) ·
+[Focus replay result](macos-keyboard/column-replay.json) ·
+[Hosted replay](https://github.com/stokaro/arcforge/actions/runs/47823600861)
+
 ## Capture details
 
 The images came from

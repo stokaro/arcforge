@@ -5,13 +5,15 @@
 
 use std::path::PathBuf;
 
-use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
+use arcforge_core::archive::{
+    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenameEncoding, UpdateMode,
+};
 
 #[cfg(any(windows, test))]
 use super::desktop_menu::DesktopMenuTarget;
 use super::new_archive::platform_case;
 use super::{
-    ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
+    ArchiveWorkspace, ExtractionPolicy, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
     jobs::PreparedDocument,
 };
 
@@ -30,6 +32,37 @@ impl ChecksumAlgorithm {
             Self::Sha256 => "SHA-256",
         }
     }
+}
+
+/// Show the trigger for a system popup and describe its current value to assistive technology.
+pub(super) fn native_choice_button(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &str,
+    width: f32,
+) -> egui::Response {
+    let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+        super::paint_disclosure(
+            ui.painter(),
+            atom.rect,
+            true,
+            atom.fallback_text_color,
+            None,
+        );
+    });
+    let width = width.min(ui.available_width());
+    let button = ui.add_sized(
+        egui::vec2(width, ui.spacing().interact_size.y),
+        egui::Button::new(value).truncate().right_text(disclosure),
+    );
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::ComboBox,
+            button.enabled(),
+            format!("{name}, {value}"),
+        )
+    });
+    button
 }
 
 /// What a context menu item does.
@@ -63,8 +96,18 @@ pub enum MenuCommand {
     ToggleColumn(super::Column),
     ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
-    ChooseExtractionConflict {
+    SetInspectorFilenameEncoding {
+        entry: EntryId,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+    },
+    SetExtractionPolicy {
         request: u64,
+        policy: ExtractionPolicy,
+        choice: arcforge_core::archive::ConflictChoice,
+    },
+    ChooseExtractionConflict {
+        serial: u64,
         row: usize,
         choice: arcforge_core::archive::ConflictChoice,
     },
@@ -433,6 +476,99 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    pub(super) fn can_edit_inspector_filename(&self) -> bool {
+        !self.source_changed && !self.blocks_selection && self.workspace_idle()
+    }
+
+    fn inspector_menu_filename_choice(&self, entry: EntryId) -> Option<FilenameChoice> {
+        if self.selected != Some(entry) || !self.can_edit_inspector_filename() {
+            return None;
+        }
+        self.policy.entries.get(&entry).copied()
+    }
+
+    pub(super) fn open_inspector_filename_menu(&mut self, entry: EntryId, button: &egui::Response) {
+        if self.context_menu.is_some() {
+            return;
+        }
+        let Some(previous) = self.inspector_menu_filename_choice(entry) else {
+            return;
+        };
+        let entries = std::iter::once(None)
+            .chain(FilenameEncoding::ALL.iter().copied().map(Some))
+            .map(|encoding| MenuEntry::Item {
+                title: match encoding {
+                    None => super::AUTOMATIC_ENCODING,
+                    // Windows UI Automation truncates native menu names at
+                    // "Shift JIS". Use the encoding's short alias here.
+                    Some(FilenameEncoding::ShiftJis) if cfg!(windows) => "Japanese (SJIS, WHATWG)",
+                    Some(encoding) => encoding.label(),
+                }
+                .into(),
+                enabled: true,
+                checked: Some(previous.representation.is_none() && previous.encoding == encoding),
+                radio: true,
+                shortcut: None,
+                command: MenuCommand::SetInspectorFilenameEncoding {
+                    entry,
+                    previous,
+                    encoding,
+                },
+            })
+            .collect();
+        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+    }
+
+    fn can_change_extraction_policy(&self, policy: ExtractionPolicy) -> bool {
+        self.extraction.open
+            && matches!(self.extraction.state, super::ExtractionState::Editing)
+            && self.extraction.metadata_review.is_none()
+            && !self.native_picker_pending()
+            && policy.is_visible(self.extraction.placement, self.extraction_defaults.flatten)
+    }
+
+    pub(super) fn open_extraction_policy_menu(
+        &mut self,
+        policy: ExtractionPolicy,
+        button: &egui::Response,
+    ) {
+        if self.context_menu.is_some() || !self.can_change_extraction_policy(policy) {
+            return;
+        }
+        let current = policy.current(&self.extraction_defaults);
+        let entries = policy
+            .choices()
+            .iter()
+            .map(|&choice| MenuEntry::Item {
+                title: policy.label(choice).into(),
+                enabled: true,
+                checked: Some(choice == current),
+                radio: true,
+                shortcut: None,
+                command: MenuCommand::SetExtractionPolicy {
+                    request: self.request,
+                    policy,
+                    choice,
+                },
+            })
+            .collect();
+        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+    }
+
+    pub(super) fn dismiss_extraction_options_menu(&mut self) {
+        if self.context_menu.as_ref().is_some_and(|pending| {
+            matches!(
+                pending.menu.entries.first(),
+                Some(MenuEntry::Item {
+                    command: MenuCommand::SetExtractionPolicy { .. },
+                    ..
+                })
+            )
+        }) {
+            self.context_menu = None;
+        }
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn open_desktop_menu(&mut self, target: DesktopMenuTarget, anchor: egui::Pos2) {
         if self.native_context_menus {
@@ -605,13 +741,42 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
-            MenuCommand::ChooseExtractionConflict {
+            MenuCommand::SetInspectorFilenameEncoding {
+                entry,
+                previous,
+                encoding,
+            } => {
+                if self.inspector_menu_filename_choice(entry) == Some(previous) {
+                    let choice = super::filename_encoding_choice(previous, encoding);
+                    if choice != previous {
+                        self.preview_filename_choice(
+                            super::filename_review::ReviewScope::Entry(entry),
+                            choice,
+                            context,
+                        );
+                    }
+                }
+            }
+            MenuCommand::SetExtractionPolicy {
                 request,
+                policy,
+                choice,
+            } => {
+                if self.request == request
+                    && self.can_change_extraction_policy(policy)
+                    && policy.choices().contains(&choice)
+                    && policy.current(&self.extraction_defaults) != choice
+                {
+                    policy.set(&mut self.extraction_defaults, choice);
+                }
+            }
+            MenuCommand::ChooseExtractionConflict {
+                serial,
                 row,
                 choice,
             } => {
                 if self.extraction.open
-                    && self.request == request
+                    && self.extraction_conflict_serial == serial
                     && let super::ExtractionState::Conflicts(conflicts) = &mut self.extraction.state
                     && row < conflicts.rows.len()
                 {
@@ -964,8 +1129,8 @@ impl ArchiveWorkspace {
             })
     }
 
-    /// Shift+F10 and the Menu key open the focused column header's menu or
-    /// the menu for the selected archive row on Windows and Linux.
+    /// Shift+F10 and the Menu key open the focused column header's menu,
+    /// the selected archive row's menu, or the open folder's menu.
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
@@ -973,7 +1138,7 @@ impl ArchiveWorkspace {
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
-        if cfg!(target_os = "macos") || !self.keyboard_context_menu_pressed(context) {
+        if !self.keyboard_context_menu_pressed(context) {
             return;
         }
         let Some(document) = self.document.clone() else {

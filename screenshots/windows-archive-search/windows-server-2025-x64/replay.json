@@ -1,0 +1,79 @@
+{
+  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
+  "driver_commit": "c25a98be36d7ea9a55f55dfdd2278f0cecec9167",
+  "target": "x86_64-pc-windows-msvc",
+  "os": "Windows Server 2025 x64 build 26100.0",
+  "theme": "light",
+  "ui_zoom": 1,
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48170501255/artifacts/16222628271",
+  "original_report_sha256": "fa8844879cd7de4d1f9cdc7255408e103c07f270b5fd7c6ed596cbb4e7bc74b8",
+  "native_edit_committed_text": "二本",
+  "search": {
+    "preedit_value": "にほん",
+    "candidate_trail": [
+      "二本",
+      "日本"
+    ],
+    "committed_text": "日本",
+    "text_after_escape": "日本",
+    "visible_matches": [
+      "日本-guide.txt"
+    ]
+  },
+  "rename": {
+    "preedit_value": "にほん",
+    "candidate_trail": [
+      "二本",
+      "日本"
+    ],
+    "committed_text": "日本",
+    "visible_after_rename": [
+      "日本",
+      "日本-guide.txt"
+    ]
+  },
+  "input_desktop_restored": true,
+  "application_unchanged": true,
+  "archive_unchanged": true,
+  "frames": [
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        661
+      ],
+      "dpi": 96,
+      "window_title": "IME Search.zip - ArcForge",
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "file": "02-confirmed-search.png",
+      "sha256": "a20ae057a9beef4102ca612332d838e3ee62c89cae6290118e2fdb654b705c48"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        661
+      ],
+      "dpi": 96,
+      "window_title": "IME Search.zip - ArcForge",
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "file": "04-rename-confirmed-draft.png",
+      "sha256": "9ff36efd2b1c46b0b913bef0a183d5107bf473fde2eb4eca831a094ae13b83d7"
+    },
+    {
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "pixel_dimensions": [
+        902,
+        661
+      ],
+      "dpi": 96,
+      "window_title": "*IME Search.zip - ArcForge",
+      "native_window_chrome": true,
+      "focus_changed_by_capture": false,
+      "file": "05-rename-staged.png",
+      "sha256": "32ff7d335e5130a10eb4ee8f8a1fca8b4034517935386c31dda8bcf114c5c48e"
+    }
+  ]
+}

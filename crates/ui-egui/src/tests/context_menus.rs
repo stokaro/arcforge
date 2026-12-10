@@ -566,7 +566,6 @@ fn escape_dismisses_the_drawn_menu_without_running_anything() {
     assert!(!workspace.toolbar_state().dirty);
 }
 
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn a_keyboard_menu_for_a_focused_column_header_keeps_the_file_selection() {
     let fixture = Fixture::new(b"unused.txt");
@@ -715,9 +714,6 @@ fn a_keyboard_menu_for_a_focused_column_header_keeps_the_file_selection() {
 
 #[test]
 fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list() {
-    if cfg!(target_os = "macos") {
-        return;
-    }
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
@@ -913,42 +909,41 @@ fn keyboard_context_menu_targets_the_focused_files_row() {
 }
 
 #[test]
-fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
+fn shift_f10_and_the_menu_key_open_the_archive_menu_for_the_current_selection() {
     for (key, modifiers) in [
         (egui::Key::F10, egui::Modifiers::SHIFT),
         (egui::Key::Menu, egui::Modifiers::NONE),
     ] {
-        let fixture = Fixture::new(b"unused.txt");
-        let context = egui::Context::default();
-        let mut workspace = moving_workspace(&fixture, &context);
-        workspace.set_native_context_menus(true);
-        workspace.select_row(0, egui::Modifiers::NONE);
-        let size = egui::vec2(1300.0, 780.0);
-        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-        native_workspace_frame_with(
-            &context,
-            &mut workspace,
-            size,
-            1,
-            vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
+        for (selected, expected_item) in [(true, "Delete Selected"), (false, "Select All")] {
+            let fixture = Fixture::new(b"unused.txt");
+            let context = egui::Context::default();
+            let mut workspace = moving_workspace(&fixture, &context);
+            workspace.set_native_context_menus(true);
+            if selected {
+                workspace.select_row(0, egui::Modifiers::NONE);
+            }
+            let size = egui::vec2(1300.0, 780.0);
+            native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+            native_workspace_frame_with(
+                &context,
+                &mut workspace,
+                size,
+                1,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
                 modifiers,
-            }],
-            modifiers,
-        );
-        let menu = workspace.take_context_menu();
-        if cfg!(target_os = "macos") {
-            assert!(menu.is_none());
-        } else {
-            let menu = menu.unwrap_or_else(|| panic!("{key:?} opens the menu"));
-            // The selected row's menu, not the folder menu.
-            assert!(
-                titles(&menu.entries).contains(&shown("Delete Selected").as_str()),
-                "{key:?}"
             );
+            let menu = workspace
+                .take_context_menu()
+                .unwrap_or_else(|| panic!("{key:?} opens the archive menu"));
+            assert!(titles(&menu.entries).contains(&shown(expected_item).as_str()));
+            workspace.answer_context_menu(None, &context);
+            assert_eq!(workspace.selection_count(), usize::from(selected));
         }
     }
 }

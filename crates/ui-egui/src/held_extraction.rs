@@ -134,11 +134,7 @@ impl ArchiveWorkspace {
         }
         .into();
         self.error = None;
-        self.extraction.checking = check;
-        self.extraction.state = ExtractionState::Running {
-            progress: None,
-            cancel_requested: false,
-        };
+        self.begin_extraction_progress(check);
         true
     }
 

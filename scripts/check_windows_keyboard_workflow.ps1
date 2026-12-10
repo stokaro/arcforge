@@ -1,0 +1,335 @@
+# Replay the primary archive workflow with the keyboard only on Windows (#41).
+# Every action is a SendInput keyboard event. UI Automation, Win32 window
+# queries and the files on disk observe each step; nothing is invoked.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    -not [Environment]::UserInteractive) {
+    throw 'The keyboard replay requires a disposable interactive GitHub-hosted Windows desktop.'
+}
+$Application = [IO.Path]::GetFullPath($Application)
+$null = New-Item -ItemType Directory -Path $Output
+$work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullName
+$settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+$env:ARCFORGE_PORTABLE_HOME = $settings
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
+    '{"appearance":"light","window":{"width":920,"height":610}}')
+
+$archiveName = 'Desktop smoke.zip'
+$copyName = 'Desktop smoke edited.zip'
+$guide = "ArcForge native desktop smoke test.`n"
+$notes = "Rename this staged entry.`n"
+$fixture = Join-Path $work $archiveName
+$copy = Join-Path $work $copyName
+$destination = (New-Item -ItemType Directory -Path (Join-Path $work 'Extracted')).FullName
+$files = [ordered]@{ 'Guide.txt' = $guide; 'Notes.txt' = $notes }
+New-FixtureZip $fixture $files
+$originalHash = (Get-FileHash -LiteralPath $fixture).Hash
+
+$report = [ordered]@{
+    status = 'failed'
+    stage = 'launch'
+    input = 'SendInput keyboard events only'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
+    steps = [Collections.Generic.List[object]]::new()
+    frames = [Collections.Generic.List[object]]::new()
+}
+$app = $null
+$workspace = [IntPtr]::Zero
+
+function Add-Step([string]$Name, [string[]]$Keys, $Observed) {
+    $report.steps.Add([ordered]@{ step = $Name; keys = $Keys; observed = $Observed })
+}
+
+function Save-Frame([IntPtr]$Window, [string]$Name) {
+    $size = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output "$Name.png"))
+    $report.frames.Add([ordered]@{ name = "$Name.png"; pixels = $size; title = [ArcForgeDesktop]::Title($Window) })
+}
+
+function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+function Title-Is([string]$Expected) {
+    $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
+    if ($handle -ne [IntPtr]::Zero -and $handle -eq $workspace -and
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace) { $handle }
+}
+
+function Wait-OwnedDialog([string]$Title, [string]$Button) {
+    Wait-For "the owned $Title dialog" {
+        $dialog = [ArcForgeDesktop]::Find($app.Id, $Title, $true)
+        if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and
+            [ArcForgeDesktop]::Owner($dialog) -eq $workspace -and [ArcForgeDesktop]::ClassOf($dialog) -eq '#32770' -and
+            (Find-Named $dialog $Button)) { $dialog }
+    }
+}
+
+# A foreground window of the application other than the workspace that
+# exposes a button with the given name, such as a TaskDialog.
+function Wait-AlertWith([string]$Button, [string]$Text) {
+    Wait-For "the native alert with $Button" {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {
+            $root = Get-Root $foreground
+            $all = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+            if (($all -contains $Button) -and (-not $Text -or ($all | Where-Object { $_ -and $_.Contains($Text) }))) {
+                $foreground
+            }
+        }
+    }
+}
+
+function Test-FileNameEdit($Element) {
+    if (-not $Element -or $Element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return $false }
+    $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($Element)
+    $Element.Current.AutomationId -eq '1148' -or $Element.Current.Name -in @('File name:', 'Folder:') -or
+        ($parent -and $parent.Current.AutomationId -eq '1148')
+}
+
+# Put the path in the dialog's File name or Folder box with the keyboard.
+function Enter-DialogPath([IntPtr]$Dialog, [string]$Path) {
+    $trail = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt 16 -and -not (Test-FileNameEdit (Get-Focused $app.Id)); $i++) {
+        $focused = Get-Focused $app.Id
+        $trail.Add($(if ($focused) { "$($focused.Current.ControlType.ProgrammaticName):$($focused.Current.Name)" } else { '' }))
+        Press 'Tab'
+        Start-Sleep -Milliseconds 120
+    }
+    $field = Get-Focused $app.Id
+    if (-not (Test-FileNameEdit $field)) { throw "The dialog name box never took focus. Trail: $($trail -join ' > ')" }
+    Press 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, $Path)
+    $typed = Wait-For 'the typed path in the dialog' {
+        $value = Get-ElementValue (Get-Focused $app.Id)
+        if ($value -ceq $Path) { $value }
+    } 6
+    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.Current.Name; value = $typed }
+}
+
+try {
+    $app = Start-Process -FilePath $Application -PassThru -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+    $report.stage = 'empty start'
+    $workspace = Wait-For 'the empty ArcForge workspace in the foreground' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge', $true)
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+        }
+    }
+    [ArcForgeDesktop]::MoveIntoView($workspace)
+    Start-Sleep -Milliseconds 400
+    $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
+    $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
+    $report.frame_pixels = [ArcForgeDesktop]::FrameSize($workspace)
+    Add-Step 'empty start' @() ([ordered]@{ title = [ArcForgeDesktop]::Title($workspace); focused = Describe-Element (Get-Focused $app.Id) })
+    Save-Frame $workspace '00-empty-start'
+
+    $report.stage = 'open with Ctrl+O'
+    Press 'Ctrl+O'
+    $dialog = Wait-OwnedDialog 'Open archive' 'Open'
+    $entered = Enter-DialogPath $dialog $fixture
+    Save-Frame $workspace '01-system-open'
+    Press 'Enter'
+    $title = "$archiveName - ArcForge"
+    $null = Wait-For 'the opened archive with both rows' {
+        (Title-Is $title) -and (Find-Row $workspace 'Guide.txt') -and (Find-Row $workspace 'Notes.txt')
+    }
+    Add-Step 'open archive' @('Ctrl+O', 'Tab until File name', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{
+        dialog = 'Open archive'; owner_is_workspace = $true; path = $entered; title = $title
+        focused = Describe-Element (Get-Focused $app.Id) })
+
+    $report.stage = 'browse with arrows'
+    Press 'Down'
+    $null = Wait-For 'Guide.txt selected' { (Test-Selected $workspace 'Guide.txt') -and -not (Test-Selected $workspace 'Notes.txt') }
+    $first = Describe-Element (Get-Focused $app.Id)
+    Press 'Down'
+    $null = Wait-For 'Notes.txt selected' { (Test-Selected $workspace 'Notes.txt') -and -not (Test-Selected $workspace 'Guide.txt') }
+    $second = Describe-Element (Get-Focused $app.Id)
+    Press 'Up'
+    $null = Wait-For 'Guide.txt selected again' { (Test-Selected $workspace 'Guide.txt') -and -not (Test-Selected $workspace 'Notes.txt') }
+    Add-Step 'browse' @('Down', 'Down', 'Up') ([ordered]@{ after_first_down = $first; after_second_down = $second
+        focused = Describe-Element (Get-Focused $app.Id) })
+    Save-Frame $workspace '02-keyboard-browse'
+
+    $report.stage = 'search with Ctrl+F'
+    Press 'Ctrl+F'
+    $search = Wait-For 'the focused Search field' {
+        $focused = Get-Focused $app.Id
+        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $focused }
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'notes')
+    $filtered = Wait-For 'only Notes.txt in the filtered rows' {
+        $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
+        if ((Get-ElementValue (Get-Focused $app.Id)) -ceq 'notes' -and $names.Count -eq 1 -and $names[0] -ceq 'Notes.txt') { $names }
+    }
+    Save-Frame $workspace '03-search'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-For 'both rows after clearing Search' { (Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt')).Count -eq 2 }
+    Press 'Escape'
+    $afterEscape = Wait-For 'focus leaving the Search field' {
+        $focused = Get-Focused $app.Id
+        if ($focused -and $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Describe-Element $focused }
+    }
+    Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Backspace', 'Escape') ([ordered]@{
+        search_field = $search.Current.Name; filtered_rows = $filtered; focused_after_escape = $afterEscape })
+
+    $report.stage = 'rename with F2'
+    for ($i = 0; $i -lt 3 -and -not (Test-Selected $workspace 'Notes.txt'); $i++) {
+        Press 'Down'
+        Start-Sleep -Milliseconds 200
+    }
+    if (-not (Test-Selected $workspace 'Notes.txt') -or (Test-Selected $workspace 'Guide.txt')) {
+        throw 'Expected only Notes.txt selected before Rename.'
+    }
+    Press 'F2'
+    $editor = Wait-For 'the Rename editor for Notes.txt' {
+        $focused = Get-Focused $app.Id
+        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            (Get-ElementValue $focused) -ceq 'Notes.txt') { Describe-Element $focused }
+    }
+    Press 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Notes renamed.txt')
+    $draft = Wait-For 'the typed name in the Rename editor' {
+        $value = Get-ElementValue (Get-Focused $app.Id)
+        if ($value -ceq 'Notes renamed.txt') { $value }
+    }
+    Press 'Enter'
+    $null = Wait-For 'the staged rename and the dirty title' {
+        (Title-Is "*$title") -and (Find-Row $workspace 'Notes renamed.txt') -and -not (Find-Row $workspace 'Notes.txt')
+    }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'Staging the rename changed the source ZIP.' }
+    Add-Step 'rename' @('Down', 'F2', 'Ctrl+A', 'type Notes renamed.txt', 'Enter') ([ordered]@{
+        editor = $editor; draft = $draft; title = [ArcForgeDesktop]::Title($workspace); source_unchanged = $true })
+    Save-Frame $workspace '04-rename-staged'
+
+    $report.stage = 'save as with Ctrl+Shift+S'
+    Press 'Ctrl+Shift+S'
+    $dialog = Wait-OwnedDialog 'Save ZIP As' 'Save'
+    $entered = Enter-DialogPath $dialog $copy
+    Save-Frame $workspace '05-system-save-as'
+    Press 'Enter'
+    $copyTitle = "$copyName - ArcForge"
+    $null = Wait-For 'the saved copy open in the same workspace' {
+        (Test-Path -LiteralPath $copy -PathType Leaf) -and (Title-Is $copyTitle) -and (Find-Row $workspace 'Notes renamed.txt')
+    } 30
+    $read = Read-ZipEntries $copy
+    $names = @($read.entries | ForEach-Object { $_[0] })
+    $payloads = @{}
+    foreach ($entry in $read.entries) { $payloads[$entry[0]] = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($entry[1])) }
+    if ($null -ne $read.bad -or ($names -join '|') -cne 'Guide.txt|Notes renamed.txt' -or
+        $payloads['Guide.txt'] -cne $guide -or $payloads['Notes renamed.txt'] -cne $notes) {
+        throw "The saved copy does not hold the renamed entries: $($names -join ', ')"
+    }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'Save As changed the source ZIP.' }
+    $copyHash = (Get-FileHash -LiteralPath $copy).Hash
+    Add-Step 'save as' @('Ctrl+Shift+S', 'Tab until File name', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{
+        dialog = 'Save ZIP As'; path = $entered; title = $copyTitle; independent_reader = 'Python zipfile'
+        entries = $names; crc_checked = $true; source_unchanged = $true })
+    Save-Frame $workspace '06-saved-copy'
+
+    $report.stage = 'extract all from the File menu'
+    Press 'Alt+F'
+    $null = Wait-For 'the native File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
+    Move-MenuTo $app.Id 'Extract'
+    Press 'Right'
+    $null = Wait-For 'the Extract submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
+    Move-MenuTo $app.Id 'Extract all'
+    $menus = [ArcForgeDesktop]::Popups($app.Id)
+    Save-Frame $workspace '07-extract-menu'
+    Press 'Enter'
+    $dialog = Wait-OwnedDialog 'Choose a folder for extraction' 'Select Folder'
+    $entered = Enter-DialogPath $dialog $destination
+    Save-Frame $workspace '08-extraction-folder'
+    Press 'Enter'
+    $folderRoute = 'Enter in the Folder box'
+    $closed = $false
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 4) {
+        if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -eq [IntPtr]::Zero) { $closed = $true; break }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $closed) {
+        # The picker navigated into the folder; choose it with its own button.
+        $folderRoute = 'Tab to Select Folder, Enter'
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Press 'Enter'
+    }
+    Add-Step 'extract menu and folder' @('Alt+F', 'Down until Extract', 'Right', 'Down until Extract all', 'Enter',
+        'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $entered; route = $folderRoute })
+
+    $report.stage = 'extraction options by keyboard'
+    # Newer products show the options in a native Win32 dialog owned by the
+    # workspace; older ones draw an Extract window inside it.
+    $options = Wait-For 'the extraction options with Continue' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
+            [ordered]@{ kind = 'native dialog'; handle = $foreground }
+        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
+            [ordered]@{ kind = 'drawn window'; handle = $workspace }
+        }
+    } 20
+    $optionsFocus = Describe-Element (Get-Focused $app.Id)
+    $trail = Move-FocusTo $app.Id @('Continue') -Maximum 80
+    Save-Frame $workspace '09-extraction-options'
+    Press 'Enter'
+    Add-Step 'extraction options' @('Tab until Continue…', 'Enter') ([ordered]@{
+        window = $options.kind; title = [ArcForgeDesktop]::Title($options.handle)
+        class = [ArcForgeDesktop]::ClassOf($options.handle); focused_on_open = $optionsFocus; focus_trail = $trail })
+
+    $report.stage = 'confirm extraction'
+    $confirm = Wait-AlertWith 'Extract' 'Extract archive entries'
+    $trail = Move-FocusTo $app.Id @('Extract') -Maximum 10
+    Save-Frame $workspace '10-extract-confirmation'
+    Press 'Enter'
+    $written = Wait-For 'the extracted files with the saved bytes' {
+        $found = @(Get-ChildItem -LiteralPath $destination -Recurse -File)
+        $byName = @{}
+        foreach ($file in $found) { $byName[$file.Name] = [IO.File]::ReadAllText($file.FullName) }
+        if ($found.Count -eq 2 -and $byName['Guide.txt'] -ceq $guide -and $byName['Notes renamed.txt'] -ceq $notes) {
+            @($found | ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+        }
+    } 30
+    $report.stage = 'dismiss the extraction report'
+    $done = Wait-AlertWith 'Done' 'Extraction complete'
+    $reportTrail = Move-FocusTo $app.Id @('Done') -Maximum 10
+    Save-Frame $workspace '11-extraction-complete'
+    Press 'Enter'
+    $null = Wait-For 'the workspace focused after the report' { Title-Is $copyTitle }
+    Add-Step 'extract' @('Tab until Extract', 'Enter', 'Tab until Done', 'Enter') ([ordered]@{
+        confirmation_focus_trail = $trail; written = $written; report_focus_trail = $reportTrail })
+
+    $report.stage = 'close with Ctrl+W'
+    Press 'Ctrl+W'
+    $null = Wait-For 'the empty workspace' {
+        (Title-Is 'ArcForge') -and -not (Find-Row $workspace 'Guide.txt')
+    }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
+    if ((Get-FileHash -LiteralPath $copy).Hash -cne $copyHash) { throw 'The saved copy changed after Save As.' }
+    Add-Step 'close' @('Ctrl+W') ([ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
+        focused = Describe-Element (Get-Focused $app.Id); source_unchanged = $true; copy_unchanged = $true })
+    Save-Frame $workspace '12-closed'
+    $report.status = 'passed'
+} catch {
+    $report.reason = $_.Exception.GetBaseException().Message
+    if ($app -and -not $app.HasExited) {
+        $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+        $report.focused = Describe-Element (Get-Focused $app.Id)
+        try {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($foreground -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::Capture($foreground, $app.Id, (Join-Path $Output 'failure.png')) }
+        } catch { $report.failure_capture = $_.Exception.Message }
+    }
+    throw
+} finally {
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+}

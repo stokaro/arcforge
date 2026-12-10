@@ -1,0 +1,387 @@
+{
+  "status": "passed",
+  "stage": "close with Ctrl+W",
+  "input": "SendInput keyboard events only",
+  "product": {
+    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261127.230.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture": {
+    "name": "Desktop smoke.zip",
+    "entries": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+  },
+  "steps": [
+    {
+      "step": "empty start",
+      "keys": [],
+      "observed": {
+        "title": "ArcForge",
+        "focused": {
+          "name": "ArcForge",
+          "control_type": "Window",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "open archive",
+      "keys": [
+        "Ctrl+O",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "dialog": "Open archive",
+        "owner_is_workspace": true,
+        "path": {
+          "focus_trail": [],
+          "field": "File name:",
+          "value": "D:\\a\\_temp\\e41\\keyboard-workflow\\files\\Desktop smoke.zip"
+        },
+        "title": "Desktop smoke.zip - ArcForge",
+        "focused": {
+          "name": "Desktop smoke.zip - ArcForge",
+          "control_type": "Window",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "browse",
+      "keys": [
+        "Down",
+        "Down",
+        "Up"
+      ],
+      "observed": {
+        "after_first_down": {
+          "name": "Guide.txt",
+          "control_type": "DataItem",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "after_second_down": {
+          "name": "Notes.txt",
+          "control_type": "DataItem",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "focused": {
+          "name": "Guide.txt",
+          "control_type": "DataItem",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "search",
+      "keys": [
+        "Ctrl+F",
+        "type notes",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ],
+      "observed": {
+        "search_field": "Search archive",
+        "filtered_rows": "Notes.txt",
+        "focused_after_escape": {
+          "name": "Guide.txt",
+          "control_type": "DataItem",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "rename",
+      "keys": [
+        "Down",
+        "F2",
+        "Ctrl+A",
+        "type Notes renamed.txt",
+        "Enter"
+      ],
+      "observed": {
+        "editor": {
+          "name": "New name",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "Notes.txt",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "draft": "Notes renamed.txt",
+        "title": "*Desktop smoke.zip - ArcForge",
+        "source_unchanged": true
+      }
+    },
+    {
+      "step": "save as",
+      "keys": [
+        "Ctrl+Shift+S",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "dialog": "Save ZIP As",
+        "path": {
+          "focus_trail": [],
+          "field": "File name:",
+          "value": "D:\\a\\_temp\\e41\\keyboard-workflow\\files\\Desktop smoke edited.zip"
+        },
+        "title": "Desktop smoke edited.zip - ArcForge",
+        "independent_reader": "Python zipfile",
+        "entries": [
+          "Guide.txt",
+          "Notes renamed.txt"
+        ],
+        "crc_checked": true,
+        "source_unchanged": true
+      }
+    },
+    {
+      "step": "extract menu and folder",
+      "keys": [
+        "Alt+F",
+        "Down until Extract",
+        "Right",
+        "Down until Extract all",
+        "Enter",
+        "Tab until Folder",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "popups": [
+          "-Extract selected [Extract all]",
+          "New archive Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive Move archive to -Save -Save as [Extract] Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation"
+        ],
+        "path": {
+          "focus_trail": [],
+          "field": "Folder:",
+          "value": "D:\\a\\_temp\\e41\\keyboard-workflow\\files\\Extracted"
+        },
+        "route": "Tab to Select Folder, Enter"
+      }
+    },
+    {
+      "step": "extraction options",
+      "keys": [
+        "Tab until Continue…",
+        "Enter"
+      ],
+      "observed": {
+        "window": "native dialog",
+        "title": "",
+        "class": "",
+        "focused_on_open": {
+          "name": "Scope",
+          "control_type": "ComboBox",
+          "automation_id": "101",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "focus_trail": [
+          "Scope",
+          "Choose",
+          "Placement",
+          "Folder name",
+          "Leave out the archive’s folders",
+          "Leave out empty folders",
+          "Show extraction limits",
+          "Continue"
+        ]
+      }
+    },
+    {
+      "step": "extract",
+      "keys": [
+        "Tab until Extract",
+        "Enter",
+        "Tab until Done",
+        "Enter"
+      ],
+      "observed": {
+        "confirmation_focus_trail": "Extract",
+        "written": [
+          "Desktop smoke edited-extracted\\Guide.txt",
+          "Desktop smoke edited-extracted\\Notes renamed.txt"
+        ],
+        "report_focus_trail": "Done"
+      }
+    },
+    {
+      "step": "close",
+      "keys": [
+        "Ctrl+W"
+      ],
+      "observed": {
+        "title": "ArcForge",
+        "focused": {
+          "name": "ArcForge",
+          "control_type": "Window",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "source_unchanged": true,
+        "copy_unchanged": true
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "00-empty-start.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "01-system-open.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "02-keyboard-browse.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-search.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "04-rename-staged.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "05-system-save-as.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "06-saved-copy.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "07-extract-menu.png",
+      "pixels": [
+        922,
+        696
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "08-extraction-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "09-extraction-options.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "10-extract-confirmation.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-extraction-complete.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-closed.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    }
+  ],
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "frame_pixels": [
+    922,
+    611
+  ]
+}

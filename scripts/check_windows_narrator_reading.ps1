@@ -1,0 +1,222 @@
+# Check what Narrator reads for an archive row and a Settings control (#41).
+# Narrator runs on the disposable hosted desktop. Keyboard input moves focus;
+# Narrator's Speech recap (Narrator+Alt+X) is read back through UI
+# Automation as the record of what Narrator spoke.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    -not [Environment]::UserInteractive) {
+    throw 'The Narrator check requires a disposable interactive GitHub-hosted Windows desktop.'
+}
+$Application = [IO.Path]::GetFullPath($Application)
+$null = New-Item -ItemType Directory -Path $Output
+$work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullName
+$settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+$env:ARCFORGE_PORTABLE_HOME = $settings
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
+    '{"appearance":"light","window":{"width":960,"height":620}}')
+
+$rowName = 'Workspace speech proof.txt'
+$fixture = Join-Path $work 'Narrator reading.zip'
+New-FixtureZip $fixture ([ordered]@{ $rowName = "Public ArcForge accessibility fixture.`n"; 'Zipped notes.txt' = "Second row, sorted after the first.`n" })
+$originalHash = (Get-FileHash -LiteralPath $fixture).Hash
+$title = 'Narrator reading.zip - ArcForge'
+
+$report = [ordered]@{
+    status = 'failed'
+    stage = 'start Narrator'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    expected = [ordered]@{ title = 'Narrator reading'; row = $rowName }
+}
+$app = $null
+$narrator = $null
+
+$script:target = [IntPtr]::Zero
+$script:dismissed = [Collections.Generic.List[string]]::new()
+
+# Narrator opens its welcome or "Narrator updates" window on its own
+# schedule. Close it and give the foreground back to ArcForge before each
+# key press; the Speech recap window is opened only by the last press.
+function Clear-NarratorWindows {
+    foreach ($process in @(Get-Process -Name Narrator -ErrorAction SilentlyContinue)) {
+        foreach ($window in [ArcForgeDesktop]::CloseWindowsOf($process.Id)) { $script:dismissed.Add($window) }
+    }
+    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+    $caption = [ArcForgeDesktop]::Title($foreground)
+    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
+        $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
+        $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
+        [ArcForgeDesktop]::Close($foreground)
+        Start-Sleep -Milliseconds 400
+    }
+    if ($script:target -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -ne $script:target) {
+        $null = Wait-For 'ArcForge back in the foreground' {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $script:target) {
+                [void][ArcForgeDesktop]::SetForegroundWindow($script:target)
+            }
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $script:target
+        } 8
+        Start-Sleep -Milliseconds 600
+    }
+}
+
+function Press([string]$Chord) {
+    Clear-NarratorWindows
+    Send-Chord $app.Id $Chord
+}
+
+function Read-Recap {
+    $result = [ordered]@{ recap_window = $null; text = @() }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 12) {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        $NarratorId = [int][ArcForgeDesktop]::ProcessOf($foreground)
+        if (@(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object Id) -contains $NarratorId -and
+            [ArcForgeDesktop]::Title($foreground) -match 'Speech recap') {
+            $result.recap_window = [ArcForgeDesktop]::Title($foreground)
+            Start-Sleep -Milliseconds 800
+            $lines = [Collections.Generic.List[string]]::new()
+            try {
+                $all = (Get-Root $foreground).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.Condition]::TrueCondition)
+                foreach ($node in $all) {
+                    if ($node.Current.ProcessId -ne $NarratorId) { continue }
+                    if ($node.Current.Name) { $lines.Add($node.Current.Name) }
+                    $pattern = $null
+                    if ($node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+                        $lines.Add($pattern.DocumentRange.GetText(32768))
+                    }
+                    $pattern = $null
+                    if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                        $lines.Add($pattern.Current.Value)
+                    }
+                }
+            } catch [System.Windows.Automation.ElementNotAvailableException] { }
+            $result.text = @($lines | Where-Object { $_ } | Select-Object -Unique)
+            return $result
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    $result.foreground = [ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
+    return $result
+}
+
+try {
+    if (Get-Process -Name Narrator -ErrorAction SilentlyContinue) { throw 'Narrator was already running on the disposable desktop.' }
+    $narratorPath = Join-Path $env:WINDIR 'System32/Narrator.exe'
+    $report.narrator_version = (Get-Item -LiteralPath $narratorPath).VersionInfo.FileVersion
+    $narrator = Start-Process -FilePath $narratorPath -PassThru
+    Start-Sleep -Milliseconds 4500
+    if ($narrator.HasExited) { throw 'Narrator did not stay running.' }
+    $report.narrator_windows = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue |
+        ForEach-Object { [ArcForgeDesktop]::Describe($_.Id) })
+    Clear-NarratorWindows
+
+    $report.stage = 'open the archive'
+    $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru `
+        -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+    $workspace = Wait-For 'the archive workspace in the foreground' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $title, $true)
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and (Find-Row $handle $rowName)) { $handle }
+        }
+    } 25
+    [ArcForgeDesktop]::MoveIntoView($workspace)
+    $script:target = $workspace
+    Start-Sleep -Milliseconds 1500
+
+    $report.stage = 'read the window title'
+    Press 'Insert+T'
+    Start-Sleep -Milliseconds 2500
+    # Narrator consumes Narrator+T. If it did not, T reaches ArcForge.
+    $report.after_title_command = [ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
+        focused = Describe-Element (Get-Focused $app.Id) }
+
+    $report.stage = 'focus the archive row'
+    Press 'Down'
+    # A missing row focus is recorded and the check continues, so the
+    # Settings control is still read.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $report.row_selected = $false
+    $report.row_focused = $false
+    while ($clock.Elapsed.TotalSeconds -lt 6 -and -not $report.row_focused) {
+        $focused = Get-Focused $app.Id
+        $report.row_selected = Test-Selected $workspace $rowName
+        $report.row_focused = [bool]($focused -and (Test-RowName $focused.Current.Name $rowName))
+        Start-Sleep -Milliseconds 150
+    }
+    $report.row_focus = Describe-Element (Get-Focused $app.Id)
+    Start-Sleep -Milliseconds 1200
+    # Narrator+Tab repeats the focused item in case the focus change was
+    # spoken while Narrator was still reading the title.
+    Press 'Insert+Tab'
+    Start-Sleep -Milliseconds 2500
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '01-row-focus.png'))
+
+    $report.stage = 'focus a Settings control'
+    Press 'Ctrl+Comma'
+    $settingsWindow = Wait-For 'the Settings window in the foreground' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $script:target = $settingsWindow
+    Start-Sleep -Milliseconds 1500
+    Press 'Tab'
+    $control = Wait-For 'a focused Settings control with a name' {
+        $focused = Get-Focused $app.Id
+        if ($focused -and $focused.Current.Name -and [ArcForgeDesktop]::GetForegroundWindow() -eq $settingsWindow) {
+            Describe-Element $focused
+        }
+    }
+    $report.settings_focus = $control
+    Start-Sleep -Milliseconds 1200
+    Press 'Insert+Tab'
+    Start-Sleep -Milliseconds 2500
+    [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '02-settings-focus.png'))
+
+    $report.stage = 'open Speech recap'
+    Press 'Insert+Alt+X'
+    $recap = Read-Recap
+    $report.recap = $recap
+    $joined = ($recap.text -join "`n")
+    $report.heard = [ordered]@{
+        title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
+        row = $joined.Contains($rowName, [StringComparison]::OrdinalIgnoreCase)
+        settings_control = $joined.Contains($control.name, [StringComparison]::OrdinalIgnoreCase)
+    }
+    try {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        [void][ArcForgeDesktop]::Capture($foreground, [int][ArcForgeDesktop]::ProcessOf($foreground), (Join-Path $Output '03-speech-recap.png'))
+    } catch { $report.recap_capture = $_.Exception.Message }
+    if (-not $recap.recap_window) { throw 'Narrator did not open Speech recap.' }
+    if (-not $report.heard.title) { throw 'Speech recap does not contain the calibration title.' }
+    if (-not $report.row_selected) { throw 'Down did not select the archive row.' }
+    if (-not $report.row_focused) { throw 'Down selected the archive row, but UI Automation focus stayed elsewhere.' }
+    if (-not $report.heard.row) { throw 'Speech recap does not contain the archive row name.' }
+    if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
+    $report.status = 'passed'
+} catch {
+    $report.reason = $_.Exception.GetBaseException().Message
+    $report.narrator_processes = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($app -and -not $app.HasExited) {
+        $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.focused = Describe-Element (Get-Focused $app.Id)
+        try {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($foreground -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::Capture($foreground, $app.Id, (Join-Path $Output 'failure.png')) }
+        } catch { $report.failure_capture = $_.Exception.Message }
+    }
+    throw
+} finally {
+    $report.dismissed_narrator_windows = $script:dismissed.ToArray()
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'narrator.json') -Encoding utf8
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+    if ($narrator -and -not $narrator.HasExited) { Stop-Process -Id $narrator.Id }
+}

@@ -1,0 +1,131 @@
+{
+  "status": "passed",
+  "stage": "compose in Rename",
+  "product": {
+    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261127.230.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "layout": {
+    "requested": "00020409",
+    "initial": "04090409",
+    "loaded": "FFFFFFFFF0010409",
+    "active": "FFFFFFFFF0010409"
+  },
+  "keys": [
+    "C",
+    "A",
+    "F",
+    "Apostrophe (dead acute)",
+    "E"
+  ],
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "search": {
+    "trail": [
+      {
+        "key": "C",
+        "value": "c",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "A",
+        "value": "ca",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "F",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "Apostrophe",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "E",
+        "value": "café",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      }
+    ],
+    "value_after_dead_key": "caf",
+    "committed": "café",
+    "dead_key_produced_no_text": true,
+    "rows": [
+      "café notes.txt"
+    ]
+  },
+  "rename": {
+    "trail": [
+      {
+        "key": "C",
+        "value": "c",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "A",
+        "value": "ca",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "F",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "Apostrophe",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "E",
+        "value": "café",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      }
+    ],
+    "value_after_dead_key": "caf",
+    "committed": "café",
+    "dead_key_produced_no_text": true,
+    "rows": [
+      "café.txt",
+      "café notes.txt"
+    ]
+  },
+  "source_unchanged": true
+}

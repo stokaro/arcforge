@@ -1,0 +1,1206 @@
+{
+  "status": "audited",
+  "stage": "unsaved changes alert",
+  "product": {
+    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261129.326.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "known_issues": {
+    "665": "The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role."
+  },
+  "scenes": [
+    {
+      "scene": "01-main-window",
+      "note": "Archive open, Guide.txt selected, Search shown, Inspector File tab",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "01-main-window.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "01-main-window.json",
+      "elements": 87,
+      "interactive_on_screen": 50,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 28,
+        "CheckBox": 3,
+        "Edit": 2,
+        "ListItem": 4,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 7
+      },
+      "text_with_invoke": 24,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Guide.txt",
+        "control_type": "DataItem",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "01-rename-editor",
+      "note": "Inline Rename editor opened with F2",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "01-rename-editor.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "01-rename-editor.json",
+      "elements": 88,
+      "interactive_on_screen": 51,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 28,
+        "CheckBox": 3,
+        "Edit": 3,
+        "ListItem": 4,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 7
+      },
+      "text_with_invoke": 24,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "New name",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "Guide.txt",
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "02-inspector-info",
+      "note": "Inspector Info tab reached with Tab and chosen with Space",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "02-inspector-info.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "02-inspector-info.json",
+      "elements": 84,
+      "interactive_on_screen": 51,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 29,
+        "CheckBox": 3,
+        "Edit": 2,
+        "ListItem": 4,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 7
+      },
+      "text_with_invoke": 20,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Info",
+        "control_type": "TabItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "focus_trail": [
+        "Guide.txt",
+        "File",
+        "Edit",
+        "View",
+        "Go",
+        "Help",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract",
+        "Delete selected",
+        "View",
+        "Search archive",
+        "Inspector",
+        "Close search",
+        "Search archive",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "No archives",
+        "Resize panel",
+        "File",
+        "Info"
+      ]
+    },
+    {
+      "scene": "02-inspector-hex",
+      "note": "Inspector Hex tab reached with Tab and chosen with Space",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "02-inspector-hex.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "02-inspector-hex.json",
+      "elements": 73,
+      "interactive_on_screen": 49,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 26,
+        "CheckBox": 3,
+        "Edit": 2,
+        "ListItem": 4,
+        "Separator": 2,
+        "TabItem": 3,
+        "ScrollBar": 1,
+        "DataItem": 7
+      },
+      "text_with_invoke": 11,
+      "arcforge_findings": 1,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "ScrollBar",
+          "name": "",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            730,
+            296,
+            313,
+            6
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "unnamed"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Hex",
+        "control_type": "TabItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "focus_trail": [
+        "Info",
+        "Hex"
+      ]
+    },
+    {
+      "scene": "03-settings",
+      "note": "Settings opened with Ctrl+Comma",
+      "window_title": "ArcForge Settings",
+      "window_class": "#32770",
+      "capture": "03-settings.png",
+      "capture_pixels": [
+        520,
+        437
+      ],
+      "tree": "03-settings.json",
+      "elements": 30,
+      "interactive_on_screen": 11,
+      "interactive_by_type": {
+        "ComboBox": 1,
+        "Button": 6,
+        "CheckBox": 1,
+        "TabItem": 2,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            724,
+            264,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            738,
+            139,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "",
+        "control_type": "Pane",
+        "automation_id": "100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "04-extraction-folder-picker",
+      "note": "System folder picker owned by the workspace",
+      "window_title": "Choose a folder for extraction",
+      "window_class": "#32770",
+      "capture": "04-extraction-folder-picker.png",
+      "capture_pixels": [
+        611,
+        473
+      ],
+      "tree": "04-extraction-folder-picker.json",
+      "elements": 80,
+      "interactive_on_screen": 45,
+      "interactive_by_type": {
+        "Button": 23,
+        "SplitButton": 7,
+        "TreeItem": 8,
+        "ListItem": 1,
+        "Edit": 5,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "View Slider",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            576,
+            112,
+            18,
+            26
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button3d",
+          "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module” > SplitButton “Details”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Back by small amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            141,
+            17,
+            17
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Back by large amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            158,
+            17,
+            60
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Forward by large amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            359,
+            17,
+            40
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Forward by small amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            399,
+            17,
+            17
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Column left",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            200,
+            399,
+            17,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Page right",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            515,
+            399,
+            117,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Column right",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            632,
+            399,
+            17,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Filter dropdown",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            456,
+            141,
+            15,
+            25
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Name”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Filter dropdown",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            600,
+            141,
+            15,
+            25
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Date modified”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Edit",
+          "name": "Name",
+          "patterns": [
+            "Value",
+            "GridItem",
+            "TableItem"
+          ],
+          "bounds": [
+            236,
+            175,
+            236,
+            19
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "UIProperty",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "All locations",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            184,
+            65,
+            35,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "‎accessibility-tree",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            219,
+            65,
+            55,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "‎files",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            274,
+            65,
+            44,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Previous Locations",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            354,
+            65,
+            34,
+            34
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Refresh \"files\" (F5)",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            388,
+            65,
+            34,
+            34
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Search",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            603,
+            64,
+            28,
+            36
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            616,
+            25,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > TitleBar “Choose a folder for extraction”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "",
+        "control_type": "Pane",
+        "automation_id": "1152",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "05-extract-window",
+      "note": "Extract options for the whole archive (native Extract archive dialog)",
+      "window_title": "Extract archive",
+      "window_class": "#32770",
+      "capture": "05-extract-window.png",
+      "capture_pixels": [
+        601,
+        475
+      ],
+      "tree": "05-extract-window.json",
+      "elements": 29,
+      "interactive_on_screen": 13,
+      "interactive_by_type": {
+        "ComboBox": 2,
+        "Button": 6,
+        "Edit": 1,
+        "CheckBox": 3,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            779,
+            200,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > ComboBox “Scope”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            779,
+            275,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > ComboBox “Placement”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            778,
+            120,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > TitleBar “Extract archive”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "All entries (2)",
+        "control_type": "Pane",
+        "automation_id": "101",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "06-alert-extract-confirmation",
+      "note": "Native confirmation before writing",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "06-alert-extract-confirmation.png",
+      "capture_pixels": [
+        352,
+        239
+      ],
+      "tree": "06-alert-extract-confirmation.json",
+      "elements": 10,
+      "interactive_on_screen": 5,
+      "interactive_by_type": {
+        "Button": 4,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            215,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Extract",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "07-alert-extraction-report",
+      "note": "Native extraction report",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "07-alert-extraction-report.png",
+      "capture_pixels": [
+        352,
+        209
+      ],
+      "tree": "07-alert-extraction-report.json",
+      "elements": 9,
+      "interactive_on_screen": 4,
+      "interactive_by_type": {
+        "Button": 3,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            230,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Done",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_2",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "08-alert-unsaved-changes",
+      "note": "Close Archive with a staged deletion",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "08-alert-unsaved-changes.png",
+      "capture_pixels": [
+        352,
+        170
+      ],
+      "tree": "08-alert-unsaved-changes.json",
+      "elements": 10,
+      "interactive_on_screen": 5,
+      "interactive_by_type": {
+        "Button": 4,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            249,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "focused": {
+        "name": "Save",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "row_focus_trail": [
+        "File",
+        "Info",
+        "Hex",
+        "Open Preview Window (Space)",
+        "Filename and archive metadata",
+        "Resize panel",
+        "Accessibility audit.zip",
+        "Accessibility audit.zip",
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Ratio",
+        "Docs",
+        "Expand folder",
+        "Guide.txt"
+      ]
+    }
+  ],
+  "dpi": 96,
+  "client_pixels": [
+    1024,
+    680
+  ],
+  "source_unchanged": true,
+  "extracted": [],
+  "finding_count": 39,
+  "arcforge_finding_count": 1
+}

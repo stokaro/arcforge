@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "stage": "open Speech recap",
+  "product": {
+    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261129.326.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "expected": {
+    "title": "Narrator reading",
+    "row": "Workspace speech proof.txt"
+  },
+  "narrator_version": "10.0.26100.33296 (WinBuild.160101.0800)",
+  "narrator_windows": [],
+  "after_title_command": {
+    "title": "Narrator reading.zip - ArcForge",
+    "focused": {
+      "name": "Narrator reading.zip - ArcForge",
+      "control_type": "Window",
+      "automation_id": "",
+      "value": null,
+      "selected": null,
+      "keyboard_focus": true
+    }
+  },
+  "row_selected": true,
+  "row_focused": true,
+  "row_focus": {
+    "name": "Workspace speech proof.txt",
+    "control_type": "DataItem",
+    "automation_id": "",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "settings_focus": {
+    "name": "Automatic (use filename evidence)",
+    "control_type": "Pane",
+    "automation_id": "102",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "recap": {
+    "recap_window": "Speech recap",
+    "text": [
+      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rPreviewed 39 bytes · CRC32 verified, \rNarrator reading.zip - ArcForge region, Workspace speech proof.txt, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, \r,\rWorkspace speech proof.txt disabled.\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, "
+    ]
+  },
+  "heard": {
+    "title": true,
+    "row": true,
+    "settings_control": true
+  },
+  "dismissed_narrator_windows": [
+    "ShellUXFrameWindowClass | Narrator updates"
+  ]
+}
