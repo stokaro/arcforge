@@ -136,6 +136,16 @@ func frontmost() -> Bool {
     NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
 
+func pressReturn() throws {
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down) else {
+            throw Failure("could not create a keyboard event")
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.06)
+    }
+}
+
 func click(_ point: CGPoint) throws {
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
@@ -200,23 +210,40 @@ do {
     ])
 
     // A click on an inactive application's alert may only bring it
-    // forward, so click OK until the alert closes.
-    guard let ok = alert.first(where: { $0.string == "OK" }) else {
-        throw Failure("no OK button among \(alert.map(\.string))")
-    }
+    // forward, so click OK until the alert closes. Text recognition can
+    // miss the two-letter label; then a click on the message, which is not
+    // a control, brings ArcForge forward and Return answers the default
+    // button, OK.
     var window: [Text] = []
     var clicks = 0
-    while clicks < 3 && (clicks == 0 || has(window, "Quit ArcForge")) {
-        try click(CGPoint(x: ok.frame.midX, y: ok.frame.midY))
-        clicks += 1
+    var answer = "pointer"
+    func recapture() throws {
         pause(1)
         if let frame = appFrame() {
             window = try capture("2-drawn-menu-bar.png", area: frame.insetBy(dx: -8, dy: -8))
         }
     }
+    if let ok = alert.first(where: { $0.string == "OK" }) {
+        while clicks < 3 && (clicks == 0 || has(window, "Quit ArcForge")) {
+            try click(CGPoint(x: ok.frame.midX, y: ok.frame.midY))
+            clicks += 1
+            try recapture()
+        }
+    } else {
+        guard let message = alert.first(where: { $0.string.localizedCaseInsensitiveContains("menus and toolbar") }) else {
+            throw Failure("no alert message among \(alert.map(\.string))")
+        }
+        try click(CGPoint(x: message.frame.midX, y: message.frame.midY))
+        clicks = 1
+        for _ in 0..<30 where !frontmost() { pause(0.1) }
+        guard frontmost() else { throw Failure("ArcForge did not become the active application") }
+        answer = "Return"
+        try pressReturn()
+        try recapture()
+    }
     step("ok", [
         "texts": window.map(\.string), "running": application.isRunning,
-        "clicks": clicks, "frontmost": frontmost(),
+        "clicks": clicks, "frontmost": frontmost(), "answer": answer,
     ])
     guard !has(window, "Quit ArcForge") else { throw Failure("OK did not close the alert") }
 
