@@ -1,0 +1,69 @@
+# Keyboard-only archive workflow on Linux
+
+`scripts/check_linux_keyboard_workflow.py` starts ArcForge with no archive and
+completes one workflow with XTEST keys only. AT-SPI confirms each step, and the
+replay walks the AT-SPI tree at five points.
+
+| Frame | Keys | Checked |
+| --- | --- | --- |
+| `00-fresh-start` | none | Empty workspace with keyboard focus |
+| `01-system-open` | Ctrl+O | The native chooser (GTK portal on X11 and GNOME, KDE portal on Plasma) is open |
+| `02-keyboard-browse` | chooser keys to `Desktop smoke.zip`, Return; Down, Down, Up | Same window, both rows. After each arrow key the selected row holds the AT-SPI focus and AT-SPI sends `object:state-changed:focused` for it (#681) |
+| `03-search` | Ctrl+F, `notes` | Focused search field filters to `Notes.txt`; Ctrl+A, BackSpace and Escape restore both rows |
+| `04-rename-draft` | Down, F2, `Renamed notes` | The inline editor holds the new stem |
+| `05-staged-rename` | Return | The row reads `Renamed notes.txt, Renamed from Notes.txt` in AT-SPI and the title gains `*` |
+| `06-system-save-as` | Ctrl+Shift+S | The native Save chooser, where ArcForge proposes `Desktop smoke edited.zip` |
+| `07-saved-copy` | Save by keyboard | Python `zipfile` reads `Guide.txt` and `Renamed notes.txt` with the original bytes; the source ZIP is byte-identical |
+| `08-file-extract-menu` | Alt+F, Down to Extract, Right | File and its Extract submenu, `Extract all…` focused |
+| `09-extraction-chooser` | Return | The native folder chooser |
+| `10-extraction-options` | chooser keys to `Extracted`; Tab to Continue | The drawn Extract window with Continue focused |
+| `11-native-extract-confirmation` | Return | The GTK helper's confirmation with Extract focused |
+| `12-extraction-complete` | Return | Both files written into `Extracted/Desktop smoke edited-extracted/` with the expected bytes, and the GTK report |
+| `13-closed` | Return, Ctrl+W | The report closed, the archive closed in the same window, output unchanged |
+| `14-settings` | Ctrl+, then Escape | Settings opens as its own window and closes with Escape |
+
+`replay.json` lists every key, the checks and the focus events.
+`accessibility-tree.json` lists the interactive AT-SPI nodes (role, name,
+description, actions, states) of the main window with the Inspector, the File
+menu with its Extract submenu, the drawn Extract window, the GTK confirmation
+and report, and Settings. It marks shown nodes without a name and operable
+roles without an action as findings; findings do not fail the replay.
+
+## Results
+
+| Desktop | Result | Frames |
+| --- | --- | --- |
+| Openbox X11 | All steps passed | [x11/](x11/) |
+| GNOME Shell Wayland | All steps passed | [gnome/](gnome/) |
+| Plasma Wayland | All steps passed | [plasma/](plasma/) |
+
+AT-SPI findings, the same on every desktop:
+
+- The menu bar is an unnamed `menu`, and the open File and Extract menus are unnamed `menu` nodes; File, Edit, View, Go, Help and Extract are `push button`s. Menu item names include the shortcut, such as `Close archive Ctrl+W`. Filed as [#689](https://github.com/stokaro/arcforge/issues/689).
+- The Settings `Archive filename fallback` combo box has no name (#676).
+
+The GTK confirmation and report expose named buttons with the default one
+focused. The drawn Extract window has no unnamed control besides the menu
+bar.
+
+## Setup
+
+| Item | Value |
+| --- | --- |
+| Product source | `p1/accessibility` `cfad2ae9`, built from probe `cec6cca4`, whose `crates`, `apps`, `vendor` and `Cargo.lock` trees match `cfad2ae9`. `BUILD-INFO.json` reports a clean tree |
+| Build | `cargo xtask package --target x86_64-unknown-linux-gnu`, checksum verified before launch |
+| Replay | `scripts/run_linux_desktop_replay.sh <x11, gnome or plasma>` with `scripts/check_linux_keyboard_workflow.py` |
+| Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), created by the replay |
+| Openbox X11 | Ubuntu 24.04.5 x86_64, Openbox 3.6.1 on Xvfb 21.1.12, xdg-desktop-portal 1.18.4 with the GTK portal 1.15.1, GTK 4.14.5 |
+| GNOME Shell Wayland | Ubuntu 24.04.5 x86_64, GNOME Shell 46.0 and Mutter 46.2 nested in Xvfb 21.1.12, GTK portal 1.15.1 |
+| Plasma Wayland | Ubuntu 26.04.1 x86_64, KWin and Plasma 6.6.7 nested in Xvfb 21.1.22, KDE portal 6.6.7, GTK 4.22.4 for the helper |
+| Window | 1040 × 700, Light, scale 1 |
+| Frames | 1600 × 1000, the whole Xvfb screen with the native window frames, choosers and alerts |
+| Pointer | The session script moves the pointer once to a corner before launch. The replay sends no pointer input |
+| Run | [48570823801](https://github.com/stokaro/arcforge/actions/runs/48570823801), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+
+Earlier runs on main `ae347448` (runs
+[48555372024](https://github.com/stokaro/arcforge/actions/runs/48555372024) and
+[48559675991](https://github.com/stokaro/arcforge/actions/runs/48559675991))
+stopped at the drawn Extract window, which Tab could not reach (#674). The PNGs
+are the original captures, copied unaltered from the artifacts.

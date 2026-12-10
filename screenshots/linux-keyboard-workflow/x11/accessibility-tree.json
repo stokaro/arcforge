@@ -1,0 +1,3225 @@
+{
+  "source_commit": "cec6cca4e6638ef381ffef22a20caf4ca6973873",
+  "session": "x11",
+  "findings": 6,
+  "scopes": [
+    {
+      "scope": "main window with the Inspector",
+      "interactive_nodes": 35,
+      "findings": [
+        {
+          "problem": "interactive node without a name",
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Edit",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Go",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Help",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Open",
+          "description": "Open",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Add files",
+          "description": "Add files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Extract",
+          "description": "Extract",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Delete selected",
+          "description": "Delete selected",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "View",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Refresh folder",
+          "description": "Refresh folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Unpin Folder",
+          "description": "Unpin Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Rename Pinned Folder",
+          "description": "Rename Pinned Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Up",
+          "description": "Move Location Up",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Down",
+          "description": "Move Location Down",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "Home",
+          "description": "/home/runner/work/_temp/replay/flow/home\n0 archives in this folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "No archives",
+          "description": "No archives\nClick to refresh this folder.",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Info",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Hex",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Open Preview Window (Space)",
+          "description": "Open Preview Window (Space)",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Filename and archive metadata",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Desktop smoke.zip",
+          "description": "Desktop smoke.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Back",
+          "description": "Back",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Forward",
+          "description": "Forward",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Desktop smoke.zip",
+          "description": "Desktop smoke.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Guide.txt",
+          "description": "Guide.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Notes.txt",
+          "description": "Notes.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "File menu with the Extract submenu",
+      "interactive_nodes": 70,
+      "findings": [
+        {
+          "problem": "interactive node without a name",
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "problem": "interactive node without a name",
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "menu",
+            "push button:File"
+          ]
+        },
+        {
+          "problem": "interactive node without a name",
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "push button:File",
+            "menu",
+            "push button:Extract"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "menu",
+            "push button:File"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "New archive… Ctrl+N",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Open archive… Ctrl+O",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Open recent",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Open by path…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Open as…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Close archive Ctrl+W",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Revert to saved",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Rename Archive…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Move Archive To…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Save Ctrl+S",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Save as… Ctrl+Shift+S",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Extract",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "push button:File",
+            "menu",
+            "push button:Extract"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Extract selected…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:Extract",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Extract all…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:Extract",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Test archive",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Repair archive…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Rebuild volumes…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Export listing",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Add folder…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Add files… Ctrl+D",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Update from disk",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "New folder Ctrl+Shift+N",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Portable cleanup…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Filename encoding…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Convert filenames to UTF-8…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "ZIP Write Limits…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "macOS Metadata in Archives…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Forget remembered password",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Forget all remembered passwords…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Settings… Ctrl+Comma",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "menu item",
+          "name": "Cancel operation",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "menu",
+            "push button:File",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Edit",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Go",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Help",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Open",
+          "description": "Open",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Add files",
+          "description": "Add files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Extract",
+          "description": "Extract",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Delete selected",
+          "description": "Delete selected",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "View",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Close search",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Search archive",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Refresh folder",
+          "description": "Refresh folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Unpin Folder",
+          "description": "Unpin Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Rename Pinned Folder",
+          "description": "Rename Pinned Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Up",
+          "description": "Move Location Up",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Down",
+          "description": "Move Location Down",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "Home",
+          "description": "/home/runner/work/_temp/replay/flow/home\n0 archives in this folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "No archives",
+          "description": "No archives\nClick to refresh this folder.",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Info",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Hex",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Comment",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Archive metadata",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Desktop smoke edited.zip",
+          "description": "Desktop smoke edited.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Back",
+          "description": "Back",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Forward",
+          "description": "Forward",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Desktop smoke edited.zip",
+          "description": "Desktop smoke edited.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Guide.txt",
+          "description": "Guide.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Renamed notes.txt",
+          "description": "Renamed notes.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "drawn Extract window",
+      "interactive_nodes": 48,
+      "findings": [
+        {
+          "problem": "interactive node without a name",
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "role": "menu",
+          "name": "",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Edit",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Go",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Help",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "menu"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Open",
+          "description": "Open",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Add files",
+          "description": "Add files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Extract",
+          "description": "Extract",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Delete selected",
+          "description": "Delete selected",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "View",
+          "description": "View",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Close search",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Search archive",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Refresh folder",
+          "description": "Refresh folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Unpin Folder",
+          "description": "Unpin Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Rename Pinned Folder",
+          "description": "Rename Pinned Folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Up",
+          "description": "Move Location Up",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Move Location Down",
+          "description": "Move Location Down",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "Home",
+          "description": "/home/runner/work/_temp/replay/flow/home\n0 archives in this folder",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "list item",
+          "name": "No archives",
+          "description": "No archives\nClick to refresh this folder.",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Info",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Hex",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Inspector"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Comment",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Archive metadata",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Back",
+          "description": "Back",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Forward",
+          "description": "Forward",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Desktop smoke edited.zip",
+          "description": "Desktop smoke edited.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Guide.txt",
+          "description": "Guide.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        },
+        {
+          "role": "table row",
+          "name": "Renamed notes.txt",
+          "description": "Renamed notes.txt",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Close window",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "radio button",
+          "name": "Selected (0)",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "radio button",
+          "name": "All entries (2)",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Choose…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "radio button",
+          "name": "Directly in “Extracted”",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "radio button",
+          "name": "In a new folder",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "checked",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "entry",
+          "name": "Folder name",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "editable",
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Leave out the archive's folders",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Leave out empty folders",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Extraction limits",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Continue…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Cancel",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "frame:Extract"
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "native Extract confirmation (GTK helper)",
+      "interactive_nodes": 3,
+      "findings": [],
+      "nodes": [
+        {
+          "role": "push button",
+          "name": "Cancel",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Review Metadata…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Extract",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "focused",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "panel",
+            "panel"
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "native extraction report (GTK helper)",
+      "interactive_nodes": 2,
+      "findings": [],
+      "nodes": [
+        {
+          "role": "push button",
+          "name": "Done",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "focused",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "panel",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Copy Destination",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "panel",
+            "panel",
+            "panel"
+          ]
+        }
+      ]
+    },
+    {
+      "scope": "Settings window",
+      "interactive_nodes": 6,
+      "findings": [
+        {
+          "problem": "interactive node without a name",
+          "role": "combo box",
+          "name": "",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "role": "page tab",
+          "name": "General",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Settings"
+          ]
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "page tab list:Settings"
+          ]
+        },
+        {
+          "role": "combo box",
+          "name": "",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "check box",
+          "name": "Recovery: ignore filename metadata",
+          "description": "Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "focusable",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Command availability…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "push button",
+          "name": "Reset Workspace Settings…",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel"
+          ]
+        }
+      ]
+    }
+  ]
+}
