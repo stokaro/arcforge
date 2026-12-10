@@ -37,9 +37,9 @@ roles without an action as findings; findings do not fail the replay.
 | GNOME Shell Wayland | All steps passed | [gnome/](gnome/) |
 | Plasma Wayland | All steps passed | [plasma/](plasma/) |
 
-The X11 frames come from `069f45cc` and the GNOME and Plasma frames from
-`1103b5ff`; between the two, #688 changed only row roles and scroll bar
-names. The AT-SPI tree is the same on every desktop, except that
+The X11 frames come from `ed1f4332` and the GNOME and Plasma frames from
+`1103b5ff`. Between the two, #688, #697 and #698 changed row roles, row
+positions and scroll bars. The AT-SPI tree is the same on every desktop, except that
 at-spi2-core 2.60 on Plasma reports push buttons with the role `button`.
 The menu bar is a `menu bar`; File, Edit, View, Go and Help are
 `menu item`s in it; the open File menu is a `menu` named File, and Extract
@@ -49,15 +49,29 @@ still include the shortcut, such as `Close archive Ctrl+W`. The Settings
 combo box is named `Archive filename fallback, Automatic`. The GTK
 confirmation and report expose named buttons with the default one focused.
 
-Archive rows are `table row`s in the `tree table` named Archive contents. On
-X11 the audit also records scroll bars. The archive view's scroll bars are
-named `Horizontal scroll bar` and `Vertical scroll bar` (#688). The one
-finding is an unnamed `scroll bar` inside the File menu. The menu's 31 items
-are taller than the 700-pixel window, so egui scrolls the menu and cuts it
-at the window edge: `08-file-extract-menu` ends at "Forget remembered
-password", and no scroll bar is visible. Filed as
-[#697](https://github.com/stokaro/arcforge/issues/697). On GNOME and Plasma
-the audit did not yet record scroll bars and reported no findings.
+On X11 the audit also records scroll bars and the object attributes of
+archive rows:
+
+- Archive rows are `table row`s in the `tree table` named Archive contents.
+  Each row carries `posinset` and `setsize`, for example `Guide.txt` 1 of 2
+  and `Notes.txt` 2 of 2 ([#698](https://github.com/stokaro/arcforge/issues/698)).
+- The archive view's scroll bars are named `Horizontal scroll bar` and
+  `Vertical scroll bar` (#688).
+- The File menu's 31 items are taller than the 700-pixel window. The menu
+  scrolls, shows its scroll bar at the right in `08-file-extract-menu`, and
+  the bar is named `Vertical scroll bar`
+  ([#697](https://github.com/stokaro/arcforge/issues/697)).
+- The Settings combo box is still named `Archive filename fallback,
+  Automatic`, which carries the choice because AT-SPI has no text value for
+  a combo box (#665).
+
+On GNOME and Plasma the audit did not yet record scroll bars or row
+attributes, and it reported no findings.
+
+On `069f45cc` (run
+[48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041))
+the File menu was cut at the window edge with no visible scroll bar, and the
+menu's scroll bar had no name (#697).
 
 On `cfad2ae9` (run
 [48570823801](https://github.com/stokaro/arcforge/actions/runs/48570823801))
@@ -69,7 +83,7 @@ combo box had no name (#676).
 
 | Item | Value |
 | --- | --- |
-| Product source | X11: `p1/accessibility` `069f45cc`, built from probe `b0081291`. GNOME and Plasma: `1103b5ff`, built from probe `7e6a3cdc`. Each probe's `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match its product commit, and `BUILD-INFO.json` reports a clean tree |
+| Product source | X11: `p1/accessibility` `ed1f4332`, built from probe `4abc2344`. GNOME and Plasma: `1103b5ff`, built from probe `7e6a3cdc`. Each probe's `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match its product commit, and `BUILD-INFO.json` reports a clean tree |
 | Build | `cargo xtask package --target x86_64-unknown-linux-gnu`, checksum verified before launch |
 | Replay | `scripts/run_linux_desktop_replay.sh <x11, gnome or plasma>` with `scripts/check_linux_keyboard_workflow.py` |
 | Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), created by the replay |
@@ -79,7 +93,7 @@ combo box had no name (#676).
 | Window | 1040 × 700, Light, scale 1 |
 | Frames | 1600 × 1000, the whole Xvfb screen with the native window frames, choosers and alerts |
 | Pointer | The session script moves the pointer once to a corner before launch. The replay sends no pointer input |
-| Runs | X11: [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041), job `x11-keyboard`. GNOME and Plasma: [48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308), jobs `gnome-keyboard` and `plasma-keyboard` |
+| Runs | X11: [48589570736](https://github.com/stokaro/arcforge/actions/runs/48589570736), job `x11-keyboard`. GNOME and Plasma: [48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308), jobs `gnome-keyboard` and `plasma-keyboard` |
 
 Earlier runs on main `ae347448` (runs
 [48555372024](https://github.com/stokaro/arcforge/actions/runs/48555372024) and

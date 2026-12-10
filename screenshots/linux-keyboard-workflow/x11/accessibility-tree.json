@@ -1,7 +1,7 @@
 {
-  "source_commit": "b00812913c4b56cc05772a8f9f509fe31f260f27",
+  "source_commit": "4abc234423450f71748d324850aaf3204966edfe",
   "session": "x11",
-  "findings": 1,
+  "findings": 0,
   "scopes": [
     {
       "scope": "main window with the Inspector",
@@ -698,7 +698,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -718,7 +722,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
         },
         {
           "role": "scroll bar",
@@ -743,27 +751,7 @@
     {
       "scope": "File menu with the Extract submenu",
       "interactive_nodes": 71,
-      "findings": [
-        {
-          "problem": "interactive node without a name",
-          "role": "scroll bar",
-          "name": "",
-          "description": "",
-          "actions": [
-            "click"
-          ],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "menu bar",
-            "menu item:File",
-            "menu:File"
-          ]
-        }
-      ],
+      "findings": [],
       "nodes": [
         {
           "role": "menu bar",
@@ -1408,7 +1396,7 @@
         },
         {
           "role": "scroll bar",
-          "name": "",
+          "name": "Vertical scroll bar",
           "description": "",
           "actions": [
             "click"
@@ -2080,7 +2068,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -2100,7 +2092,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
         },
         {
           "role": "scroll bar",
@@ -2797,7 +2793,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -2817,7 +2817,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
         },
         {
           "role": "scroll bar",
