@@ -238,7 +238,9 @@ that way since #655.
 eight runners (`system.txt` next to the captures), and their images grant
 screen recording and accessibility in advance. This evidence therefore
 says nothing about a Mac with SIP on and no prepared grants, and the
-absence of App Data requests in the system logs proves nothing either.
+absence of App Data requests in the system logs proves nothing either;
+[With System Integrity Protection on](#with-system-integrity-protection-on)
+covers that case.
 What it does show is the path the button takes: ArcForge no longer reads
 the extension's container, which is what App Data protection guards; the
 logs have no `lsopen` denial; and the only Apple events checks TCC logged
@@ -306,6 +308,53 @@ Probe run
 ran that job's text unchanged on a `macos-26` runner (image 20261130.0538.1)
 with a package of `a4189769`; it passed in 9.1 minutes, 8.4 of them in the
 check.
+
+### With System Integrity Protection on
+
+On 2026-12-10 the same check ran in two disposable Tart clones of the test
+VM images (see [macOS test VMs](../../../docs/development.md#macos-test-vms))
+after System Integrity Protection was enabled in recoveryOS with full boot
+security: macOS 15.7.7 (24G720) and 26.6.2 (25G83), arm64, 1920 × 1080 at
+1×, light appearance, widgets hidden. `csrutil status` reported SIP
+enabled before the check, and `bputil -d` in recoveryOS showed Security
+Mode Full with SIP, Signed System Volume, Kernel CTRR and Boot Args
+Filtering enabled (`recovery-bputil.png`). The image grants the session
+that runs the check accessibility, screen recording, Apple events and Full
+Disk Access, as the click and the captures need. ArcForge and its
+extension held no grant: TCC had no entry for them before the run.
+
+The package was built on an Apple silicon Mac from `5ad23433`, this
+branch with the fix for #671, with `cargo xtask package --target
+aarch64-apple-darwin` (`BUILD-INFO.json` names `5ad23433`, not dirty),
+signed ad hoc with hardened runtime, against the macOS 27.2 SDK. The
+check ran as the CI step runs it, with `GITHUB_ACTIONS=true` and
+`RUNNER_ENVIRONMENT=github-hosted` so that the click helper posts events.
+
+Both VMs passed twice, all 29 Quick Look scenes and the reselect check
+included. Cold opens took 1.66 and 1.14 s on macOS 15 and 1.56 and 1.25 s
+on macOS 26; warm opens took 0.97 to 1.09 s. Both forged requests opened
+nothing, ArcForge quit when asked, and the logs have no `lsopen` denial.
+No privacy prompt appeared. At each start ArcForge made the requests in
+`tcc.log`: Full Disk Access, refused by policy, then Desktop, Documents and
+Downloads, and a screen recording check, all answered without a prompt.
+Before the fix of #671 the check failed in the same clones: Files listed
+~/Downloads at its first start, macOS asked "“ArcForge” would like to
+access files in your Downloads folder" about 150 ms after those requests,
+and that alert took the front over the cold open.
+
+The committed files come from the second pass, on a plain Silver desktop:
+[`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/)
+and
+[`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/),
+with the same four captures as above, `report.json`, `BUILD-INFO.json`,
+`system.txt`, `tcc.log` and `recovery-bputil.png`, a crop of the
+recoveryOS Terminal. The PNGs were compressed losslessly with oxipng. In
+ArcForge's window Files shows Desktop, Documents and Downloads collapsed,
+with Downloads selected: since #671 Files on macOS lists a protected
+folder only once the user opens it. Notification banners from the image
+(the macOS welcome, the extension's registration and Software Update)
+cover the right edge of the inspector. Each image was reviewed at native
+size.
 
 ### Earlier runs
 
@@ -544,9 +593,13 @@ does by default.
   again rather than fixed. It was seen twice on Intel macOS 15 runners and
   once each on Apple silicon macOS 15 and macOS 26 runners, never in
   Finder; a second stall of the same preview still fails the check.
-- Open in ArcForge has run only on Macs with System Integrity Protection
-  off and privacy grants prepared in advance: the GitHub runners and the
-  test VMs. A Mac with SIP on and no prepared grants is unverified.
+- With SIP on, Open in ArcForge on an archive in a privacy-protected
+  folder, such as Downloads, Desktop or Documents, makes macOS ask for the
+  whole folder ("“ArcForge” would like to access files in your Downloads
+  folder"), because ArcForge opens the path from the request itself. With
+  Don't Allow the open fails with "Operation not permitted". This was seen
+  in the macOS 15 VM with SIP on; CI's fixtures are in a temporary folder,
+  so CI does not see it.
 - On the macOS 26 runners, ArcForge's toolbar shows dark marks along the
   second and third groups after a click or after Finder came back: dashed
   outlines in the worst frames, mostly in each runner's first pass (see

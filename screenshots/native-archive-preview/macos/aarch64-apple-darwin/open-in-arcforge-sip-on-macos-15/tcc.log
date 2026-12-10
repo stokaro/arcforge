@@ -1,0 +1,15 @@
+# tccd's access requests from ArcForge and its Quick Look extension during the check,
+# without the Apple events and ListenEvent requests. Time, service, client, pid, result.
+# From `log stream` in the VM; no request showed a prompt.
+2026-12-10 14:05:35.865  kTCCServiceDeveloperTool  com.stokaro.arcforge.quicklook  pid 5770  Unknown (None)
+2026-12-10 14:10:33.897  kTCCServiceSystemPolicyAllFiles  com.stokaro.arcforge  pid 6202  Denied (Service Policy)
+2026-12-10 14:10:33.899  kTCCServiceSystemPolicyDesktopFolder  com.stokaro.arcforge  pid 6202  Unknown (None)
+2026-12-10 14:10:33.901  kTCCServiceSystemPolicyDocumentsFolder  com.stokaro.arcforge  pid 6202  Unknown (None)
+2026-12-10 14:10:33.904  kTCCServiceSystemPolicyDownloadsFolder  com.stokaro.arcforge  pid 6202  Unknown (None)
+2026-12-10 14:10:36.390  kTCCServiceScreenCapture  com.stokaro.arcforge  pid 6202  Unknown (None)
+2026-12-10 14:10:58.976  kTCCServiceSystemPolicyAllFiles  com.stokaro.arcforge  pid 6372  Denied (Service Policy)
+2026-12-10 14:10:58.979  kTCCServiceSystemPolicyDesktopFolder  com.stokaro.arcforge  pid 6372  Unknown (None)
+2026-12-10 14:10:58.981  kTCCServiceSystemPolicyDocumentsFolder  com.stokaro.arcforge  pid 6372  Unknown (None)
+2026-12-10 14:10:58.983  kTCCServiceSystemPolicyDownloadsFolder  com.stokaro.arcforge  pid 6372  Unknown (None)
+2026-12-10 14:11:05.009  kTCCServiceScreenCapture  com.stokaro.arcforge  pid 6372  Unknown (None)
+# lsopen denials in the same log: 0
