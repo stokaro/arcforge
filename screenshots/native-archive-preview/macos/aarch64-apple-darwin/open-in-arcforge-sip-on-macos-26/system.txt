@@ -1,0 +1,11 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Apple M5 Pro (Virtual)
+csrutil: System Integrity Protection status: enabled.
+authenticated-root: Authenticated Root status: enabled
+display: 1920 x 1080 points at 1x
+appearance: Light
+widgets hidden: 1, desktop picture: Solid Colors/Silver
+VM: Tart clone of the ArcForge golden image, SIP enabled in recoveryOS with full boot security

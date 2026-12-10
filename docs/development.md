@@ -331,9 +331,14 @@ cargo xtask package --target aarch64-apple-darwin
 python3 scripts/macos_test_vm.py run 26 --screenshot \
   --put dist/arcforge-0.1.0-dev-aarch64-apple-darwin.zip --put scripts \
   --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \
-  'ditto -x -k arcforge-*.zip bundle && python3 -B scripts/check_macos_quicklook.py \
+  'ditto -x -k arcforge-*.zip bundle && GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+     python3 -B scripts/check_macos_quicklook.py \
      --app bundle/arcforge-*/ArcForge.app --output out --automation --open-in-app'
 ```
+
+The click helper posts mouse events only where those two variables say
+it runs on a disposable hosted desktop, as on a GitHub runner; without
+them the Open in ArcForge step reports the click as blocked.
 
 The command runs as `admin` in a login zsh in the home folder, where
 `--put SRC[:DIR]` copies its files. Results land in
@@ -359,3 +364,21 @@ Each clone gets a new MAC address and a one-day DHCP lease on the host's
 VM network, which allows about 250 clones a day. The images show macOS
 notifications, such as Software Update and, on macOS 26, the Tart agent's
 background activity; they do not take the keyboard focus.
+
+System Integrity Protection is off in the golden images, and no check
+run with SIP off has met a Files & Folders prompt. A check of what a
+normal Mac asks needs a clone with SIP on; the Downloads prompt of #671
+showed up only there. Enable it in a
+clone, never in a golden image. On the host, start the clone with
+`tart run --no-graphics --recovery --vnc-experimental NAME`, which
+writes a VNC address on 127.0.0.1 with its password to its output
+instead of opening Screen Sharing. Reach that port through an SSH tunnel
+with a VNC client such as vncdotool, choose Options and Continue, open
+Utilities > Terminal, run `csrutil enable`, accept full boot security and
+authenticate as `admin` (macOS 26 asks for the user name first), then
+run `halt` and start the clone normally. `csrutil status` then reports
+it enabled and `bputil -d` shows Full Security. The grants already in
+the image keep working. With SIP on, `tccutil reset All
+com.stokaro.arcforge` clears ArcForge's own decisions, but only while
+Launch Services has the bundle registered. Delete the clone afterwards
+by name; `clean` removes only clones named like the script's own.

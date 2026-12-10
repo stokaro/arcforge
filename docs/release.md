@@ -15,6 +15,9 @@ Mac App Store adaptation is a separate, explicitly selected flavor under
 [#571](https://github.com/stokaro/arcforge/issues/571). App Sandbox, store-only
 file-access changes and feature restrictions must not affect ordinary builds or
 the direct edition. The current packager does not yet produce a MAS candidate.
+That flavor's Quick Look extension must carry no temporary exception and
+show no Open in ArcForge button; see
+[Quick Look extension](#quick-look-extension).
 See [credential setup](mac-app-store-setup.md) and
 [submission materials](../appstore/README.md) for the prepared inputs.
 
@@ -75,6 +78,21 @@ with the contract, checks its architecture, runs `codesign --verify --deep
 extension, and requires the extension's signed entitlements to equal the
 committed file, App Sandbox included. An ad hoc signature identifies no developer; Gatekeeper treats
 the bundle as unsigned when it is downloaded.
+
+The committed entitlements carry one temporary exception,
+`com.apple.security.temporary-exception.sbpl` with the string
+`(allow lsopen)`, so that Open in ArcForge can open the previewed file with
+ArcForge through Launch Services
+([decision](decisions/native-preview-hosts.md#open-in-arcforge)).
+Signing and `verify-package` require exactly that exception, as one string,
+and fail on any other temporary exception. It belongs to the editions
+outside the Mac App Store only. The application's Info.plist declares no URL scheme
+(`CFBundleURLTypes`).
+Notarization does not judge sandbox exceptions. The Mac App Store edition
+(#571) must sign the extension without the exception and leave out the
+button, because `sbpl` is not a documented entitlement and App Review asks
+for a justification of every temporary exception; its packaging and
+verification, when they exist, must fail on any temporary exception.
 
 Each macOS package identifies the extension as a component of its own
 (#98). Native `verify-package` writes it into the native evidence as a

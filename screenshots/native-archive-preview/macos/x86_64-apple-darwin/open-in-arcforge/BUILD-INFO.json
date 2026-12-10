@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_commit": "7400f15080023e06f6b294c1bfd591f652be22af",
+  "source_dirty": false,
+  "target": "x86_64-apple-darwin",
+  "target_manifest_sha256": "0470589e72f918df420fa234d881723b5a073ff5abdcc71c67195c5fd33250b1",
+  "version": "0.1.0-dev"
+}

@@ -800,6 +800,56 @@ jobs:
           path: ${{ runner.temp }}/arcforge-dmg-install/
           if-no-files-found: error
           retention-days: 14
+  # The native legs check Quick Look on macOS 15. Open in ArcForge depends on
+  # the undocumented sandbox rule (allow lsopen), so the Apple silicon
+  # package the native leg built is checked once more on macOS 26. needs
+  # cannot name one matrix leg, so the job starts after the slowest leg and
+  # adds about eight minutes; packaging here instead would test another build.
+  # The owner chose (2026-12-10) to spend those minutes on main only: pushes
+  # to main and runs started by hand on main, never pull requests.
+  # !cancelled() lets it run when another native leg failed. If the Apple
+  # silicon leg failed before it uploaded its package, this job fails at the
+  # download too, a second red check for the same cause.
+  quicklook-macos-26:
+    if: ${{ !cancelled() && !inputs.macos_signing_smoke && github.ref == 'refs/heads/main' }}
+    name: Quick Look macOS 26 ARM64
+    needs: native
+    runs-on: macos-26
+    # Six passes on two macos-26 runners took 7 to 8 minutes each in
+    # December 2026.
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arcforge-aarch64-apple-darwin
+          path: dist
+      - name: Check the Quick Look extension natively on macOS 26
+        id: quicklook
+        run: |
+          rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k dist/arcforge-*-"$TARGET".zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          python3 -B scripts/check_macos_quicklook.py \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"/ArcForge.app \
+            --output "$RUNNER_TEMP/arcforge-quicklook" \
+            --automation --open-in-app
+      - name: Upload Quick Look evidence
+        if: always() && steps.quicklook.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quicklook-evidence-macos-26-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-quicklook/
+          if-no-files-found: error
+          retention-days: 14
   filename-conformance:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: ZIP filename interoperability
