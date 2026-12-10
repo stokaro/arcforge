@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -192,6 +192,26 @@ if ($ChildDesktop) {
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'
                 & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'KeyboardWorkflow' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_keyboard_workflow.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'AccessibilityTree' {
+                $reportFile = 'accessibility.json'
+                $expectedStatus = 'audited'
+                & "$PSScriptRoot/check_windows_accessibility_tree.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'NarratorReading' {
+                $reportFile = 'narrator.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_narrator_reading.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'DeadKeys' {
+                $reportFile = 'dead-keys.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_dead_keys.ps1" -Application $application -Output $Output *> $commandLog
             }
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {
