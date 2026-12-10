@@ -20,7 +20,7 @@ See [credential setup](mac-app-store-setup.md) and
 
 ## One target manifest
 
-[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. Each macOS row also names its disk image (`"disk_image": "dmg"`) and its minimum macOS (`"minimum_macos"`); other rows carry neither key. The packager and release verifier read the same file, schema version 2. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
+[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. Each Windows row names its installer (`"installer": "msi"`), and each macOS row its disk image (`"disk_image": "dmg"`) and its minimum macOS (`"minimum_macos"`); no row carries another platform's keys. The packager and release verifier read the same file, schema version 2. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
 
 The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64. Changing target coverage requires an explicit contract change and review of the packaging layout, native prerequisites, and evidence. A missing job or artifact is a failure, not a reduced release matrix.
 
