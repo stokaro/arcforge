@@ -2,117 +2,117 @@
  "im_module": "ibus",
  "events": [
   {
-   "t": 0.103,
+   "t": 0.065,
    "event": "ready",
    "value": ""
   },
   {
-   "t": 0.238,
+   "t": 0.236,
    "event": "preedit",
    "value": "ｎ"
   },
   {
-   "t": 0.352,
+   "t": 0.321,
    "event": "preedit",
    "value": "に"
   },
   {
-   "t": 0.473,
+   "t": 0.442,
    "event": "preedit",
    "value": "にｈ"
   },
   {
-   "t": 0.594,
+   "t": 0.562,
    "event": "preedit",
    "value": "にほ"
   },
   {
-   "t": 0.714,
+   "t": 0.683,
    "event": "preedit",
    "value": "にほｎ"
   },
   {
-   "t": 0.836,
+   "t": 0.804,
    "event": "preedit",
    "value": "にほん"
   },
   {
-   "t": 0.997,
+   "t": 0.966,
    "event": "preedit",
    "value": "日本"
   },
   {
-   "t": 1.562,
+   "t": 1.53,
    "event": "preedit",
    "value": "にほん"
   },
   {
-   "t": 1.726,
+   "t": 1.695,
    "event": "preedit",
    "value": "日本"
   },
   {
-   "t": 2.241,
+   "t": 2.21,
    "event": "text",
    "value": "日本"
   },
   {
-   "t": 2.242,
+   "t": 2.21,
    "event": "preedit",
    "value": ""
   },
   {
-   "t": 2.406,
+   "t": 2.374,
    "event": "preedit",
    "value": "ｋ"
   },
   {
-   "t": 2.527,
+   "t": 2.495,
    "event": "preedit",
    "value": "か"
   },
   {
-   "t": 2.647,
+   "t": 2.615,
    "event": "preedit",
    "value": "かｎ"
   },
   {
-   "t": 2.768,
+   "t": 2.737,
    "event": "preedit",
    "value": "かな"
   },
   {
-   "t": 4.548,
+   "t": 4.514,
    "event": "preedit",
    "value": ""
   },
   {
-   "t": 8.134,
+   "t": 8.095,
    "event": "preedit",
    "value": "ｋ"
   },
   {
-   "t": 8.255,
+   "t": 8.216,
    "event": "preedit",
    "value": "か"
   },
   {
-   "t": 8.376,
+   "t": 8.337,
    "event": "preedit",
    "value": "かｎ"
   },
   {
-   "t": 8.496,
+   "t": 8.458,
    "event": "preedit",
    "value": "かな"
   },
   {
-   "t": 8.649,
+   "t": 8.611,
    "event": "preedit",
    "value": "か"
   },
   {
-   "t": 8.77,
+   "t": 8.731,
    "event": "preedit",
    "value": ""
   }

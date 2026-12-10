@@ -1,9 +1,9 @@
 {
-  "source_commit": "b6d2d017b146772ebf7158743234993ae9bbde7d",
+  "source_commit": "e70c8db18f2161bbc8f94a43e6e4319aefbf2be9",
   "session": "plasma",
   "desktop": "KDE",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "input": "XTEST keyboard events only",
+  "input": "XTEST keyboard events; AT-SPI focus requests and one pointer click where a step says so",
   "status": "passed",
   "steps": [
     {
@@ -145,34 +145,248 @@
       ]
     },
     {
+      "pointer click": "Notes.txt",
+      "window_x": 246,
+      "window_y": 183
+    },
+    {
       "keys": [
-        "Tab"
+        "shift+Tab"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
+    },
+    {
+      "keys": [
+        "Down"
       ]
     },
     {
       "keys": [
-        "Tab"
+        "Up"
       ]
     },
     {
       "keys": [
-        "Tab"
+        "F10"
       ]
     },
     {
       "keys": [
-        "Tab"
+        "Right"
       ]
     },
     {
       "keys": [
-        "Tab"
+        "Left"
       ]
     },
     {
       "keys": [
-        "Tab"
+        "Left"
       ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Go"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
     },
     {
       "keys": [
@@ -378,6 +592,161 @@
     },
     {
       "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "End"
+      ]
+    },
+    {
+      "keys": [
+        "Home"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "shift+F10"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
         "ctrl+w"
       ]
     },
@@ -396,6 +765,8 @@
     "00-fresh-start",
     "01-system-open",
     "02-keyboard-browse",
+    "02-f10-file-menu",
+    "02-inspector-tab-menu",
     "03-search",
     "04-rename-draft",
     "05-staged-rename",
@@ -406,6 +777,10 @@
     "10-extraction-options",
     "11-native-extract-confirmation",
     "12-extraction-complete",
+    "12-files-empty-folder",
+    "12-files-tree",
+    "12-files-item-menu",
+    "12-files-opened",
     "13-closed",
     "14-settings"
   ],
@@ -445,31 +820,6 @@
       "event": "object:state-changed:focused",
       "role": "table row",
       "name": "Guide.txt"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "File"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "Edit"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "View"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "Go"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "menu item",
-      "name": "Help"
     },
     {
       "event": "object:state-changed:focused",
@@ -528,13 +878,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "list item",
+      "role": "tree item",
       "name": "Home"
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "list item",
-      "name": "No archives"
     },
     {
       "event": "object:state-changed:focused",
@@ -575,6 +920,266 @@
       "event": "object:state-changed:focused",
       "role": "button",
       "name": "Desktop smoke.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Desktop smoke.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Edit"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Hex"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
     },
     {
       "event": "object:state-changed:focused",
@@ -649,27 +1254,27 @@
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "New archive… Ctrl+N"
+      "name": "New Archive… Ctrl+N"
     },
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Open archive… Ctrl+O"
+      "name": "Open Archive… Ctrl+O"
     },
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Open recent"
+      "name": "Open Recent"
     },
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Open by path…"
+      "name": "Open by Path…"
     },
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Close archive Ctrl+W"
+      "name": "Close Archive Ctrl+W"
     },
     {
       "event": "object:state-changed:focused",
@@ -689,7 +1294,7 @@
     {
       "event": "object:state-changed:focused",
       "role": "menu item",
-      "name": "Extract all…"
+      "name": "Extract All…"
     },
     {
       "event": "object:state-changed:focused",
@@ -817,6 +1422,146 @@
       "name": ""
     },
     {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Open"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Add files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Extract"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Inspector"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Close search"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Details…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Refresh folder"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Pin Folder to Sidebar"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Side archive.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Show in File Manager"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
       "event": "object:active-descendant-changed",
       "role": "application",
       "name": "arcforge"
@@ -833,8 +1578,8 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "frame",
-      "name": ""
+      "role": "tree item",
+      "name": "Files pane.zip"
     }
   ],
   "row_focus": [
@@ -879,8 +1624,90 @@
           "name": "Guide.txt"
         }
       ]
+    },
+    {
+      "key": "Down",
+      "selected": "Notes.txt",
+      "focused_rows": [
+        "Notes.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Notes.txt"
+        }
+      ]
+    },
+    {
+      "key": "Up",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
+        }
+      ]
     }
   ],
+  "archive_list": {
+    "elements": [
+      {
+        "role": "tree table",
+        "name": "Archive contents",
+        "description": "",
+        "actions": [],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "role": "table row",
+        "name": "Guide.txt",
+        "description": "Guide.txt",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "focused",
+          "selectable",
+          "selected",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "1",
+        "setsize": "2"
+      },
+      {
+        "role": "table row",
+        "name": "Notes.txt",
+        "description": "Notes.txt",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "2",
+        "setsize": "2"
+      }
+    ]
+  },
   "tab_trail": {
     "start": [
       [
@@ -892,81 +1719,6 @@
       {
         "focused": [
           [
-            "menu item",
-            "File"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "menu item",
-            "File"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
-            "menu item",
-            "Edit"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "menu item",
-            "Edit"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
-            "menu item",
-            "View"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "menu item",
-            "View"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
-            "menu item",
-            "Go"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "menu item",
-            "Go"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
-            "menu item",
-            "Help"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "menu item",
-            "Help"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
             "check box",
             "Files"
           ]
@@ -1132,30 +1884,15 @@
       {
         "focused": [
           [
-            "list item",
+            "tree item",
             "Home"
           ]
         ],
         "events": [
           [
             "focused",
-            "list item",
+            "tree item",
             "Home"
-          ]
-        ]
-      },
-      {
-        "focused": [
-          [
-            "list item",
-            "No archives"
-          ]
-        ],
-        "events": [
-          [
-            "focused",
-            "list item",
-            "No archives"
           ]
         ]
       },
@@ -1308,9 +2045,189 @@
           "table row",
           "Guide.txt"
         ]
-      ]
+      ],
+      "files_tree_stops": [
+        [
+          [
+            "tree item",
+            "Home"
+          ]
+        ]
+      ],
+      "files_tree_follows_its_controls": true,
+      "files_tree_enters_at_home": true,
+      "no_menu_heading_stops": true,
+      "no_notice_stops": true
     }
   },
+  "row_requests": {
+    "after_click": [
+      [
+        "table row",
+        "Notes.txt"
+      ]
+    ],
+    "after_shift_tab": [
+      [
+        "button",
+        "Desktop smoke.zip"
+      ]
+    ],
+    "after_grab_focus": [
+      [
+        "table row",
+        "Guide.txt"
+      ]
+    ]
+  },
+  "pointer_clicks": 1,
+  "menu_headings": {
+    "headings": [
+      {
+        "role": "menu item",
+        "name": "File",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Edit",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "View",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Go",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Help",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "focused": [
+      {
+        "key": "F10",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ]
+      },
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "Edit"
+          ]
+        ]
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ]
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ]
+      }
+    ],
+    "after_escape": [
+      [
+        "table row",
+        "Guide.txt"
+      ]
+    ],
+    "after_grab_focus": [
+      [
+        "menu item",
+        "Go"
+      ]
+    ]
+  },
+  "view_menu": [
+    "Outline",
+    "Full Paths",
+    "Flat List",
+    "Columns",
+    "Icons",
+    "Preview Selected",
+    "Open Preview Window",
+    "Large List Icons",
+    "Folders First",
+    "Sort By",
+    "Visible Columns",
+    "Only Staged Changes",
+    "Files Pane",
+    "Info and Preview",
+    "Inspector Tab",
+    "Hidden Items",
+    "Appearance",
+    "Customize Toolbar…",
+    "Focus Previous Pane",
+    "Focus Next Pane",
+    "Hide Toolbar"
+  ],
   "staged_row_name": "Renamed notes.txt, Renamed from Notes.txt",
   "scene_evidence": {
     "File menu": "AT-SPI",
@@ -1322,6 +2239,425 @@
     "Desktop smoke edited-extracted/Guide.txt",
     "Desktop smoke edited-extracted/Renamed notes.txt"
   ],
+  "files_tree": {
+    "walk": [
+      {
+        "key": "End",
+        "item": {
+          "role": "tree item",
+          "name": "Side archive.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Side archive.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Home",
+        "item": {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "1",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Up",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "1",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "4"
+        }
+      },
+      {
+        "key": "Return",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "5"
+        }
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Files pane.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Replay shelf/Files pane.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "5"
+        }
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "5"
+        }
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Files pane.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Replay shelf/Files pane.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "5"
+        }
+      }
+    ],
+    "pane": [
+      {
+        "role": "tree",
+        "name": "Files",
+        "description": "",
+        "actions": [],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "role": "tree item",
+        "name": "Home",
+        "description": "Expanded",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "selected",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "1",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Empty shelf",
+        "description": "Collapsed",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "2",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Replay shelf",
+        "description": "Collapsed",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "3",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Side archive.zip",
+        "description": "/home/runner/work/_temp/replay/flow/home/Side archive.zip",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "4",
+        "setsize": "4"
+      }
+    ],
+    "notice": [
+      {
+        "role": "label",
+        "name": "No archives",
+        "description": "No archives\nClick to refresh this folder.",
+        "actions": [],
+        "states": [
+          "enabled",
+          "sensitive",
+          "showing"
+        ],
+        "setsize": "4"
+      }
+    ],
+    "item_menu": [
+      "Show in File Manager",
+      "Open Archive"
+    ],
+    "opened": true,
+    "focused_after_open": [
+      [
+        "tree item",
+        "Files pane.zip"
+      ]
+    ]
+  },
   "source_unchanged": true,
   "saved_copy_verified": true,
   "saved_entries": [
@@ -1330,6 +2666,5 @@
   ],
   "extracted_verified_bytes": 73,
   "archive_closed": true,
-  "pointer_events": 0,
   "settings_closed": true
 }

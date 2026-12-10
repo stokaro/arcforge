@@ -1,14 +1,17 @@
 # Keyboard-only archive workflow on Linux
 
 `scripts/check_linux_keyboard_workflow.py` starts ArcForge with no archive and
-completes one workflow with XTEST keys only. AT-SPI confirms each step, and the
-replay walks the AT-SPI tree at five points.
+completes one workflow with XTEST keys only. Between the steps it also checks
+two AT-SPI focus requests and one pointer click on a row. AT-SPI confirms each
+step, and the replay walks the AT-SPI tree at seven points.
 
 | Frame | Keys | Checked |
 | --- | --- | --- |
 | `00-fresh-start` | none | Empty workspace with keyboard focus |
 | `01-system-open` | Ctrl+O | The native chooser (GTK portal on X11 and GNOME, KDE portal on Plasma) is open |
 | `02-keyboard-browse` | chooser keys to `Desktop smoke.zip`, Return; Down, Down, Up; then Tab until the list has focus again | Same window, both rows. After each arrow key the selected row holds the AT-SPI focus and AT-SPI sends `object:state-changed:focused` for it (#681). The Tab trail below is asserted |
+| `02-f10-file-menu` | pointer click on `Notes.txt`, Shift+Tab; AT-SPI focus on `Guide.txt`; Down, Up; F10 | The checks under Row focus and Menu bar below; the File menu is open from its focused heading |
+| `02-inspector-tab-menu` | Right, Left, Left, Escape; AT-SPI focus on Go; Alt+V, Down to Inspector Tab, Right, Down to Info | The View menu and its Inspector Tab submenu. Return selects the Info tab, and the same path selects File again |
 | `03-search` | Ctrl+F, `notes` | Focused search field filters to `Notes.txt`; Ctrl+A, BackSpace and Escape restore both rows |
 | `04-rename-draft` | Down, F2, `Renamed notes` | The inline editor holds the new stem |
 | `05-staged-rename` | Return | The row reads `Renamed notes.txt, Renamed from Notes.txt` in AT-SPI and the title gains `*` |
@@ -19,15 +22,21 @@ replay walks the AT-SPI tree at five points.
 | `10-extraction-options` | chooser keys to `Extracted`; Tab to Continue | The drawn Extract window with Continue focused |
 | `11-native-extract-confirmation` | Return | The GTK helper's confirmation with Extract focused |
 | `12-extraction-complete` | Return | Both files written into `Extracted/Desktop smoke edited-extracted/` with the expected bytes, and the GTK report |
-| `13-closed` | Return, Ctrl+W | The report closed, the archive closed in the same window, output unchanged |
+| `12-files-empty-folder` | Return closes the report; Tab to the Files tree; End, Home, Down, Right | The Files tree below. `Empty shelf` is open and shows the text No archives |
+| `12-files-tree` | Down, Up, Left, Left, Down, Down, Return, Right, Left, Right | `Files pane.zip` in the open folder `Replay shelf` has the keyboard; the open archive has not changed |
+| `12-files-item-menu` | Shift+F10 | The item's menu with Show in File Manager and Open Archive. Escape returns to the item |
+| `12-files-opened` | Return | `Files pane.zip` is open in the same window and the tree keeps the keyboard |
+| `13-closed` | Ctrl+W | The archive closed in the same window, output unchanged |
 | `14-settings` | Ctrl+, then Escape | Settings opens as its own window and closes with Escape |
 
 `replay.json` lists every key, the checks and the focus events.
 `accessibility-tree.json` lists the interactive AT-SPI nodes (role, name,
 description, actions, states) of the main window with the Inspector, the File
 menu with its Extract submenu, the drawn Extract window, the GTK confirmation
-and report, and Settings. It marks shown nodes without a name and operable
-roles without an action as findings; findings do not fail the replay.
+and report, the Files tree with an open folder, and Settings. It marks shown
+nodes without a name and operable roles without an action as findings; these
+do not fail the replay. A miss of a check below does, and leaves a `miss-`
+frame.
 
 ## Results
 
@@ -37,23 +46,24 @@ roles without an action as findings; findings do not fail the replay.
 | GNOME Shell Wayland | All steps passed | [gnome/](gnome/) |
 | Plasma Wayland | All steps passed | [plasma/](plasma/) |
 
-All three desktops ran `p1/accessibility` `ac84fd7c` in one run. The
+All three desktops ran `p1/accessibility` `c1596745` in one run. The
 AT-SPI tree is the same on every desktop, except that at-spi2-core 2.60 on
 Plasma reports push buttons with the role `button`. The audit reports no
-findings in any of the six scopes:
+findings in any of the seven scopes:
 
 - The menu bar is a `menu bar`; File, Edit, View, Go and Help are
   `menu item`s in it; the open File menu is a `menu` named File, and
   Extract is a `menu item` whose child is the `menu` named Extract
   ([#689](https://github.com/stokaro/arcforge/issues/689)). Menu item names
-  still include the shortcut, such as `Close archive Ctrl+W`.
-- Archive rows are `table row`s in the `tree table` named Archive contents.
+  still include the shortcut, such as `Close Archive Ctrl+W`.
+- Archive rows are `table row`s in the `tree table` named Archive contents, the
+  only element with that name. It takes the focus and holds the rows.
   Each row carries the `posinset` and `setsize` object attributes, for example
   `Guide.txt` 1 of 2 and `Notes.txt` 2 of 2
   ([#698](https://github.com/stokaro/arcforge/issues/698)).
 - The archive view's scroll bars are named `Horizontal scroll bar` and
   `Vertical scroll bar` (#688).
-- The File menu's 31 items are taller than the 700-pixel window. The menu
+- The File menu's 29 items are taller than the 700-pixel window. The menu
   scrolls, shows its scroll bar at the right in `08-file-extract-menu`, and
   the bar is named `Vertical scroll bar`
   ([#697](https://github.com/stokaro/arcforge/issues/697)).
@@ -70,23 +80,66 @@ and records the objects with `STATE_FOCUSED` and the focus events after each
 press (`tab_trail` in `replay.json`). The trail is the same on every desktop
 ([#703](https://github.com/stokaro/arcforge/issues/703)):
 
-1. File, Edit, View, Go and Help in the menu bar
-2. the toolbar: Files, Open, Add files, Extract, Delete selected, View,
+1. the toolbar: Files, Open, Add files, Extract, Delete selected, View,
    Search archive and Inspector
-3. the Files sidebar: Search Files, Refresh folder, Pin Folder to Sidebar,
-   Home, No archives and its Resize panel divider
-4. the Inspector: the File, Info and Hex tabs, Open Preview Window (Space),
+2. the Files sidebar: Search Files, Refresh folder, Pin Folder to Sidebar, the
+   Files tree and the Resize panel divider
+3. the Inspector: the File, Info and Hex tabs, Open Preview Window (Space),
    Filename and archive metadata, and its Resize panel divider
-5. the location bar's archive-name button `Desktop smoke.zip`
-6. the list
+4. the location bar's archive-name button `Desktop smoke.zip`
+5. the list
 
-The list is one stop of 27. When it takes focus, AT-SPI moves the focus and
+The list is one stop of 21. When it takes focus, AT-SPI moves the focus and
 sends `object:state-changed:focused` to the selected row `Guide.txt`, which is
-the list's active descendant (#681). The `Archive contents` pane itself is
-never reported focused. The first Tab from the list goes to File in the menu
-bar. No other stop focuses a table row or a column header. The replay asserts
-these points: the list is entered from the archive-name button, the next Tab
-leaves it, the list is one stop, and rows and headers are never stops.
+the list's active descendant (#681). The Files tree works the same way: it is
+one stop, and AT-SPI reports its item Home as focused. The first Tab from the
+list goes to Files in the toolbar.
+
+The replay asserts these points: the list is entered from the archive-name
+button, the next Tab leaves it, and the list is one stop; the Files tree is one
+stop right after Search Files, Refresh folder and Pin Folder to Sidebar
+([#707](https://github.com/stokaro/arcforge/issues/707)); and rows, column
+headers, menu headings
+([#710](https://github.com/stokaro/arcforge/issues/710)) and the text No
+archives are never stops.
+
+### Row focus
+
+Every archive row has a focus action, which AT-SPI shows as the state
+`focusable` ([#712](https://github.com/stokaro/arcforge/issues/712)). After a
+pointer click on `Notes.txt`, one Shift+Tab goes to the archive-name button.
+From there an AT-SPI `grabFocus` on the unselected `Guide.txt` selects it and
+focuses the list, and Down and Up then move the selection.
+
+### Menu bar
+
+Tab passes over the headings (#710). F10 opens File, Right and Left go to Edit,
+File and Help, and each time the heading has the focus. Escape closes the menu
+and returns to the row. An AT-SPI `grabFocus` on Go focuses that heading. The
+View menu has one item each named Columns, Visible Columns and Inspector Tab
+([#708](https://github.com/stokaro/arcforge/issues/708)).
+
+### Files tree
+
+The replay's HOME holds the empty folder `Empty shelf`, the folder
+`Replay shelf` with `Files pane.zip`, and `Side archive.zip`. The sidebar lists
+them in a `tree` named Files, the only tree, list or panel with that name
+(#707). `files_tree` in `replay.json` records each step.
+
+- Its folders and archives are `tree item`s with `posinset` and `setsize`, for
+  example `Replay shelf` 3 of 4, and 3 of 5 once it is open.
+- A folder has the description Expanded or Collapsed. An archive has its path.
+- Down, Up, Home and End move. Moving onto a folder selects it and does not
+  open it.
+- Right opens a folder and then goes to its first item. Left closes it, or goes
+  to the parent. Return opens a folder or an archive.
+- No archives is a `label` with no action. It is not counted, and Down passes
+  over it.
+
+The AT-SPI bridge exports neither the level nor the expanded state of a tree
+item, so the replay cannot check the level.
+
+### Earlier product states
 
 On `069f45cc` (run
 [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041))
@@ -103,17 +156,25 @@ combo box had no name (#676).
 
 | Item | Value |
 | --- | --- |
-| Product source | `p1/accessibility` `ac84fd7c`, built from probe `b6d2d017`, whose `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match `ac84fd7c`. `BUILD-INFO.json` reports a clean tree |
+| Product source | `p1/accessibility` `c1596745`, built from probe `e70c8db1`, whose `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match `c1596745`. `BUILD-INFO.json` reports a clean tree |
 | Build | `cargo xtask package --target x86_64-unknown-linux-gnu`, checksum verified before launch |
 | Replay | `scripts/run_linux_desktop_replay.sh <x11, gnome or plasma>` with `scripts/check_linux_keyboard_workflow.py` |
-| Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), created by the replay |
+| Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), and the HOME described under Files tree, created by the replay |
 | Openbox X11 | Ubuntu 24.04.5 x86_64, Openbox 3.6.1 on Xvfb 21.1.12, xdg-desktop-portal 1.18.4 with the GTK portal 1.15.1, GTK 4.14.5 |
 | GNOME Shell Wayland | Ubuntu 24.04.5 x86_64, GNOME Shell 46.0 and Mutter 46.2 nested in Xvfb 21.1.12, GTK portal 1.15.1 |
 | Plasma Wayland | Ubuntu 26.04.1 x86_64, KWin and Plasma 6.6.7 nested in Xvfb 21.1.22, KDE portal 6.6.7, GTK 4.22.4 for the helper |
 | Window | 1040 × 700, Light, scale 1 |
 | Frames | 1600 × 1000, the whole Xvfb screen with the native window frames, choosers and alerts |
-| Pointer | The session script moves the pointer once to a corner before launch. The replay sends no pointer input |
-| Run | [48600309142](https://github.com/stokaro/arcforge/actions/runs/48600309142), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+| Pointer | On X11 and GNOME the session script moves the pointer once to a corner before launch. The replay clicks once, on `Notes.txt`, and moves the pointer back |
+| Function keys | F2 and F10 are sent as X key codes. xdotool on Ubuntu 26.04 adds Alt when it looks them up by name |
+| Run | [48675516037](https://github.com/stokaro/arcforge/actions/runs/48675516037), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+
+On `ac84fd7c` (run
+[48600309142](https://github.com/stokaro/arcforge/actions/runs/48600309142))
+the workflow passed, but the menu headings, Home and No archives were Tab stops
+(#707, #710). In that run and the earlier Plasma runs the rename started with
+Alt+F2, because xdotool added Alt; run 48675516037 is the first on Plasma with
+plain F2.
 
 Earlier runs on main `ae347448` (runs
 [48555372024](https://github.com/stokaro/arcforge/actions/runs/48555372024) and
