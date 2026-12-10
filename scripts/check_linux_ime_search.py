@@ -403,9 +403,12 @@ def run(application, output, source):
                     checks["third_preedit_in_field"] = search_text()
                     raise
                 frame("05-third-composition")
-                press("BackSpace")
-                press("BackSpace")
-                wait("the reading removed by BackSpace", lambda: search_text() == "日本")
+                type_keys("BackSpace", "BackSpace")
+                try:
+                    wait("the reading removed by BackSpace", lambda: search_text() == "日本", timeout=6)
+                except AssertionError:
+                    checks["after_backspaces"] = search_text()
+                    raise
                 wait("only the Japanese row after the third composition", lambda: (
                     JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER}
                 ))
@@ -474,7 +477,8 @@ def native_reference(output):
     sends for each key, independently of ArcForge, egui and winit.
     """
     script = Path(__file__).with_name("linux_ime_reference_entry.py")
-    reference = {"keys": "n i h o n n, Space, Space, Up or Down to 日本, Return, k a n a, Escape, Escape",
+    reference = {"keys": "n i h o n n, Space, Space, Up or Down to 日本, Return, k a n a, Escape, Escape, "
+                         "k a n a, BackSpace, BackSpace",
                  "modules": {}}
     for module in ("ibus", "xim"):
         log = output / f"reference-{module}.json"
@@ -536,6 +540,10 @@ def native_reference(output):
             step("2-after-first-escape")
             key("Escape")
             step("3-after-second-escape")
+            key("k", "a", "n", "a")
+            wait(f"the third reading in the {module} entry", lambda: last("preedit") == "かな", timeout=8)
+            key("BackSpace", "BackSpace")
+            step("4-after-backspaces")
         except Exception as error:
             result["error"] = f"{type(error).__name__}: {error}"
             result["last"] = {"preedit": last("preedit"), "text": last("text")}
