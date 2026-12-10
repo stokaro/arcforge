@@ -311,8 +311,17 @@ Services opens a document from a sandboxed caller only with an application
 that claims its type (`-10820` otherwise, with a "cannot open" alert from
 CoreServicesUIAgent); since #58 ArcForge claims every type the extension
 previews, at rank Alternate. Naming the application keeps the file from
-another copy of ArcForge. `promptsUserIfNeeded` is off, so Launch Services
-shows no alert of its own. A failure shows under the outline, and the log
+another copy of ArcForge. The application must hold the extension in its
+`Contents/PlugIns`, and Launch Services must list it under the bundle
+identifier `com.stokaro.arcforge`. The extension asks Launch Services
+rather than reading the application's Info.plist: a build that read it
+from the extension's sandbox opened nothing on a click in the SIP-on
+test VMs, and logged no hand-over. On macOS 11, where Launch Services
+names only the copy it prefers, a second copy of ArcForge shows the
+button off. A copy of the extension installed anywhere else shows the
+button off, with the reason as its tooltip, and opens nothing.
+`promptsUserIfNeeded` is off, so Launch Services shows no alert of its
+own. A failure shows under the outline, and the log
 records the error chain.
 
 ArcForge receives an ordinary open-documents event and handles it as one

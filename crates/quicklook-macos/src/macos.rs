@@ -1045,7 +1045,7 @@ impl PreviewController {
                 mtm,
             )
         };
-        action.setEnabled(containing_app().is_some());
+        enable_open(&action);
         action.setHidden(true);
         message.addArrangedSubview(&spinner);
         message.addArrangedSubview(&title);
@@ -1092,7 +1092,7 @@ impl PreviewController {
                 NSFont::smallSystemFontSize(),
             )));
         }
-        open.setEnabled(containing_app().is_some());
+        enable_open(&open);
         let bar = NSStackView::new(mtm);
         bar.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         bar.setSpacing(12.0);
@@ -1461,14 +1461,64 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
     );
 }
 
+/// The bundle identifier of the one application Open in ArcForge opens.
+const APP_IDENTIFIER: &str = "com.stokaro.arcforge";
+
 /// The ArcForge.app around this extension: the button opens only the
-/// application it ships in.
+/// application it ships in. A copy of the extension installed anywhere
+/// else has none.
 fn containing_app() -> Option<Retained<NSURL>> {
-    let path = NSBundle::mainBundle().bundleURL().to_file_path()?;
-    let app = path.parent()?.parent()?.parent()?;
-    (app.extension().is_some_and(|extension| extension == "app") && app.is_dir())
+    let extension = NSBundle::mainBundle().bundleURL().to_file_path()?;
+    let app = app_around(&extension)?;
+    registered_as_arcforge(app)
         .then(|| NSURL::from_file_path(app))
         .flatten()
+}
+
+/// The application folder whose Contents/PlugIns holds `extension`.
+fn app_around(extension: &std::path::Path) -> Option<&std::path::Path> {
+    let plugins = extension.parent()?;
+    let contents = plugins.parent()?;
+    let app = contents.parent()?;
+    (plugins.file_name()? == "PlugIns"
+        && contents.file_name()? == "Contents"
+        && app.extension()? == "app")
+        .then_some(app)
+}
+
+/// Whether Launch Services knows `app` as ArcForge. Launch Services read
+/// the application's Info.plist when it registered it; a build that read
+/// that file from the extension's sandbox opened nothing on a click in the
+/// SIP-on test VMs.
+fn registered_as_arcforge(app: &std::path::Path) -> bool {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let identifier = NSString::from_str(APP_IDENTIFIER);
+    // macOS 12 and later list every copy; macOS 11 names the one it prefers.
+    let copies = if workspace.respondsToSelector(sel!(URLsForApplicationsWithBundleIdentifier:)) {
+        workspace
+            .URLsForApplicationsWithBundleIdentifier(&identifier)
+            .to_vec()
+    } else {
+        workspace
+            .URLForApplicationWithBundleIdentifier(&identifier)
+            .into_iter()
+            .collect()
+    };
+    copies
+        .iter()
+        .any(|copy| copy.to_file_path().as_deref() == Some(app))
+}
+
+/// Turn an Open in ArcForge button off, with the reason as its tooltip,
+/// when this extension is not inside ArcForge.app.
+fn enable_open(button: &NSButton) {
+    let inside = containing_app().is_some();
+    button.setEnabled(inside);
+    if !inside {
+        button.setToolTip(Some(&NSString::from_str(
+            "This Quick Look extension is not inside ArcForge.app.",
+        )));
+    }
 }
 
 fn read_settings() -> Settings {
@@ -1688,5 +1738,39 @@ mod tests {
             "NSCocoaErrorDomain 256 < NSOSStatusErrorDomain -54"
         );
         assert_eq!(error_chain(&status), "NSOSStatusErrorDomain -54");
+    }
+
+    /// An extension folder at `extension` in an application folder `app`,
+    /// in a temporary folder that Launch Services has never registered.
+    fn unregistered(app: &str, extension: &str) -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let extension = root.path().join(app).join(extension);
+        std::fs::create_dir_all(&extension).unwrap();
+        (root, extension)
+    }
+
+    #[test]
+    fn the_button_names_the_app_whose_plugins_hold_the_extension() {
+        let (root, extension) =
+            unregistered("ArcForge.app", "Contents/PlugIns/ArcForgeQuickLook.appex");
+        let app = root.path().join("ArcForge.app");
+        assert_eq!(app_around(&extension), Some(app.as_path()));
+    }
+
+    #[test]
+    fn a_misplaced_extension_or_an_unregistered_app_opens_nothing() {
+        for (app, extension) in [
+            (
+                "ArcForge.app",
+                "Contents/Library/QuickLook/ArcForgeQuickLook.appex",
+            ),
+            ("ArcForge.app", "Contents/Resources/ArcForgeQuickLook.appex"),
+            ("ArcForge", "Contents/PlugIns/ArcForgeQuickLook.appex"),
+        ] {
+            let (_root, extension) = unregistered(app, extension);
+            assert!(app_around(&extension).is_none(), "{app}/{extension:?}");
+        }
+        let (root, _) = unregistered("ArcForge.app", "Contents/PlugIns/ArcForgeQuickLook.appex");
+        assert!(!registered_as_arcforge(&root.path().join("ArcForge.app")));
     }
 }
