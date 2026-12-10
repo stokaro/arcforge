@@ -1,6 +1,6 @@
 # Keyboard-only archive workflow on Windows
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/48560167851)
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/48567708641)
 drove the whole archive workflow with `SendInput` keyboard events on
 Windows Server 2025 Datacenter 24H2 build 26100.33828 x64 (runner image
 `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build 26200.9974 ARM64
@@ -10,12 +10,14 @@ light appearance, on a temporary interactive Win32 desktop that the runner
 restored on exit. UI Automation, Win32 window queries and the files on disk
 observed every step; the replay never invoked a control.
 
-The application is the clean `ae347448bb4a74c439ee18955ee8c84e77d9f79e`
-package from [CI run 48546427509](https://github.com/stokaro/arcforge/actions/runs/48546427509),
-checked against its `BUILD-INFO.json`. The probe branch commit
-`f6e1dbb5` ran the [replay script](../../scripts/check_windows_keyboard_workflow.ps1)
-through `scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow`,
-with the CI-only Mesa llvmpipe OpenGL driver.
+The application is a debug build (`cargo build --locked -p arcforge`) of
+`p1/accessibility` at `cfad2ae943e9a408bb0c32fcb077620820ce1ab5`. The job
+checked that the product sources (`crates`, `apps`, `vendor`, the Cargo
+manifest and lock, the toolchain file) match that commit before building.
+The probe branch commit `04dae075` ran the
+[replay script](../../scripts/check_windows_keyboard_workflow.ps1) through
+`scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow`, with the
+CI-only Mesa llvmpipe OpenGL driver.
 
 ## Reproduction
 
@@ -26,9 +28,11 @@ The script writes `Desktop smoke.zip` with stored `Guide.txt` and
 1. Ctrl+O opens the system **Open archive** dialog owned by the workspace.
    The File name box has focus; Ctrl+A, the typed path and Enter open the
    archive.
-2. Down, Down and Up move the selection between the two rows.
+2. Down, Down and Up move the selection between the two rows. UI Automation
+   focus follows the selected row each time.
 3. Ctrl+F focuses Search. Typing `notes` leaves only `Notes.txt`; Ctrl+A,
-   Backspace and Escape restore both rows.
+   Backspace and Escape restore both rows and return focus to the selected
+   row.
 4. Down selects `Notes.txt`, F2 opens the Rename editor, and Ctrl+A, the new
    name and Enter stage `Notes renamed.txt`. The title gains `*` and the
    source ZIP keeps its hash.
@@ -40,9 +44,11 @@ The script writes `Desktop smoke.zip` with stored `Guide.txt` and
    native folder picker. Enter after a typed folder path opens that folder,
    as the Windows folder picker does, so Tab to **Select Folder** and Enter
    choose it.
-7. In the drawn **Extract** window, Tab reaches **Continue…** and Enter opens
-   the native **Extract archive entries** TaskDialog. Enter on **Extract**
-   writes both files with the saved bytes; Enter on **Done** closes the
+7. The native **Extract archive** dialog opens with focus on **Scope**.
+   Seven Tab presses pass Choose…, Placement, Folder name, the two folder
+   check boxes and Show extraction limits to **Continue…**. Enter opens the
+   native **Extract archive entries** TaskDialog; Enter on **Extract**
+   writes both files with the saved bytes, and Enter on **Done** closes the
    report.
 8. Ctrl+W closes the archive. Both ZIPs keep their hashes.
 
@@ -63,7 +69,7 @@ menu frame is 922 × 696 because the submenu extends below the window.
 | Saved copy open | [06](windows-11-arm64/06-saved-copy.png) | [06](windows-server-2025-x64/06-saved-copy.png) |
 | Native File → Extract submenu | [07](windows-11-arm64/07-extract-menu.png) | [07](windows-server-2025-x64/07-extract-menu.png) |
 | Native folder picker | [08](windows-11-arm64/08-extraction-folder.png) | [08](windows-server-2025-x64/08-extraction-folder.png) |
-| Extract window, Continue… focused | [09](windows-11-arm64/09-extraction-options.png) | [09](windows-server-2025-x64/09-extraction-options.png) |
+| Native Extract archive dialog, Continue… focused | [09](windows-11-arm64/09-extraction-options.png) | [09](windows-server-2025-x64/09-extraction-options.png) |
 | Native confirmation | [10](windows-11-arm64/10-extract-confirmation.png) | [10](windows-server-2025-x64/10-extract-confirmation.png) |
 | Native extraction report | [11](windows-11-arm64/11-extraction-complete.png) | [11](windows-server-2025-x64/11-extraction-complete.png) |
 | Closed with Ctrl+W | [12](windows-11-arm64/12-closed.png) | [12](windows-server-2025-x64/12-closed.png) |
@@ -71,21 +77,15 @@ menu frame is 922 × 696 because the submenu extends below the window.
 The [ARM64 report](windows-11-arm64/replay.json) and
 [x64 report](windows-server-2025-x64/replay.json) record each step's keys,
 the focused element, titles, typed values and focus trails. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48560167851/artifacts/16413626162)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48560167851/artifacts/16413660350)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415683428)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415979606)
 for the original files and desktop logs.
 
-## Observations
-
-Every step passed on both architectures. Three keyboard gaps remain in
-this product snapshot:
-
-- Arrow keys select rows, but UI Automation focus stays on the window, not
-  on the selected row. The same is true after Escape leaves Search.
-- The Extract window opens without keyboard focus. Reaching **Continue…**
-  took 52 Tab presses: 43 through the workspace behind the window, then 9
-  inside it. Nine of the stops have no accessible name (see #676).
-- The archive Search field and the Rename editor have no accessible name
-  (#676).
+Every step passed on both architectures. An earlier replay of `ae347448`
+([run 48560167851](https://github.com/stokaro/arcforge/actions/runs/48560167851))
+found that arrow keys left UI Automation focus on the window, that the
+drawn Extract window opened without keyboard focus (52 Tab presses to
+Continue…), and that Search and Rename had no accessible name. This
+snapshot fixes all three.
 
 Consumer Windows 11 x64, other scales and dark appearance were not run.
