@@ -1,0 +1,51 @@
+{
+  "source_commit": "ab2798c3daf014a0636c0d6768998ea53c538ef2",
+  "source_dirty": false,
+  "target": "x86_64-pc-windows-msvc",
+  "fixture": "tests/fixtures/split-zip-sets.hex",
+  "scene": "95-split-zip-info",
+  "job": 147721622996,
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16204462950",
+  "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+  "build": "instrumented native-capture debug binary",
+  "theme": "light",
+  "app_zoom": 1.0,
+  "display_scale": 1.0,
+  "pane_widths_points": [
+    172.8125,
+    487.1875,
+    300.0
+  ],
+  "frame_pixels": [
+    962,
+    641
+  ],
+  "original_frame": "95-split-zip-info-native-window.png",
+  "file": "windows-server-2025-x64.png",
+  "sha256": "9a00bbd1ca2f28cc72a5dee047962304de408ad8b67cafe0d1aaf1d2a5ef9136",
+  "original_metadata": "client/95-split-zip-info.json",
+  "original_metadata_sha256": "4af6afb235348c3eb87fd3c3a5f02a6241c5d0e315986b1e1612c2fd8d25035e",
+  "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+  "dpi": 96,
+  "native_window_chrome": true,
+  "ownership_verified": true,
+  "info_rows": [
+    [
+      "Volume files",
+      "1. Field.z01, 64 KiB (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 1 KiB (1,046 bytes)"
+    ],
+    [
+      "Size of all volumes",
+      "129 KiB (132,094 bytes)"
+    ],
+    [
+      "Opened from",
+      "volume 1 (Field.z01)"
+    ]
+  ],
+  "read_only_reasons": [
+    "This ZIP archive is split into 3 volumes. ArcForge reads a split archive but does not change it; extract its files to work with them."
+  ],
+  "capture_status": "captured",
+  "job_status": "success"
+}
