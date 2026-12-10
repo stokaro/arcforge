@@ -299,6 +299,15 @@ impl ExtractionSheet {
         Some((self.panel.windowNumber(), parent.windowNumber()))
     }
 
+    /// The text in the folder name field, or in its editor while it has one.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn shown_folder_name(&self) -> String {
+        self.folder_name
+            .currentEditor()
+            .map_or_else(|| self.folder_name.stringValue(), |editor| editor.string())
+            .to_string()
+    }
+
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_continue(&self, window_number: isize) -> bool {
         if !self.is_visible()

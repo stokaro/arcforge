@@ -2918,6 +2918,13 @@ impl NativeShell {
         self.target.ivars().extraction_form.get()?.window_numbers()
     }
 
+    /// The folder name the Extract sheet shows.
+    #[cfg(feature = "native-capture")]
+    pub fn capture_extraction_folder_name(&self) -> Option<String> {
+        let sheet = self.target.ivars().extraction_form.get()?;
+        Some(sheet.shown_folder_name())
+    }
+
     #[cfg(feature = "native-capture")]
     pub fn capture_continue_extraction_form(&self, window_number: isize) -> bool {
         self.target

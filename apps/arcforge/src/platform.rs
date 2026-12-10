@@ -1619,6 +1619,12 @@ impl NativeShell {
         (ids.0 != 0 && ids.1 != 0).then_some(ids)
     }
 
+    /// The folder name the Extract sheet shows.
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_extraction_folder_name(&self) -> Option<String> {
+        self.inner.as_ref()?.capture_extraction_folder_name()
+    }
+
     #[cfg(all(feature = "native-capture", target_os = "macos"))]
     pub(crate) fn capture_continue_extraction_form(&self, window_id: u32) -> bool {
         isize::try_from(window_id).is_ok_and(|number| {

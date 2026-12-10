@@ -868,7 +868,7 @@ pub struct ArchiveWorkspace {
     capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
-    /// Scene 112's open of an archive inside another, held during its copy.
+    /// Scene 115's open of an archive inside another, held during its copy.
     #[cfg(feature = "native-capture")]
     capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
     #[cfg(feature = "native-capture")]
