@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `8ecdbbf812d0c5968a8a7c4202e47aa677eebb2e` |
+| Pinned commit | `59ac875b86bbc306ed27713596e024da07e7ad25` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -22,7 +22,14 @@ The root `Cargo.toml` replaces the crates.io release through
    into `ime_window_event` with a unit test. This is a backport of the
    change proposed upstream in
    [rust-windowing/winit#4887](https://github.com/rust-windowing/winit/pull/4887).
-2. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
+2. `src/platform_impl/linux/x11/event_processor.rs`: a key press that the
+   input method passes on during a composition commits no control
+   character. `Xutf8LookupString` returns U+001B for Escape, which winit
+   committed into the text
+   ([#694](https://github.com/stokaro/arcforge/issues/694)). GTK's XIM
+   module does not commit control characters either. A unit test covers
+   `committed_text`.
+3. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
 

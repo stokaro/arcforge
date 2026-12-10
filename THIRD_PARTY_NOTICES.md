@@ -114,7 +114,8 @@ include its full text for binary distribution.
 ArcForge builds `winit` 0.30.13 from a pinned commit of the
 [`arcforge-0.30` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge-0.30),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
-that fixes X11 input method preedits after a commit. The
+that fixes X11 input method preedits after a commit and control characters
+committed during a composition. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.
