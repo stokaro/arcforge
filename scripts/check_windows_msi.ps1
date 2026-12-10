@@ -1166,22 +1166,15 @@ Invoke-Check 'open-with-dialog' {
         $children = @($found[10] | Select-Object -Unique)
         $size = [ArcForgeWindows]::CaptureArea($found[5], $found[6], $found[7], $found[8], $file)
         $Report.screenshots.Add([ordered]@{ file = '06-open-with-dialog.png'; size = $size; method = "screen copy of the dialog's frame, found by $($found[4])"; description = 'How do you want to open this file, from OpenAs_RunDLL, after installation' })
-        # Where UI Automation reads the list, it must offer ArcForge. The
-        # caption buttons alone mean it could not read the dialog's XAML
-        # content; the capture and the shell's list (open-with-lists-arcforge)
-        # then stand for it.
-        $listed = @($texts | Where-Object { $_ -notin @('Minimize', 'Maximize', 'Restore', 'Close', 'Context help', $found[3]) })
-        if ($listed.Count -gt 0) {
-            Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | ')"
-        } else {
-            Note "UI Automation read only the caption of the Open with dialog ($($texts -join ', ')); child windows: $($children -join ', ')."
-        }
+        # The list lives in a XAML island child window (InputSiteWindowClass
+        # on Windows 11), which UI Automation reads through that window.
+        Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
     } finally {
         Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
-    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; list_read = $listed.Count -gt 0; texts = $texts }
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
 } -KeepInstalled
 
 Invoke-Check 'per-user-uninstall' {
