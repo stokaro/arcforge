@@ -123,24 +123,73 @@ do {
     pause(1.5)
     let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
     note("ArcForge frontmost", frontmost)
-    for press in 0..<3 {
+    func send(_ code: CGKeyCode, _ flags: CGEventFlags) {
         for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: down)
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+            event?.flags = flags
             event?.post(tap: .cghidEventTap)
             pause(0.04)
         }
+    }
+    /// The phrases VoiceOver speaks in the next moments, in order.
+    func listen(_ seconds: TimeInterval) -> [String] {
         var heard: [String] = []
-        let until = Date().addingTimeInterval(4)
+        let until = Date().addingTimeInterval(seconds)
         while Date() < until {
             let phrase = lastPhrase()
             if phrase.0 == 0, !phrase.1.isEmpty, heard.last != phrase.1 { heard.append(phrase.1) }
             if phrase.0 != 0 && heard.isEmpty { heard.append("error \(phrase.0): \(phrase.1)") }
-            pause(0.3)
+            pause(0.25)
         }
-        note("Down \(press + 1)", heard)
+        return heard
+    }
+    func mentionsRow(_ heard: [String]) -> Bool {
+        heard.contains { $0.contains("Guide.txt") || $0.contains("Notes.txt") }
+    }
+    // 1. Does VoiceOver follow the keyboard selection in the archive rows?
+    var followed: [[String: Any]] = []
+    for press in 0..<3 {
+        send(125, [])
+        let heard = listen(3)
+        followed.append(["key": "Down \(press + 1)", "heard": heard])
         phrases += heard
     }
-    spokeRow = phrases.contains { $0.contains("Guide.txt") || $0.contains("Notes.txt") }
+    note("keyboard Down arrows", followed)
+    let followsSelection = followed.contains { mentionsRow($0["heard"] as? [String] ?? []) }
+    report["speaks_row_on_keyboard_selection"] = followsSelection
+
+    // 2. Can a VoiceOver user reach the rows with VoiceOver's own keys?
+    // VO is Control-Option: VO-Right moves to the next item, VO-Shift-Down
+    // starts interacting with a group and VO-Shift-Up stops.
+    let vo: CGEventFlags = [.maskControl, .maskAlternate]
+    var trail: [[String: Any]] = []
+    var reachedRow = false
+    var previous: [String] = []
+    var repeats = 0
+    for _ in 0..<70 {
+        let interact = previous.contains { $0.contains("To interact") || $0.contains("interact with") }
+        let action: String
+        if interact {
+            action = "VO-Shift-Down"
+            send(125, vo.union(.maskShift))
+        } else if repeats >= 2 {
+            action = "VO-Shift-Up"
+            send(126, vo.union(.maskShift))
+            repeats = 0
+        } else {
+            action = "VO-Right"
+            send(124, vo)
+        }
+        let heard = listen(1.6)
+        trail.append(["key": action, "heard": heard])
+        if mentionsRow(heard) { reachedRow = true; break }
+        repeats = heard.isEmpty || heard == previous ? repeats + 1 : 0
+        previous = heard
+    }
+    note("VoiceOver navigation", trail)
+    report["voiceover_navigation_reached_row"] = reachedRow
+    phrases += trail.flatMap { $0["heard"] as? [String] ?? [] }
+    spokeRow = mentionsRow(phrases)
 } catch {
     note("launch failed", String(describing: error))
 }
