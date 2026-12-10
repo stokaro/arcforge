@@ -2,8 +2,10 @@
 
 Every short list of choices in ArcForge is a pop-up button (#166). The
 button shows the current value and a disclosure mark, and screen readers
-hear it as a pop-up button named "purpose, value", for example
-"Checksum algorithm, CRC32" (#665). Its menu is an AppKit menu on macOS
+hear it as a pop-up button whose name is its purpose and whose value is
+the current choice, for example "Checksum algorithm" and "CRC32" (#665).
+AT-SPI gives a combo box no text value, so on Linux the name carries both,
+"Checksum algorithm, CRC32". Its menu is an AppKit menu on macOS
 and a Win32 menu on Windows. Linux has no toolkit host for the egui
 window, so ArcForge draws the menu there, as it does the window's other
 menus. No egui combo box remains.

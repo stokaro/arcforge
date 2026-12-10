@@ -601,8 +601,11 @@ fn extraction_options_present_native_choices_and_do_not_write() {
                 .nodes
                 .into_iter()
                 .find(|(_, node)| {
+                    let label =
+                        crate::row_menu::popup_name(context.os(), "If a file exists", "Keep both");
                     node.role() == egui::accesskit::Role::ComboBox
-                        && node.label() == Some("If a file exists, Keep both")
+                        && node.label() == Some(label.as_str())
+                        && node.value() == Some("Keep both")
                 })
                 .expect("accessible name and selected action")
                 .0;
@@ -737,8 +740,11 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
         .nodes
         .into_iter()
         .find(|(_, node)| {
+            let label =
+                crate::row_menu::popup_name(context.os(), "Action for Project/a.txt", "Keep both");
             node.role() == egui::accesskit::Role::ComboBox
-                && node.label() == Some("Action for Project/a.txt, Keep both")
+                && node.label() == Some(label.as_str())
+                && node.value() == Some("Keep both")
         })
         .expect("the accessible conflict action for this file")
         .0;

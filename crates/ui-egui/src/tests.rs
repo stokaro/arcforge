@@ -2159,6 +2159,26 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         .find(|(_, node)| node.children().contains(&documents))
         .expect("the folder has a parent");
     assert!(table.children().contains(row_container));
+    assert_eq!(
+        table.size_of_set(),
+        Some(3),
+        "readers count the visible rows, not the column headers (#698)"
+    );
+    let position = |label| {
+        expanded
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
+            .and_then(|(_, node)| node.position_in_set())
+    };
+    assert_eq!(
+        [
+            position("Documents"),
+            position("Guide.txt"),
+            position("README.txt")
+        ],
+        [Some(0), Some(1), Some(2)]
+    );
     let (_, guide) = expanded
         .nodes
         .iter()
@@ -4140,6 +4160,81 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
 }
 
 #[test]
+fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+            (b"Zipped notes.txt", b"notes"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let readme = workspace
+        .rows
+        .iter()
+        .position(|row| {
+            row.entry.is_some_and(|index| {
+                workspace.document.as_ref().unwrap().snapshot.entries[index]
+                    .name
+                    .display
+                    == "README.txt"
+            })
+        })
+        .expect("README.txt row");
+    workspace.select_row(readme, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    let subject = workspace.selected.expect("an Inspector subject");
+    workspace.inspector_tab = 1;
+    assert!(workspace.preview.is_some());
+
+    for mode in [
+        ViewMode::List,
+        ViewMode::Outline,
+        ViewMode::Icons,
+        ViewMode::Columns,
+    ] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.view_mode, mode);
+        assert_eq!(
+            workspace.selected_entries,
+            BTreeSet::from([subject]),
+            "{mode:?}"
+        );
+        assert_eq!(workspace.selected, Some(subject), "{mode:?}");
+        assert!(workspace.preview.is_some(), "{mode:?}");
+        assert_eq!(workspace.inspector_tab, 1, "{mode:?}");
+    }
+
+    // An entry the new view hides leaves the selection and the Inspector.
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    let guide = workspace
+        .rows
+        .iter()
+        .position(|row| row.depth == 1)
+        .expect("Guide.txt inside the expanded folder");
+    workspace.select_row(guide, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.selected.is_some());
+    workspace.set_view(ViewMode::Icons, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.selected, None);
+    assert!(workspace.preview.is_none());
+}
+
+#[test]
 fn clearing_the_selection_removes_the_preview_from_the_status() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
@@ -4374,9 +4469,11 @@ fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
     );
     output.textures_delta.clear();
     let update = output.platform_output.accesskit_update.unwrap();
+    let label = row_menu::popup_name(context.os(), "Filename encoding", value);
     assert!(update.nodes.iter().any(|(_, node)| {
         node.role() == egui::accesskit::Role::ComboBox
-            && node.label() == Some("Filename encoding, Selected archive name")
+            && node.label() == Some(label.as_str())
+            && node.value() == Some(value)
     }));
 }
 
