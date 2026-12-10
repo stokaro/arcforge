@@ -1,5 +1,6 @@
-# Check what Narrator reads for an archive row in the Outline and List
-# views, the Inspector checksum pop-up button and a Settings control (#41).
+# Check what Narrator reads for an archive row in the Outline, the
+# Inspector checksum pop-up button, the row in the List view and a Settings
+# control (#41).
 # Narrator runs on the disposable hosted desktop. Keyboard input moves focus;
 # Narrator's Speech recap (Narrator+Alt+X) is read back through UI
 # Automation as the record of what Narrator spoke.
@@ -169,11 +170,35 @@ try {
     Start-Sleep -Milliseconds 2500
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '01-row-focus.png'))
 
+    # The Inspector checksum pop-up button: its name is its purpose and its
+    # value the chosen algorithm (#665). It comes before the view switch,
+    # which leaves the Inspector without the selected entry (#701).
+    $report.stage = 'focus the checksum algorithm'
+    try {
+        $report.checksum_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
+        Press 'Space'
+        Start-Sleep -Milliseconds 800
+        $report.checksum_trail += Move-FocusTo $app.Id @('Checksum algorithm', 'Checksum algorithm, CRC32', 'CRC32') -Maximum 40
+        $focused = Get-Focused $app.Id
+        $report.checksum_focus = Describe-Element $focused
+        $pattern = $null
+        if ($focused -and $focused.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+            $report.checksum_focus.expand_state = [string]$pattern.Current.ExpandCollapseState
+        }
+        Start-Sleep -Milliseconds 1200
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2500
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-checksum-focus.png'))
+    } catch {
+        $report.checksum_error = $_.Exception.GetBaseException().Message
+    }
+
     # The List view (Ctrl+1) reports the same row as a list item. It is
     # recorded, not required, and Ctrl+2 returns to the Outline.
     $report.stage = 'read the row in the List view'
     $list = [ordered]@{}
     try {
+        $list.trail = Move-FocusTo $app.Id @($rowName) -Maximum 80
         Press 'Ctrl+1'
         $list.container = Wait-For 'the List view' { if ((Get-ContentsType $workspace) -eq 'List') { 'List' } } 8
         Start-Sleep -Milliseconds 1200
@@ -184,7 +209,7 @@ try {
             Press 'Insert+Tab'
             Start-Sleep -Milliseconds 2500
         }
-        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-list-row-focus.png'))
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-list-row-focus.png'))
     } catch {
         $list.error = $_.Exception.GetBaseException().Message
     } finally {
@@ -192,23 +217,6 @@ try {
         Press 'Ctrl+2'
         $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' } 8
         Start-Sleep -Milliseconds 1200
-    }
-
-    # The Inspector checksum pop-up button: its name is its purpose and its
-    # value the chosen algorithm (#665).
-    $report.stage = 'focus the checksum algorithm'
-    try {
-        $report.checksum_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
-        Press 'Space'
-        Start-Sleep -Milliseconds 800
-        $report.checksum_trail += Move-FocusTo $app.Id @('Checksum algorithm', 'Checksum algorithm, CRC32', 'CRC32') -Maximum 40
-        $report.checksum_focus = Describe-Element (Get-Focused $app.Id)
-        Start-Sleep -Milliseconds 1200
-        Press 'Insert+Tab'
-        Start-Sleep -Milliseconds 2500
-        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-checksum-focus.png'))
-    } catch {
-        $report.checksum_error = $_.Exception.GetBaseException().Message
     }
 
     $report.stage = 'focus a Settings control'
@@ -259,9 +267,11 @@ try {
             $_ -match $selectedWord -and $_ -match $position -and $_ -match '\blevel \d+\b' }).Count
         list_row_position = [bool]@($rowLines | Where-Object {
             $_ -match $selectedWord -and $_ -match $position -and $_ -notmatch '\blevel \d+\b' }).Count
-        # #665: the checksum pop-up button is read with its purpose and its value.
+        # #665: the checksum pop-up button is read with its purpose, its value
+        # and its collapsed state, as a native combo box.
         checksum_lines = $checksumLines
         checksum_value = [bool]@($checksumLines | Where-Object { $_ -match '\bCRC32\b' }).Count
+        checksum_collapsed = [bool]@($checksumLines | Where-Object { $_ -match '\bCRC32\b' -and $_ -match '\bcollapsed\b' }).Count
         settings_control = $joined.Contains($control.name, [StringComparison]::OrdinalIgnoreCase)
     }
     try {
@@ -284,6 +294,7 @@ try {
     }
     if ($report.Contains('checksum_error')) { throw "The checksum algorithm control was not reached: $($report.checksum_error)" }
     if (-not $report.heard.checksum_value) { throw 'Speech recap does not read the checksum algorithm with its value CRC32.' }
+    if (-not $report.heard.checksum_collapsed) { throw 'Speech recap does not read the checksum algorithm as collapsed.' }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'

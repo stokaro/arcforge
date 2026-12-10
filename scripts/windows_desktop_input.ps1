@@ -563,13 +563,20 @@ function Get-Rows([IntPtr]$Window) {
     $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
     $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
     if (-not $list) { return @() }
-    $types = [System.Windows.Automation.Condition[]]@(foreach ($type in 'ListItem', 'TreeItem', 'DataItem') {
-        [System.Windows.Automation.PropertyCondition]::new(
-            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
-    })
-    $rows = [System.Windows.Automation.OrCondition]::new($types)
-    @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rows) |
-        Where-Object { -not $_.Current.IsOffscreen })
+    # The column headers are data items in the same container, so data
+    # items count as rows only when there are no list or tree items, as in
+    # builds before #688.
+    foreach ($kinds in @(@('ListItem', 'TreeItem'), @('DataItem'))) {
+        $types = [System.Windows.Automation.Condition[]]@(foreach ($type in $kinds) {
+            [System.Windows.Automation.PropertyCondition]::new(
+                $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
+        })
+        $condition = if ($types.Count -eq 1) { $types[0] } else { [System.Windows.Automation.OrCondition]::new($types) }
+        $rows = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
+            Where-Object { -not $_.Current.IsOffscreen })
+        if ($rows.Count) { return $rows }
+    }
+    @()
 }
 
 function Test-RowName([string]$Label, [string]$Name) {

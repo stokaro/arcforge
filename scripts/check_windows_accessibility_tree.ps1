@@ -143,15 +143,6 @@ try {
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
 
-    $report.stage = 'list view'
-    Press 'Ctrl+1'
-    $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
-    Start-Sleep -Milliseconds 600
-    Audit-Window '01-list-view' $workspace 'List view chosen with Ctrl+1'
-    Press 'Ctrl+2'
-    $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
-    Start-Sleep -Milliseconds 600
-
     $report.stage = 'rename editor'
     Press 'F2'
     $null = Wait-For 'the Rename editor for Guide.txt' {
@@ -178,6 +169,17 @@ try {
     $trail = Move-FocusTo $app.Id @('File') -Maximum 10 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
+
+    # After the Inspector scenes: a view switch leaves the Inspector without
+    # the selected entry (#701).
+    $report.stage = 'list view'
+    Press 'Ctrl+1'
+    $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
+    Start-Sleep -Milliseconds 600
+    Audit-Window '02-list-view' $workspace 'List view chosen with Ctrl+1'
+    Press 'Ctrl+2'
+    $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
+    Start-Sleep -Milliseconds 600
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'
@@ -266,9 +268,9 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
-    # #665: the Inspector checksum control is a pop-up button whose name is
-    # its purpose and whose value is the chosen algorithm. Record what it is;
-    # list the issue while it is anything else.
+    # #665: the Inspector checksum control is a collapsed pop-up button
+    # whose name is its purpose and whose value is the chosen algorithm.
+    # Record what it is; list the issue while it is anything else.
     $info = Get-Content -LiteralPath (Join-Path $Output '02-inspector-info.json') -Raw -Encoding utf8 | ConvertFrom-Json
     $checksum = @($info.elements | Where-Object {
         $_.framework_id -eq 'AccessKit' -and -not $_.offscreen -and
@@ -282,8 +284,9 @@ try {
     }
     $control = $report.checksum_control
     if (-not ($control -and $control.control_type -eq 'ComboBox' -and $control.name -ceq 'Checksum algorithm' -and
-            $control.value -ceq 'CRC32' -and @($control.patterns) -contains 'ExpandCollapse')) {
-        $report.known_issues['665'] = 'The Inspector checksum pop-up button does not report its purpose as its name and the algorithm as its value.'
+            $control.value -ceq 'CRC32' -and @($control.patterns) -contains 'ExpandCollapse' -and
+            $control.expand_state -ceq 'Collapsed')) {
+        $report.known_issues['665'] = 'The Inspector checksum pop-up button does not report its purpose as its name, the algorithm as its value and a collapsed state.'
     }
     $report.status = 'audited'
 } catch {
