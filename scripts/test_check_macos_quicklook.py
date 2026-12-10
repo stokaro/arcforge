@@ -271,6 +271,17 @@ class OpenInArcForgeTests(unittest.TestCase):
             seen[0], ("plutil", "-convert", "json", "-o", "-", Path("/A/ArcForge.app/Contents/Info.plist")),
         )
 
+    def test_an_unreadable_info_plist_is_recorded_not_raised(self):
+        def run(*arguments, check=True, timeout=120, stdin=None):
+            raise subprocess.CalledProcessError(1, arguments, stderr="file does not exist")
+
+        with patch.object(check, "run", run):
+            result = check.declared_url_types(Path("/A/ArcForge.app"))
+        self.assertIsNone(result["url_types"])
+        self.assertIn("returned non-zero exit status 1", result["url_types_error"])
+        with patch.object(check, "run", lambda *arguments, **options: completed("not json")):
+            self.assertIn("url_types_error", check.declared_url_types(Path("/A/ArcForge.app")))
+
     def test_a_step_passes_only_when_arcforge_is_in_front_and_the_panel_closes(self):
         passed = {
             "active": "true", "frontmost": "com.stokaro.arcforge",

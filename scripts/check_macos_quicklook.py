@@ -955,6 +955,14 @@ def url_types(app: Path) -> list:
     return json.loads(text).get("CFBundleURLTypes") or []
 
 
+def declared_url_types(app: Path) -> dict:
+    """`url_types` for the report, or why it could not be read."""
+    try:
+        return {"url_types": url_types(app)}
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return {"url_types": None, "url_types_error": str(error)}
+
+
 def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Path, helper: Path | None, options) -> dict:
     """Click Open in ArcForge in Finder's Quick Look panel twice: on a ZIP
     while ArcForge is not running, then on a gzip TAR, which ArcForge
@@ -973,9 +981,10 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
     executable = installed / "Contents/MacOS/arcforge"
     settings = Path.home() / "Library/Application Support/ArcForge"
     settings_existed = settings.exists()
-    result = {"bundle_id": open_documents.bundle_identifier(installed), "url_types": url_types(installed)}
+    result = {"bundle_id": open_documents.bundle_identifier(installed)}
     pid = None
     try:
+        result.update(declared_url_types(installed))
         result["cold"], pid = open_from_panel("cold", cold, [], None, installed, helper, output, options)
         if pid is not None and "error" not in result["cold"]:
             result["warm"], pid = open_from_panel("warm", warm, [cold], pid, installed, helper, output, options)
@@ -994,7 +1003,7 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
             result["settings_removed"] = not settings.exists()
     result["passed"] = (
         not result["cold"]["problems"] and not result["warm"]["problems"]
-        and not result["url_types"]
+        and result.get("url_types") == []
         and str(result.get("quit", "")).startswith("quit") and not result.get("killed")
     )
     return result
@@ -1298,6 +1307,7 @@ def main() -> int:
             for step in ("cold", "warm")
         },
         "url_types": clicked.get("url_types"),
+        "url_types_error": clicked.get("url_types_error"),
         "quit": clicked.get("quit"),
         "quit_last": clicked.get("quit_last"),
     }
@@ -1306,6 +1316,8 @@ def main() -> int:
             print(f"Open in ArcForge, {step} open: {problem}.", file=sys.stderr)
     if (clicked or {}).get("url_types"):
         print(f"ArcForge declares URL types: {clicked['url_types']}.", file=sys.stderr)
+    if (clicked or {}).get("url_types_error"):
+        print(f"ArcForge's URL types could not be read: {clicked['url_types_error']}.", file=sys.stderr)
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
         "sdk": report["extension"].get("sdk"),
