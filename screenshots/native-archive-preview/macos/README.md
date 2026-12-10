@@ -203,6 +203,16 @@ stall in its 12 passes.
 
 ## Open in ArcForge
 
+Since `6c1681a1` the button opens the previewed file itself with
+ArcForge, and ArcForge declares no URL scheme
+([decision](../../../docs/decisions/native-preview-hosts.md#open-in-arcforge)).
+That design was checked in the test VMs with System Integrity Protection
+on, below. The hosted runs in this section tested the request URL it
+replaced, and stay as that design's record: the clicks, the front
+application and the timings carry over, the URL and the forged requests
+do not. CI runs the check, without forged requests and with the URL-scheme
+check, on every run.
+
 The click on Open in ArcForge in Finder's panel and the forged requests
 come from probe run
 [48435462977](https://github.com/stokaro/arcforge/actions/runs/48435462977),
@@ -311,50 +321,97 @@ check.
 
 ### With System Integrity Protection on
 
-On 2026-12-10 the same check ran in two disposable Tart clones of the test
-VM images (see [macOS test VMs](../../../docs/development.md#macos-test-vms))
+On 2026-12-10 the check ran in two disposable Tart clones of the test VM
+images (see [macOS test VMs](../../../docs/development.md#macos-test-vms))
 after System Integrity Protection was enabled in recoveryOS with full boot
 security: macOS 15.7.7 (24G720) and 26.6.2 (25G83), arm64, 1920 × 1080 at
-1×, light appearance, widgets hidden. `csrutil status` reported SIP
-enabled before the check, and `bputil -d` in recoveryOS showed Security
-Mode Full with SIP, Signed System Volume, Kernel CTRR and Boot Args
-Filtering enabled (`recovery-bputil.png`). The image grants the session
-that runs the check accessibility, screen recording, Apple events and Full
-Disk Access, as the click and the captures need. ArcForge and its
-extension held no grant: TCC had no entry for them before the run.
+1×, light appearance, widgets hidden, a plain Silver desktop. `csrutil
+status` reported SIP enabled before the check, and `bputil -d` in
+recoveryOS showed Security Mode Full with SIP, Signed System Volume,
+Kernel CTRR and Boot Args Filtering enabled (`recovery-bputil.png`). The
+image grants the session that runs the check accessibility, screen
+recording, Apple events and Full Disk Access, as the click and the
+captures need. ArcForge and its extension held no grant: TCC had no entry
+for them before each run. A script closed every notification banner
+throughout the runs, so none covers a capture.
 
-The package was built on an Apple silicon Mac from `5ad23433`, this
-branch with the fix for #671, with `cargo xtask package --target
-aarch64-apple-darwin` (`BUILD-INFO.json` names `5ad23433`, not dirty),
+The package was built on an Apple silicon Mac from `6c1681a1`, the direct
+open with the fix for #685, with `cargo xtask package --target
+aarch64-apple-darwin` (`BUILD-INFO.json` names `6c1681a1`, not dirty),
 signed ad hoc with hardened runtime, against the macOS 27.2 SDK. The
 check ran as the CI step runs it, with `GITHUB_ACTIONS=true` and
 `RUNNER_ENVIRONMENT=github-hosted` so that the click helper posts events.
 
 Both VMs passed twice, all 29 Quick Look scenes and the reselect check
-included. Cold opens took 1.66 and 1.14 s on macOS 15 and 1.56 and 1.25 s
-on macOS 26; warm opens took 0.97 to 1.09 s. Both forged requests opened
-nothing, ArcForge quit when asked, and the logs have no `lsopen` denial.
-No privacy prompt appeared. At each start ArcForge made the requests in
-`tcc.log`: Full Disk Access, refused by policy, then Desktop, Documents and
-Downloads, and a screen recording check, all answered without a prompt.
-Before the fix of #671 the check failed in the same clones: Files listed
-~/Downloads at its first start, macOS asked "“ArcForge” would like to
-access files in your Downloads folder" about 150 ms after those requests,
-and that alert took the front over the cold open.
+included. Cold opens took 1.08 and 1.12 s on macOS 15 and 1.57 and 1.25 s
+on macOS 26; warm opens took 0.91 to 0.97 s. The installed ArcForge
+declares no URL type, it quit when asked, and the logs have no `lsopen`
+denial. No privacy prompt appeared. At its start ArcForge made the
+requests in `tcc.log`: Full Disk Access, refused by policy, then Desktop,
+Documents and Downloads, and a screen recording check, all answered
+without a prompt.
 
-The committed files come from the second pass, on a plain Silver desktop:
+The check's fixtures are in a temporary folder, so the same click also
+ran on archives in ~/Downloads, which macOS protects, each from a fresh
+install with ArcForge's TCC entries reset (`open-cases-report.json`):
+
+| Case | macOS 15 | macOS 26 |
+| --- | --- | --- |
+| ZIP in a temporary folder, cold | 1.04 s | 1.23 s |
+| gzip TAR in a temporary folder, warm | 0.97 s | 0.95 s |
+| ZIP in Downloads, cold | 1.17 s | 1.15 s |
+| gzip TAR in Downloads, warm | 0.86 s | 0.98 s |
+| ZIP in Downloads, warm | 0.95 s | 0.94 s |
+| gzip TAR in Downloads, cold | 1.12 s | 1.13 s |
+
+Every case opened its archive in ArcForge in front, with no prompt and no
+TCC entry for ArcForge afterward. Before the fix for #685 the gzip TAR in
+Downloads raised "“ArcForge” would like to access files in your Downloads
+folder", warm and cold, because ArcForge opened the folder to look for
+files beside the archive; the ZIP did not.
+
+Finder opens behave the same (`finder-open-after-report.json`). With
+ArcForge as the default application for gzip files, Command-O on a gzip
+TAR in Downloads opened it without a prompt, warm and cold, on both
+systems. Command-O stands in for a double-click, since a scripted Finder
+open fails in these VMs. Before the fix (macOS 15,
+`finder-open-before-report.json`) both raised the Downloads prompt, and
+the archive still opened after Don't Allow. `open -a ArcForge file` run as
+a launchd job in the user's session, whose responsible process
+`/usr/bin/open` holds no access to the file, raised the prompt and opened
+nothing, before and after the fix. Small probe apps with AppKit's own
+open-documents handler did the same, so that is how macOS treats such a
+sender. On macOS 26 a new default application has to be confirmed, and
+the script chose ArcForge.
+
+The request URL that the direct open replaced passed the same check in
+clones of both systems with a package of `5ad23433`: cold opens 1.14 to
+1.66 s, warm 0.97 to 1.09 s. On an archive in Downloads (macOS 15) its
+first click raised the Downloads prompt, because ArcForge opened the path
+from the URL itself; after Don't Allow the archive did not open
+("Operation not permitted").
+
+The committed files are in
 [`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/)
 and
-[`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/),
-with the same four captures as above, `report.json`, `BUILD-INFO.json`,
-`system.txt`, `tcc.log` and `recovery-bputil.png`, a crop of the
-recoveryOS Terminal. The PNGs were compressed losslessly with oxipng. In
-ArcForge's window Files shows Desktop, Documents and Downloads collapsed,
-with Downloads selected: since #671 Files on macOS lists a protected
-folder only once the user opens it. Notification banners from the image
-(the macOS welcome, the extension's registration and Software Update)
-cover the right edge of the inspector. Each image was reviewed at native
-size.
+[`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-26/):
+
+- from the second pass of the check, the same four captures as above,
+  `report.json`, `tcc.log` and `system.txt`;
+- `open-in-arcforge-downloads-cold-after.png` and
+  `open-in-arcforge-downloads-warm-after.png`: ArcForge in front with
+  Direct Cold.zip and Direct Warm.tar.gz from Downloads, and no prompt;
+- `open-cases-report.json` and the Finder reports, which write the home
+  folder as `~`, `BUILD-INFO.json`, and `recovery-bputil.png`, a crop of
+  the recoveryOS Terminal.
+
+The PNGs were compressed losslessly with oxipng. In ArcForge's window
+Files shows Desktop, Documents and Downloads collapsed, with Downloads
+selected: since #671 Files on macOS lists a protected folder only once
+the user opens it. On macOS 15 the panel's title bar shows Quick Look's
+own "Open with ArcForge" button, because an earlier probe in that clone
+made ArcForge the default application for ZIP; on macOS 26 it shows
+Archive Utility's Uncompress. Each image was reviewed at native size.
 
 ### Earlier runs
 
@@ -582,9 +639,9 @@ does by default.
 
 ## Open gaps
 
-- Open in ArcForge is checked with ad hoc signatures only. The sender
-  check's Team ID branch (Developer ID) and notarization with the `lsopen`
-  exception have not run yet; they need a signed release build.
+- Open in ArcForge is checked with ad hoc signatures only. Notarization
+  with the `lsopen` exception has not run yet; it needs a signed release
+  build.
 - A Quick Look panel stays on screen after Open in ArcForge, behind
   ArcForge, until Escape closes it, as Finder leaves it for other apps'
   buttons.
@@ -593,13 +650,16 @@ does by default.
   again rather than fixed. It was seen twice on Intel macOS 15 runners and
   once each on Apple silicon macOS 15 and macOS 26 runners, never in
   Finder; a second stall of the same preview still fails the check.
-- With SIP on, Open in ArcForge on an archive in a privacy-protected
-  folder, such as Downloads, Desktop or Documents, makes macOS ask for the
-  whole folder ("“ArcForge” would like to access files in your Downloads
-  folder"), because ArcForge opens the path from the request itself. With
-  Don't Allow the open fails with "Operation not permitted". This was seen
-  in the macOS 15 VM with SIP on; CI's fixtures are in a temporary folder,
-  so CI does not see it.
+- With SIP on, an archive in a privacy-protected folder, such as
+  Downloads, Desktop or Documents, opens from Open in ArcForge and from
+  the Finder without a folder prompt, cold and warm; this was checked in
+  the macOS 15 and 26 VMs, for ZIP and gzip TAR in Downloads only. An
+  archive that needs another file from that folder, such as the next
+  volume of a set, makes ArcForge read the folder, and macOS then asks for
+  it; that case was not run. `open -a` from a process that holds no access
+  to the file, such as a script run from a launchd job, also makes macOS
+  ask, as for any application. CI's fixtures are in a temporary folder, so
+  CI covers none of this.
 - On the macOS 26 runners, ArcForge's toolbar shows dark marks along the
   second and third groups after a click or after Finder came back: dashed
   outlines in the worst frames, mostly in each runner's first pass (see

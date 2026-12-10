@@ -1,0 +1,1335 @@
+{
+  "downloads-cold": {
+    "path": "~/Downloads/Direct Cold.zip",
+    "prompts": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 493
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-downloads-cold-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "@ Direct Cold.zip",
+          "Name",
+          "> = Trip Photos",
+          "\u203a =empty",
+          "Readme.txt",
+          "7 items, 26 bytes, 4 hidden",
+          "Date Modified",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Uncompress",
+          "Size",
+          "-",
+          "-",
+          "4 bytes",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-deb73bda266f469b2455b9a3f390537d/session.lock",
+        "~/Downloads/Direct Cold.zip",
+        "~/Downloads/Direct Cold.zip",
+        "~/Downloads/Direct Cold.zip"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:15:30",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Direct Cold.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:15:35.645 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:15:35.662 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:15:35.665 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 3 ms, focus outline",
+        "2026-12-10 15:15:38.900 Df arcforge-quicklook[5367:b030] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:15:43.960 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5624,
+      "problems": [],
+      "seconds_to_open": 1.15,
+      "step": "downloads-cold",
+      "window_names": [
+        "Direct Cold.zip"
+      ]
+    },
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Direct Cold.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:15:38.900 Df arcforge-quicklook[5367:b030] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 1.15,
+      "window_names": [
+        "Direct Cold.zip"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "downloads-cold-tgz": {
+    "path": "~/Downloads/Direct Cold.tar.gz",
+    "prompts": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 514
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-downloads-cold-tgz-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "\u2022 @ Direct Cold.tar.gz",
+          "Name",
+          "> Trip",
+          "Date Modified",
+          "Dec 10, 2026 at 3:14 PM",
+          "Uncompress",
+          "Size",
+          "--",
+          "7 items, 6 KB, 1 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-7a9c8b0cf5c288f4db7368af3177b16a/session.lock",
+        "~/Downloads/Direct Cold.tar.gz",
+        "~/Downloads/Direct Cold.tar.gz",
+        "~/Downloads/Direct Cold.tar.gz",
+        "~/Downloads/Direct Cold.tar.gz"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 0,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:16:45",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Direct Cold.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:16:50.563 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:16:50.574 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:16:50.575 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 0 ms, focus outline",
+        "2026-12-10 15:16:53.830 Df arcforge-quicklook[5367:bbc8] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:16:58.853 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5991,
+      "problems": [],
+      "seconds_to_open": 1.13,
+      "step": "downloads-cold-tgz",
+      "window_names": [
+        "Direct Cold.tar.gz"
+      ]
+    },
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Direct Cold.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:16:53.830 Df arcforge-quicklook[5367:bbc8] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 1.13,
+      "window_names": [
+        "Direct Cold.tar.gz"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "downloads-warm": {
+    "path": "~/Downloads/Direct Warm.tar.gz",
+    "prompts": [],
+    "prompts_at_start": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 490
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-downloads-warm-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "\u2022 @ Direct Warm.tar.gz",
+          "Name",
+          "> Trip",
+          "Date Modified",
+          "Dec 10, 2026 at 3:14 PM",
+          "Uncompress",
+          "Size",
+          "--",
+          "7 items, 6 KB, 1 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              320,
+              70,
+              1280,
+              800
+            ],
+            "id": 855,
+            "layer": 0,
+            "owner": "ArcForge",
+            "pid": 5707
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "~/out-final/downloads-warm-stderr.log",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-ec379c25ba12faded41027059e5aa15a/session.lock",
+        "~/Downloads/Direct Warm.tar.gz",
+        "~/Downloads/Direct Warm.tar.gz",
+        "~/Downloads/Direct Warm.tar.gz",
+        "~/Downloads/Direct Warm.tar.gz"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:16:00",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Direct Warm.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:16:03.329 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:16:03.351 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:16:03.355 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 3 ms, focus outline",
+        "2026-12-10 15:16:06.634 Df arcforge-quicklook[5367:b60d] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:16:11.623 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5707,
+      "problems": [],
+      "seconds_to_open": 0.98,
+      "step": "downloads-warm",
+      "window_names": [
+        "Direct Warm.tar.gz"
+      ]
+    },
+    "stderr": [
+      "arcforge: open request received: 1 file(s), 0 other item(s) left out, while active",
+      "arcforge: open request resolved: 1 file(s) found, 0 not found",
+      "arcforge: open request served: opening the first of 1 file(s)"
+    ],
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Direct Warm.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:16:06.634 Df arcforge-quicklook[5367:b60d] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 0.98,
+      "window_names": [
+        "Direct Warm.tar.gz"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "downloads-warm-zip": {
+    "path": "~/Downloads/Direct Warm.zip",
+    "prompts": [],
+    "prompts_at_start": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 517
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-downloads-warm-zip-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "@ Direct Warm.zip",
+          "Name",
+          "> = Trip Photos",
+          "\u203a =empty",
+          "Readme.txt",
+          "7 items, 26 bytes, 4 hidden",
+          "Date Modified",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Uncompress",
+          "Size",
+          "-",
+          "4 bytes",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              320,
+              70,
+              1280,
+              800
+            ],
+            "id": 875,
+            "layer": 0,
+            "owner": "ArcForge",
+            "pid": 5836
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "~/out-final/downloads-warm-zip-stderr.log",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-4f4579c17e7b8b3ed67c1bf7ecd4b0c4/session.lock",
+        "~/Downloads/Direct Warm.zip",
+        "~/Downloads/Direct Warm.zip",
+        "~/Downloads/Direct Warm.zip"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 4,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:16:26",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Direct Warm.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:16:29.736 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:16:29.752 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:16:29.757 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 4 ms, focus outline",
+        "2026-12-10 15:16:33.214 Df arcforge-quicklook[5367:b934] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:16:38.107 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5836,
+      "problems": [],
+      "seconds_to_open": 0.94,
+      "step": "downloads-warm-zip",
+      "window_names": [
+        "Direct Warm.zip"
+      ]
+    },
+    "stderr": [
+      "arcforge: open request received: 1 file(s), 0 other item(s) left out, while active",
+      "arcforge: open request resolved: 1 file(s) found, 0 not found",
+      "arcforge: open request served: opening the first of 1 file(s)"
+    ],
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Direct Warm.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:16:33.214 Df arcforge-quicklook[5367:b934] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 0.94,
+      "window_names": [
+        "Direct Warm.zip"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "launch-services_log_lines": 2,
+  "since": "2026-12-10 15:14:39",
+  "tcc_before": [
+    ""
+  ],
+  "tcc_log_lines": 1110,
+  "tccutil_reset": [
+    0,
+    "Successfully reset All approval status for com.stokaro.arcforge",
+    ""
+  ],
+  "tccutil_reset_after": [
+    0,
+    "Successfully reset All approval status for com.stokaro.arcforge",
+    ""
+  ],
+  "temp-cold": {
+    "path": "/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Cold.zip",
+    "prompts": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 473
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-temp-cold-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "@ Temp Cold.zip",
+          "Name",
+          "> = Trip Photos",
+          "\u203a empty",
+          "Readme.txt",
+          "7 items, 26 bytes, 4 hidden",
+          "Date Modified",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Uncompress",
+          "Size",
+          "-",
+          "-",
+          "4 bytes",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-e0c7acba96557b8c014d75c466525763/session.lock",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Cold.zip",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Cold.zip",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Cold.zip"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:14:45",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Temp Cold.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:14:50.697 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:14:50.747 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:14:50.749 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 1 ms, focus outline",
+        "2026-12-10 15:14:53.706 Df arcforge-quicklook[5367:aca8] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:14:58.591 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5386,
+      "problems": [],
+      "seconds_to_open": 1.23,
+      "step": "temp-cold",
+      "window_names": [
+        "Temp Cold.zip"
+      ]
+    },
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Temp Cold.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 15:14:53.706 Df arcforge-quicklook[5367:aca8] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 1.23,
+      "window_names": [
+        "Temp Cold.zip"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "temp-warm": {
+    "path": "/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Warm.tar.gz",
+    "prompts": [],
+    "prompts_at_start": [],
+    "quit": "quit (asked)",
+    "record": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 462
+        },
+        "accessibility_rects": [
+          [
+            1215,
+            743,
+            114,
+            22
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-temp-warm-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "* @ Temp Warm.tar.gz",
+          "Name",
+          "> Trip",
+          "Date Modified",
+          "Dec 10, 2026 at 3:14 PM",
+          "Uncompress",
+          "Size",
+          "--",
+          "7 items, 6 KB, 1 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1225.2,
+          748.5,
+          91.8,
+          12.5
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 389
+        },
+        "hit_test": {
+          "button_frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "button_level": 0,
+          "frame": [
+            1215,
+            743,
+            114,
+            22
+          ],
+          "pid": 389,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.1,
+          754.8
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 6,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 386
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 44,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 389
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              320,
+              70,
+              1280,
+              800
+            ],
+            "id": 817,
+            "layer": 0,
+            "owner": "ArcForge",
+            "pid": 5471
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "~/out-final/temp-warm-stderr.log",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-501/session-9eaa9d46ea0c8eff184c749aad59ebd2/session.lock",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Warm.tar.gz",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Warm.tar.gz",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Warm.tar.gz",
+        "/private/var/folders/p7/f_99nxmj7s16qrxbl0cbpz4r0000gn/T/arcforge-direct-6ax3rvet/plain/Temp Warm.tar.gz"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 44,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 389
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 4,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 15:15:13",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Temp Warm.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:15:16.636 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: building the view",
+        "2026-12-10 15:15:16.659 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 15:15:16.663 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 4 ms, focus outline",
+        "2026-12-10 15:15:19.935 Df arcforge-quicklook[5367:ac84] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 15:15:24.959 Df arcforge-quicklook[5367:ac79] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 5471,
+      "problems": [],
+      "seconds_to_open": 0.95,
+      "step": "temp-warm",
+      "window_names": [
+        "Temp Warm.tar.gz"
+      ]
+    },
+    "stderr": [
+      "arcforge: open request received: 1 file(s), 0 other item(s) left out, while active",
+      "arcforge: open request resolved: 1 file(s) found, 0 not found",
+      "arcforge: open request served: opening the first of 1 file(s)"
+    ],
+    "summary": {
+      "active": "true",
+      "error": null,
+      "fixture": "Temp Warm.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 15:15:19.935 Df arcforge-quicklook[5367:ac84] ArcForge Quick Look: handed the archive to ArcForge"
+      ],
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "problems": [],
+      "seconds_to_open": 0.95,
+      "window_names": [
+        "Temp Warm.tar.gz"
+      ]
+    },
+    "tcc_after": [
+      ""
+    ]
+  },
+  "unregistered": "unregistered"
+}
