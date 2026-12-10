@@ -344,7 +344,8 @@ func shown(_ name: String) -> Bool { rowNamed(name, in: rows()) != nil }
 
 func isSelected(_ name: String) -> Bool {
     guard let row = rowNamed(name, in: rows()) else { return false }
-    return row["selected"] as? String == "true" || row["value"] as? String == "1"
+    // AccessKit exposes a selected row's toggle as its AXValue on macOS.
+    return row["selected"] as? String == "true" || ["true", "1"].contains(row["value"] as? String ?? "")
 }
 
 func focusIsTextField() -> Bool {
