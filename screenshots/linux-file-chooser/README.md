@@ -1,4 +1,4 @@
-# Linux Wayland archive chooser
+# Linux archive chooser
 
 ## GTK portal on Ubuntu 24.04 ARM64
 
@@ -55,3 +55,14 @@ The window-ownership gap here is the Zenity fallback under Mutter. GTK portal ow
 - Actual light-theme 1600 × 1000 Xvfb desktop captures at 96 dpi. The nested Mutter output is 1440 × 900 logical pixels at scale 1. Xwayland was disabled and ArcForge ran with `DISPLAY` unset. XTEST sent pointer events through Mutter, and `xdotool` sent the keyboard input.
 - `01-first.zip` contains three original Stored text entries, `First.txt`, `Second.txt`, and `Third.txt`. `02-next.zip` contains `New-file.txt`. For each entry, store the text `ArcForge synthetic fixture: <entry>` followed by a newline and use the ZIP timestamp `2026-01-15 10:30:00`. Open the first fixture on startup.
 - To identify which picker is visible, monitor `org.freedesktop.portal.FileChooser` and `org.freedesktop.impl.portal.FileChooser` method calls, D-Bus error replies, and `org.freedesktop.portal.Request.Response`. The two Open requests in the diagnostic replay both returned AccessDenied before the backend call. Zenity was an active process when the first chooser was visible.
+
+## Missing chooser backends on Ubuntu 24.04 x64
+
+Openbox hosted an X11 workspace at 1600 × 1000 and 96 DPI, with light appearance and native window decorations in both original composed frames. The [replay](https://github.com/stokaro/arcforge/blob/06e78c956ebad1ff4019c89d39670733bb0383d8/scripts/check_x11_picker_no_backend.py) creates `PickerDemo.zip` with one synthetic `Guide Notes.txt` entry. With that entry selected and previewed, XTEST sends Ctrl+O against a missing session-bus socket and an empty tool directory on `PATH`.
+
+| Capture | Observed behavior |
+| --- | --- |
+| [No portal, GTK helper, or Zenity](ubuntu-24-04-x64-no-backend/01-picker-unavailable.png) | The workspace reports the portal and missing helper, gives setup guidance, and keeps focus, the preview, and the selected row. |
+| [Escape with the bundled GTK helper](ubuntu-24-04-x64-no-backend/02-escape-keeps-selection.png) | The native dialog opened with the workspace as its transient owner. Escape returned focus and preserved the selected row and preview. |
+
+Both routes used the same byte-identical executable from the checksum-verified `06e78c95` development package. Both kept the original ZIP bytes. The [baseline from main `94e81b59`](https://github.com/stokaro/arcforge/actions/runs/48048389372/artifacts/16163100331) passed the Escape control but showed no diagnostic with both fallbacks unavailable. The [fixed run](https://github.com/stokaro/arcforge/actions/runs/48049080429/artifacts/16163810056) includes both original reports and frames. This replay covers the Linux Open picker failure and cancellation scenario from [#41](https://github.com/stokaro/arcforge/issues/41).

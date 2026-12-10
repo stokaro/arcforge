@@ -20,6 +20,8 @@ const LC_LAZY_LOAD_DYLIB: u32 = 0x20;
 const LC_LOAD_UPWARD_DYLIB: u32 = 0x8000_0023;
 const LC_VERSION_MIN_MACOSX: u32 = 0x24;
 const LC_BUILD_VERSION: u32 = 0x32;
+const LC_SEGMENT_64: u32 = 0x19;
+const LC_CODE_SIGNATURE: u32 = 0x1d;
 const PLATFORM_MACOS: u32 = 1;
 
 pub(crate) const CPU_ARM64: u32 = 0x0100_000c;
@@ -71,6 +73,8 @@ pub(crate) struct MachO {
     pub sdk: Option<Version>,
     /// Install names of the libraries and frameworks the code loads.
     pub libraries: Vec<String>,
+    /// The end of the last segment or code signature in the file.
+    pub extent: u64,
 }
 
 impl MachO {
@@ -109,6 +113,7 @@ impl MachO {
             minimum: None,
             sdk: None,
             libraries: Vec::new(),
+            extent: HEADER_SIZE as u64 + u64::from(size),
         };
         let mut offset = 0_usize;
         for _ in 0..count {
@@ -152,6 +157,22 @@ impl MachO {
                     result
                         .libraries
                         .push(String::from_utf8(bytes[..end].to_vec()).map_err(|_| invalid())?);
+                }
+                LC_SEGMENT_64 => {
+                    let long = |at: usize| -> Option<u64> {
+                        Some(u64::from_le_bytes(
+                            command.get(at..at + 8)?.try_into().ok()?,
+                        ))
+                    };
+                    let (start, size) = long(40).zip(long(48)).ok_or_else(invalid)?;
+                    let end = start.checked_add(size).ok_or_else(invalid)?;
+                    result.extent = result.extent.max(end);
+                }
+                LC_CODE_SIGNATURE => {
+                    let (start, size) = word(command, 8)
+                        .zip(word(command, 12))
+                        .ok_or_else(invalid)?;
+                    result.extent = result.extent.max(u64::from(start) + u64::from(size));
                 }
                 _ => {}
             }

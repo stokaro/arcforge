@@ -1,0 +1,19 @@
+{
+  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
+  "source_dirty": false,
+  "target": "x86_64-pc-windows-msvc",
+  "driver_commit": "f074d6d2f536a922f00ec4c1314449a226b91559",
+  "os": "Windows Server 2025 x64",
+  "os_version": "10.0.26100.0",
+  "narrator_version": "10.0.26100.33296 (WinBuild.160101.0800)",
+  "input": "Ctrl+W",
+  "expected_spoken_status": "Archive closed.",
+  "automatic_close_in_speech_recap": true,
+  "control_title_in_speech_recap": true,
+  "polite_live_region_events": 1,
+  "foreground_retained": true,
+  "archive_unchanged": true,
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/48132077855/artifacts/16202501267",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48144279748/artifacts/16206158062",
+  "original_report_sha256": "d41233225a99e508239f3291c6b1d06cd7b80f448b2994ecec0fd592f0b7dad0"
+}

@@ -377,7 +377,11 @@ fn linux_file_picker(
     };
     use arcforge_ui_egui::{FilePickerMode, Picked};
 
-    let helper = arcforge_ui_egui::gtk_alert::helper()?;
+    let helper = arcforge_ui_egui::gtk_alert::helper();
+    // Keep rfd's Zenity fallback for development installs without the GTK helper.
+    if helper.is_none() && zenity_on_path() {
+        return None;
+    }
     let mode = match &request.mode {
         FilePickerMode::Files { multiple } => ChooserMode::Files {
             multiple: *multiple,
@@ -443,6 +447,18 @@ fn linux_open_path(
             keep: Some(Box::new(export)),
         };
         ask_open_path(request, owner).await
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn zenity_on_path() -> bool {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|directory| {
+            fs::metadata(directory.join("zenity"))
+                .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
+        })
     })
 }
 

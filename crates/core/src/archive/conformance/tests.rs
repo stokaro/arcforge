@@ -1,0 +1,582 @@
+//! The manifest's own checks, its coverage of providers, records and
+//! negative categories, the harness's ability to fail, and the run.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::manifest::{Manifest, REQUIRED_CATEGORIES, load, repository, sha256, source_bytes};
+use super::mutate::{Mutation, apply};
+use super::readers::ReadEntry;
+use super::report::{self, Outcome};
+use super::run::{Run, compare_tree};
+use crate::archive::builtin_registry;
+use crate::archive::support::{PROVIDERS, RECORDS, SupportOperation};
+
+/// The operations a reference fixture runs through.
+const FIXTURE_OPERATIONS: [&str; 6] = [
+    "detect",
+    "list",
+    "metadata",
+    "read_stream",
+    "raw_extract",
+    "test",
+];
+
+fn operation_names() -> BTreeSet<&'static str> {
+    SupportOperation::ALL
+        .iter()
+        .map(|operation| operation.name())
+        .collect()
+}
+
+#[test]
+fn manifest_inputs_are_pinned_and_well_formed() {
+    let manifest = load();
+    let operations = operation_names();
+    assert!(!manifest.note.is_empty(), "the manifest says what it is");
+    let mut ids = BTreeSet::new();
+    for fixture in &manifest.fixtures {
+        if let Some(generator) = &fixture.creator.generator {
+            assert!(
+                repository().join(generator).is_file(),
+                "{}: {generator}",
+                fixture.id
+            );
+        }
+        for item in &fixture.unwritten {
+            assert!(
+                fixture.entries.iter().any(|entry| entry.path == item.path)
+                    && !item.reason.is_empty(),
+                "{}: {}",
+                fixture.id,
+                item.path
+            );
+        }
+        assert!(ids.insert(fixture.id.as_str()), "{} twice", fixture.id);
+        let (format, label) = fixture.id.split_once('/').unwrap();
+        assert_eq!(
+            format, fixture.format,
+            "{}: the ID starts with its format",
+            fixture.id
+        );
+        assert!(!label.is_empty() && !label.contains('/'), "{}", fixture.id);
+        assert_eq!(
+            sha256(&manifest.bytes(fixture)),
+            fixture.input_sha256,
+            "{}: the source's bytes changed; run scripts/update_conformance_manifest.py",
+            fixture.id
+        );
+        assert!(
+            !fixture.expected_by.name.contains("ArcForge"),
+            "{}: expectations come from an independent reader",
+            fixture.id
+        );
+        assert!(
+            ["verified", "unverified"].contains(&fixture.test.as_str()),
+            "{}",
+            fixture.id
+        );
+        let mut entry_ids = BTreeSet::new();
+        for entry in &fixture.entries {
+            assert!(
+                entry_ids.insert(entry.id),
+                "{}: entry {} twice",
+                fixture.id,
+                entry.id
+            );
+            assert!(
+                ["file", "directory", "symlink", "special"].contains(&entry.kind.as_str()),
+                "{}: {}",
+                fixture.id,
+                entry.path
+            );
+            assert_eq!(
+                entry.is_file(),
+                entry.size.is_some() && entry.sha256.is_some(),
+                "{}: {} has a size and hash exactly when it is a file",
+                fixture.id,
+                entry.path
+            );
+        }
+        if let Some(transformed) = &fixture.transformed {
+            for member in &transformed.members {
+                assert!(
+                    fixture
+                        .entries
+                        .iter()
+                        .any(|entry| entry.path == member.member),
+                    "{}: {} is not an entry",
+                    fixture.id,
+                    member.member
+                );
+            }
+        }
+    }
+    for case in &manifest.negative {
+        assert!(ids.insert(case.id.as_str()), "{} twice", case.id);
+        manifest.fixture(&case.from);
+        assert_eq!(
+            case.id,
+            format!("{}/{}", case.from, case.category),
+            "a negative case is named for its fixture and category"
+        );
+        assert!(
+            REQUIRED_CATEGORIES.contains(&case.category.as_str()),
+            "{}: unknown category",
+            case.id
+        );
+        assert!(
+            operations.contains(case.expect.operation.as_str()),
+            "{}",
+            case.id
+        );
+        assert!(
+            case.expect.contained || case.expect.error.is_some() || case.expect.test.is_some(),
+            "{}: a negative case names its result",
+            case.id
+        );
+        assert!(
+            !case.note.is_empty(),
+            "{}: say what the case changes",
+            case.id
+        );
+        let opens = ["detect", "list"].contains(&case.expect.operation.as_str());
+        assert_eq!(
+            opens && case.expect.error.is_some(),
+            case.expect.diagnosis.is_some(),
+            "{}: an open that fails names its diagnosis",
+            case.id
+        );
+    }
+    for write in &manifest.writes {
+        assert!(ids.insert(write.id.as_str()), "{} twice", write.id);
+        assert!(
+            write.id.starts_with(&format!("{}/", write.format))
+                && write.id.ends_with(&format!("/{}", write.operation)),
+            "{}: <format>/<label>/<operation>",
+            write.id
+        );
+        assert!(
+            ["create", "rewrite"].contains(&write.operation.as_str()),
+            "{}",
+            write.id
+        );
+        assert_eq!(
+            write.operation == "create",
+            write.create.is_some(),
+            "{}",
+            write.id
+        );
+        assert_eq!(
+            write.operation == "rewrite",
+            write.fixture.is_some(),
+            "{}",
+            write.id
+        );
+        assert!(
+            !write.readers.is_empty(),
+            "{}: name an independent reader",
+            write.id
+        );
+        for reader in &write.readers {
+            let (kind, name) = reader.split_once(':').unwrap_or_default();
+            assert!(
+                ["python", "tool", "deferred"].contains(&kind) && !name.is_empty(),
+                "{}: {reader}",
+                write.id
+            );
+        }
+    }
+    for item in &manifest.not_applicable {
+        assert!(REQUIRED_CATEGORIES.contains(&item.category.as_str()));
+        assert!(
+            !item.reason.is_empty(),
+            "{} {}",
+            item.provider,
+            item.category
+        );
+    }
+}
+
+/// Every provider the application registers, each format it opens, and
+/// every record with an offered operation has a reference fixture.
+#[test]
+fn every_provider_and_format_has_a_reference_fixture() {
+    let manifest = load();
+    let covered: BTreeSet<(&str, &str)> = manifest
+        .fixtures
+        .iter()
+        .map(|fixture| (fixture.provider.as_str(), fixture.format.as_str()))
+        .collect();
+    let mut missing = Vec::new();
+    for descriptor in builtin_registry().descriptors() {
+        for variant in &descriptor.variants {
+            if !covered.contains(&(descriptor.id.as_str(), variant.id.as_str())) {
+                missing.push(format!("{} {}", descriptor.id, variant.id));
+            }
+        }
+    }
+    for record in RECORDS {
+        let offered = record
+            .operations
+            .iter()
+            .any(|operation| operation.status.offered());
+        if offered && !covered.iter().any(|(_, format)| *format == record.id) {
+            missing.push(format!("record {}", record.id));
+        }
+    }
+    for fixture in &manifest.fixtures {
+        assert!(
+            PROVIDERS
+                .iter()
+                .any(|provider| provider.id == fixture.provider),
+            "{}: no provider record {}",
+            fixture.id,
+            fixture.provider
+        );
+        assert!(
+            RECORDS.iter().any(|record| record.id == fixture.format),
+            "{}: no format record {}",
+            fixture.id,
+            fixture.format
+        );
+    }
+    assert!(missing.is_empty(), "no reference fixture for {missing:#?}");
+}
+
+/// The shared negative cases reach every provider: each answers every
+/// category with a case or with the reason it cannot arise.
+#[test]
+fn every_provider_answers_every_negative_category() {
+    let manifest = load();
+    let providers: BTreeSet<&str> = manifest
+        .fixtures
+        .iter()
+        .map(|fixture| fixture.provider.as_str())
+        .collect();
+    let mut missing = Vec::new();
+    for provider in &providers {
+        for category in REQUIRED_CATEGORIES {
+            let cases = manifest
+                .negative
+                .iter()
+                .filter(|case| case.category == category)
+                .filter(|case| manifest.fixture(&case.from).provider == *provider)
+                .count();
+            let exempt = manifest
+                .not_applicable
+                .iter()
+                .any(|item| item.provider == *provider && item.category == category);
+            match (cases, exempt) {
+                (0, false) => missing.push(format!("{provider} {category}")),
+                (1.., true) => panic!("{provider} {category} has cases and an exemption"),
+                _ => {}
+            }
+        }
+    }
+    for item in &manifest.not_applicable {
+        assert!(
+            providers.contains(item.provider.as_str()),
+            "{}",
+            item.provider
+        );
+    }
+    assert!(missing.is_empty(), "no negative case for {missing:#?}");
+}
+
+/// What a record offers, the harness runs, or the manifest says why not.
+#[test]
+fn records_offer_only_operations_the_harness_runs() {
+    let manifest = load();
+    let mut missing = Vec::new();
+    let mut exempted = BTreeSet::new();
+    for record in RECORDS {
+        for operation in record
+            .operations
+            .iter()
+            .filter(|operation| operation.status.offered())
+        {
+            let name = operation.operation.name();
+            let fixtures = || {
+                manifest
+                    .fixtures
+                    .iter()
+                    .filter(|fixture| fixture.format == record.id)
+            };
+            let run = match name {
+                "transformed_export" => fixtures().any(|fixture| fixture.transformed.is_some()),
+                "create" | "rewrite" => manifest
+                    .writes
+                    .iter()
+                    .any(|write| write.format == record.id && write.operation == name),
+                _ if FIXTURE_OPERATIONS.contains(&name) => fixtures().next().is_some(),
+                _ => false,
+            };
+            let exemption = manifest
+                .exemptions
+                .iter()
+                .find(|item| item.format == record.id && item.operation == name);
+            match (run, exemption) {
+                (true, Some(_)) => panic!("{} {name} runs and is exempt", record.id),
+                (false, None) => missing.push(format!("{} {name}", record.id)),
+                (false, Some(_)) => {
+                    exempted.insert((record.id, name));
+                }
+                (true, None) => {}
+            }
+        }
+    }
+    for item in &manifest.exemptions {
+        assert!(
+            !item.reason.is_empty(),
+            "{} {}",
+            item.format,
+            item.operation
+        );
+        assert!(
+            exempted.contains(&(item.format.as_str(), item.operation.as_str())),
+            "{} {} is exempt but not offered: remove the exemption",
+            item.format,
+            item.operation
+        );
+    }
+    assert!(missing.is_empty(), "offered but never run: {missing:#?}");
+}
+
+fn failures(run: &Run<'_>) -> Vec<String> {
+    run.cases
+        .iter()
+        .filter(|case| case.outcome == Outcome::Failed)
+        .map(|case| format!("{}: {}", case.id, case.problems.join("; ")))
+        .collect()
+}
+
+/// Every reference fixture through every operation of its provider. The
+/// report goes to `ARCFORGE_CONFORMANCE_REPORT` when it is set.
+#[test]
+fn providers_conform_on_reference_fixtures() {
+    let manifest = load();
+    let mut run = Run::new(&manifest);
+    for fixture in &manifest.fixtures {
+        run.positive(fixture);
+    }
+    for case in &manifest.negative {
+        run.negative(case);
+    }
+    for write in &manifest.writes {
+        run.write(write);
+    }
+    if let Some(path) = report::write(&run.cases) {
+        eprintln!("conformance report: {}", path.display());
+    }
+    let failed = failures(&run);
+    assert!(
+        failed.is_empty(),
+        "{} cases failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
+/// The harness fails a fixture whose bytes do not match, so a pass means
+/// the comparison ran.
+#[test]
+fn a_wrong_expectation_fails_its_case() {
+    let manifest = load();
+    let mut fixture = manifest
+        .fixtures
+        .iter()
+        .find(|fixture| fixture.entries.iter().any(|entry| entry.is_file()))
+        .unwrap()
+        .clone();
+    let file = fixture
+        .entries
+        .iter_mut()
+        .find(|entry| entry.is_file())
+        .unwrap();
+    file.sha256 = Some("0".repeat(64));
+    let mut run = Run::new(&manifest);
+    run.positive(&fixture);
+    let failed: BTreeSet<&str> = run
+        .cases
+        .iter()
+        .filter(|case| case.outcome == Outcome::Failed)
+        .map(|case| case.operation.as_str())
+        .collect();
+    assert!(failed.contains("raw_extract"), "{failed:?}");
+    assert!(failed.contains("read_stream"), "{failed:?}");
+    assert!(!failed.contains("detect"), "{failed:?}");
+}
+
+/// A negative case that expects another error fails.
+#[test]
+fn a_negative_case_with_another_error_fails() {
+    let manifest = load();
+    let mut case = manifest
+        .negative
+        .iter()
+        .find(|case| case.expect.error.is_some() && case.expect.operation == "detect")
+        .unwrap()
+        .clone();
+    case.expect.error = Some("no_such_error".into());
+    let mut run = Run::new(&manifest);
+    run.negative(&case);
+    assert_eq!(run.cases[0].outcome, Outcome::Failed);
+}
+
+#[test]
+fn reseal_leaves_a_sealed_fixture_as_it_was() {
+    let manifest = load();
+    for (format, id) in [
+        ("tar", "tar-pax/pax.tar"),
+        ("7z", "7z/7zip-26.06-stored"),
+        ("rar5", "rar/rar-6.24-field-notes"),
+    ] {
+        let bytes = manifest.bytes(manifest.fixture(id));
+        let resealed = apply(id, bytes.clone(), &[Mutation::Reseal(format.into())]);
+        assert!(resealed == bytes, "{id}: reseal changed a sealed fixture");
+    }
+}
+
+#[test]
+fn mutations_change_only_what_they_name() {
+    let bytes = b"abcdefabc".to_vec();
+    let cases: [(Mutation, &[u8]); 7] = [
+        (Mutation::Truncate(-2), b"abcdefa"),
+        (Mutation::Truncate(3), b"abc"),
+        (
+            Mutation::CutAt {
+                hex: "6162".into(),
+                last: true,
+            },
+            b"abcdef",
+        ),
+        (Mutation::Flip { offset: -1, xor: 1 }, b"abcdefabb"),
+        (
+            Mutation::Set {
+                offset: 1,
+                hex: "5859".into(),
+            },
+            b"aXYdefabc",
+        ),
+        (
+            Mutation::Insert {
+                offset: 0,
+                hex: "2e".into(),
+            },
+            b".abcdefabc",
+        ),
+        (
+            Mutation::Replace {
+                from: "abc".into(),
+                to: "xyz".into(),
+                utf16: false,
+                count: 2,
+            },
+            b"xyzdefxyz",
+        ),
+    ];
+    for (mutation, expected) in cases {
+        assert_eq!(
+            apply("test", bytes.clone(), std::slice::from_ref(&mutation)),
+            expected,
+            "{mutation:?}"
+        );
+    }
+}
+
+#[test]
+fn a_corpus_member_and_a_hex_set_member_are_read_by_name() {
+    let corpus = source_bytes("tests/fixtures/stream-corpus.txt#gzip/no-name.gz");
+    assert_eq!(&corpus[..2], [0x1f, 0x8b]);
+    let set = source_bytes("tests/fixtures/rar-field-notes.hex");
+    assert!(set.starts_with(b"Rar!\x1a\x07\x01\x00"));
+}
+
+fn entry(path: &str, kind: &str, content: Option<&str>) -> ReadEntry {
+    ReadEntry {
+        path: path.into(),
+        kind: kind.into(),
+        size: content.map(|text| text.len() as u64),
+        sha256: content.map(|text| sha256(text.as_bytes())),
+    }
+}
+
+#[test]
+fn tree_comparison_names_each_difference() {
+    let expected = vec![
+        entry("Notes", "directory", None),
+        entry("Notes/a.txt", "file", Some("a")),
+        entry("b.txt", "file", Some("b")),
+    ];
+    // A folder implied by a file inside it counts as present.
+    assert!(compare_tree(&expected, &expected[1..]).is_empty());
+    let found = vec![
+        entry("Notes/a.txt", "file", Some("changed")),
+        entry("c.txt", "file", Some("c")),
+        entry("Other", "directory", None),
+    ];
+    let problems = compare_tree(&expected, &found).join("\n");
+    for needle in [
+        "Notes/a.txt:",
+        "file b.txt is missing",
+        "unexpected file c.txt",
+        "unexpected folder Other",
+    ] {
+        assert!(problems.contains(needle), "{needle} in {problems}");
+    }
+}
+
+#[test]
+fn the_report_carries_the_packaged_evidence_fields() {
+    let manifest = load();
+    let mut run = Run::new(&manifest);
+    run.positive(manifest.fixture("zip/cpython-zipfile"));
+    let path = std::env::temp_dir().join(format!(
+        "arcforge-conformance-report-{}.json",
+        std::process::id()
+    ));
+    report::write_to(&path, &run.cases);
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(value["schema"], report::REPORT_SCHEMA);
+    assert_eq!(value["version"], report::REPORT_VERSION);
+    let case = &value["cases"][0];
+    for field in [
+        "id",
+        "provider",
+        "format",
+        "operation",
+        "fixture",
+        "input_sha256",
+        "creator",
+        "case_sha256",
+        "outcome",
+    ] {
+        assert!(!case[field].is_null(), "{field} in {case}");
+    }
+    assert_eq!(case["id"], "zip/cpython-zipfile/detect");
+    let ids: BTreeMap<&str, &str> = run
+        .cases
+        .iter()
+        .map(|case| (case.id.as_str(), case.operation.as_str()))
+        .collect();
+    let operations = operation_names();
+    for (id, operation) in ids {
+        assert!(operations.contains(operation), "{id}");
+        assert!(id.contains(&format!("/{operation}")), "{id}");
+    }
+}
+
+/// A derived fixture changes its parent's bytes, never another file's.
+#[test]
+fn derived_fixtures_name_an_existing_parent() {
+    let manifest: Manifest = load();
+    for fixture in manifest
+        .fixtures
+        .iter()
+        .filter(|fixture| fixture.from.is_some())
+    {
+        let parent = manifest.fixture(fixture.from.as_deref().unwrap());
+        assert_eq!(parent.source, fixture.source, "{}", fixture.id);
+    }
+}

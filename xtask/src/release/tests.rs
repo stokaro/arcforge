@@ -318,7 +318,9 @@ fn disk_image_evidence_fixture(
 
 fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
     json!({
-        "schema_version": 1,
+        "schema_version": EVIDENCE_SCHEMA,
+        "backends": backends::passing_section(),
+        "conformance": conformance::passing_section().expect("the conformance plan"),
         "evidence_class": EVIDENCE_CLASS,
         "archive": target.filename(),
         "archive_sha256": digest,
@@ -1331,4 +1333,84 @@ fn a_host_runs_its_own_target_and_never_another_platform() {
         execution("aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"),
         None
     );
+}
+
+/// Runs the packaged conformance cases against a CLI a developer built,
+/// for example `ARCFORGE_CONFORMANCE_CLI=target/release/arcforge-cli`, and
+/// with `ARCFORGE_CONFORMANCE_READERS=1` the independent readers too.
+/// Without the variable the test has nothing to run.
+#[test]
+fn packaged_conformance_passes_with_a_built_cli() -> Result<()> {
+    let Some(cli) = std::env::var_os("ARCFORGE_CONFORMANCE_CLI") else {
+        return Ok(());
+    };
+    let cli = std::path::absolute(PathBuf::from(cli))?;
+    let bundle = Directory::new()?;
+    let name = cli.file_name().ok_or("the CLI path has no file name")?;
+    fs::copy(&cli, bundle.0.join(name))?;
+    let mut run = conformance::run(&bundle.0, name.to_str().ok_or("non-UTF-8 CLI name")?)?;
+    if std::env::var_os("ARCFORGE_CONFORMANCE_READERS").is_some() {
+        let output = bundle.0.join("readers");
+        conformance::read_independently(
+            &crate::workspace_root()?,
+            &mut run,
+            &output,
+            &json!({"schema_version": 1}),
+        )?;
+        conformance::validate(&conformance::section(run.cases.clone()))?;
+        println!("{}", serde_json::to_string_pretty(&run.cases)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn packaged_writes_need_an_independent_reader_or_a_recorded_reason() -> Result<()> {
+    conformance::validate(&conformance::passing_section()?)?;
+    let set_reader = |id: &str, reader: Value| -> Result<Value> {
+        let mut section = conformance::passing_section()?;
+        let case = section["cases"]
+            .as_array_mut()
+            .and_then(|cases| cases.iter_mut().find(|case| case["id"] == id))
+            .ok_or("no such case")?;
+        case["independent_reader"] = reader;
+        Ok(section)
+    };
+    let deferred = json!({"outcome": "deferred", "reason": "RAR read-back runs on feat/rar-wave3"});
+    // RAR alone may defer its reader to the branch that covers it.
+    conformance::validate(&set_reader("rar/packaged-inputs/create", deferred.clone())?)?;
+    assert!(conformance::validate(&set_reader("gzip/packaged-inputs/create", deferred)?).is_err());
+    assert!(
+        conformance::validate(&set_reader(
+            "rar/packaged-inputs/create",
+            json!({"outcome": "deferred"})
+        )?)
+        .is_err()
+    );
+    // A reader may be missing only where the plan allows it, with a reason.
+    let unavailable = json!({"outcome": "unavailable", "reason": "no brotli program"});
+    conformance::validate(&set_reader(
+        "brotli/packaged-inputs/create",
+        unavailable.clone(),
+    )?)?;
+    assert!(
+        conformance::validate(&set_reader(
+            "tar-pax/packaged-inputs-gzip/create",
+            unavailable
+        )?)
+        .is_err()
+    );
+    assert!(
+        conformance::validate(&set_reader(
+            "tar-pax/packaged-inputs-gzip/create",
+            json!({"outcome": "not_run"})
+        )?)
+        .is_err()
+    );
+    let mut short = conformance::passing_section()?;
+    short["cases"].as_array_mut().ok_or("no cases")?.pop();
+    assert!(conformance::validate(&short).is_err());
+    let mut failed = conformance::passing_section()?;
+    failed["cases"][0]["outcome"] = json!("failed");
+    assert!(conformance::validate(&failed).is_err());
+    Ok(())
 }

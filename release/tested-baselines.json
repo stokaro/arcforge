@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "configurations": [
+    {
+      "target": "aarch64-apple-darwin",
+      "os": "macOS",
+      "version": "26.7.2",
+      "build": "25G332",
+      "desktop": "Aqua",
+      "session": "aqua",
+      "scales": [1.0],
+      "checks": {
+        "keyboard": [
+          "screenshots/workspace-pane-focus/README.md",
+          "screenshots/desktop-history/README.md"
+        ],
+        "accessibility-tree": ["screenshots/macos-compact-preview-control/README.md"],
+        "ime": ["screenshots/zip-rename/macos-26-ime/README.md"],
+        "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "aarch64-apple-darwin",
+      "os": "macOS",
+      "version": "15.8.2",
+      "build": "24H232",
+      "desktop": "Aqua",
+      "session": "aqua",
+      "scales": [1.0],
+      "checks": {
+        "package": ["screenshots/macos-dmg/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-apple-darwin",
+      "os": "macOS",
+      "version": "15.7.9",
+      "build": "24G830",
+      "desktop": "Aqua",
+      "session": "aqua",
+      "scales": [1.0],
+      "checks": {
+        "package": ["screenshots/macos-dmg/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "os": "Windows Server 2025",
+      "version": "10.0.26100",
+      "desktop": "Windows desktop",
+      "session": "win32",
+      "scales": [1.0],
+      "checks": {
+        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
+        "accessibility-tree": ["screenshots/secondary-window-accessibility/README.md"],
+        "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "aarch64-pc-windows-msvc",
+      "os": "Windows 11",
+      "version": "10.0.26200",
+      "desktop": "Windows desktop",
+      "session": "win32",
+      "scales": [1.0, 1.25],
+      "checks": {
+        "accessibility-tree": ["screenshots/secondary-window-accessibility/README.md"],
+        "hidpi": ["screenshots/windows-compact-commands/README.md"],
+        "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "os": "Ubuntu",
+      "version": "24.04.5",
+      "desktop": "Openbox",
+      "session": "x11",
+      "scales": [1.0],
+      "checks": {
+        "ime": ["screenshots/zip-rename/x11-mozc/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "os": "Ubuntu",
+      "version": "26.04.1",
+      "desktop": "Plasma 6.6.7",
+      "session": "wayland",
+      "scales": [1.0],
+      "checks": {
+        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
+        "native-dialogs": ["screenshots/archive-file-relocation/README.md"]
+      }
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "os": "Ubuntu",
+      "version": "24.04.5",
+      "desktop": "GNOME Shell 46.0",
+      "session": "wayland",
+      "scales": [1.0, 2.0],
+      "checks": {
+        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
+        "accessibility-tree": [
+          "screenshots/gnome-archive-accessibility/README.md",
+          "screenshots/secondary-window-accessibility/README.md"
+        ],
+        "hidpi": ["screenshots/gnome-hidpi-workspace/README.md"],
+        "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "os": "Debian",
+      "version": "13.8",
+      "desktop": "Plasma 6.3.6",
+      "session": "wayland",
+      "scales": [1.0, 2.0],
+      "checks": {
+        "accessibility-tree": ["screenshots/gnome-archive-accessibility/README.md"],
+        "hidpi": ["screenshots/plasma-hidpi-workspace/README.md"],
+        "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    }
+  ],
+  "blockers": [
+    {
+      "issue": 41,
+      "summary": "GitHub has no hosted runners for macOS 11 to 14, so the oldest supported macOS is built for but not exercised.",
+      "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+    }
+  ]
+}

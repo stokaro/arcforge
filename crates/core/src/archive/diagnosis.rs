@@ -503,7 +503,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ARJ" | "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
-        "tar" => "tar",
+        // TAR has a record per layout; one provider reads all three.
+        "tar" => "tar-ustar",
         "ISO disk image" => "iso9660",
         _ => return None,
     };
@@ -604,6 +605,12 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
             ArchiveError::InvalidArchive(problem) => OpenFailure::BrokenArchive {
                 format,
                 problem: problem.clone(),
+            },
+            // Its signature names a format ArcForge reads, and no reader
+            // took it: the header that would make it one is damaged.
+            _ if *error == super::registry::unrecognized() => OpenFailure::BrokenArchive {
+                format,
+                problem: format!("its {format} header is not valid"),
             },
             ArchiveError::Unsupported(reason) => OpenFailure::Other {
                 reason: capitalized(reason),
@@ -860,12 +867,17 @@ mod tests {
                 problem: "the main header is cut short".into()
             }
         );
+        // ArcForge reads TAR, so a TAR header no reader takes is damage
+        // (#672), and so is a 7z or RAR signature whose reader refused it.
         let mut tar = vec![0; 512];
         tar[..9].copy_from_slice(b"notes.txt");
         tar[257..262].copy_from_slice(b"ustar");
         assert_eq!(
             failure(&tar, unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "tar" }
+            OpenFailure::BrokenArchive {
+                format: "tar",
+                problem: "its tar header is not valid".into()
+            }
         );
     }
 

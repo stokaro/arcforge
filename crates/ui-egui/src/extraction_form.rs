@@ -350,6 +350,8 @@ impl ArchiveWorkspace {
                 )
             })
             .inner;
+        ui.ctx()
+            .accesskit_node_builder(field.id, |node| node.set_label("Folder name"));
         appearance::editor_outline(ui, &field);
         let new_folder = self.extraction.placement == Placement::NewDirectory;
         let name_valid = valid_new_folder_name(&self.extraction.name_input);
