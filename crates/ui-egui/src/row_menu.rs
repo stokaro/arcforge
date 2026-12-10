@@ -41,6 +41,22 @@ pub(super) fn native_choice_button(
     value: &str,
     width: f32,
 ) -> egui::Response {
+    popup_button(ui, true, name, value, Some(width))
+}
+
+/// A pop-up button: the current value and a disclosure arrow. Clicking it
+/// opens a menu of the choices with [`ArchiveWorkspace::open_context_menu`],
+/// the platform's own menu where the shell shows menus, with a check mark on
+/// the current one. Screen readers hear the purpose, the value and the
+/// pop-up role, "Checksum algorithm, CRC32, pop-up button" (#665), rather
+/// than the value alone. A fixed `width` cuts a long value at its end.
+pub(super) fn popup_button(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    name: &str,
+    value: &str,
+    width: Option<f32>,
+) -> egui::Response {
     let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
         super::paint_disclosure(
             ui.painter(),
@@ -50,11 +66,19 @@ pub(super) fn native_choice_button(
             None,
         );
     });
-    let width = width.min(ui.available_width());
-    let button = ui.add_sized(
-        egui::vec2(width, ui.spacing().interact_size.y),
-        egui::Button::new(value).truncate().right_text(disclosure),
-    );
+    let button = match width {
+        Some(width) => {
+            let width = width.min(ui.available_width());
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.add_sized(
+                    egui::vec2(width, ui.spacing().interact_size.y),
+                    egui::Button::new(value).truncate().right_text(disclosure),
+                )
+            })
+            .inner
+        }
+        None => ui.add_enabled(enabled, egui::Button::new(value).right_text(disclosure)),
+    };
     button.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::ComboBox,
@@ -63,6 +87,43 @@ pub(super) fn native_choice_button(
         )
     });
     button
+}
+
+/// The encoding pop-up button a [`MenuCommand::ChooseEncoding`] came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EncodingMenu {
+    /// Settings: the filename fallback of the open archive.
+    SettingsFallback { generation: u64 },
+    /// The filename review's reading of the names.
+    ReviewFilename,
+    /// The conversion review's reading of entry comments.
+    ReviewComment,
+}
+
+/// The pop-up menu of an encoding button: Automatic and each encoding,
+/// with a mark on `current` unless a recorded name is chosen instead.
+pub(super) fn encoding_entries(
+    current: FilenameChoice,
+    command: impl Fn(Option<FilenameEncoding>) -> MenuCommand,
+) -> Vec<MenuEntry> {
+    std::iter::once(None)
+        .chain(FilenameEncoding::ALL.iter().copied().map(Some))
+        .map(|encoding| MenuEntry::Item {
+            title: match encoding {
+                None => super::AUTOMATIC_ENCODING,
+                // Windows UI Automation truncates native menu names at
+                // "Shift JIS". Use the encoding's short alias here.
+                Some(FilenameEncoding::ShiftJis) if cfg!(windows) => "Japanese (SJIS, WHATWG)",
+                Some(encoding) => encoding.label(),
+            }
+            .into(),
+            enabled: true,
+            checked: Some(current.representation.is_none() && current.encoding == encoding),
+            radio: true,
+            shortcut: None,
+            command: command(encoding),
+        })
+        .collect()
 }
 
 /// What a context menu item does.
@@ -98,6 +159,14 @@ pub enum MenuCommand {
     ShowChecksum(ChecksumAlgorithm),
     SetInspectorFilenameEncoding {
         entry: EntryId,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+    },
+    /// A choice from the encoding pop-up button of Settings or of the
+    /// filename review. `previous` is the choice the menu was opened with;
+    /// a menu left open while that choice changed does nothing.
+    ChooseEncoding {
+        menu: EncodingMenu,
         previous: FilenameChoice,
         encoding: Option<FilenameEncoding>,
     },
@@ -244,6 +313,9 @@ pub(super) struct PendingMenu {
     /// When the menu was asked for. A native menu waits a moment for an
     /// Open With list that is being looked up.
     pub opened: std::time::Instant,
+    /// The window a drawn menu belongs to: the archive window, or the
+    /// Settings window whose pop-up button opened it.
+    viewport: egui::ViewportId,
 }
 
 impl PendingMenu {
@@ -488,35 +560,82 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn open_inspector_filename_menu(&mut self, entry: EntryId, button: &egui::Response) {
-        if self.context_menu.is_some() {
+        if self.menu_open() {
             return;
         }
         let Some(previous) = self.inspector_menu_filename_choice(entry) else {
             return;
         };
-        let entries = std::iter::once(None)
-            .chain(FilenameEncoding::ALL.iter().copied().map(Some))
-            .map(|encoding| MenuEntry::Item {
-                title: match encoding {
-                    None => super::AUTOMATIC_ENCODING,
-                    // Windows UI Automation truncates native menu names at
-                    // "Shift JIS". Use the encoding's short alias here.
-                    Some(FilenameEncoding::ShiftJis) if cfg!(windows) => "Japanese (SJIS, WHATWG)",
-                    Some(encoding) => encoding.label(),
-                }
-                .into(),
-                enabled: true,
-                checked: Some(previous.representation.is_none() && previous.encoding == encoding),
-                radio: true,
-                shortcut: None,
-                command: MenuCommand::SetInspectorFilenameEncoding {
-                    entry,
-                    previous,
-                    encoding,
-                },
-            })
-            .collect();
-        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+        let entries = encoding_entries(previous, |encoding| {
+            MenuCommand::SetInspectorFilenameEncoding {
+                entry,
+                previous,
+                encoding,
+            }
+        });
+        self.open_choice_menu(entries, button);
+    }
+
+    /// The menu of an encoding pop-up button in Settings or the filename
+    /// review, which shows `current`.
+    pub(super) fn open_encoding_menu(
+        &mut self,
+        menu: EncodingMenu,
+        current: FilenameChoice,
+        button: &egui::Response,
+    ) {
+        if self.menu_open() {
+            return;
+        }
+        let entries = encoding_entries(current, |encoding| MenuCommand::ChooseEncoding {
+            menu,
+            previous: current,
+            encoding,
+        });
+        self.open_choice_menu(entries, button);
+    }
+
+    /// A native menu is waiting for the shell, or a drawn menu is open.
+    pub(super) fn menu_open(&self) -> bool {
+        self.context_menu.is_some() || self.drawn_menu.is_some()
+    }
+
+    /// Open the menu of a pop-up button below it, with the keyboard focus
+    /// on its first item and back on the button when it closes. The
+    /// shell places its menus over the archive window only, so a button in
+    /// another egui window, the Linux Settings window, draws its menu there.
+    pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
+        let viewport = button.ctx.viewport_id();
+        let first = entries.iter().position(selectable);
+        self.open_context_menu(entries, button.rect.left_bottom());
+        if viewport != egui::ViewportId::ROOT
+            && let Some(pending) = self.context_menu.take()
+        {
+            self.drawn_menu = Some(pending);
+        }
+        let pending = if viewport == egui::ViewportId::ROOT {
+            self.opened_menu()
+        } else {
+            self.drawn_menu.as_mut()
+        };
+        if let Some(pending) = pending {
+            pending.focus = first;
+            pending.return_focus = Some(button.id);
+            pending.pointer_focus = false;
+            pending.reveal_focus = first.is_some();
+            pending.viewport = viewport;
+        }
+    }
+
+    /// Close a drawn menu of the egui window `viewport`, which has closed.
+    pub(super) fn close_drawn_menu_in(&mut self, viewport: egui::ViewportId) {
+        if self
+            .drawn_menu
+            .as_ref()
+            .is_some_and(|pending| pending.viewport == viewport)
+        {
+            self.drawn_menu = None;
+        }
     }
 
     fn can_change_extraction_policy(&self, policy: ExtractionPolicy) -> bool {
@@ -532,7 +651,7 @@ impl ArchiveWorkspace {
         policy: ExtractionPolicy,
         button: &egui::Response,
     ) {
-        if self.context_menu.is_some() || !self.can_change_extraction_policy(policy) {
+        if self.menu_open() || !self.can_change_extraction_policy(policy) {
             return;
         }
         let current = policy.current(&self.extraction_defaults);
@@ -552,20 +671,26 @@ impl ArchiveWorkspace {
                 },
             })
             .collect();
-        self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+        self.open_choice_menu(entries, button);
     }
 
     pub(super) fn dismiss_extraction_options_menu(&mut self) {
-        if self.context_menu.as_ref().is_some_and(|pending| {
-            matches!(
-                pending.menu.entries.first(),
-                Some(MenuEntry::Item {
-                    command: MenuCommand::SetExtractionPolicy { .. },
-                    ..
-                })
-            )
-        }) {
+        let policy_menu = |pending: &Option<PendingMenu>| {
+            pending.as_ref().is_some_and(|pending| {
+                matches!(
+                    pending.menu.entries.first(),
+                    Some(MenuEntry::Item {
+                        command: MenuCommand::SetExtractionPolicy { .. },
+                        ..
+                    })
+                )
+            })
+        };
+        if policy_menu(&self.context_menu) {
             self.context_menu = None;
+        }
+        if policy_menu(&self.drawn_menu) {
+            self.drawn_menu = None;
         }
     }
 
@@ -615,6 +740,7 @@ impl ArchiveWorkspace {
             reveal_focus: false,
             pointer_focus: true,
             opened: std::time::Instant::now(),
+            viewport: egui::ViewportId::ROOT,
         };
         if self.native_context_menus {
             self.context_menu = Some(pending);
@@ -757,6 +883,11 @@ impl ArchiveWorkspace {
                     }
                 }
             }
+            MenuCommand::ChooseEncoding {
+                menu,
+                previous,
+                encoding,
+            } => self.choose_menu_encoding(menu, previous, encoding, context),
             MenuCommand::SetExtractionPolicy {
                 request,
                 policy,
@@ -1490,6 +1621,9 @@ impl ArchiveWorkspace {
         let Some(pending) = &mut self.drawn_menu else {
             return;
         };
+        if pending.viewport != context.viewport_id() {
+            return;
+        }
         if pending.generation != self.generation {
             self.drawn_menu = None;
             return;

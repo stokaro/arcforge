@@ -103,6 +103,19 @@ pub fn discard_marked_text<W: HasWindowHandle + ?Sized>(window: &W) {
     }
 }
 
+/// The height in points of a titled window's title bar on this release,
+/// from AppKit's frame metrics. A full-size content view lies under it, so
+/// a drawn menu bar starts below it (#664). It needs no window, which a
+/// failed shell attach may not have found.
+pub fn title_bar_height() -> Option<f64> {
+    use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+    let mtm = MainThreadMarker::new()?;
+    let content = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 300.0));
+    let frame =
+        NSWindow::frameRectForContentRect_styleMask(content, NSWindowStyleMask::Titled, mtm);
+    Some(frame.size.height - content.size.height).filter(|height| *height > 0.0)
+}
+
 /// Whether this macOS release supports ArcForge's native AppKit workspace.
 pub fn supports_native_shell() -> bool {
     objc2::available!(macos = 11.0)

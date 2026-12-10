@@ -646,11 +646,19 @@ impl ArchiveWorkspace {
             && !self.preview_window_focused(ui.ctx())
             && !self.drawn_menu_open()
             && ui.input(|input| input.focused);
+        // Without its AppKit shell, a macOS window still has a full-size
+        // content view: the menu bar starts below the title bar (#664).
+        let title_bar = self.title_bar_overlap(ui.ctx()).round().clamp(0.0, 120.0) as i8;
         egui::Panel::top("desktop_menu_bar")
             .frame(
                 egui::Frame::NONE
                     .fill(super::chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 2 + title_bar,
+                        bottom: 2,
+                    }),
             )
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {

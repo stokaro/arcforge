@@ -1,0 +1,277 @@
+//! Pop-up buttons whose menus the workspace draws, as on Linux (#166): the
+//! Settings filename fallback, the filename review's encoding and the
+//! extraction policies. Each button names its purpose and value with the
+//! pop-up role, its menu marks the current choice, and the chosen item
+//! applies through the same command a native menu sends.
+
+use arcforge_core::archive::ConflictChoice;
+use egui::accesskit::Role;
+
+use super::*;
+
+/// The bounds of the pop-up button that screen readers hear as `label`.
+fn popup_button(output: &egui::FullOutput, label: &str) -> egui::Rect {
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("enabled accessibility tree");
+    let names: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::ComboBox)
+        .filter_map(|(_, node)| node.label())
+        .collect();
+    let bounds = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::ComboBox && node.label() == Some(label))
+        .and_then(|(_, node)| node.bounds())
+        .unwrap_or_else(|| panic!("no pop-up button {label:?} among {names:?}"));
+    egui::Rect::from_min_max(
+        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+    )
+}
+
+/// The drawn menu's item titles and the one marked as current.
+fn drawn_items(workspace: &ArchiveWorkspace) -> (Vec<String>, Option<String>) {
+    let pending = workspace.drawn_menu.as_ref().expect("a drawn menu");
+    let mut titles = Vec::new();
+    let mut checked = None;
+    for entry in &pending.menu.entries {
+        if let MenuEntry::Item {
+            title,
+            checked: state,
+            radio: true,
+            ..
+        } = entry
+        {
+            titles.push(title.clone());
+            if *state == Some(true) {
+                checked = Some(title.clone());
+            }
+        }
+    }
+    (titles, checked)
+}
+
+/// Move the drawn menu's highlight to `title` with the arrow keys and
+/// press Return, as a keyboard user does.
+fn choose_drawn(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    mut frame: u32,
+    title: &str,
+) -> u32 {
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let target = workspace
+        .drawn_menu
+        .as_ref()
+        .expect("a drawn menu")
+        .menu
+        .entries
+        .iter()
+        .position(|entry| matches!(entry, MenuEntry::Item { title: shown, .. } if shown == title))
+        .unwrap_or_else(|| panic!("{title} is in the menu"));
+    for _ in 0..64 {
+        let focus = workspace.drawn_menu.as_ref().and_then(|menu| menu.focus);
+        if focus == Some(target) {
+            break;
+        }
+        native_workspace_frame(
+            context,
+            workspace,
+            size,
+            frame,
+            vec![key(egui::Key::ArrowDown)],
+        );
+        frame += 1;
+    }
+    native_workspace_frame(context, workspace, size, frame, vec![key(egui::Key::Enter)]);
+    frame + 1
+}
+
+/// A ZIP whose legacy name decodes differently in CP437 and CP850.
+fn legacy_workspace(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"S\x9bren.txt", b"first"), (b"other.txt", b"second")]),
+    )
+    .unwrap();
+    configure_style(context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    assert!(!workspace.native_context_menus);
+    workspace
+}
+
+#[test]
+fn the_settings_filename_fallback_is_a_pop_up_button_with_a_drawn_menu() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = legacy_workspace(&fixture, &context);
+    let source = fs::read(&fixture.path).unwrap();
+    let size = egui::vec2(1300.0, 900.0);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let button = popup_button(&output, "Archive filename fallback, Automatic");
+
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    assert!(
+        workspace.take_context_menu().is_none(),
+        "no shell shows menus here"
+    );
+    let (titles, checked) = drawn_items(&workspace);
+    assert_eq!(titles.len(), FilenameEncoding::ALL.len() + 1);
+    assert_eq!(titles[0], AUTOMATIC_ENCODING);
+    assert_eq!(checked.as_deref(), Some(AUTOMATIC_ENCODING));
+
+    choose_drawn(
+        &context,
+        &mut workspace,
+        size,
+        6,
+        FilenameEncoding::Cp850.label(),
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.drawn_menu.is_none());
+    assert!(
+        workspace.filename_review.open,
+        "a fallback opens the review first"
+    );
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn the_review_encoding_menu_applies_its_choice_and_ignores_a_stale_one() {
+    use super::super::filename_review::ReviewScope;
+    use super::super::row_menu::EncodingMenu;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = legacy_workspace(&fixture, &context);
+    let cp437 = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp437),
+        ..FilenameChoice::default()
+    };
+    workspace.preview_filename_choice(ReviewScope::Archive, cp437, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.inline_filename_review());
+    let size = egui::vec2(1300.0, 900.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let label = format!("Filename encoding, {}", FilenameEncoding::Cp437.label());
+    let button = popup_button(&output, &label);
+
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    let (_, checked) = drawn_items(&workspace);
+    assert_eq!(checked.as_deref(), Some(FilenameEncoding::Cp437.label()));
+    choose_drawn(
+        &context,
+        &mut workspace,
+        size,
+        6,
+        FilenameEncoding::Cp850.label(),
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+
+    // A menu answered after the choice changed elsewhere does nothing.
+    workspace.run_menu_command(
+        MenuCommand::ChooseEncoding {
+            menu: EncodingMenu::ReviewFilename,
+            previous: cp437,
+            encoding: None,
+        },
+        &context,
+    );
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+}
+
+#[test]
+fn extraction_policies_open_a_drawn_menu_without_native_menus() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Project/a.txt", b"new")]),
+    )
+    .unwrap();
+    let out = fixture.directory.join("out");
+    fs::create_dir(&out).unwrap();
+    fs::write(out.join("a.txt"), b"old").unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    let size = egui::vec2(1100.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let button = popup_button(&output, "If a file exists, Ask");
+    popup_button(&output, "If a folder exists, Merge");
+
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    assert!(workspace.take_context_menu().is_none());
+    let (titles, checked) = drawn_items(&workspace);
+    assert_eq!(
+        titles,
+        ["Ask", "Replace", "Replace if newer", "Keep both", "Skip"]
+    );
+    assert_eq!(checked.as_deref(), Some("Ask"));
+    choose_drawn(&context, &mut workspace, size, 6, "Keep both");
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(
+        workspace.extraction_defaults.files,
+        ConflictChoice::KeepBoth
+    );
+    assert!(workspace.extraction.open);
+    assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"old");
+}

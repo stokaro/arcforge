@@ -58,6 +58,7 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod search_composition;
+mod shell_failure;
 mod side_pane;
 mod status_announcement;
 mod system_open;
@@ -751,6 +752,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// The platform shell could not attach (#664).
+    native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
     memory_prompt: Option<memory_prompt::MemoryPrompt>,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
@@ -1154,6 +1157,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            native_shell_failure: None,
             memory_prompt: None,
             deferred_disk_drop: None,
             add_review: None,
@@ -2325,6 +2329,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
@@ -3088,8 +3093,13 @@ impl ArchiveWorkspace {
         } else {
             !self.windows_menu_bar_attached
         };
+        // The AppKit shell supplies the macOS menus. Without it the window
+        // draws the same menu bar as Windows and Linux (#664).
         #[cfg(not(windows))]
-        let show_menu_bar = !cfg!(target_os = "macos");
+        let show_menu_bar = !cfg!(target_os = "macos") || self.native_shell_failure.is_some();
+        if self.native_shell_failure.is_some() {
+            shell_failure::mark_shell_failed(ui.ctx());
+        }
         if show_menu_bar {
             self.show_desktop_menu_bar(ui);
         }
@@ -3150,6 +3160,9 @@ impl ArchiveWorkspace {
             ];
         }
         if self.inline_filename_review() {
+            // The review's encoding menus are drawn over it, and take their
+            // keys before its controls.
+            self.show_drawn_menu(ui.ctx());
             self.show_filename_review(ui);
         } else {
             self.filename_banner(ui);
@@ -5418,7 +5431,7 @@ impl ArchiveWorkspace {
             extract_into::ConflictStep::Stay => {}
             extract_into::ConflictStep::ShowChoices { row, anchor } => {
                 if self.extraction.open
-                    && self.context_menu.is_none()
+                    && !self.menu_open()
                     && let ExtractionState::Conflicts(conflicts) = &self.extraction.state
                     && row < conflicts.rows.len()
                 {
@@ -6017,7 +6030,13 @@ impl ArchiveWorkspace {
         let width = ui.available_width() - margins.sum().x;
         let wide = width >= 1100.0;
         let full = width >= 1560.0;
-        let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
+        // The window controls share the toolbar's row, except below a drawn
+        // menu bar after a failed shell attach (#664).
+        let native_inset = if cfg!(target_os = "macos") && self.native_shell_failure.is_none() {
+            80.0
+        } else {
+            0.0
+        };
         let full_sidebar_span =
             side_pane::SidePane::Favorites.width(workspace_width, self.sidebar_width) - 12.0;
         let normal_sidebar =
@@ -9532,19 +9551,15 @@ impl ArchiveWorkspace {
                     }
                     changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
-                        if self.native_context_menus {
-                            let button = row_menu::native_choice_button(
-                                ui, "Filename encoding", filename_encoding_label(choice), 160.0,
-                            );
-                            if button.clicked() {
-                                encoding_button = Some(button);
-                            }
-                            let before = choice;
-                            filename_recovery_checkbox(ui, &mut choice);
-                            changed |= before != choice;
-                        } else {
-                            changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
+                        let button = row_menu::native_choice_button(
+                            ui, "Filename encoding", filename_encoding_label(choice), 160.0,
+                        );
+                        if button.clicked() {
+                            encoding_button = Some(button);
                         }
+                        let before = choice;
+                        filename_recovery_checkbox(ui, &mut choice);
+                        changed |= before != choice;
                     }
                 });
                 if let Some(candidate) = selected_candidate {
@@ -9767,18 +9782,12 @@ impl ArchiveWorkspace {
             && entry.is_some_and(|entry| preview_exceeds_limit(&document.snapshot, entry));
         let menu_open = self.drawn_menu_open() || self.context_menu.is_some();
         let controls = |ui: &mut egui::Ui| {
-            let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
-                paint_disclosure(
-                    ui.painter(),
-                    atom.rect,
-                    true,
-                    atom.fallback_text_color,
-                    None,
-                );
-            });
-            let button = ui.add_enabled(
+            let button = row_menu::popup_button(
+                ui,
                 entry.is_some(),
-                egui::Button::new(algorithm.label()).right_text(disclosure),
+                "Checksum algorithm",
+                algorithm.label(),
+                None,
             );
             remember_checksum_focus(&button);
             if button.clicked() && !menu_open {
@@ -10387,9 +10396,7 @@ impl ArchiveWorkspace {
                 ui.disable();
             }
             if let ExtractionState::Conflicts(conflicts) = &mut self.extraction.state {
-                conflict_step = extract_into::conflicts_ui(
-                    ui, conflicts, &target, can_extract, self.native_context_menus,
-                );
+                conflict_step = extract_into::conflicts_ui(ui, conflicts, &target, can_extract);
                 return;
             }
             match &self.extraction.state {
@@ -10521,6 +10528,7 @@ impl ArchiveWorkspace {
 
     fn settings_window(&mut self, context: &egui::Context) {
         if !self.show_settings || self.desktop_settings.attached {
+            self.close_drawn_menu_in(settings_window_id());
             return;
         }
         if cfg!(target_os = "macos") || context.embed_viewports() {
@@ -10539,6 +10547,8 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge");
         context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
+            // The menu of a pop-up button in this window takes its keys first.
+            self.show_drawn_menu(ui.ctx());
             let focus_archive = if ui.input(|input| input.viewport().close_requested())
                 || !egui::Popup::is_any_open(ui.ctx())
                     && ui.input_mut(|input| {
@@ -10580,10 +10590,21 @@ impl ArchiveWorkspace {
         ui.label(appearance::strong(ui, "Archive filename fallback"));
         ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
         let mut policy = self.policy.clone();
-        let mut changed = false;
-        ui.add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
-            changed = encoding_picker(ui, "archive_encoding", &mut policy.archive);
-        });
+        let current = policy.archive;
+        let (button, changed) = ui
+            .add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
+                encoding_picker(ui, "Archive filename fallback", &mut policy.archive)
+            })
+            .inner;
+        if button.clicked() {
+            self.open_encoding_menu(
+                row_menu::EncodingMenu::SettingsFallback {
+                    generation: self.generation,
+                },
+                current,
+                &button,
+            );
+        }
         if changed {
             self.dispatch_command(
                 WorkspaceCommand::ReviewSettingsFilenameFallback {
@@ -11035,8 +11056,15 @@ fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
     palette(ui).chrome
 }
 
+/// Whether AppKit draws the source-list material behind the side panes,
+/// which then stay clear. It does on macOS unless the shell failed to
+/// attach (#664); the panes are then painted like on other systems.
+fn native_pane_material(ui: &egui::Ui) -> bool {
+    cfg!(target_os = "macos") && !shell_failure::shell_failed(ui.ctx())
+}
+
 fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
-    if cfg!(target_os = "macos") {
+    if native_pane_material(ui) {
         return egui::Color32::TRANSPARENT;
     }
     let active = !cfg!(target_os = "macos") || ui.ctx().input(|input| input.focused);
@@ -11071,7 +11099,7 @@ fn content_color(ui: &egui::Ui) -> egui::Color32 {
 }
 
 fn inspector_color(ui: &egui::Ui) -> egui::Color32 {
-    if cfg!(target_os = "macos") {
+    if native_pane_material(ui) {
         egui::Color32::TRANSPARENT
     } else {
         content_color(ui)
@@ -13215,62 +13243,27 @@ fn filename_recovery_checkbox(ui: &mut egui::Ui, choice: &mut FilenameChoice) {
         .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
 }
 
+/// The encoding pop-up button and, below it, the recovery checkbox. The
+/// button's menu lists Automatic and each encoding, with the current one
+/// marked; the caller opens it with [`ArchiveWorkspace::open_encoding_menu`]
+/// when the returned button was clicked. The returned flag says whether the
+/// checkbox changed `choice`. `name` says what the encoding reads, for
+/// screen readers.
 fn encoding_picker(
     ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
     choice: &mut FilenameChoice,
-) -> bool {
+) -> (egui::Response, bool) {
     let previous = *choice;
-    #[cfg(feature = "native-capture")]
-    let capture_id = native_capture::encoding_position_id(&id);
-    #[cfg(feature = "native-capture")]
-    ui.data_mut(|data| {
-        data.remove::<egui::Pos2>(capture_id.with("picker"));
-        data.remove::<egui::Pos2>(capture_id.with("cp850"));
-    });
-    let label = filename_encoding_label(*choice);
-    let _picker = egui::ComboBox::from_id_salt(id)
-        .selected_text(label)
-        .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(
-                    choice.encoding.is_none() && choice.representation.is_none(),
-                    AUTOMATIC_ENCODING,
-                )
-                .clicked()
-            {
-                *choice = filename_encoding_choice(*choice, None);
-            }
-            for encoding in FilenameEncoding::ALL {
-                let option = ui.selectable_label(
-                    choice.encoding == Some(*encoding) && choice.representation.is_none(),
-                    encoding.label(),
-                );
-                #[cfg(feature = "native-capture")]
-                if *encoding == FilenameEncoding::Cp850
-                    && option.enabled()
-                    && option.interact_rect.is_positive()
-                {
-                    ui.data_mut(|data| {
-                        data.insert_temp(capture_id.with("cp850"), option.interact_rect.center())
-                    });
-                }
-                if option.clicked() {
-                    *choice = filename_encoding_choice(*choice, Some(*encoding));
-                }
-            }
-        });
-    #[cfg(feature = "native-capture")]
-    if _picker.response.enabled() && _picker.response.interact_rect.is_positive() {
-        ui.data_mut(|data| {
-            data.insert_temp(
-                capture_id.with("picker"),
-                _picker.response.interact_rect.center(),
-            )
-        });
-    }
+    let button = row_menu::popup_button(
+        ui,
+        ui.is_enabled(),
+        name,
+        filename_encoding_label(*choice),
+        None,
+    );
     filename_recovery_checkbox(ui, choice);
-    *choice != previous
+    (button, *choice != previous)
 }
 
 fn name_candidate_origin(candidate: NameCandidateId) -> String {

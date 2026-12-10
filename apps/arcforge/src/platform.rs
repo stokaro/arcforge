@@ -886,9 +886,20 @@ impl NativeShell {
             if !self.attempted {
                 self.attempted = true;
                 let repaint = context.clone();
-                match arcforge_platform_macos::NativeShell::attach(frame, move || {
-                    repaint.request_repaint()
-                }) {
+                // A capture build can simulate a failed attach to record the
+                // fallback (#664).
+                #[cfg(feature = "native-capture")]
+                let injected = std::env::var_os("ARCFORGE_CAPTURE_SHELL_FAILURE").is_some();
+                #[cfg(not(feature = "native-capture"))]
+                let injected = false;
+                let attached = if injected {
+                    Err(arcforge_platform_macos::AttachError::WindowNotFound)
+                } else {
+                    arcforge_platform_macos::NativeShell::attach(frame, move || {
+                        repaint.request_repaint()
+                    })
+                };
+                match attached {
                     Ok(shell) => {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
@@ -909,7 +920,14 @@ impl NativeShell {
                         workspace.set_native_context_menus(true);
                     }
                     Err(error) => {
+                        // Finder starts the app without a visible stderr, so
+                        // the workspace also tells the user and records the
+                        // reason for Copy Diagnostics.
                         eprintln!("arcforge: native macOS shell unavailable: {error}");
+                        // 28 points is the title bar since macOS 11, for
+                        // a thread AppKit does not count as main.
+                        let title_bar = arcforge_platform_macos::title_bar_height().unwrap_or(28.0);
+                        workspace.report_native_shell_failure(&error.to_string(), title_bar as f32);
                     }
                 }
             }

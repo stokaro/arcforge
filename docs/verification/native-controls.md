@@ -24,7 +24,7 @@ separate evidence from a running screen reader.
 | Control | Keyboard replay | Screen reader evidence |
 | --- | --- | --- |
 | File row and empty-area menus | Open each context menu from its focused workspace item or pane. Move by arrow keys and close with Escape. | The menu items, their enabled state, and focus returned to the file list. |
-| Inspector checksum algorithm | Focus the algorithm control, open it, choose SHA-256, reopen it, and cancel. | CRC32 and SHA-256 are separate choices. The selected algorithm and the unavailable state when there is no suitable file are distinguishable. |
+| Inspector checksum algorithm | Focus the algorithm control, open it, choose SHA-256, reopen it, and cancel. | The control reads "Checksum algorithm, CRC32" as a pop-up button. CRC32 and SHA-256 are separate choices. The selected algorithm and the unavailable state when there is no suitable file are distinguishable. |
 | Inspector filename encoding | Focus the encoding control and open it. Move to a different encoding, open the review, and cancel. | The current mode, alternative modes, and cancel action. The original filename remains in the archive. |
 | Appearance | Open View > Appearance, select a different appearance, restore the original appearance, and close the menu. | The three modes, the selected mode and the restored selection. |
 | Windows menu bar | Access the bar from the keyboard, open File and View, expand a submenu, and press Escape to return. | The top-level menus, submenu relationship and current menu item. |
@@ -40,8 +40,11 @@ separate evidence from a running screen reader.
 - **Linux menus and choice popups.** The workspace is a winit window, and
   the desktop portals supply file and folder selection services. The
   workspace draws its application and context menus, Appearance submenu,
-  checksum and filename-encoding pickers, and the per-file extraction
-  choices. There is no GTK or Qt control host inside the workspace.
+  and the menus of its pop-up buttons: checksum, filename and comment
+  encodings, the Settings filename fallback, the extraction policies and
+  the per-file extraction choices. There is no GTK or Qt control host
+  inside the workspace. On macOS and Windows the same buttons open the
+  system menu.
   [Context menus](../../screenshots/archive-context-menu/README.md) ·
   [Checksums](../../screenshots/inspector-checksums/README.md) ·
   [Extraction choices](../../screenshots/zip-extract-into/README.md)
@@ -54,6 +57,12 @@ separate evidence from a running screen reader.
   companion for supported file, path, and confirmation dialogs.
   [Settings](../../screenshots/secondary-window-accessibility/README.md) ·
   [Linux Open by Path](../../screenshots/linux-open-by-path/README.md)
+- **macOS without its AppKit shell (#664).** When the shell cannot attach,
+  the window draws the menu bar, toolbar and menus that Windows and Linux
+  use, and the dialogs use their drawn forms. A native alert reports the
+  failure once and offers Quit ArcForge; Copy Diagnostics names the
+  reason. This applies to the failure state only.
+  [Design decision](../reference/betterzip-6.md#context-menus--2026-11-29)
 - **In-list drag badge.** The workspace draws the badge during an internal
   archive-list drag. OS drag images belong to an OS drag session, which
   starts when a file is dragged out of the application.
