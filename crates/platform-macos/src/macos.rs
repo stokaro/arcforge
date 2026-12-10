@@ -36,11 +36,14 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{
-    Appearance, AttachError, Command, FilenameReviewAction, FilenameReviewForm, HelpItem,
-    InputReview, MenuItem, MoveItem, State,
+    Appearance, AttachError, Command, ExtractionForm, FilenameReviewAction, FilenameReviewForm,
+    HelpItem, InputReview, MenuItem, MoveItem, State,
 };
 
 mod alert;
+mod extraction_conflicts;
+mod extraction_form;
+mod extraction_progress;
 mod file_icons;
 mod filename_review;
 pub(crate) mod open_documents;
@@ -98,6 +101,19 @@ pub fn discard_marked_text<W: HasWindowHandle + ?Sized>(window: &W) {
     if let Some(context) = view.inputContext() {
         context.discardMarkedText();
     }
+}
+
+/// The height in points of a titled window's title bar on this release,
+/// from AppKit's frame metrics. A full-size content view lies under it, so
+/// a drawn menu bar starts below it (#664). It needs no window, which a
+/// failed shell attach may not have found.
+pub fn title_bar_height() -> Option<f64> {
+    use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+    let mtm = MainThreadMarker::new()?;
+    let content = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 300.0));
+    let frame =
+        NSWindow::frameRectForContentRect_styleMask(content, NSWindowStyleMask::Titled, mtm);
+    Some(frame.size.height - content.size.height).filter(|height| *height > 0.0)
 }
 
 /// Whether this macOS release supports ArcForge's native AppKit workspace.
@@ -392,9 +408,41 @@ enum Action {
     PreviousPane,
     NextPane,
     MacMetadata,
+    SortArchiveOrder,
+    /// A View > Sort By column; its item's tag is
+    /// `SORT_COLUMN_TAG` plus the column's index in `ARCHIVE_COLUMNS`.
+    SortColumn,
+    SortAscending,
+    SortDescending,
+    /// A View > Columns column; its tag is `TOGGLE_COLUMN_TAG` plus the
+    /// column's index.
+    ToggleColumn,
+    AutoSizeColumns,
+}
+
+/// The tags of the View > Sort By and View > Columns items for each
+/// column, above every other action's tag.
+const SORT_COLUMN_TAG: isize = 1000;
+const TOGGLE_COLUMN_TAG: isize = 1100;
+
+/// The index into `ARCHIVE_COLUMNS` of a column item with this tag.
+fn column_index(tag: isize, base: isize) -> Option<u8> {
+    let index = u8::try_from(tag.checked_sub(base)?).ok()?;
+    (usize::from(index) < crate::ARCHIVE_COLUMNS.len()).then_some(index)
 }
 
 impl Action {
+    /// The command of a column item, which its tag names.
+    fn column_command(self, tag: isize) -> Option<Command> {
+        match self {
+            Self::SortColumn => Some(Command::SortBy(Some(column_index(tag, SORT_COLUMN_TAG)?))),
+            Self::ToggleColumn => {
+                Some(Command::ToggleColumn(column_index(tag, TOGGLE_COLUMN_TAG)?))
+            }
+            _ => None,
+        }
+    }
+
     fn from_tag(tag: isize) -> Option<Self> {
         Some(match tag {
             0 => Self::Unavailable,
@@ -483,6 +531,14 @@ impl Action {
             83 => Self::PreviousPane,
             84 => Self::NextPane,
             85 => Self::MacMetadata,
+            86 => Self::SortArchiveOrder,
+            87 => Self::SortColumn,
+            88 => Self::SortAscending,
+            89 => Self::SortDescending,
+            90 => Self::ToggleColumn,
+            91 => Self::AutoSizeColumns,
+            tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
+            tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             _ => return None,
         })
     }
@@ -535,7 +591,13 @@ impl Action {
                 state.can_change_view
             }
             Self::LargeListIcons => true,
-            Self::FoldersFirst => state.can_change_folder_order,
+            Self::FoldersFirst | Self::SortArchiveOrder | Self::SortColumn => {
+                state.can_change_folder_order
+            }
+            Self::SortAscending | Self::SortDescending => {
+                state.can_change_folder_order && state.sort.is_some()
+            }
+            Self::ToggleColumn | Self::AutoSizeColumns => true,
             Self::Search => state.can_search,
             Self::FilesSearch => state.can_search_files,
             Self::PreviousPane | Self::NextPane => state.can_cycle_panes,
@@ -628,6 +690,12 @@ impl Action {
             Self::FlatList => Command::ViewFlatList,
             Self::LargeListIcons => Command::ToggleLargeListIcons,
             Self::FoldersFirst => Command::ToggleFoldersFirst,
+            Self::SortArchiveOrder => Command::SortBy(None),
+            Self::SortAscending => Command::SortDescending(false),
+            Self::SortDescending => Command::SortDescending(true),
+            Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
+            // The column comes from the item's tag; see `column_command`.
+            Self::SortColumn | Self::ToggleColumn => return None,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -693,6 +761,9 @@ struct TargetIvars {
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
     settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
+    extraction_form: OnceCell<extraction_form::ExtractionSheet>,
+    extraction_conflicts: OnceCell<extraction_conflicts::ConflictSheet>,
+    extraction_progress: OnceCell<extraction_progress::ProgressSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
@@ -753,7 +824,12 @@ define_class!(
     // control. The filename review table never enters text editing.
     unsafe impl NSControlTextEditingDelegate for ShellTarget {
         #[unsafe(method(controlTextDidChange:))]
-        fn open_path_text_changed(&self, _notification: &NSNotification) {
+        fn sheet_text_changed(&self, notification: &NSNotification) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| {
+                sheet.changed_text(notification.object().as_deref())
+            }) {
+                self.enqueue(command);
+            }
             if let Some(prompt) = self.ivars().open_path.borrow().as_ref() {
                 prompt.update_open_button();
             }
@@ -765,22 +841,35 @@ define_class!(
 
     unsafe impl NSTableViewDataSource for ShellTarget {
         #[unsafe(method(numberOfRowsInTableView:))]
-        fn filename_row_count(&self, _table: &NSTableView) -> isize {
+        fn review_row_count(&self, table: &NSTableView) -> isize {
+            if let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table)) {
+                return sheet.row_count();
+            }
             self.ivars().filename_review.get().map_or(0, filename_review::FilenameReviewSheet::row_count)
         }
     }
 
     unsafe impl NSTableViewDelegate for ShellTarget {
         #[unsafe(method_id(tableView:viewForTableColumn:row:))]
-        fn filename_path_cell(&self, _table: &NSTableView, column: Option<&NSTableColumn>, row: isize) -> Option<Retained<NSView>> {
-            column.and_then(|column| {
-                let proposed = column.identifier().to_string() == "Proposed Path";
-                self.ivars().filename_review.get().and_then(|review| review.path_cell(row, proposed))
-            })
+        fn review_path_cell(&self, table: &NSTableView, column: Option<&NSTableColumn>, row: isize) -> Option<Retained<NSView>> {
+            if let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table)) {
+                column.and_then(|column| sheet.cell(column, row))
+            } else {
+                column.and_then(|column| {
+                    let proposed = column.identifier().to_string() == "Proposed Path";
+                    self.ivars().filename_review.get().and_then(|review| review.path_cell(row, proposed))
+                })
+            }
         }
 
         #[unsafe(method(tableViewSelectionDidChange:))]
-        fn filename_selection_changed(&self, _notification: &NSNotification) {
+        fn review_selection_changed(&self, notification: &NSNotification) {
+            if let Some(table) = notification.object().as_deref().and_then(|object| object.downcast_ref::<NSTableView>())
+                && let Some(sheet) = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.owns_table(table))
+            {
+                sheet.update_action();
+                return;
+            }
             if let Some(review) = self.ivars().filename_review.get() {
                 review.update_details();
             }
@@ -827,6 +916,25 @@ define_class!(
                     return;
                 }
             }
+            let conflict_sheet = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.is_key());
+            let options_sheet = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key());
+            let progress_sheet = self.ivars().extraction_progress.get().filter(|sheet| sheet.is_key());
+            if conflict_sheet.is_some() || options_sheet.is_some() || progress_sheet.is_some() {
+                if matches!(action, Action::Close) {
+                    let cancel = conflict_sheet.and_then(extraction_conflicts::ConflictSheet::cancel_command)
+                        .or_else(|| options_sheet.and_then(extraction_form::ExtractionSheet::cancel_command))
+                        .or_else(|| progress_sheet.and_then(extraction_progress::ProgressSheet::cancel_command));
+                    if let Some(command) = cancel {
+                        self.enqueue(command);
+                    }
+                } else if let Some(selector) = action.edit_selector() {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    // SAFETY: These are AppKit's one-sender text-editing selectors.
+                    // An unhandled selector in the sheet must not edit the archive.
+                    unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+                }
+                return;
+            }
             if matches!(action, Action::Close)
                 && self.ivars().filename_review.get().is_some_and(filename_review::FilenameReviewSheet::close_if_key)
             {
@@ -865,6 +973,12 @@ define_class!(
                 }
                 // NSWindow can claim Undo and Redo even when the list is
                 // focused and its undo manager has no archive operations.
+            }
+            if let Some(command) = action.column_command(sender.tag()) {
+                if self.action_enabled(action, &self.ivars().state.borrow()) {
+                    self.enqueue(command);
+                }
+                return;
             }
             self.perform(action);
         }
@@ -1073,6 +1187,44 @@ define_class!(
             self.enqueue(Command::FilenameReview(FilenameReviewAction::Cancel));
         }
 
+        // SAFETY: The extraction panel installs these selectors only on native controls of the matching type.
+        #[unsafe(method(changeExtractionFormChoice:))]
+        fn change_extraction_form_choice(&self, sender: &NSPopUpButton) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| sheet.changed_popup(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        #[unsafe(method(runExtractionFormButton:))]
+        fn run_extraction_form_button(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_form.get().and_then(|sheet| sheet.button_pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        // SAFETY: Targets are the matching native button and popup controls in the conflict sheet.
+        #[unsafe(method(extractConflictChoice:))]
+        fn change_extraction_conflict_choice(&self, sender: &NSPopUpButton) {
+            if let Some(command) = self.ivars().extraction_conflicts.get().and_then(|sheet| sheet.changed_choice(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        #[unsafe(method(extractConflictButton:))]
+        fn run_extraction_conflict_button(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_conflicts.get().and_then(|sheet| sheet.pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
+        // SAFETY: Only the progress sheet's NSButton sends this selector.
+        #[unsafe(method(cancelExtractionProgress:))]
+        fn cancel_extraction_progress(&self, sender: &NSButton) {
+            if let Some(command) = self.ivars().extraction_progress.get().and_then(|sheet| sheet.pressed(sender)) {
+                self.enqueue(command);
+            }
+        }
+
         #[unsafe(method(showSettingsCommands:))]
         fn show_settings_commands(&self, _sender: &NSControl) {
             self.enqueue(Command::SettingsCommandAvailability);
@@ -1093,6 +1245,9 @@ impl ShellTarget {
             search_width: RefCell::new(None),
             settings: OnceCell::new(),
             filename_review: OnceCell::new(),
+            extraction_form: OnceCell::new(),
+            extraction_conflicts: OnceCell::new(),
+            extraction_progress: OnceCell::new(),
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
@@ -1775,6 +1930,29 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
+    // The column headers are not in the key view loop, as NSTableView's
+    // are not, so the keyboard sorts and picks columns here (#703).
+    let sort = new_menu(mtm, "Sort By");
+    target.add_menu_item(&sort, "Archive Order", "", Action::SortArchiveOrder);
+    sort.addItem(&NSMenuItem::separatorItem(mtm));
+    for (index, title) in (0..).zip(crate::ARCHIVE_COLUMNS) {
+        target
+            .add_menu_item(&sort, title, "", Action::SortColumn)
+            .setTag(SORT_COLUMN_TAG + index);
+    }
+    sort.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&sort, "Ascending", "", Action::SortAscending);
+    target.add_menu_item(&sort, "Descending", "", Action::SortDescending);
+    add_submenu(&view, "Sort By", &sort, mtm);
+    let columns = new_menu(mtm, "Columns");
+    target.add_menu_item(&columns, "Auto Size Columns", "", Action::AutoSizeColumns);
+    columns.addItem(&NSMenuItem::separatorItem(mtm));
+    for (index, title) in (0..).zip(crate::ARCHIVE_COLUMNS) {
+        target
+            .add_menu_item(&columns, title, "", Action::ToggleColumn)
+            .setTag(TOGGLE_COLUMN_TAG + index);
+    }
+    add_submenu(&view, "Columns", &columns, mtm);
     target.add_menu_item(&view, "Large List Icons", "", Action::LargeListIcons);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
@@ -2805,6 +2983,93 @@ impl NativeShell {
         result.take()
     }
 
+    pub fn update_extraction_form(&self, form: Option<ExtractionForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_form;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_form::ExtractionSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_form_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target.ivars().extraction_form.get()?.window_numbers()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_continue_extraction_form(&self, window_number: isize) -> bool {
+        self.target
+            .ivars()
+            .extraction_form
+            .get()
+            .is_some_and(|sheet| sheet.capture_continue(window_number))
+    }
+
+    pub fn update_extraction_conflicts(&self, form: Option<crate::ExtractionConflictForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_conflicts;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_conflicts::ConflictSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_conflict_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target
+            .ivars()
+            .extraction_conflicts
+            .get()?
+            .window_numbers()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_choose_extraction_conflict(
+        &self,
+        row: usize,
+        choice: crate::ExtractionConflictChoice,
+    ) -> bool {
+        self.target
+            .ivars()
+            .extraction_conflicts
+            .get()
+            .is_some_and(|sheet| sheet.capture_choice(row, choice))
+    }
+
+    pub fn update_extraction_progress(&self, form: Option<crate::ExtractionProgressForm<'_>>) {
+        let sheet = &self.target.ivars().extraction_progress;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| extraction_progress::ProgressSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn extraction_progress_window_numbers(&self) -> Option<(isize, isize)> {
+        self.target
+            .ivars()
+            .extraction_progress
+            .get()?
+            .window_numbers()
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_cancel_extraction_progress(&self, window_number: isize) -> bool {
+        self.target
+            .ivars()
+            .extraction_progress
+            .get()
+            .is_some_and(|sheet| sheet.capture_cancel(window_number))
+    }
+
     pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
         let sheet = &self.target.ivars().filename_review;
         if let Some(form) = form {
@@ -2927,11 +3192,32 @@ impl NativeShell {
                     .filename_review
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
+            let extraction_form_active = self
+                .target
+                .ivars()
+                .extraction_form
+                .get()
+                .is_some_and(extraction_form::ExtractionSheet::is_visible)
+                || self
+                    .target
+                    .ivars()
+                    .extraction_conflicts
+                    .get()
+                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
+                || self
+                    .target
+                    .ivars()
+                    .extraction_progress
+                    .get()
+                    .is_some_and(extraction_progress::ProgressSheet::is_visible);
+            let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
             let edits_text = action.edit_selector().is_some();
             item.setEnabled(
                 !customizing
                     && (!open_path_active || edits_text)
-                    && (closes_settings
+                    && (!extraction_form_active || edits_text || closes_extraction_form)
+                    && (closes_extraction_form
+                        || closes_settings
                         || closes_filename_review
                         || edits_text
                         || self.target.action_enabled(action, state)),
@@ -2944,6 +3230,15 @@ impl NativeShell {
                 Action::FlatList => state.archive_view == crate::ArchiveView::FlatList,
                 Action::LargeListIcons => state.large_list_icons,
                 Action::FoldersFirst => state.folders_first,
+                Action::SortArchiveOrder => state.sort.is_none(),
+                Action::SortColumn => state.sort.is_some_and(|(column, _)| {
+                    column_index(item.tag(), SORT_COLUMN_TAG) == Some(column)
+                }),
+                Action::SortAscending => state.sort.is_some_and(|(_, descending)| !descending),
+                Action::SortDescending => state.sort.is_some_and(|(_, descending)| descending),
+                Action::ToggleColumn => column_index(item.tag(), TOGGLE_COLUMN_TAG)
+                    .is_some_and(|column| state.column_mask & (1 << column) != 0),
+                Action::AutoSizeColumns => state.auto_size_columns,
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
@@ -2959,6 +3254,19 @@ impl NativeShell {
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });
+            match action {
+                // Sort By lists the shown columns and the sorted one.
+                Action::SortColumn => item.setHidden(
+                    !checked
+                        && !column_index(item.tag(), SORT_COLUMN_TAG)
+                            .is_some_and(|column| state.column_mask & (1 << column) != 0),
+                ),
+                // The Name column is always shown.
+                Action::ToggleColumn if column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0) => {
+                    item.setEnabled(false)
+                }
+                _ => {}
+            }
             match action {
                 Action::Favorites => {
                     item.setTitle(&NSString::from_str(if state.favorites_visible {
@@ -3494,7 +3802,26 @@ impl NativeShell {
     #[cfg(feature = "native-capture")]
     fn owned_alert_sheet(&self) -> Option<Retained<NSWindow>> {
         let sheet = self.window.attachedSheet()?;
-        if sheet.downcast_ref::<NSSavePanel>().is_some() {
+        if sheet.downcast_ref::<NSSavePanel>().is_some()
+            || self
+                .target
+                .ivars()
+                .extraction_form
+                .get()
+                .is_some_and(|form| form.owns(&sheet))
+            || self
+                .target
+                .ivars()
+                .extraction_conflicts
+                .get()
+                .is_some_and(|form| form.owns_window(&sheet))
+            || self
+                .target
+                .ivars()
+                .extraction_progress
+                .get()
+                .is_some_and(|form| form.owns_window(&sheet))
+        {
             return None;
         }
         let parent = sheet.sheetParent()?;
@@ -3629,6 +3956,9 @@ impl Drop for NativeShell {
             // SAFETY: This is the token returned by the matching registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
+        self.update_extraction_form(None);
+        self.update_extraction_conflicts(None);
+        self.update_extraction_progress(None);
         self.update_filename_review(None);
         let open_path_window = self
             .target

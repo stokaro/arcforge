@@ -26,6 +26,50 @@ pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     let _ = frame;
 }
 
+/// XIM takes the input method area's origin as the spot where text is
+/// written, so IBus opened its windows over the reading (#687). On X11 the
+/// area starts at the bottom of the text cursor, which puts them below it.
+pub(crate) fn place_x11_input_method_spot(context: &eframe::egui::Context, frame: &eframe::Frame) {
+    #[cfg(target_os = "linux")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let x11 = frame.window_handle().is_ok_and(|handle| {
+            matches!(
+                handle.as_raw(),
+                RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
+            )
+        });
+        if x11 {
+            context.output_mut(|output| {
+                if let Some(ime) = &mut output.ime {
+                    ime.cursor_rect = below_cursor(ime.cursor_rect);
+                }
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (context, frame);
+}
+
+/// The cursor rectangle collapsed to its bottom edge.
+#[cfg(any(target_os = "linux", test))]
+fn below_cursor(cursor: eframe::egui::Rect) -> eframe::egui::Rect {
+    eframe::egui::Rect::from_min_max(eframe::egui::pos2(cursor.min.x, cursor.max.y), cursor.max)
+}
+
+#[cfg(test)]
+#[test]
+fn the_x11_input_method_spot_is_below_the_cursor() {
+    use eframe::egui::{Rect, pos2};
+
+    let cursor = Rect::from_min_max(pos2(40.0, 10.0), pos2(41.0, 26.0));
+    assert_eq!(
+        below_cursor(cursor),
+        Rect::from_min_max(pos2(40.0, 26.0), pos2(41.0, 26.0))
+    );
+}
+
 pub(crate) fn install_file_icons(
     workspace: &mut ArchiveWorkspace,
     context: &eframe::egui::Context,
@@ -234,6 +278,8 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
+        workspace.set_command_catalog_presenter(windows_alerts::command_catalog);
+        workspace.set_native_desktop_settings_attached(true);
         workspace.set_native_password_prompt(Box::new(windows_alerts::ask_password));
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
@@ -375,7 +421,11 @@ fn linux_file_picker(
     };
     use arcforge_ui_egui::{FilePickerMode, Picked};
 
-    let helper = arcforge_ui_egui::gtk_alert::helper()?;
+    let helper = arcforge_ui_egui::gtk_alert::helper();
+    // Keep rfd's Zenity fallback for development installs without the GTK helper.
+    if helper.is_none() && zenity_on_path() {
+        return None;
+    }
     let mode = match &request.mode {
         FilePickerMode::Files { multiple } => ChooserMode::Files {
             multiple: *multiple,
@@ -441,6 +491,18 @@ fn linux_open_path(
             keep: Some(Box::new(export)),
         };
         ask_open_path(request, owner).await
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn zenity_on_path() -> bool {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|directory| {
+            fs::metadata(directory.join("zenity"))
+                .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
+        })
     })
 }
 
@@ -525,6 +587,26 @@ mod windows_alerts {
                 Answer::Button(index) => NativeAlertAnswer::Action(index),
                 Answer::Cancel => NativeAlertAnswer::Cancel,
                 Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+            }
+        })
+    }
+
+    pub(super) fn command_catalog(parent: AlertParent) -> NativeAlertFuture {
+        let Some(RawWindowHandle::Win32(handle)) = parent.window else {
+            return Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+                "the archive window is unavailable".into(),
+            )));
+        };
+        let owner = handle.hwnd.get();
+        answer_on_thread(move || {
+            match arcforge_platform_windows::show_command_catalog(
+                owner,
+                "Command availability",
+                "GUI and CLI share this command catalog.",
+                &arcforge_ui_egui::command_catalog_text(),
+            ) {
+                Ok(()) => NativeAlertAnswer::Cancel,
+                Err(reason) => NativeAlertAnswer::Unavailable(reason),
             }
         })
     }
@@ -657,6 +739,10 @@ pub(crate) struct NativeShell {
     /// The last appearance applied to Win32 popup menus.
     #[cfg(windows)]
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
+    #[cfg(windows)]
+    settings_window: crate::windows_settings::SettingsWindow,
+    #[cfg(windows)]
+    extraction_window: crate::windows_extraction::ExtractionWindow,
     #[cfg(windows)]
     open_path_dialog: Option<
         std::sync::mpsc::Receiver<Result<arcforge_platform_windows::OpenPathAnswer, String>>,
@@ -800,6 +886,10 @@ impl NativeShell {
 
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
             workspace.set_native_open_path_attached(true);
+            self.extraction_window.attach(workspace);
+            // Let an already posted Cancel reach the worker before drawing
+            // the workspace drains any ready destination review.
+            self.extraction_window.poll_progress(workspace, context);
             self.finish_windows_open_path(workspace, context);
             let contrast = arcforge_platform_windows::system_contrast_colors();
             workspace.set_system_contrast(contrast.map(|colors| {
@@ -840,13 +930,27 @@ impl NativeShell {
             if !self.attempted {
                 self.attempted = true;
                 let repaint = context.clone();
-                match arcforge_platform_macos::NativeShell::attach(frame, move || {
-                    repaint.request_repaint()
-                }) {
+                // A capture build can simulate a failed attach to record the
+                // fallback (#664).
+                #[cfg(feature = "native-capture")]
+                let injected = std::env::var_os("ARCFORGE_CAPTURE_SHELL_FAILURE").is_some();
+                #[cfg(not(feature = "native-capture"))]
+                let injected = false;
+                let attached = if injected {
+                    Err(arcforge_platform_macos::AttachError::WindowNotFound)
+                } else {
+                    arcforge_platform_macos::NativeShell::attach(frame, move || {
+                        repaint.request_repaint()
+                    })
+                };
+                match attached {
                     Ok(shell) => {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
                         workspace.set_native_filename_review_attached(true);
+                        workspace.set_native_extraction_form_attached(true);
+                        workspace.set_native_extraction_conflicts_attached(true);
+                        workspace.set_native_extraction_progress_attached(true);
                         const DISCLOSURE_PIXELS: u16 = 32;
                         if let Some(icons) =
                             arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
@@ -860,7 +964,14 @@ impl NativeShell {
                         workspace.set_native_context_menus(true);
                     }
                     Err(error) => {
+                        // Finder starts the app without a visible stderr, so
+                        // the workspace also tells the user and records the
+                        // reason for Copy Diagnostics.
                         eprintln!("arcforge: native macOS shell unavailable: {error}");
+                        // 28 points is the title bar since macOS 11, for
+                        // a thread AppKit does not count as main.
+                        let title_bar = arcforge_platform_macos::title_bar_height().unwrap_or(28.0);
+                        workspace.report_native_shell_failure(&error.to_string(), title_bar as f32);
                     }
                 }
             }
@@ -896,6 +1007,21 @@ impl NativeShell {
                             );
                         }
 
+                        arcforge_platform_macos::Command::CancelExtractionProgress(serial) => {
+                            workspace.cancel_native_extraction_progress(serial, context);
+                        }
+                        arcforge_platform_macos::Command::ExtractionConflict { serial, intent } => {
+                            workspace.answer_native_extraction_conflict(
+                                serial,
+                                extraction_conflict_action(intent),
+                                context,
+                            );
+                        }
+                        arcforge_platform_macos::Command::ExtractionForm { serial, action } => {
+                            if let Some(action) = extraction_form_action(action) {
+                                workspace.answer_native_extraction_form(serial, action, context);
+                            }
+                        }
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
@@ -903,7 +1029,9 @@ impl NativeShell {
                             workspace.answer_native_open_path(draft.into(), accepted, context);
                         }
                         arcforge_platform_macos::Command::SettingsCommandAvailability => {
-                            shell.show_settings_command_availability(&settings_commands());
+                            shell.show_settings_command_availability(
+                                &arcforge_ui_egui::command_catalog_text(),
+                            );
                         }
                         arcforge_platform_macos::Command::ResetWorkspaceSettings => {
                             if let Some(alert) = workspace.settings_reset_confirmation() {
@@ -1071,7 +1199,117 @@ impl NativeShell {
         workspace.set_windows_menu_bar_attached(!self.desktop_menu_entries.is_empty());
     }
 
+    #[cfg(windows)]
+    pub(crate) fn service_windows_extraction_form(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) -> bool {
+        self.extraction_window.service(workspace, context, frame)
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub(crate) fn windows_extraction_form_ids(&self) -> Option<(u64, u64)> {
+        self.extraction_window.window_ids()
+    }
+
+    #[cfg(all(feature = "native-capture", any(target_os = "macos", windows)))]
+    pub(crate) fn extraction_progress_window_ids(&self) -> Option<(u64, u64)> {
+        #[cfg(target_os = "macos")]
+        {
+            let (window, owner) = self.inner.as_ref()?.extraction_progress_window_numbers()?;
+            Some((u64::try_from(window).ok()?, u64::try_from(owner).ok()?))
+        }
+        #[cfg(windows)]
+        self.extraction_window.progress_window_ids()
+    }
+
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_cancel_extraction_progress(&self, window: u64) -> bool {
+        isize::try_from(window).ok().is_some_and(|window| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_cancel_extraction_progress(window))
+        })
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub(crate) fn windows_extraction_conflict_ids(&self) -> Option<(u64, u64)> {
+        self.extraction_window.conflict_window_ids()
+    }
+
     /// Jobs and the portable content may have changed capabilities this frame.
+    /// Update the extraction sheets before presenting another owned window.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn sync_extraction_sheets(&self, workspace: &ArchiveWorkspace) {
+        use arcforge_platform_macos::{
+            ExtractionForm, ExtractionPolicyControl, ExtractionProgressForm,
+        };
+        use arcforge_ui_egui::ExtractionPolicy;
+        let Some(shell) = &self.inner else {
+            return;
+        };
+        let progress = workspace.native_extraction_progress();
+        if progress.is_none() {
+            shell.update_extraction_progress(None);
+        }
+        let Some(view) = workspace.native_extraction_form() else {
+            shell.update_extraction_form(None);
+            if let Some(progress) = &progress {
+                shell.update_extraction_conflicts(None);
+                shell.update_extraction_progress(Some(ExtractionProgressForm {
+                    serial: progress.serial,
+                    heading: progress.heading,
+                    destination: &progress.destination,
+                    phase: progress.phase,
+                    fraction: progress.fraction,
+                    counts: progress.counts.as_deref(),
+                    item: progress.item.as_deref(),
+                    notice: progress.notice,
+                    can_cancel: progress.can_cancel,
+                }));
+            } else {
+                sync_extraction_conflicts(shell, workspace);
+            }
+            return;
+        };
+        shell.update_extraction_conflicts(None);
+        let policies: Vec<_> = view
+            .policies
+            .iter()
+            .map(|policy| ExtractionPolicyControl {
+                slot: match policy.policy {
+                    ExtractionPolicy::ExistingFile => 0,
+                    ExtractionPolicy::ExistingFolder => 1,
+                    ExtractionPolicy::DuplicateName => 2,
+                },
+                title: policy.title,
+                choices: &policy.choices,
+                selected: policy.selected,
+            })
+            .collect();
+        shell.update_extraction_form(Some(ExtractionForm {
+            serial: view.serial,
+            title: &view.title,
+            parent: &view.parent,
+            parent_name: &view.parent_name,
+            all: view.all,
+            selected: view.selected,
+            total: view.total,
+            new_folder: view.new_folder,
+            folder_name: &view.folder_name,
+            flatten: view.flatten,
+            skip_empty_folders: view.skip_empty_folders,
+            policies: &policies,
+            note: &view.note,
+            folder_error: view.folder_error,
+            limits: &view.limits,
+            action: view.action,
+            can_continue: view.can_continue,
+        }));
+    }
+
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,
@@ -1174,6 +1412,8 @@ impl NativeShell {
         }
         #[cfg(windows)]
         self.present_windows_open_path(workspace, context, frame);
+        #[cfg(windows)]
+        self.settings_window.service(workspace, context, frame);
         #[cfg(windows)]
         if let Some(menu) = workspace.take_context_menu() {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1360,6 +1600,39 @@ impl NativeShell {
             .as_ref()
             .ok_or("native shell is unavailable")?
             .capture_pane_input(input)
+    }
+
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn extraction_form_window_ids(&self) -> Option<(u32, u32)> {
+        let (sheet, parent) = self.inner.as_ref()?.extraction_form_window_numbers()?;
+        let ids = (u32::try_from(sheet).ok()?, u32::try_from(parent).ok()?);
+        (ids.0 != 0 && ids.1 != 0).then_some(ids)
+    }
+
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_continue_extraction_form(&self, window_id: u32) -> bool {
+        isize::try_from(window_id).is_ok_and(|number| {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_continue_extraction_form(number))
+        })
+    }
+
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn extraction_conflict_window_ids(&self) -> Option<(u32, u32)> {
+        let (sheet, parent) = self.inner.as_ref()?.extraction_conflict_window_numbers()?;
+        let ids = (u32::try_from(sheet).ok()?, u32::try_from(parent).ok()?);
+        (ids.0 != 0 && ids.1 != 0).then_some(ids)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "native-capture"))]
+    pub(crate) fn capture_choose_extraction_conflict(&self, row: usize) -> bool {
+        self.inner.as_ref().is_some_and(|shell| {
+            shell.capture_choose_extraction_conflict(
+                row,
+                arcforge_platform_macos::ExtractionConflictChoice::KeepBoth,
+            )
+        })
     }
 
     #[cfg(feature = "native-capture")]
@@ -1607,6 +1880,34 @@ fn windows_menu(
 }
 
 #[cfg(target_os = "macos")]
+fn extraction_form_action(
+    action: arcforge_platform_macos::ExtractionFormAction,
+) -> Option<arcforge_ui_egui::ExtractionFormAction> {
+    use arcforge_platform_macos::ExtractionFormAction as Native;
+    use arcforge_ui_egui::{ExtractionFormAction as Workspace, ExtractionPolicy};
+    Some(match action {
+        Native::ScopeAll(value) => Workspace::ScopeAll(value),
+        Native::NewFolder(value) => Workspace::NewFolder(value),
+        Native::FolderName(value) => Workspace::FolderName(value),
+        Native::Flatten(value) => Workspace::Flatten(value),
+        Native::SkipEmptyFolders(value) => Workspace::SkipEmptyFolders(value),
+        Native::ConflictChoice { slot, choice } => Workspace::ConflictChoice {
+            policy: [
+                ExtractionPolicy::ExistingFile,
+                ExtractionPolicy::ExistingFolder,
+                ExtractionPolicy::DuplicateName,
+            ]
+            .get(slot)
+            .copied()?,
+            choice,
+        },
+        Native::ChooseParent => Workspace::ChooseParent,
+        Native::Continue => Workspace::Continue,
+        Native::Cancel => Workspace::Cancel,
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn filename_review_action(
     action: arcforge_platform_macos::FilenameReviewAction,
 ) -> arcforge_ui_egui::FilenameReviewAction {
@@ -1640,6 +1941,107 @@ fn native_filename_review_action(
         Workspace::Apply => Native::Apply,
         Workspace::Cancel => Native::Cancel,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn extraction_conflict_choice(
+    choice: arcforge_platform_macos::ExtractionConflictChoice,
+) -> arcforge_core::archive::ConflictChoice {
+    use arcforge_core::archive::ConflictChoice as Shared;
+    use arcforge_platform_macos::ExtractionConflictChoice as Native;
+    match choice {
+        Native::Replace => Shared::Replace,
+        Native::KeepNewer => Shared::KeepNewer,
+        Native::KeepBoth => Shared::KeepBoth,
+        Native::Skip => Shared::Skip,
+        Native::Merge => Shared::Merge,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_extraction_conflict_choice(
+    choice: arcforge_core::archive::ConflictChoice,
+) -> Option<arcforge_platform_macos::ExtractionConflictChoice> {
+    use arcforge_core::archive::ConflictChoice as Shared;
+    use arcforge_platform_macos::ExtractionConflictChoice as Native;
+    Some(match choice {
+        Shared::Replace => Native::Replace,
+        Shared::KeepNewer => Native::KeepNewer,
+        Shared::KeepBoth => Native::KeepBoth,
+        Shared::Skip => Native::Skip,
+        Shared::Merge => Native::Merge,
+        Shared::Stop => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn extraction_conflict_action(
+    intent: arcforge_platform_macos::ExtractionConflictIntent,
+) -> arcforge_ui_egui::ExtractionConflictAction {
+    use arcforge_platform_macos::ExtractionConflictIntent as Native;
+    use arcforge_ui_egui::ExtractionConflictAction as Shared;
+    match intent {
+        Native::Choose { row, choice } => Shared::Choose {
+            row,
+            choice: extraction_conflict_choice(choice),
+        },
+        Native::ApplyToAll(choice) => Shared::ApplyToAll(extraction_conflict_choice(choice)),
+        Native::Back => Shared::Back,
+        Native::Cancel => Shared::Cancel,
+        Native::Continue => Shared::Continue,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_extraction_conflicts(
+    shell: &arcforge_platform_macos::NativeShell,
+    workspace: &ArchiveWorkspace,
+) {
+    use arcforge_core::archive::ConflictChoice;
+    use arcforge_platform_macos::{
+        ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictRows,
+    };
+    let Some(review) = workspace.native_extraction_conflicts() else {
+        shell.update_extraction_conflicts(None);
+        return;
+    };
+    let count = review.rows.count;
+    let chosen = format!("{} of {count} chosen", review.chosen);
+    let bulk = [
+        ConflictChoice::Replace,
+        ConflictChoice::KeepBoth,
+        ConflictChoice::Skip,
+    ]
+    .map(|choice| review.apply_to_all.contains(&choice));
+    let view = review.rows;
+    let rows = ExtractionConflictRows {
+        serial: view.serial,
+        revision: view.revision,
+        count,
+        row: Box::new(move |index| {
+            view.row(index).map(|row| ExtractionConflictRow {
+                path: row.path,
+                existing: row.existing,
+                allowed: row
+                    .allowed
+                    .iter()
+                    .filter_map(|&choice| native_extraction_conflict_choice(choice))
+                    .collect(),
+                choice: row.choice.and_then(native_extraction_conflict_choice),
+            })
+        }),
+    };
+    shell.update_extraction_conflicts(Some(ExtractionConflictForm {
+        heading: &review.heading,
+        destination: &review.destination,
+        summary: &review.summary,
+        notice: &review.notice,
+        chosen: &chosen,
+        action: review.action,
+        can_continue: review.can_continue,
+        bulk,
+        rows,
+    }));
 }
 
 #[cfg(target_os = "macos")]
@@ -1691,25 +2093,6 @@ fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) 
     (generation, option, choice.recovery)
 }
 
-#[cfg(target_os = "macos")]
-fn settings_commands() -> String {
-    use arcforge_core::{Availability, COMMANDS};
-    use std::fmt::Write as _;
-    let mut entries = String::new();
-    for command in COMMANDS {
-        let availability = match command.availability {
-            Availability::Implemented => "Available",
-            Availability::Planned => "Planned",
-        };
-        let _ = writeln!(
-            entries,
-            "{} · {availability}\n{}\n",
-            command.name, command.description
-        );
-    }
-    entries
-}
-
 /// The workspace command for a menu or toolbar intent; None for intents the
 /// shell handles itself.
 #[cfg(target_os = "macos")]
@@ -1720,11 +2103,14 @@ fn workspace_command(
         FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
     };
     use arcforge_platform_macos::Command as Native;
-    use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
+    use arcforge_ui_egui::{Column, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
         | Native::OpenPathAnswered { .. }
         | Native::FilenameReview(_)
+        | Native::ExtractionForm { .. }
+        | Native::ExtractionConflict { .. }
+        | Native::CancelExtractionProgress(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
         | Native::ConfirmedSettingsReset => return None,
@@ -1816,6 +2202,15 @@ fn workspace_command(
         Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
         Native::ToggleFoldersFirst => Workspace::ToggleFoldersFirst,
+        Native::SortBy(column) => Workspace::SortBy(match column {
+            Some(index) => Some(*Column::ALL.get(usize::from(index))?),
+            None => None,
+        }),
+        Native::SortDescending(descending) => Workspace::SortDescending(descending),
+        Native::ToggleColumn(index) => {
+            Workspace::ToggleColumn(*Column::ALL.get(usize::from(index))?)
+        }
+        Native::ToggleAutoSizeColumns => Workspace::ToggleAutoSizeColumns,
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
@@ -1989,6 +2384,14 @@ fn native_state(
         large_list_icons: state.large_list_icons,
         can_change_folder_order: state.can_change_folder_order,
         folders_first: state.folders_first,
+        sort: state.sort.and_then(|(column, descending)| {
+            let index = arcforge_ui_egui::Column::ALL
+                .iter()
+                .position(|shown| *shown == column)?;
+            Some((u8::try_from(index).ok()?, descending))
+        }),
+        column_mask: state.column_mask,
+        auto_size_columns: state.auto_size_columns,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

@@ -302,6 +302,7 @@ const TAR_DEPENDENCIES: &[Dependency] = STREAM_DEPENDENCIES;
 
 /// The ZIP regressions that run in `cargo xtask check` on every target.
 const ZIP_EVIDENCE: Evidence = Evidence {
+    id: "zip",
     fixtures: &[
         "tests/fixtures/python-zipfile.hex",
         "tests/fixtures/python-zip64.hex",
@@ -315,22 +316,26 @@ const ZIP_EVIDENCE: Evidence = Evidence {
         "crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files",
         "crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input",
     ],
-    targets: SIX_TARGETS,
-    revision: "2f967244b1e5a93b6338f4ee24fadc59ec48d991",
+    cases: &[
+        "zip/cpython-zipfile/",
+        "zip64/cpython-zip64/",
+        "zip/manifest-inputs/create",
+    ],
 };
 
 const COMMENT_EVIDENCE: Evidence = Evidence {
+    id: "zip-comments",
     fixtures: &["tests/fixtures/python-zipfile.hex"],
     tests: &[
         "crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes",
         "crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it",
     ],
-    targets: SIX_TARGETS,
-    revision: "2f967244b1e5a93b6338f4ee24fadc59ec48d991",
+    cases: &[],
 };
 
-/// The split ZIP regressions (#491), run on the targets named.
+/// The split ZIP regressions (#491).
 const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
+    id: "split-zip",
     fixtures: &["tests/fixtures/split-zip-sets.hex"],
     tests: &[
         "crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists",
@@ -344,8 +349,7 @@ const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
         "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files",
         "apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file",
     ],
-    targets: &["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"],
-    revision: "7f56eccd623e365b6a643543d94ab18f391832df",
+    cases: &[],
 };
 
 /// What the ZIP provider reads of a split ZIP (#491).

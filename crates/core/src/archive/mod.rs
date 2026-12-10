@@ -3,8 +3,11 @@
 mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
+pub mod backends;
 mod capabilities;
 mod checksums;
+#[cfg(test)]
+mod conformance;
 mod container;
 mod creation;
 pub mod credentials;

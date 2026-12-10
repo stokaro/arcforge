@@ -23,8 +23,15 @@ rows and selection stop changing.
 The current macOS investigation pairs each rendered width with the first
 composed frame that contains it. A hosted Inspector opening returned from
 Metal present in about 1 ms and appeared in the capture stream 466 ms later.
-The physical Retina cursor-to-divider cadence and a clean enabled-motion
-qualification remain open. [Paired widths and original compositor trace](macos-retina-frame-identity/README.md)
+[Paired widths and original compositor trace](macos-retina-frame-identity/README.md)
+
+The [P1 closeout replay](../parity-replay-2x/README.md) repeated all three
+columns on one candidate: macOS 26 on a virtual 2× display with Reduce Motion
+on and off, Windows 11 ARM64 at 150% and Windows Server 2025 x64 at 96 DPI with
+client-area animation off and on, and nested GNOME Shell and Plasma Wayland at
+2× with the desktop motion setting off and on. Hosted runners have no physical
+Retina panel, so the cursor-to-divider cadence a person sees on one is the
+manual check [#693](https://github.com/stokaro/arcforge/issues/693).
 
 ## GNOME 46 on X11, ARM64
 

@@ -25,9 +25,9 @@ mod outline_scroll;
 #[cfg(target_os = "macos")]
 mod pane_motion;
 
-// A full native replay can still be completing scenes at 285 seconds.
+// An expanded AppKit replay wrote scene 101 at 337 seconds.
 // Leave 15 seconds to report the active scene before xtask's process watchdog.
-const SESSION_DEADLINE: Duration = Duration::from_secs(345);
+const SESSION_DEADLINE: Duration = Duration::from_secs(420);
 const SCENE_DEADLINE: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
 const OUTLINE_DEADLINE: Duration = Duration::from_secs(180);
@@ -45,6 +45,19 @@ fn capture_timeout(elapsed: Duration, scene_elapsed: Duration) -> Option<(&'stat
 }
 
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+
+/// The fixture `xtask gui-capture` writes beside the scene folder, which
+/// scene 01 opens.
+const DEMO_ARCHIVE: &str = "workspace-demo.zip";
+
+/// Only the separate macOS outline scroll launch opens its archive when
+/// the window starts; the scene sequence starts with nothing open.
+fn opens_archive_at_start() -> bool {
+    #[cfg(target_os = "macos")]
+    return outline_scroll::requested();
+    #[cfg(not(target_os = "macos"))]
+    return false;
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Options {
@@ -140,13 +153,30 @@ pub(crate) fn run(options: Options) -> ExitCode {
                     });
                 }
             });
+            // Scene 00 records the window before anything is opened, and
+            // scene 01 opens the archive from it. The separate outline
+            // scroll launch starts with its long archive open.
+            let startup_archive = if opens_archive_at_start() {
+                Some(options.archive)
+            } else if options
+                .directory
+                .parent()
+                .map(|folder| folder.join(DEMO_ARCHIVE))
+                == Some(options.archive)
+            {
+                None
+            } else {
+                return Err(
+                    format!("the capture opens {DEMO_ARCHIVE} beside its scene folder").into(),
+                );
+            };
             let capture = Session::new(
                 options.directory,
                 context.egui_ctx.clone(),
                 app_outcome,
                 current_scene,
             )?;
-            let mut workspace = super::desktop_workspace(Some(options.archive));
+            let mut workspace = super::desktop_workspace(startup_archive);
             crate::platform::install_alerts(&mut workspace);
             // A store in memory with the platform's wording: the scenes show
             // the choice to remember and never touch the runner's keychain.
@@ -237,6 +267,20 @@ enum Phase {
     Finished,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+enum ExtractionReplay {
+    #[default]
+    Continue,
+    Confirm {
+        options_window: u32,
+    },
+    Confirmed {
+        options_window: u32,
+        alert_window: u32,
+    },
+}
+
 pub(crate) struct Session {
     started: Instant,
     scene_started: Instant,
@@ -257,6 +301,12 @@ pub(crate) struct Session {
     alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    /// Scene 30 asks for focus once: the panels of the earlier scenes leave
+    /// the app inactive on hosted macOS.
+    #[cfg(target_os = "macos")]
+    source_changed_focus_requested: bool,
+    #[cfg(target_os = "macos")]
+    extraction_replay: ExtractionReplay,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -335,6 +385,10 @@ impl Session {
             alert_answer: AlertAnswer::Button(1),
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
+            #[cfg(target_os = "macos")]
+            source_changed_focus_requested: false,
+            #[cfg(target_os = "macos")]
+            extraction_replay: ExtractionReplay::default(),
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -410,10 +464,22 @@ impl Session {
         context: &egui::Context,
         shell: &NativeShell,
     ) -> bool {
+        #[cfg(target_os = "macos")]
+        if scene == Scene::SourceChanged
+            && !self.source_changed_focus_requested
+            && context.input(|input| input.viewport().focused != Some(true))
+        {
+            // The matched source conflict frame shows the active window, as
+            // the user sees it after switching back from the other app.
+            self.source_changed_focus_requested = true;
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         if cfg!(target_os = "macos")
             && matches!(
                 scene,
-                Scene::Text
+                Scene::FreshStart
+                    | Scene::Text
+                    | Scene::SourceChanged
                     | Scene::CompactToolbar
                     | Scene::ZoomedWorkspace
                     | Scene::RestoredWorkspace
@@ -477,6 +543,16 @@ impl Session {
         let file_panel = shell.active_file_panel();
         let alert_sheet = shell.active_alert_sheet();
         let filename_review_window_id = shell.filename_review_window_id();
+        #[cfg(any(target_os = "macos", windows))]
+        let extraction_progress_window_ids = shell.extraction_progress_window_ids();
+        #[cfg(target_os = "macos")]
+        let extraction_form_window_ids = shell.extraction_form_window_ids();
+        #[cfg(target_os = "macos")]
+        let extraction_conflict_window_ids = shell.extraction_conflict_window_ids();
+        #[cfg(windows)]
+        let extraction_form_window_ids = shell.windows_extraction_form_ids();
+        #[cfg(windows)]
+        let extraction_conflict_window_ids = shell.windows_extraction_conflict_ids();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -578,6 +654,20 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
+                    if current == Scene::ExtractProgress {
+                        #[cfg(target_os = "macos")]
+                        if !extraction_progress_window_ids.is_some_and(|(window, _)| {
+                            shell.capture_cancel_extraction_progress(window)
+                        }) {
+                            self.finish(
+                                Err("could not activate the observed AppKit Cancel button".into()),
+                                context,
+                            );
+                            return;
+                        }
+                        #[cfg(not(any(windows, target_os = "macos")))]
+                        workspace.capture_cancel_destination_check(context);
+                    }
                     if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;
@@ -705,6 +795,48 @@ impl Session {
             Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
             _ => true,
         };
+        #[cfg(target_os = "macos")]
+        if scene == Scene::ExtractConflicts {
+            match self.extraction_replay {
+                ExtractionReplay::Continue => {
+                    if let Some((options_window, parent)) = extraction_form_window_ids
+                        && Some(parent) == native_window_id
+                        && shell.capture_continue_extraction_form(options_window)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirm { options_window };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirm { options_window } => {
+                    if let Some(alert) = &alert_sheet
+                        && Some(alert.parent_window_id) == native_window_id
+                        && alert.default_button.as_deref() == Some("Extract")
+                        && workspace
+                            .capture_pending_alert()
+                            .is_some_and(|content| content.question == "Extract archive entries")
+                        && shell.answer_alert_sheet(alert.window_id, 0)
+                    {
+                        self.extraction_replay = ExtractionReplay::Confirmed {
+                            options_window,
+                            alert_window: alert.window_id,
+                        };
+                    }
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                }
+                ExtractionReplay::Confirmed { .. } => {
+                    if let Some((_, parent)) = extraction_conflict_window_ids
+                        && Some(parent) == native_window_id
+                        && let Some(row) = workspace.capture_extraction_conflict_row()
+                    {
+                        shell.capture_choose_extraction_conflict(row);
+                        context.request_repaint_after(Duration::from_millis(25));
+                        return;
+                    }
+                }
+            }
+        }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(_) if !workspace.capture_panes_settled() => {
                 context.request_repaint_after(Duration::from_millis(25));
@@ -1065,6 +1197,28 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractOptions && extraction_form_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgressCanceled
+            && (extraction_progress_window_ids.is_some() || extraction_form_window_ids.is_some())
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractProgress && extraction_progress_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         match &self.phase {
             Phase::Preparing => {
                 self.phase = Phase::AwaitingPaint(ready);
@@ -1082,6 +1236,45 @@ impl Session {
                     metadata["native_filename_review"] = json!({
                         "window_id": filename_review_window_id,
                         "parent_window_id": native_window_id,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractOptions
+                    && let Some((sheet, parent)) = extraction_form_window_ids
+                {
+                    metadata["native_extraction_form"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                if scene == Scene::ExtractConflicts
+                    && let ExtractionReplay::Confirmed {
+                        options_window,
+                        alert_window,
+                    } = self.extraction_replay
+                {
+                    metadata["native_extraction_replay"] = json!({
+                        "options_window_id": options_window,
+                        "confirmation_window_id": alert_window,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractConflicts
+                    && let Some((sheet, parent)) = extraction_conflict_window_ids
+                {
+                    metadata["native_extraction_conflicts"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
+                    });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::ExtractProgress
+                    && let Some((sheet, parent)) = extraction_progress_window_ids
+                {
+                    metadata["native_extraction_progress"] = json!({
+                        "window_id": sheet,
+                        "parent_window_id": parent,
                     });
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
@@ -1474,6 +1667,28 @@ fn scene_metadata(
             value["extraction_nothing_written"] = json!(extraction.nothing_written);
             value["workspace_status"] = json!(extraction.status);
             value["workspace_error"] = json!(extraction.error);
+        }
+        ReadyScene::ExtractionProgress(progress) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(progress.snapshot_id);
+            value["archive_name"] = json!(progress.archive_name);
+            value["extraction_progress_serial"] = json!(progress.serial);
+            value["extraction_progress_canceled"] = json!(progress.canceled);
+            value["extraction_nothing_written"] = json!(true);
+            value["workspace_status"] = json!(progress.status);
+        }
+        ReadyScene::FreshStart(fresh) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["inspector_visible"] = json!(fresh.inspector_visible);
+            value["workspace_status"] = json!(fresh.status);
+            value["fresh_start"] = json!({
+                "recent_archives": fresh.recent_archives,
+                "startup_actions_enabled": fresh.startup_actions_enabled,
+                "startup_actions": fresh.startup_actions,
+                "native_startup_actions_in_view": fresh.native_startup_actions_in_view,
+                "files_places": fresh.files_places,
+            });
         }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
@@ -2267,7 +2482,7 @@ mod tests {
     #[test]
     fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {
         assert_eq!(
-            capture_timeout(Duration::from_secs(285), Duration::from_secs(4)),
+            capture_timeout(Duration::from_secs(345), Duration::from_secs(4)),
             None
         );
         assert_eq!(
@@ -2597,6 +2812,93 @@ mod tests {
             .shapes
             .iter()
             .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
+    }
+
+    // macOS requires the AppKit shell, which a test has no window for.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn scene_01_opens_the_archive_from_the_fresh_start_window() {
+        // A real Session and workspace without a renderer: the fresh start
+        // must be ready with nothing open, and scene 01 must then open the
+        // file beside the scene folder. This ZIP lacks Guide.txt, so scene 01
+        // stops with that error once the file has opened.
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-capture-fresh-start-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let hexadecimal: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
+            .split_whitespace()
+            .collect();
+        let bytes: Vec<_> = (0..hexadecimal.len())
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&hexadecimal[offset..offset + 2], 16).unwrap())
+            .collect();
+        let fixture = directory.join(DEMO_ARCHIVE);
+        fs::write(&fixture, &bytes).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(None);
+        let outcome = Outcome::default();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
+        assert_eq!(Scene::ALL[session.scene_index], Scene::FreshStart);
+        let shell = NativeShell::default();
+        let mut fresh = None;
+        for frame in 0..600 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.enable_filesystem_favorites(ui.ctx());
+                workspace.show(ui);
+                session.after_frame(&mut workspace, ui.ctx(), &shell);
+            });
+            output.textures_delta.clear();
+            match &session.phase {
+                Phase::AwaitingPaint(ReadyScene::FreshStart(ready)) => {
+                    fresh = Some(ready.clone());
+                    session.event_sender.send(Event::Painted).unwrap();
+                }
+                Phase::AwaitingPaint(_) => session.event_sender.send(Event::Painted).unwrap(),
+                Phase::Saving => session.event_sender.send(Event::Saved).unwrap(),
+                _ if session.finished() => break,
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        drop(session);
+        drop(workspace);
+        drop(context);
+        let result = outcome.lock().unwrap().take();
+        assert_eq!(fs::read(&fixture).unwrap(), bytes);
+        fs::remove_dir_all(directory).unwrap();
+        let fresh =
+            fresh.unwrap_or_else(|| panic!("the fresh start never became ready: {result:?}"));
+        assert_eq!(fresh.recent_archives, 0);
+        assert!(fresh.startup_actions_enabled);
+        assert_eq!(fresh.startup_actions, "drawn");
+        assert!(fresh.files_places > 0);
+        assert!(fresh.inspector_visible);
+        let error = result
+            .expect("scene 01 ended the run")
+            .expect_err("the substitute ZIP has no Guide.txt");
+        assert!(
+            error.contains("capture fixture lacks Documents/Guide.txt"),
+            "{error}"
+        );
     }
 
     #[test]

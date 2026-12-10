@@ -104,6 +104,20 @@ impl ArchiveWorkspace {
         self.focused_pane(context) == Pane::Archive
     }
 
+    /// The accessibility node that holds the archive's keyboard focus: the
+    /// archive pane, or the window while no widget has focus. `None` while
+    /// another pane or a text field has the keyboard.
+    pub(super) fn archive_focus_holder(&self, context: &Context) -> Option<Id> {
+        if self.native_text_editing || !self.archive_receives_navigation(context) {
+            return None;
+        }
+        match context.memory(|memory| memory.focused()) {
+            None => Some(egui::accesskit_root_id()),
+            Some(id) if id == Pane::Archive.id() => Some(id),
+            Some(_) => None,
+        }
+    }
+
     pub(super) fn focus_archive_pane_anchor(&self, context: &Context) -> bool {
         context.memory(|memory| memory.has_focus(Pane::Archive.id()))
     }
@@ -143,7 +157,11 @@ impl ArchiveWorkspace {
     pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
         let rect = ui.max_rect().intersect(ui.clip_rect());
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
-        let focusable = request || ui.memory(|memory| memory.has_focus(pane.id()));
+        // The archive list is a Tab stop of its own, as a native list or
+        // outline view is; its rows are not (#703).
+        let focusable = request
+            || ui.memory(|memory| memory.has_focus(pane.id()))
+            || (pane == Pane::Archive && self.document.is_some());
         let sense = if focusable {
             Sense::focusable_noninteractive()
         } else {

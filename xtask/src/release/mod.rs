@@ -1,6 +1,10 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
+pub(crate) mod backends;
+pub(crate) mod bench;
+pub(crate) mod conformance;
 pub(crate) mod disk_image;
+pub(crate) mod extensions;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
@@ -12,7 +16,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -24,6 +28,8 @@ use unpack::{Directory, read_small, regular_file};
 use crate::{Options, Result};
 
 const EVIDENCE_CLASS: &str = "native-command-smoke";
+/// Version 2 added the packaged provider conformance cases (#43).
+const EVIDENCE_SCHEMA: u64 = 2;
 const SMOKE_STAGE: &str = "zip-staged-editing";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
@@ -154,8 +160,14 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         // App Sandbox entitlement, ad hoc or Developer ID.
         crate::package::quicklook::verify_signatures(&directory.0)?;
     }
-    let checks = smoke(&directory.0, target)?;
+    // Fail early, before any archive command, on a missing, damaged or
+    // foreign component or a backend that was not compiled in.
+    backends::check_components(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
+    let (providers, reports) = backends::probe(root, &directory.0, target)?;
+    let faults = backends::inject_faults(root, &directory.0, target, &reports)?;
+    let checks = smoke(&directory.0, target)?;
+    let mut conformance = conformance::run(&directory.0, &target.cli)?;
     let package = json!({
         "schema_version": 1,
         "archive": target.filename(),
@@ -175,23 +187,40 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     if let Some(output) = &options.sevenz_write_evidence {
         verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
     }
+    if let Some(output) = &options.conformance_evidence {
+        conformance::read_independently(
+            root,
+            &mut conformance,
+            &std::path::absolute(output)?,
+            &package,
+        )?;
+    }
+    let cases = conformance.cases.len();
     let mut evidence = json!({
-        "schema_version": 1,
+        "schema_version": EVIDENCE_SCHEMA,
         "evidence_class": EVIDENCE_CLASS,
         "archive": target.filename(),
         "archive_sha256": digest,
         "build": expected_build,
         "host_target": host,
         "checks": checks,
+        "backends": {"providers": providers, "faults": faults},
+        "conformance": conformance::section(conformance.cases),
     });
     if let Some(translation) = execution.translation() {
         evidence["translation"] = json!(translation);
+    }
+    // Each preview extension as a component of its own (#98).
+    let extensions = extensions::records(&directory.0, target)?;
+    if !extensions.is_empty() {
+        evidence["preview_extensions"] = json!(extensions);
     }
     let temporary = evidence_path.with_extension("json.partial");
     remove_if_present(&temporary)?;
     fs::write(&temporary, serde_json::to_vec_pretty(&evidence)?)?;
     fs::rename(&temporary, &evidence_path)?;
     println!("Verified unpacked bundle: {}", target.filename());
+    println!("Packaged conformance: {cases} cases passed");
     println!(
         "Evidence: {} ({EVIDENCE_CLASS}; no desktop interaction)",
         evidence_path.display()
@@ -342,6 +371,7 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             &dist.join(target.evidence_filename()),
             256 * 1024,
         )?)?;
+        extensions::validate(&evidence, &directory.0, target)?;
         validate_evidence(&evidence, target, &expected_build, &digest)?;
         if let Some(evidence_name) = target.installer_evidence_filename() {
             let installer = msi::installer_digest(&dist, target)?;
@@ -357,13 +387,41 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             )?;
         }
     }
+    let reports = match &options.conformance_reports {
+        Some(directory) => {
+            let manifest_digest = conformance::manifest_sha256(root)?;
+            let mut cases = 0;
+            let mut recording = 0;
+            for target in &manifest.targets {
+                let path = directory.join(format!("{}.json", target.target));
+                let report: Value = serde_json::from_slice(
+                    &read_small(&path, 64 * 1024 * 1024).map_err(|error| {
+                        format!("{}: no provider conformance report: {error}", target.target)
+                    })?,
+                )?;
+                cases += conformance::validate_core_report(
+                    &report,
+                    &target.target,
+                    commit,
+                    &manifest_digest,
+                )?;
+                // A dispatched run that records support evidence lets stale
+                // evidence through; the release workflow never records.
+                recording += usize::from(report["recording"] == true);
+            }
+            format!(
+                "{cases} provider conformance cases ({recording} reports from a run that records support evidence)"
+            )
+        }
+        None => "provider conformance reports not checked (no --conformance-reports)".to_owned(),
+    };
     let installers = manifest
         .targets
         .iter()
         .filter(|target| target.installer.is_some())
         .count();
     println!(
-        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, source {commit}",
+        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, {reports}, source {commit}",
         manifest.targets.len(),
     );
     Ok(())
@@ -555,9 +613,10 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
         return Err(format!(
-            "bundle layout mismatch; missing: {:?}; unexpected: {:?}",
+            "bundle layout mismatch; missing: {:?}; unexpected: {:?}; rebuild the bundle with `cargo xtask package --target {}` from this checkout",
             expected.difference(&actual).collect::<Vec<_>>(),
-            actual.difference(&expected).collect::<Vec<_>>()
+            actual.difference(&expected).collect::<Vec<_>>(),
+            target.target
         )
         .into());
     }
@@ -730,14 +789,19 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
+        let rebuild = format!(
+            "rebuild the bundle with `cargo xtask package --target {}`",
+            target.target
+        );
         let output = Command::new(directory.join(helper))
             .current_dir(directory)
             .stdin(Stdio::null())
-            .output()?;
+            .output()
+            .map_err(|error| format!("the bundled {helper} did not start: {error}; {rebuild}"))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         if output.status.code() != Some(2) || !stderr.starts_with(&format!("{helper}: ")) {
             return Err(format!(
-                "the bundled {helper} did not start: {}; {stderr}",
+                "the bundled {helper} did not start: {}; {stderr}; {rebuild}",
                 output.status
             )
             .into());
@@ -828,6 +892,26 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
 }
 
 fn run_smoke_command(directory: &Path, name: &str, command: &mut Command) -> Result<Vec<u8>> {
+    let description = format!("{:?} {:?}", command.get_program(), command.get_args());
+    let (status, stdout, stderr) = run_bounded(directory, name, command)?;
+    if !status.success() || !stderr.is_empty() {
+        return Err(format!(
+            "unpacked smoke failed: {description}: {status}; {}",
+            String::from_utf8_lossy(&stderr)
+        )
+        .into());
+    }
+    Ok(stdout)
+}
+
+/// Run `command` in `directory` with its output in `{name}.stdout` and
+/// `{name}.stderr`, at most 30 seconds and 1 MiB of each; return its
+/// status and output.
+pub(crate) fn run_bounded(
+    directory: &Path,
+    name: &str,
+    command: &mut Command,
+) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
     let stdout_path = directory.join(format!("{name}.stdout"));
     let stderr_path = directory.join(format!("{name}.stderr"));
     let description = format!("{:?} {:?}", command.get_program(), command.get_args());
@@ -850,18 +934,11 @@ fn run_smoke_command(directory: &Path, name: &str, command: &mut Command) -> Res
             child.wait()?;
             return Err(format!("smoke command exceeded time/output limit: {description}").into());
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(5));
     };
     let stdout = read_small(&stdout_path, 1024 * 1024)?;
     let stderr = read_small(&stderr_path, 1024 * 1024)?;
-    if !status.success() || !stderr.is_empty() {
-        return Err(format!(
-            "unpacked smoke failed: {description}: {status}; {}",
-            String::from_utf8_lossy(&stderr)
-        )
-        .into());
-    }
-    Ok(stdout)
+    Ok((status, stdout, stderr))
 }
 
 fn validate_sevenz_extraction(directory: &Path, created: &[u8]) -> Result<()> {
@@ -1400,7 +1477,7 @@ fn ran_as_target(evidence: &Value, target: &Target) -> bool {
 }
 
 fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &str) -> Result<()> {
-    if evidence["schema_version"] != 1
+    if evidence["schema_version"] != EVIDENCE_SCHEMA
         || evidence["evidence_class"] != EVIDENCE_CLASS
         || evidence["archive"] != target.filename()
         || evidence["archive_sha256"] != digest
@@ -1428,7 +1505,9 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
             return Err("invalid native smoke command evidence".into());
         }
     }
-    Ok(())
+    backends::validate(&evidence["backends"])
+        .and_then(|()| conformance::validate(&evidence["conformance"]))
+        .map_err(|error| format!("{}: {error}", target.target).into())
 }
 
 pub(crate) fn remove_if_present(path: &Path) -> Result<()> {

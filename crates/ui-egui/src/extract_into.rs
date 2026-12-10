@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::{Arc, RwLock};
 
 use arcforge_core::archive::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveEntry,
@@ -20,6 +21,7 @@ use arcforge_core::archive::{
 };
 
 use super::jobs::PreparedDocument;
+use super::row_menu::native_choice_button;
 
 /// The options the sheet remembers while the application runs. Placement is
 /// proposed again for every extraction from what it contains, and Replace
@@ -223,10 +225,13 @@ pub(super) fn top_level<'a>(
 
 /// The items of a preview that need a choice, and the choices made so far.
 pub(super) struct Conflicts {
-    pub preview: ExtractionPreview,
+    pub preview: Arc<ExtractionPreview>,
     /// Indices into `preview.items` of the blocked items.
-    pub rows: Vec<usize>,
-    choices: BTreeMap<String, ConflictChoice>,
+    pub rows: Arc<[usize]>,
+    choices: Arc<RwLock<BTreeMap<String, ConflictChoice>>>,
+    summary: String,
+    bulk: [bool; BULK_CHOICES.len()],
+    revision: u64,
     /// The rows with a choice that fits, kept so a long list is not counted
     /// on every frame.
     chosen: usize,
@@ -237,18 +242,37 @@ impl Conflicts {
     /// the extraction request; the preview already applied them, so every
     /// row here starts without a choice.
     pub(super) fn new(preview: ExtractionPreview) -> Self {
-        let rows: Vec<usize> = preview
+        let rows: Arc<[usize]> = preview
             .items
             .iter()
             .enumerate()
             .filter(|(_, item)| matches!(item.action, OutputAction::Blocked { .. }))
             .map(|(index, _)| index)
             .collect();
+        let bulk = BULK_CHOICES.map(|choice| {
+            rows.iter()
+                .any(|&index| allowed(&preview.items[index]).contains(&choice))
+        });
+        let summary = conflict_summary(&preview);
         Self {
-            preview,
+            preview: Arc::new(preview),
             rows,
-            choices: BTreeMap::new(),
+            choices: Arc::new(RwLock::new(BTreeMap::new())),
+            summary,
+            bulk,
+            revision: 0,
             chosen: 0,
+        }
+    }
+
+    pub(super) fn native_rows(&self, serial: u64) -> super::ExtractionConflictRows {
+        super::ExtractionConflictRows {
+            serial,
+            revision: self.revision,
+            count: self.rows.len(),
+            preview: Arc::clone(&self.preview),
+            rows: Arc::clone(&self.rows),
+            choices: Arc::clone(&self.choices),
         }
     }
 
@@ -258,16 +282,24 @@ impl Conflicts {
         if !allowed(item).contains(&choice) {
             return;
         }
+        let selected = self.choice(row);
+        if selected == Some(choice) {
+            return;
+        }
         let path = item.path.clone();
-        if self.choice(row).is_none() {
+        if selected.is_none() {
             self.chosen += 1;
         }
-        self.choices.insert(path, choice);
+        self.choices
+            .write()
+            .expect("only the workspace changes choices")
+            .insert(path, choice);
+        self.revision = self.revision.wrapping_add(1);
     }
 
     #[cfg(feature = "native-capture")]
     pub(super) fn has_choices(&self) -> bool {
-        !self.choices.is_empty()
+        self.chosen != 0
     }
 
     pub(super) fn item(&self, row: usize) -> &PreviewItem {
@@ -276,11 +308,11 @@ impl Conflicts {
 
     /// The choice for a blocked row, if one was made and still fits.
     pub(super) fn choice(&self, row: usize) -> Option<ConflictChoice> {
-        let item = self.item(row);
-        self.choices
-            .get(&item.path)
-            .copied()
-            .filter(|choice| allowed(item).contains(choice))
+        let choices = self
+            .choices
+            .read()
+            .expect("only the workspace changes choices");
+        choice_for(self.item(row), &choices)
     }
 
     pub(super) fn chosen(&self) -> usize {
@@ -293,69 +325,101 @@ impl Conflicts {
 
     /// Give every blocked row that allows it the same choice.
     pub(super) fn apply_to_all(&mut self, choice: ConflictChoice) {
-        for index in &self.rows {
-            let item = &self.preview.items[*index];
+        let mut choices = self
+            .choices
+            .write()
+            .expect("only the workspace changes choices");
+        for &index in self.rows.iter() {
+            let item = &self.preview.items[index];
             if allowed(item).contains(&choice) {
-                self.choices.insert(item.path.clone(), choice);
+                choices.insert(item.path.clone(), choice);
             }
         }
-        self.chosen = (0..self.rows.len())
-            .filter(|row| self.choice(*row).is_some())
+        self.revision = self.revision.wrapping_add(1);
+        self.chosen = self
+            .rows
+            .iter()
+            .filter(|&&index| choice_for(&self.preview.items[index], &choices).is_some())
             .count();
     }
 
     /// Whether any blocked row allows `choice`, which decides if its
     /// apply-to-all button is offered.
     pub(super) fn any_allows(&self, choice: ConflictChoice) -> bool {
-        self.rows
+        BULK_CHOICES
             .iter()
-            .any(|index| allowed(&self.preview.items[*index]).contains(&choice))
+            .position(|&candidate| candidate == choice)
+            .is_some_and(|index| self.bulk[index])
     }
 
     /// The choices to extract with: every made choice that fits its path.
     pub(super) fn selected_choices(&self) -> BTreeMap<String, ConflictChoice> {
-        (0..self.rows.len())
-            .filter_map(|row| Some((self.item(row).path.clone(), self.choice(row)?)))
+        let choices = self
+            .choices
+            .read()
+            .expect("only the workspace changes choices");
+        self.rows
+            .iter()
+            .filter_map(|&index| {
+                let item = &self.preview.items[index];
+                Some((item.path.clone(), choice_for(item, &choices)?))
+            })
             .collect()
     }
 
     /// "14 new items · 1 folder merged · 2 replaced", from the preview.
-    pub(super) fn summary(&self) -> String {
-        let mut merged = 0u64;
-        let mut replaced = 0u64;
-        let mut kept = 0u64;
-        let mut skipped = 0u64;
-        for item in &self.preview.items {
-            match item.action {
-                OutputAction::Merge => merged += 1,
-                OutputAction::Replace => replaced += 1,
-                OutputAction::KeepBoth { .. } => kept += 1,
-                OutputAction::Skip { .. } => skipped += 1,
-                OutputAction::Blocked { .. } => {}
-            }
-        }
-        let mut parts = vec![super::counted(
-            self.preview.created,
-            "new item",
-            "new items",
-        )];
-        if merged > 0 {
-            parts.push(format!(
-                "{} merged",
-                super::counted(merged, "folder", "folders")
-            ));
-        }
-        if replaced > 0 {
-            parts.push(format!("{replaced} replaced"));
-        }
-        if kept > 0 {
-            parts.push(format!("{kept} kept with a new name"));
-        }
-        if skipped > 0 {
-            parts.push(format!("{skipped} skipped"));
-        }
-        parts.join(" · ")
+    pub(super) fn summary(&self) -> &str {
+        &self.summary
     }
+}
+
+pub(super) fn choice_for(
+    item: &PreviewItem,
+    choices: &BTreeMap<String, ConflictChoice>,
+) -> Option<ConflictChoice> {
+    choices
+        .get(&item.path)
+        .copied()
+        .filter(|choice| allowed(item).contains(choice))
+}
+
+pub(super) const BULK_CHOICES: [ConflictChoice; 3] = [
+    ConflictChoice::Replace,
+    ConflictChoice::KeepBoth,
+    ConflictChoice::Skip,
+];
+
+fn conflict_summary(preview: &ExtractionPreview) -> String {
+    let mut merged = 0u64;
+    let mut replaced = 0u64;
+    let mut kept = 0u64;
+    let mut skipped = 0u64;
+    for item in &preview.items {
+        match item.action {
+            OutputAction::Merge => merged += 1,
+            OutputAction::Replace => replaced += 1,
+            OutputAction::KeepBoth { .. } => kept += 1,
+            OutputAction::Skip { .. } => skipped += 1,
+            OutputAction::Blocked { .. } => {}
+        }
+    }
+    let mut parts = vec![super::counted(preview.created, "new item", "new items")];
+    if merged > 0 {
+        parts.push(format!(
+            "{} merged",
+            super::counted(merged, "folder", "folders")
+        ));
+    }
+    if replaced > 0 {
+        parts.push(format!("{replaced} replaced"));
+    }
+    if kept > 0 {
+        parts.push(format!("{kept} kept with a new name"));
+    }
+    if skipped > 0 {
+        parts.push(format!("{skipped} skipped"));
+    }
+    parts.join(" · ")
 }
 
 /// The choices that can resolve a blocked item. A folder is never replaced
@@ -429,6 +493,67 @@ pub(super) const FOLDER_CHOICES: [ConflictChoice; 4] = [
     ConflictChoice::KeepBoth,
     ConflictChoice::Skip,
 ];
+
+/// A choice in the extraction options, before any destination checks or writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionPolicy {
+    ExistingFile,
+    ExistingFolder,
+    DuplicateName,
+}
+
+impl ExtractionPolicy {
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::ExistingFile => "If a file exists",
+            Self::ExistingFolder => "If a folder exists",
+            Self::DuplicateName => "If names repeat",
+        }
+    }
+
+    pub(super) fn choices(self) -> &'static [ConflictChoice] {
+        match self {
+            Self::ExistingFile => &FILE_CHOICES,
+            Self::ExistingFolder => &FOLDER_CHOICES,
+            Self::DuplicateName => &DUPLICATE_CHOICES,
+        }
+    }
+
+    fn labels(self) -> fn(ConflictChoice) -> &'static str {
+        match self {
+            Self::ExistingFile | Self::ExistingFolder => choice_label,
+            Self::DuplicateName => duplicate_label,
+        }
+    }
+
+    pub(super) fn label(self, choice: ConflictChoice) -> &'static str {
+        self.labels()(choice)
+    }
+
+    pub(super) fn current(self, defaults: &ExtractionDefaults) -> ConflictChoice {
+        match self {
+            Self::ExistingFolder => defaults.folders,
+            Self::DuplicateName if !DUPLICATE_CHOICES.contains(&defaults.files) => {
+                ConflictChoice::Stop
+            }
+            Self::ExistingFile | Self::DuplicateName => defaults.files,
+        }
+    }
+
+    pub(super) fn set(self, defaults: &mut ExtractionDefaults, choice: ConflictChoice) {
+        match self {
+            Self::ExistingFolder => defaults.folders = choice,
+            Self::ExistingFile | Self::DuplicateName => defaults.files = choice,
+        }
+    }
+
+    pub(super) fn is_visible(self, placement: Placement, flatten: bool) -> bool {
+        match self {
+            Self::ExistingFile | Self::ExistingFolder => placement == Placement::ExistingDirectory,
+            Self::DuplicateName => placement == Placement::NewDirectory && flatten,
+        }
+    }
+}
 
 /// What is at a blocked item's path, in the list's second column.
 pub(super) fn existing_label(item: &PreviewItem) -> &'static str {
@@ -559,35 +684,17 @@ pub(super) fn report_apple_double(report: &ExtractionReport) -> Option<String> {
     )
 }
 
-/// A popup that picks one of `choices`.
-pub(super) fn choice_picker(
+/// The pop-up button of an extraction policy. The caller opens its menu
+/// with [`ArchiveWorkspace::open_extraction_policy_menu`] when the returned
+/// button was clicked.
+pub(super) fn option_picker(
     ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    current: &mut Option<ConflictChoice>,
-    choices: &[ConflictChoice],
-    width: f32,
-) -> bool {
-    labeled_picker(ui, id, current, choices, width, choice_label)
-}
-
-pub(super) fn labeled_picker(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    current: &mut Option<ConflictChoice>,
-    choices: &[ConflictChoice],
-    width: f32,
-    label: fn(ConflictChoice) -> &'static str,
-) -> bool {
-    let previous = *current;
-    egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .selected_text(current.map_or("Choose…", label))
-        .show_ui(ui, |ui| {
-            for choice in choices {
-                ui.selectable_value(current, Some(*choice), label(*choice));
-            }
-        });
-    *current != previous
+    policy: ExtractionPolicy,
+    defaults: &ExtractionDefaults,
+) -> Option<egui::Response> {
+    let current = policy.current(defaults);
+    let button = native_choice_button(ui, policy.title(), policy.label(current), 160.0);
+    button.clicked().then_some(button)
 }
 
 /// `text` in the body font, cut at its start with "…" to fit `width`. A
@@ -650,6 +757,14 @@ pub(super) fn folder_name(path: &Path) -> String {
     super::native_path::bounded(Path::new(path.file_name().unwrap_or(path.as_os_str())))
 }
 
+pub(super) fn conflict_heading(count: usize, folder: &str) -> String {
+    match count {
+        0 => format!("Nothing in “{folder}” needs a choice now"),
+        1 => format!("1 item already exists in “{folder}”"),
+        count => format!("{count} items already exist in “{folder}”"),
+    }
+}
+
 /// The list of items that need a choice, with a choice per row and buttons
 /// that apply one choice to every row. `can_extract` is false while another
 /// task of the workspace runs.
@@ -658,15 +773,10 @@ pub(super) fn conflicts_ui(
     conflicts: &mut Conflicts,
     destination: &Path,
     can_extract: bool,
-    native_choices: bool,
 ) -> ConflictStep {
     let folder = folder_name(destination);
     let count = conflicts.rows.len();
-    ui.heading(match count {
-        0 => format!("Nothing in “{folder}” needs a choice now"),
-        1 => format!("1 item already exists in “{folder}”"),
-        count => format!("{count} items already exist in “{folder}”"),
-    });
+    ui.heading(conflict_heading(count, &folder));
     ui.add_space(6.0);
     ui.label(if count == 0 {
         "The items that were in the way are gone. Nothing has been written yet."
@@ -684,11 +794,7 @@ pub(super) fn conflicts_ui(
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label("Apply to all:");
-            for choice in [
-                ConflictChoice::Replace,
-                ConflictChoice::KeepBoth,
-                ConflictChoice::Skip,
-            ] {
+            for choice in BULK_CHOICES {
                 if conflicts.any_allows(choice) && ui.button(choice_label(choice)).clicked() {
                     conflicts.apply_to_all(choice);
                 }
@@ -706,51 +812,24 @@ pub(super) fn conflicts_ui(
                         let item = conflicts.item(row);
                         let shown = escape_display(&item.path);
                         let kind = existing_label(item);
-                        let choices = allowed(item);
-                        let mut choice = conflicts.choice(row);
+                        let choice = conflicts.choice(row);
                         ui.horizontal(|ui| {
                             let width = (ui.available_width() - 250.0).max(80.0);
                             cell_label(ui, width, row_height, &super::bounded_display(&shown))
                                 .on_hover_text(shown.as_str());
                             cell_label(ui, 90.0, row_height, kind);
-                            if native_choices {
-                                let label = choice.map_or("Choose…", choice_label);
-                                let disclosure =
-                                    egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
-                                        super::paint_disclosure(
-                                            ui.painter(),
-                                            atom.rect,
-                                            true,
-                                            atom.fallback_text_color,
-                                            None,
-                                        );
-                                    });
-                                let button = ui.add_sized(
-                                    egui::vec2(140.0, ui.spacing().interact_size.y),
-                                    egui::Button::new(label).right_text(disclosure),
-                                );
-                                button.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::Role::ComboBox,
-                                        button.enabled(),
-                                        format!("Action for {shown}, {label}"),
-                                    )
-                                });
-                                if button.clicked() {
-                                    step = ConflictStep::ShowChoices {
-                                        row,
-                                        anchor: button.rect.left_bottom(),
-                                    };
-                                }
-                            } else if choice_picker(
+                            let label = choice.map_or("Choose…", choice_label);
+                            let button = native_choice_button(
                                 ui,
-                                ("extraction_conflict", row),
-                                &mut choice,
-                                choices,
+                                &format!("Action for {shown}"),
+                                label,
                                 140.0,
-                            ) && let Some(choice) = choice
-                            {
-                                conflicts.set(row, choice);
+                            );
+                            if button.clicked() {
+                                step = ConflictStep::ShowChoices {
+                                    row,
+                                    anchor: button.rect.left_bottom(),
+                                };
                             }
                         });
                     }

@@ -74,7 +74,13 @@ restores the original desktop before the next CI step. A blocked pointer test
 fails the ARM64 job and retains the reason in its report. The standard artifacts
 contain the native frames, check output, and desktop logs.
 
-On Windows, scenes 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
+The Windows input check records `command-catalog-windows.png` and the
+`command_catalog` section of `marquee.json`. It opens **Help > Command
+availability…** through the native menu, checks ownership and read-only
+text through UI Automation, scrolls with Ctrl+End, moves focus to Close
+with Tab, and returns to the same archive with Escape.
+
+On Windows, scenes 00, 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
 DWM bounds, and whether the caption is integrated or has the attached fallback
 menu. It records the display DPI and caption button hit codes. Review the title row
@@ -92,6 +98,7 @@ macOS-specific.
 
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
+| `client/00-fresh-start.png` (all OSes) | None | The window of the new process before anything is opened: Files with its places scanned, the drop target, Open Archive… and New Archive… enabled (AppKit buttons on macOS), and the empty Inspector. No archive was opened in the process. Scene 01 then opens `workspace-demo.zip` from this window; only the separate macOS outline scroll launch starts with its archive open |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
 | `01-text-preview-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
@@ -160,7 +167,7 @@ macOS-specific.
 | `90-new-rar-recovery-volumes-native-window.png` (all OSes) | None | The capture chooses Options, Recovery… and 3% in the review, and the next step, Recovery Volumes, explains the `Archive.part01.rev` files written beside a RAR 5 set and File > Rebuild Volumes, and offers No Recovery Volumes (the default), 10% of the Volumes, Other Percentages and Cancel. The observer cancels, and the capture ends New Archive before the review is shown again, so no RAR is written; the driver repeats scene 89's checks. |
 | `91-rebuild-volumes-check-native-window.png` (all OSes) | None | The capture closes the TAR and, from the empty window, checks the set in `Volume sets` whose first volume is `rev5.part1.rar`, as Rebuild Volumes… in the alert about its missing volume does (#83). Before the run the harness decodes the RAR 5 set of four volumes and two recovery volumes that RAR 6.24 wrote, from `tests/fixtures/rar-recovery-volumes.hex`, into that folder without its second volume, keeping the names RAR gave them. The check runs on the worker and the native alert asks Rebuild the missing volume of “rev5.part1.rar”?. Its text starts Missing: “rev5.part2.rar”., repeats the check's summary, which is also the status line, and says that Rebuild writes the volume into “Volume sets”, beside the set, and changes no file of the set; the volumes and their condition are attached. It offers Rebuild (the default), Rebuild into Folder… (Rebuild into folder… on Windows) and Cancel. The observer cancels. The driver checks that every file in the folder keeps its bytes, that `rev5.part2.rar` did not appear and that the folder holds no other file. |
 | `92-repair-result-native-window.png` (all OSes) | None | ArcForge opens `Volume sets/Notes.rar` in the empty window and the capture chooses File > Repair Archive…. Before the run the harness writes that file from rars's `rar15_40/rar300/with_recovery_rar300.rar`, a RAR 3.00 archive with a recovery record, with byte 5000, in its packed data, XORed with 0x55. The capture gives the name the save panel suggests, `Notes repaired.rar` beside it, without showing the panel; the repair runs on the worker and the native alert reports Repaired “Notes.rar”.: it repaired damaged data, the copy checks out against its recovery record, and “Notes.rar” was not changed. The copy's path is attached, and the alert offers Open Repaired Archive (Open repaired archive on Windows), the file manager's Show action and OK, the default, which the observer chooses. The driver checks that the copy has the bytes of the archive before it was damaged, that `Notes.rar` and the other files in the folder keep theirs, and that the copy is the only file the folder gained. After the run it checks the folder again. |
-| `client/95-split-zip-info.png` (all OSes) | None | Open the complete three-volume Info-ZIP fixture from `Field.z01`. The Inspector's Info tab shows Volume files with each file on a line of its own and its size in the form of Size of all volumes, then Size of all volumes, Opened from volume 1, and the reason saving is unavailable, once, among the unavailable operations. The driver requires 28 entries and checks that every volume in all three fixtures kept its bytes. |
+| `client/95-split-zip-info.png` (all OSes) | None | Open the complete three-volume Info-ZIP fixture from `Field.z01` and set the Inspector to 300 logical points using the divider's normal sizing path. The Info tab shows Volume files with each file on its own line and its size in the same form as Size of all volumes. It also shows Opened from volume 1 and gives the read-only reason once. The driver checks the rendered Inspector width within one point, 28 entries, and all fixture volume bytes. The next scene restores the previous Inspector width. |
 | `98-appledouble-review-native-window.png` (all OSes) | None | Open `Notes from macOS.tar.gz` and review extraction metadata for the fixture's empty destination. The native review shows four AppleDouble members to apply and one to leave out on macOS, or five to leave out on Windows and Linux. The driver verifies no files have been written before the observer selects Extract with Metadata. |
 | `99-appledouble-report-native-window.png` (all OSes) | None | The owned system report shows **Copy Destination** and **Done**, with **Done** as the default. The completed extraction reports three files, four restored modification times, and the platform's AppleDouble summary. It reports four restored permission settings on macOS and Linux, and zero on Windows. The driver verifies the three original file contents, the absence of AppleDouble output files, and the source TAR's unchanged bytes. |
 | `client/101-macos-metadata-item.png` (all OSes) | None | The capture closes scene 99's report and opens `Notes from Finder.zip` in place of the TAR (#554). Before the run the harness writes it from `tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex`, the ZIP `ditto -c -k --sequesterRsrc` wrote on macOS as Finder's Compress does, copying every entry as stored with the `zip` crate and adding a stored copy of `__MACOSX/Notes/._a.txt` as `__MACOSX/Notes/._lonely.txt`; nothing is compressed again. The capture expands Notes, selects a.txt and shows the File tab: under the property card, whose Kind is Plain text, the macOS Metadata section says it is stored in the archive in `__MACOSX/Notes/._a.txt`, offers Show AppleDouble File and summarizes Finder info · 2 attributes, then the Finder info fields. The readiness record `macos_metadata_view` names the member, its `entry` target, the attributes `com.apple.provenance` and `com.example.note`, and requires the heading and the summary to be entirely in view at the capture's window size. The driver checks after the run that the ZIP keeps its bytes. |
@@ -280,9 +287,14 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application session deadline is 345 seconds and the process watchdog is
-360 seconds. Individual scenes have a 60-second limit and each scene
-acknowledgement has a 45-second limit. A macOS 26 replay reached the final
+application session deadline is 420 seconds and the process watchdog is
+435 seconds. Individual scenes have a 60-second limit and each scene
+acknowledgement has a 45-second limit. The expanded AppKit replay wrote
+101 scenes over 337 seconds before its previous 345-second session limit.
+The last ten captures arrived within five seconds of the preceding scene.
+[Original capture and application log](https://github.com/stokaro/arcforge/actions/runs/48092677336/artifacts/16183032562)
+
+A macOS 26 replay reached the final
 editor-save scene at the previous 285-second deadline. Its output ZIP
 contained the expected edit, but the deadline expired before the observer
 recorded the reopened window. The Intel macOS runner
@@ -304,13 +316,38 @@ Scenes 35 and 36 continue from New Folder. The capture creates
 `extract-into/Projects/` next to the fixtures with older copies of
 `Documents/README.txt` and `Documents/Release-notes.md`, selects `Documents` and
 opens the extraction sheet for that folder without the folder panel. Scene 35
-shows the proposed Directly in placement with its conflict choices. Scene 36
-starts the extraction, which stops at the two files; the sheet checks the folder
-again and lists them, and the capture chooses Keep both for the README. The
-validators require exactly those rows and choice, and the folder unchanged.
+shows the proposed Directly in placement with its conflict choices. On macOS,
+the observer checks the AppKit sheet and its parent, then captures their
+window composite without other applications' windows. Scene 36 activates
+Continue in that sheet and accepts the native Extract confirmation on the same
+archive window. It selects the README in the native conflict table and invokes
+its Keep both action through the AppKit popup. On Windows, the observer
+verifies the owned native options, changes placement, and checks that an
+invalid folder name disables Continue. It restores the original placement,
+captures and accepts the dialog, then confirms Extract in the owned
+TaskDialog. It chooses Keep both through the Windows conflict review's
+native combo box, confirms Extract stays disabled, and captures that dialog.
+Scene 36 matches the HWND and archive owner to the review observed by Windows.
+Linux advances the workspace form through the shared command. The extractor
+stops at the two existing files, and the capture chooses Keep both for the
+README. The validators require exactly those rows and choice, with the
+destination folder untouched.
 
-Scene 37 cancels that conflict list, selects the moved `Documents/README.txt`,
-chooses Copy, selects `Documents` and chooses Paste. `Documents` already holds
+Scenes 112 and 113 run between the conflict list and scene 37. Scene 112
+dismisses the list and submits a real destination check of the same fixture.
+In the capture build, its worker waits at the first Checking progress event
+until the workspace's cancellation token is set. macOS captures the owned
+AppKit progress sheet and invokes its Cancel button after the snapshot.
+Windows checks the owned HWND, progress-bar class, and disabled archive owner,
+then captures the window and invokes its Cancel extraction button. Linux
+captures the workspace progress form and uses its cancellation command.
+Scene 113 requires the same archive and extraction stage, confirmation from
+the worker that it received cancellation, and an untouched destination and
+ZIP. The workspace closes the returned options before taking the second
+image.
+
+Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
+`Documents` and chooses Paste. `Documents` already holds
 the README, so the copy takes the platform's copy name ("README copy.txt" on
 macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with
@@ -486,6 +523,17 @@ its two endpoints. The other pane must stay in place. The script restores the
 original session preference in `finally`. The artifact includes the width
 traces, a frame during the live Inspector transition, and a frame with Files
 closed after each disabled phase.
+
+At 96 DPI, the ARM64 run from
+`81c1fb039b30a335d2b93e9a5d581f4ad379a98f` first observed Files reaching
+its 162-pixel endpoint after 189 ms, with a 94 ms maximum interval between
+samples. The unchanged replay observed the same endpoint after 159 ms
+and 153 ms with animations disabled, both within the 175 ms limit and
+with no intermediate width. All 12 transitions passed on the replay,
+and the original animation preference was restored. The timing checks
+were unchanged.
+[First report](https://github.com/stokaro/arcforge/actions/runs/48102630267/artifacts/16189023160)
+· [Same-source replay](https://github.com/stokaro/arcforge/actions/runs/48102630267/artifacts/16196598526)
 
 ### New Archive
 
@@ -779,8 +827,8 @@ Linux runs twice, at `WINIT_X11_SCALE_FACTOR`/`GDK_SCALE` 1 and 2, so the
 comparison includes 2x. On macOS CI the helper first asks CoreGraphics for a
 HiDPI mode, listed with `kCGDisplayShowDuplicateLowResolutionModes`, and
 records whether the runner offered one; Windows runs at the desktop's DPI.
-CI runs the comparison after the scene captures in every native job and keeps
-it in the same artifact under `type-capture/`.
+CI runs the comparison after the scene captures in every native job that
+captures and keeps it in the same artifact under `type-capture/`.
 
 ## Provenance and validation
 
@@ -818,7 +866,9 @@ driver's scene handshake, not application data.
 The existing six native CI jobs capture both architectures of Linux, Windows and
 macOS after their unchanged release package checks. A separate capture-only
 `macos-26` ARM64 job supplies current macOS appearance without changing the six
-targets or exact release asset inventory. Runner labels are defined by the
+targets or exact release asset inventory. Pushes to main, runs started by hand
+and tags always capture; a pull request captures only with the `ci-screenshots`
+label ([rules](development.md#ci-captures-and-the-ci-screenshots-label)). Runner labels are defined by the
 [GitHub-hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners);
 the artifact records the OS/image version actually used.
 

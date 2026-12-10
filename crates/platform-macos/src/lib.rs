@@ -21,7 +21,7 @@ pub use macos::save_panel;
 pub use macos::{
     NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
-    review_inputs, show_alert, supports_native_shell,
+    review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
 
 /// One request from the system to open files in ArcForge: an
@@ -502,6 +502,125 @@ pub struct FilenameReviewForm<'a> {
     pub rows: Option<FilenameReviewRows>,
 }
 
+/// Selector values are interpreted by the host that supplied the form.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExtractionFormAction {
+    ScopeAll(bool),
+    NewFolder(bool),
+    FolderName(String),
+    Flatten(bool),
+    SkipEmptyFolders(bool),
+    ConflictChoice { slot: usize, choice: usize },
+    ChooseParent,
+    Continue,
+    Cancel,
+}
+
+pub struct ExtractionPolicyControl<'a> {
+    pub slot: usize,
+    pub title: &'a str,
+    pub choices: &'a [&'a str],
+    pub selected: usize,
+}
+
+pub struct ExtractionForm<'a> {
+    pub serial: u64,
+    pub title: &'a str,
+    pub parent: &'a str,
+    pub parent_name: &'a str,
+    pub all: bool,
+    pub selected: usize,
+    pub total: usize,
+    pub new_folder: bool,
+    pub folder_name: &'a str,
+    pub flatten: bool,
+    pub skip_empty_folders: bool,
+    pub policies: &'a [ExtractionPolicyControl<'a>],
+    pub note: &'a str,
+    pub folder_error: Option<&'a str>,
+    pub limits: &'a str,
+    pub action: &'a str,
+    pub can_continue: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictChoice {
+    Replace,
+    KeepNewer,
+    KeepBoth,
+    Skip,
+    Merge,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtractionConflictIntent {
+    Choose {
+        row: usize,
+        choice: ExtractionConflictChoice,
+    },
+    ApplyToAll(ExtractionConflictChoice),
+    Back,
+    Cancel,
+    Continue,
+}
+
+pub struct ExtractionConflictRow {
+    pub path: String,
+    pub existing: &'static str,
+    pub allowed: Vec<ExtractionConflictChoice>,
+    pub choice: Option<ExtractionConflictChoice>,
+}
+
+pub struct ExtractionConflictRows {
+    pub serial: u64,
+    pub revision: u64,
+    pub count: usize,
+    pub row: Box<dyn Fn(usize) -> Option<ExtractionConflictRow>>,
+}
+
+pub struct ExtractionConflictForm<'a> {
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub summary: &'a str,
+    pub notice: &'a str,
+    pub chosen: &'a str,
+    pub action: &'a str,
+    pub can_continue: bool,
+    pub bulk: [bool; 3],
+    pub rows: ExtractionConflictRows,
+}
+
+pub struct ExtractionProgressForm<'a> {
+    pub serial: u64,
+    pub heading: &'a str,
+    pub destination: &'a str,
+    pub phase: &'a str,
+    pub fraction: Option<u16>,
+    pub counts: Option<&'a str>,
+    pub item: Option<&'a str>,
+    pub notice: &'a str,
+    pub can_cancel: bool,
+}
+
+/// The archive list's columns in the workspace's order, as View > Sort By
+/// and View > Columns list them. The Name column cannot be hidden.
+pub const ARCHIVE_COLUMNS: [&str; 14] = [
+    "Name",
+    "Modified",
+    "Size",
+    "Kind",
+    "Packed",
+    "Ratio",
+    "Attributes",
+    "Path",
+    "CRC-32",
+    "Comment",
+    "Index",
+    "Status",
+    "Total Size",
+    "Method",
+];
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -550,6 +669,15 @@ pub enum Command {
     ReopenArchive,
     FilenameEncoding,
     FilenameReview(FilenameReviewAction),
+    ExtractionForm {
+        serial: u64,
+        action: ExtractionFormAction,
+    },
+    CancelExtractionProgress(u64),
+    ExtractionConflict {
+        serial: u64,
+        intent: ExtractionConflictIntent,
+    },
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,
     ExportViewCsv,
@@ -576,6 +704,13 @@ pub enum Command {
     CopyPreview,
     ToggleLargeListIcons,
     ToggleFoldersFirst,
+    /// View > Sort By: an index into [`ARCHIVE_COLUMNS`], or `None` for
+    /// the archive's own order.
+    SortBy(Option<u8>),
+    SortDescending(bool),
+    /// View > Columns: an index into [`ARCHIVE_COLUMNS`].
+    ToggleColumn(u8),
+    ToggleAutoSizeColumns,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
     GoBack,
@@ -771,6 +906,12 @@ pub struct State {
     pub large_list_icons: bool,
     pub can_change_folder_order: bool,
     pub folders_first: bool,
+    /// The sorted column, an index into [`ARCHIVE_COLUMNS`], and whether
+    /// it is descending; `None` keeps the archive order.
+    pub sort: Option<(u8, bool)>,
+    /// The shown columns, bit `n` for `ARCHIVE_COLUMNS[n]`.
+    pub column_mask: u16,
+    pub auto_size_columns: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
@@ -854,6 +995,9 @@ impl Default for State {
             large_list_icons: false,
             can_change_folder_order: false,
             folders_first: false,
+            sort: None,
+            column_mask: 1,
+            auto_size_columns: true,
             can_show_changes: false,
             showing_changes: false,
             search_query: String::new(),

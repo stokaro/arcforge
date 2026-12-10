@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "desktop": "GNOME",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "steps": {
+    "search_preedit_values": [
+      "caf"
+    ],
+    "composed_search": "café",
+    "rename_preedit_values": [
+      "caf"
+    ],
+    "composed_rename": {
+      "name": "café.txt",
+      "undone": true,
+      "source_unchanged": true
+    }
+  }
+}

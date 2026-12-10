@@ -1,0 +1,254 @@
+{
+  "scene": "06-alert-extract-confirmation",
+  "window_title": "ArcForge",
+  "window_class": "#32770",
+  "client": "Windows PowerShell 5.1 System.Windows.Automation",
+  "elements": [
+    {
+      "depth": 0,
+      "path": "",
+      "control_type": "Window",
+      "localized_control_type": "Dialog",
+      "name": "ArcForge",
+      "automation_id": null,
+      "class_name": "#32770",
+      "framework_id": "Win32",
+      "patterns": [
+        "Window"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        353,
+        214,
+        366,
+        246
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Extract archive entries",
+      "automation_id": "MainInstruction",
+      "class_name": "Element",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        371,
+        255,
+        151,
+        21
+      ],
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Destination\nD:\\a\\_temp\\e41\\accessibility-tree\\files\\Accessibility audit-extracted\n\nExtraction uses filesystem times and default output permissions. Archive comments and extended metadata stay in the ZIP.",
+      "automation_id": "ContentText",
+      "class_name": "Element",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        371,
+        291,
+        330,
+        105
+      ],
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Extract",
+      "automation_id": "CommandButton_100",
+      "class_name": "CCPushButton",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        410,
+        420,
+        72,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "accelerator_key": "Alt+E",
+      "access_key": "Alt+E"
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Review Metadata…",
+      "automation_id": "CommandButton_101",
+      "class_name": "CCPushButton",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        488,
+        420,
+        135,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "accelerator_key": "Alt+M",
+      "access_key": "Alt+M"
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Cancel",
+      "automation_id": "CommandButton_2",
+      "class_name": "CCPushButton",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        629,
+        420,
+        72,
+        23
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge”",
+      "control_type": "TitleBar",
+      "localized_control_type": "title bar",
+      "name": "ArcForge",
+      "automation_id": "TitleBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        361,
+        222,
+        350,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge” > TitleBar “ArcForge”",
+      "control_type": "MenuBar",
+      "localized_control_type": "menu bar",
+      "name": "System Menu Bar",
+      "automation_id": "SystemMenuBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge” > TitleBar “ArcForge” > MenuBar “System Menu Bar”",
+      "control_type": "MenuItem",
+      "localized_control_type": "menu item",
+      "name": "System",
+      "automation_id": "Item 1",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt + Space",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge” > TitleBar “ArcForge”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Close",
+      "automation_id": "Close",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        678,
+        215,
+        34,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    }
+  ]
+}

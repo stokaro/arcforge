@@ -1,0 +1,4 @@
+{
+  "note": "Generated with docs/formats.md by ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page: the evidence sets whose inputs changed after their CI record.",
+  "stale": []
+}

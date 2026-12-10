@@ -472,8 +472,11 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
         .nodes
         .into_iter()
         .find(|(_, node)| {
-            node.role() == Role::Button
-                && node.label().is_some_and(|label| label.starts_with("CRC32"))
+            node.role() == Role::ComboBox
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Checksum algorithm"))
+                && node.value() == Some("CRC32")
         })
         .expect("focusable checksum picker")
         .0;
@@ -528,6 +531,67 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
     );
     assert!(workspace.inline_rename.is_none());
     assert!(!workspace.drawn_menu_open());
+}
+
+#[test]
+fn inspector_checksum_button_names_its_purpose_and_pop_up_role() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"a.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    let size = egui::vec2(1280.0, 900.0);
+    let checksum_controls = |output: egui::FullOutput| {
+        output
+            .platform_output
+            .accesskit_update
+            .expect("enabled accessibility tree")
+            .nodes
+            .into_iter()
+            .filter_map(|(_, node)| {
+                let label = node.label()?;
+                label.starts_with("Checksum algorithm").then(|| {
+                    (
+                        node.role(),
+                        label.to_owned(),
+                        node.value().map(str::to_owned),
+                        node.is_disabled(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    workspace.select_row(0, egui::Modifiers::NONE);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert_eq!(
+        checksum_controls(output),
+        [(
+            Role::ComboBox,
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "CRC32"),
+            Some("CRC32".to_owned()),
+            false
+        )],
+        "the pop-up button says what it chooses, its value and that it opens a menu",
+    );
+
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert_eq!(
+        checksum_controls(output),
+        [(
+            Role::ComboBox,
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "SHA-256"),
+            Some("SHA-256".to_owned()),
+            false
+        )],
+    );
 }
 
 /// What the files of [`rar7_solid_crossing`] need: the first 4 GiB and a

@@ -1,0 +1,832 @@
+{
+  "schema": "arcforge.conformance-manifest",
+  "version": 1,
+  "note": "The provider conformance manifest (#43). docs/conformance.md describes it. Hand-written fields stay as they are; input_sha256, expected_by and entries come from scripts/update_conformance_manifest.py, from readers that are not ArcForge.",
+  "inputs": {
+    "folder": "Conformance",
+    "tree": [
+      {"path": "README.txt", "text": "ArcForge conformance input\nWritten by ArcForge, read back by another implementation.\n"},
+      {"path": "Docs", "directory": true},
+      {"path": "Docs/Guide.txt", "text": "A file one folder down.\n"},
+      {"path": "Empty", "directory": true},
+      {"path": "Blank.txt", "text": ""},
+      {"path": "Привет.txt", "text": "Не только ASCII.\n"}
+    ],
+    "single": {"path": "Sample.txt", "text": "One file in a stream.\n"}
+  },
+  "fixtures": [
+    {
+      "id": "zip/cpython-zipfile",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/python-zipfile.hex",
+      "name": "python-zipfile.zip",
+      "creator": {"name": "CPython zipfile", "version": "3", "generator": "scripts/generate_zip_fixture.py"},
+      "input_sha256": "bdc77b807024c19f765e0692d1e4acd860f32a7af824e57d8d8b8244387d03b7",
+      "expected_by": {"name": "CPython zipfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 21, "sha256": "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d"},
+        {"id": 1, "path": "folder/Привет.txt", "kind": "file", "size": 23, "sha256": "e59405aebeef69ac1991beab31ab49f335f318524e5cd48e3dfebbed5f183ec6"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zip64/cpython-zip64",
+      "provider": "zip-rs",
+      "format": "zip64",
+      "source": "tests/fixtures/python-zip64.hex",
+      "name": "python-zip64.zip",
+      "creator": {"name": "CPython zipfile", "version": "3", "generator": "scripts/generate_zip_fixture.py"},
+      "input_sha256": "2572d19774b8aa6c823c9baf39651e14a9e2c65accd5455bd8dc3bc1ab747ab5",
+      "expected_by": {"name": "CPython zipfile", "version": "3.15.2"},
+      "entries": [{"id": 0, "path": "hello.txt", "kind": "file", "size": 18, "sha256": "89125c0f65981df6b07b9e87adff448464a271671ca6f378a5aa13a55e79abc0"}],
+      "test": "verified"
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory",
+      "provider": "zip-scan",
+      "format": "zip-recovered",
+      "source": "tests/fixtures/python-zipfile.hex",
+      "name": "no-directory.zip",
+      "from": "zip/cpython-zipfile",
+      "mutation": [{"cut_at": {"hex": "504b0102"}}],
+      "creator": {"name": "CPython zipfile", "version": "3", "generator": "scripts/generate_zip_fixture.py"},
+      "input_sha256": "0d58e20fad2fd9a11d3bad3874d2a83fed1378e3076daabbb408cb6aa5fdd490",
+      "entry_point": "scan",
+      "expected_by": {"name": "CPython zipfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 21, "sha256": "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d"},
+        {"id": 1, "path": "folder/Привет.txt", "kind": "file", "size": 23, "sha256": "e59405aebeef69ac1991beab31ab49f335f318524e5cd48e3dfebbed5f183ec6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "7z/7zip-26.06-solid",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.06-solid.hex",
+      "name": "solid.7z",
+      "creator": {"name": "7-Zip", "version": "26.06"},
+      "input_sha256": "9295d6dcefa7f706cb1badbc8d06a441503be041e24cf82158cb95e594ce3c35",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.06-stored",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.06-stored.hex",
+      "name": "stored.7z",
+      "creator": {"name": "7-Zip", "version": "26.06"},
+      "input_sha256": "bd8d9488a4ae539864acf74230dfd43aedac2023a7fe4db55739dadc86be58d5",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Docs", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "Blank.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Docs/Guide.txt", "kind": "file", "size": 30, "sha256": "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7"},
+        {"id": 4, "path": "README.txt", "kind": "file", "size": 30, "sha256": "79a0c76ba078e5e48f36975acc512a07f4eca9160b0291829e06f4cf9237bc0e"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.06-bcj-x86",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.06-bcj-x86.hex",
+      "name": "bcj-x86.7z",
+      "creator": {"name": "7-Zip", "version": "26.06"},
+      "input_sha256": "442dd26cbfecc499ec422799e44dd3ff4e11f445c2440ede0784392b72cbc10b",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4093, "sha256": "3e94687dd8614680d08013ad35630d8f37cc493c805a99d1904cb1f53cf4c916"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 5009, "sha256": "b49a33938bdc81f12169f8e19200601b45f5e748f71c880bcc4e66fa05d47178"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "tar-gnu/gnu.tar",
+      "provider": "tar-rs",
+      "format": "tar-gnu",
+      "source": "tests/fixtures/tar-reference-corpus.txt#gnu.tar",
+      "name": "gnu.tar",
+      "creator": {"name": "GNU tar", "version": "1.35", "generator": "scripts/generate_tar_fixtures.py"},
+      "input_sha256": "55fcab7ba3d53687fe4e9e53962cc6bf9636243a27446beeb530b5af98f3cb44",
+      "expected_by": {"name": "CPython tarfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "ArcForge TAR", "kind": "directory"},
+        {"id": 1, "path": "ArcForge TAR/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "ArcForge TAR/README.txt", "kind": "file", "size": 78, "sha256": "10fc7c3a9d0304316440291b48db22a8fb96c6857a2a296f501579e39010da31"},
+        {"id": 3, "path": "ArcForge TAR/deep", "kind": "directory"},
+        {"id": 4, "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes", "kind": "directory"},
+        {
+          "id": 5,
+          "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt",
+          "kind": "file",
+          "size": 44,
+          "sha256": "e9c29dc1aa51eaa60700fb51c3c44ab21822f4a8114431d04a4c2b4bb4bbe1ee"
+        },
+        {"id": 6, "path": "ArcForge TAR/Привет.txt", "kind": "file", "size": 23, "sha256": "40ae88e346fd9faa30d5c7c75ade2f9983acde6dc4a3ec15342f9cf79e777a1f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "tar-ustar/ustar.tar",
+      "provider": "tar-rs",
+      "format": "tar-ustar",
+      "source": "tests/fixtures/tar-reference-corpus.txt#ustar.tar",
+      "name": "ustar.tar",
+      "creator": {"name": "GNU tar", "version": "1.35", "generator": "scripts/generate_tar_fixtures.py"},
+      "input_sha256": "87ee162b9bde35370a93a1118c614d3e837ade5d01e1f2230e238318dc98b9c9",
+      "expected_by": {"name": "CPython tarfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "ArcForge TAR", "kind": "directory"},
+        {"id": 1, "path": "ArcForge TAR/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "ArcForge TAR/README.txt", "kind": "file", "size": 78, "sha256": "10fc7c3a9d0304316440291b48db22a8fb96c6857a2a296f501579e39010da31"},
+        {"id": 3, "path": "ArcForge TAR/deep", "kind": "directory"},
+        {"id": 4, "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes", "kind": "directory"},
+        {
+          "id": 5,
+          "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt",
+          "kind": "file",
+          "size": 44,
+          "sha256": "e9c29dc1aa51eaa60700fb51c3c44ab21822f4a8114431d04a4c2b4bb4bbe1ee"
+        },
+        {"id": 6, "path": "ArcForge TAR/Привет.txt", "kind": "file", "size": 23, "sha256": "40ae88e346fd9faa30d5c7c75ade2f9983acde6dc4a3ec15342f9cf79e777a1f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "tar-pax/pax.tar",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "source": "tests/fixtures/tar-reference-corpus.txt#pax.tar",
+      "name": "pax.tar",
+      "creator": {"name": "bsdtar", "version": "3.5.3", "generator": "scripts/generate_tar_fixtures.py"},
+      "input_sha256": "815d92766ffc0b04213c33c0da5333839d78fe38d5fcb362cfd4020d9188fc1f",
+      "expected_by": {"name": "CPython tarfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "ArcForge TAR", "kind": "directory"},
+        {"id": 1, "path": "ArcForge TAR/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "ArcForge TAR/Привет.txt", "kind": "file", "size": 23, "sha256": "40ae88e346fd9faa30d5c7c75ade2f9983acde6dc4a3ec15342f9cf79e777a1f"},
+        {"id": 3, "path": "ArcForge TAR/deep", "kind": "directory"},
+        {"id": 4, "path": "ArcForge TAR/README.txt", "kind": "file", "size": 78, "sha256": "10fc7c3a9d0304316440291b48db22a8fb96c6857a2a296f501579e39010da31"},
+        {"id": 5, "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes", "kind": "directory"},
+        {
+          "id": 6,
+          "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt",
+          "kind": "file",
+          "size": 44,
+          "sha256": "e9c29dc1aa51eaa60700fb51c3c44ab21822f4a8114431d04a4c2b4bb4bbe1ee"
+        }
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "tar-gnu/gnu.tar.xz",
+      "provider": "tar-rs",
+      "format": "tar-gnu",
+      "source": "tests/fixtures/tar-reference-corpus.txt#gnu.tar.xz",
+      "name": "gnu.tar.xz",
+      "creator": {"name": "GNU tar and XZ Utils", "version": "1.35 and 5.8.4", "generator": "scripts/generate_tar_fixtures.py"},
+      "input_sha256": "6f50ac348275a823cc580b167582892149282e3bf4ad745d800e92a0afe0f9f3",
+      "expected_by": {"name": "CPython tarfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "ArcForge TAR", "kind": "directory"},
+        {"id": 1, "path": "ArcForge TAR/Empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "ArcForge TAR/README.txt", "kind": "file", "size": 78, "sha256": "10fc7c3a9d0304316440291b48db22a8fb96c6857a2a296f501579e39010da31"},
+        {"id": 3, "path": "ArcForge TAR/deep", "kind": "directory"},
+        {"id": 4, "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes", "kind": "directory"},
+        {
+          "id": 5,
+          "path": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt",
+          "kind": "file",
+          "size": 44,
+          "sha256": "e9c29dc1aa51eaa60700fb51c3c44ab21822f4a8114431d04a4c2b4bb4bbe1ee"
+        },
+        {"id": 6, "path": "ArcForge TAR/Привет.txt", "kind": "file", "size": 23, "sha256": "40ae88e346fd9faa30d5c7c75ade2f9983acde6dc4a3ec15342f9cf79e777a1f"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "tar-pax/bsdtar-3.5.3-appledouble",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "source": "tests/fixtures/bsdtar-3.5.3-macos-appledouble.hex",
+      "name": "appledouble.tar.gz",
+      "creator": {"name": "bsdtar", "version": "3.5.3"},
+      "input_sha256": "14a15bd9959900fdb5f989754e5ae4f87502970e28f1a7702bdbb6930b065b21",
+      "expected_by": {"name": "CPython tarfile", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "._.", "kind": "file", "size": 200, "sha256": "fc9b5a99dfe13939d9fc558bc48b85e62209e7d7f18b003e5892b64a00edbd47"},
+        {"id": 1, "path": "._Notes", "kind": "file", "size": 206, "sha256": "70630f02bbc2cc458c8cda643729c0759a0a6395ca4439cec9c8b30d6e018eb1"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/._c.txt", "kind": "file", "size": 163, "sha256": "9dbd9f293144f5d9aaa10a7e2f41c3bf00c0750dfbb98274c1c84c532748ed47"},
+        {"id": 4, "path": "Notes/c.txt", "kind": "file", "size": 8, "sha256": "999d1d048ee9123272dd9b718680551c83e867935b47c2650e6906dc22674e47"},
+        {"id": 5, "path": "Notes/._b.txt", "kind": "file", "size": 171, "sha256": "e3d2ef0a8f98fea35503266c5e400fed41c231716bb8bd4e9efbfedba9b7c378"},
+        {"id": 6, "path": "Notes/b.txt", "kind": "file", "size": 6, "sha256": "5da8f23decf397b13f4f55b6fb8a61936238bfe08ed9d901132974f1beccc45c"},
+        {"id": 7, "path": "Notes/._a.txt", "kind": "file", "size": 205, "sha256": "d09354ee8d8c1d984dfac511c54953559cca69ec8f74696c413357255290b270"},
+        {"id": 8, "path": "Notes/a.txt", "kind": "file", "size": 6, "sha256": "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._.", "describes": ""},
+          {"member": "._Notes", "describes": "Notes"},
+          {"member": "Notes/._c.txt", "describes": "Notes/c.txt"},
+          {"member": "Notes/._b.txt", "describes": "Notes/b.txt"},
+          {"member": "Notes/._a.txt", "describes": "Notes/a.txt"}
+        ]
+      },
+      "unwritten": [
+        {
+          "path": "._.",
+          "reason": "The metadata of the folder the archive was made from. The path policy never writes a name ending in a dot, so Keep reports it as not written (trailing_dot); docs/apple-double.md."
+        }
+      ]
+    },
+    {
+      "id": "gzip/no-name.gz",
+      "provider": "stream-rs",
+      "format": "gzip",
+      "source": "tests/fixtures/stream-corpus.txt#gzip/no-name.gz",
+      "name": "no-name.gz",
+      "creator": {"name": "gzip", "version": "1.13", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "6e563f25da831d86e42bf696707c5b37d87c5cd21f0710873b8f7e33e910db4e",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "no-name", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "zlib/text.zz",
+      "provider": "stream-rs",
+      "format": "zlib",
+      "source": "tests/fixtures/stream-corpus.txt#zlib/text.zz",
+      "name": "text.zz",
+      "creator": {"name": "CPython zlib", "version": "1.3.1", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "f5d0ad4093d8821810fd0dad2fd8c09a44717afe7c0bd9427854edf2cb0e9657",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "bzip2/text.bz2",
+      "provider": "stream-rs",
+      "format": "bzip2",
+      "source": "tests/fixtures/stream-corpus.txt#bzip2/text.bz2",
+      "name": "text.bz2",
+      "creator": {"name": "bzip2", "version": "1.0.8", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "332586cbf44b3b40db468eed38915e9598d534f12de49ba45ad09c07170528bc",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "xz/crc64.xz",
+      "provider": "stream-rs",
+      "format": "xz",
+      "source": "tests/fixtures/stream-corpus.txt#xz/crc64.xz",
+      "name": "crc64.xz",
+      "creator": {"name": "XZ Utils", "version": "5.8.1", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "0e276dcfd6b7455a5d09829753730882ad8841ad03bcb0b6cf7a9246f773c220",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "crc64", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "lzma-alone/text.lzma",
+      "provider": "stream-rs",
+      "format": "lzma-alone",
+      "source": "tests/fixtures/stream-corpus.txt#lzma/text.lzma",
+      "name": "text.lzma",
+      "creator": {"name": "XZ Utils", "version": "5.8.1", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "cab2dfc0ce696a1905f95efa892b24da5f360f08f29cfe7b2ad131fc4b832089",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
+      "id": "lzip/text.lz",
+      "provider": "stream-rs",
+      "format": "lzip",
+      "source": "tests/fixtures/stream-corpus.txt#lzip/text.lz",
+      "name": "text.lz",
+      "creator": {"name": "lzip", "version": "1.25", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "be41f25ae76e2de28682b03cfb9c8d0da2306758959854602dab9ac488d4943b",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "zstd/checksum.zst",
+      "provider": "stream-rs",
+      "format": "zstd",
+      "source": "tests/fixtures/stream-corpus.txt#zstd/checksum.zst",
+      "name": "checksum.zst",
+      "creator": {"name": "Zstandard", "version": "1.5.7", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "097c84c5be9d5be0099ec3f62c118d653cacbca973eec897719e97c4f3010409",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "checksum", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "brotli/text.br",
+      "provider": "stream-rs",
+      "format": "brotli",
+      "source": "tests/fixtures/stream-corpus.txt#brotli/text.br",
+      "name": "text.br",
+      "creator": {"name": "brotli", "version": "1.1.0", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "76021c3d5afeb7a9c996ce9f4fb73800ff1c4b8da5319aca683ddf21ee805f37",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
+      "id": "compress/text.Z",
+      "provider": "stream-rs",
+      "format": "compress",
+      "source": "tests/fixtures/stream-corpus.txt#compress/text.Z",
+      "name": "text.Z",
+      "creator": {"name": "(N)compress", "version": "5.0", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "3f3cf4390277f465500dccde24fe9cd3c294dea2492990d814adbeb3f22015b2",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
+      "id": "rar/rar-6.24-field-notes",
+      "provider": "rars",
+      "format": "rar",
+      "source": "tests/fixtures/rar-field-notes.hex",
+      "name": "Field Notes.rar",
+      "creator": {"name": "RAR", "version": "6.24"},
+      "input_sha256": "85fadb8bee14db75fa7fd3b779e25640a9aad544482dc3f095be25e49837c77a",
+      "expected_by": {"name": "UnRAR", "version": "7.23"},
+      "entries": [
+        {"id": 0, "path": "Field Notes/Data/readings.csv", "kind": "file", "size": 1629, "sha256": "98673ac640be68bfb01774fd920c20c437bfc2595c20e5ffd04ef8204a4a09d8"},
+        {"id": 1, "path": "Field Notes/Journal/2026-11-28.txt", "kind": "file", "size": 147, "sha256": "b0e3fe2735928ccc970b2207b5748a9098154318512617ef4de2a827ae1f2397"},
+        {"id": 2, "path": "Field Notes/Journal/2026-11-29.txt", "kind": "file", "size": 153, "sha256": "5245f5d1154d79742df121b40486e3b9a7129cd73d0d097061d3a72afba9cb1c"},
+        {"id": 3, "path": "Field Notes/README.txt", "kind": "file", "size": 368, "sha256": "72b525eb1ed302f125a1b90ca3241d261c09c7a2d4ef61f8cbd7727d73719b53"},
+        {"id": 4, "path": "Field Notes/Data", "kind": "directory"},
+        {"id": 5, "path": "Field Notes/Journal", "kind": "directory"},
+        {"id": 6, "path": "Field Notes", "kind": "directory"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "rar/rar-7.23-solid",
+      "provider": "rars",
+      "format": "rar",
+      "source": "tests/fixtures/rar-v70-solid.hex",
+      "name": "solid.rar",
+      "creator": {"name": "RAR", "version": "7.23"},
+      "input_sha256": "bfc4ee113adb022bb37d613bae062b271df121db45bed2e26772ff2ec6b6f3c2",
+      "expected_by": {"name": "UnRAR", "version": "7.23"},
+      "entries": [
+        {"id": 0, "path": "a.txt", "kind": "file", "size": 11000, "sha256": "464702a80eadbbdc2d43f84c24cf2c08bb323b2b6a7ccbf66e092a82b89cad58"},
+        {"id": 1, "path": "b.txt", "kind": "file", "size": 9000, "sha256": "37ae42b7b3b54538502c0f52f5d319023e06d7fc7ca5b7d3c72c800fcae74724"},
+        {"id": 2, "path": "c.txt", "kind": "file", "size": 7700, "sha256": "ccf561fb793a34dabd973a4f79f55641781f7ed464dc44b9161cdb56ed1b2c72"},
+        {"id": 3, "path": "d.txt", "kind": "file", "size": 5500, "sha256": "d596dd1f916732d6440188ed0ffb7d58d62d6488e15693fb815c276d2a1c19af"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "rar/rar50-password-aes",
+      "provider": "rars",
+      "format": "rar",
+      "source": "tests/fixtures/rars/rar50/password_aes.rar",
+      "name": "password_aes.rar",
+      "creator": {"name": "RAR", "version": "5, from the rars fixtures"},
+      "input_sha256": "0af3d82db9198403cc56ccd798c573471256a3a8849bb461059bdc71044fa908",
+      "password": "password",
+      "expected_by": {"name": "UnRAR", "version": "7.23"},
+      "entries": [{"id": 0, "path": "hello.txt", "kind": "file", "size": 30, "sha256": "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b"}],
+      "test": "verified"
+    }
+  ],
+  "negative": [
+    {
+      "id": "zip/cpython-zipfile/truncated",
+      "category": "truncated",
+      "from": "zip/cpython-zipfile",
+      "mutation": [{"truncate": 200}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "incomplete"},
+      "note": "Cut inside the central directory, so no end record is found."
+    },
+    {
+      "id": "zip/cpython-zipfile/corrupt_header",
+      "category": "corrupt_header",
+      "from": "zip/cpython-zipfile",
+      "mutation": [{"flip": {"offset": 62, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "damaged"},
+      "note": "The second local header's signature is damaged; the open checks every local header the central directory names."
+    },
+    {
+      "id": "zip/cpython-zipfile/path_traversal",
+      "category": "path_traversal",
+      "from": "zip/cpython-zipfile",
+      "mutation": [{"replace": {"from": "folder/", "to": "../../.", "count": 2}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "folder/ becomes ../../. in both headers, so the name climbs out of the destination."
+    },
+    {
+      "id": "zip/cpython-zipfile/oversized_entry",
+      "category": "oversized_entry",
+      "from": "zip/cpython-zipfile",
+      "max_entry_bytes": 4,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 4 bytes per entry."
+    },
+    {
+      "id": "zip/cpython-zipfile/unsupported_method",
+      "category": "unsupported_method",
+      "from": "zip/cpython-zipfile",
+      "mutation": [{"set": {"offset": 68, "hex": "1200"}}, {"set": {"offset": 203, "hex": "1200"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "note": "The Deflate entry claims method 18, IBM TERSE, in both headers."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/truncated",
+      "category": "truncated",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "mutation": [{"truncate": 130}],
+      "expect": {"operation": "test", "test": "damaged"},
+      "note": "The second entry's data is cut short."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/corrupt_header",
+      "category": "corrupt_header",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "mutation": [{"flip": {"offset": 62, "xor": 1}}],
+      "expect": {"operation": "list", "contained": true, "listed": 1},
+      "note": "The second local header's signature is damaged; the scan lists the first entry."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/path_traversal",
+      "category": "path_traversal",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "mutation": [{"replace": {"from": "folder/", "to": "../../.", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "folder/ becomes ../../. in the local header."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/oversized_entry",
+      "category": "oversized_entry",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "max_entry_bytes": 4,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 4 bytes per entry."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/unsupported_method",
+      "category": "unsupported_method",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "mutation": [{"set": {"offset": 68, "hex": "1200"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "note": "The Deflate entry claims method 18, IBM TERSE."
+    },
+    {
+      "id": "gzip/no-name.gz/truncated",
+      "category": "truncated",
+      "from": "gzip/no-name.gz",
+      "mutation": [{"truncate": -8}],
+      "expect": {"operation": "read_stream", "error": "invalid_archive"},
+      "note": "The trailer's CRC32 and size are cut off."
+    },
+    {
+      "id": "gzip/no-name.gz/corrupt_header",
+      "category": "corrupt_header",
+      "from": "gzip/no-name.gz",
+      "mutation": [{"set": {"offset": 3, "hex": "e0"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Reserved flag bits are set in the header."
+    },
+    {
+      "id": "gzip/no-name.gz/path_traversal",
+      "category": "path_traversal",
+      "from": "gzip/no-name.gz",
+      "mutation": [{"flip": {"offset": 3, "xor": 8}}, {"insert": {"offset": 10, "hex": "2e2e2f2e2e2f6573636170652e74787400"}}],
+      "expect": {"operation": "raw_extract", "contained": true},
+      "note": "A stored name ../../escape.txt is added; the file must still land inside the destination."
+    },
+    {
+      "id": "gzip/no-name.gz/oversized_entry",
+      "category": "oversized_entry",
+      "from": "gzip/no-name.gz",
+      "max_entry_bytes": 100,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 100 bytes."
+    },
+    {
+      "id": "gzip/no-name.gz/unsupported_method",
+      "category": "unsupported_method",
+      "from": "gzip/no-name.gz",
+      "mutation": [{"set": {"offset": 2, "hex": "07"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "The header names compression method 7; RFC 1952 defines only Deflate, so no reader takes it."
+    },
+    {
+      "id": "tar-pax/pax.tar/truncated",
+      "category": "truncated",
+      "from": "tar-pax/pax.tar",
+      "mutation": [{"truncate": 1536}],
+      "expect": {"operation": "test", "test": "damaged"},
+      "note": "Cut inside the third member's header."
+    },
+    {
+      "id": "tar-pax/pax.tar/corrupt_header",
+      "category": "corrupt_header",
+      "from": "tar-pax/pax.tar",
+      "mutation": [{"flip": {"offset": 148, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "The first header's checksum is damaged."
+    },
+    {
+      "id": "tar-pax/pax.tar/path_traversal",
+      "category": "path_traversal",
+      "from": "tar-pax/pax.tar",
+      "mutation": [{"replace": {"from": "ArcForge TAR/README.txt", "to": "../../../../../README.t", "count": 1}}, {"reseal": "tar"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "README.txt is renamed to climb out of the destination, with valid checksums."
+    },
+    {
+      "id": "tar-pax/pax.tar/oversized_entry",
+      "category": "oversized_entry",
+      "from": "tar-pax/pax.tar",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "7z/7zip-26.06-stored/truncated",
+      "category": "truncated",
+      "from": "7z/7zip-26.06-stored",
+      "mutation": [{"truncate": -20}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The end of the header is cut off."
+    },
+    {
+      "id": "7z/7zip-26.06-stored/corrupt_header",
+      "category": "corrupt_header",
+      "from": "7z/7zip-26.06-stored",
+      "mutation": [{"flip": {"offset": 8, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The start header's CRC is damaged."
+    },
+    {
+      "id": "7z/7zip-26.06-bcj-x86/path_traversal",
+      "category": "path_traversal",
+      "from": "7z/7zip-26.06-bcj-x86",
+      "mutation": [{"replace": {"from": "01.dat", "to": "../01d", "utf16": true, "count": 1}}, {"reseal": "7z"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "01.dat becomes ../01d in the uncompressed header, with valid CRCs."
+    },
+    {
+      "id": "7z/7zip-26.06-stored/oversized_entry",
+      "category": "oversized_entry",
+      "from": "7z/7zip-26.06-stored",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "7z/7zip-26.06-bcj-x86/unsupported_method",
+      "category": "unsupported_method",
+      "from": "7z/7zip-26.06-bcj-x86",
+      "source": "tests/fixtures/7zip-26.06-bcj2.hex",
+      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "note": "7-Zip 26.06's BCJ2 filter, which ArcForge does not decode."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/truncated",
+      "category": "truncated",
+      "from": "rar/rar-6.24-field-notes",
+      "mutation": [{"truncate": -1100}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The recovery record and end header are cut off, and part of the last data."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/corrupt_header",
+      "category": "corrupt_header",
+      "from": "rar/rar-6.24-field-notes",
+      "mutation": [{"flip": {"offset": 8, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The main header's CRC32 is damaged."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/path_traversal",
+      "category": "path_traversal",
+      "from": "rar/rar-6.24-field-notes",
+      "mutation": [{"replace": {"from": "Field Notes/README.txt", "to": "../../../../README.txt", "count": 1}}, {"reseal": "rar5"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "Field Notes/README.txt becomes ../../../../README.txt, with a valid header CRC32."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/oversized_entry",
+      "category": "oversized_entry",
+      "from": "rar/rar-6.24-field-notes",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/unsupported_method",
+      "category": "unsupported_method",
+      "from": "rar/rar-6.24-field-notes",
+      "mutation": [{"set": {"offset": 138, "hex": "85"}}, {"reseal": "rar5"}],
+      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "note": "readings.csv claims compression format version 5, which no RAR writes, with a valid header CRC32."
+    },
+    {
+      "id": "rar/rar50-password-aes/wrong_password",
+      "category": "wrong_password",
+      "from": "rar/rar50-password-aes",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The session's password is not the archive's."
+    }
+  ],
+  "not_applicable": [
+    {
+      "provider": "zip-rs",
+      "category": "wrong_password",
+      "reason": "ZIP decryption is planned (#77): an encrypted entry is refused with or without a password, so no password can be wrong. provider_tests::unsupported_compression_and_encryption_remain_listed_but_cannot_be_previewed covers the refusal."
+    },
+    {"provider": "zip-scan", "category": "wrong_password", "reason": "Scan for Entries lists encrypted entries and refuses them; it never takes a password."},
+    {"provider": "stream-rs", "category": "wrong_password", "reason": "None of the stream formats has encryption."},
+    {"provider": "tar-rs", "category": "wrong_password", "reason": "TAR has no encryption."},
+    {
+      "provider": "tar-rs",
+      "category": "unsupported_method",
+      "reason": "TAR has no compression method; a compressed TAR is decoded by the stream codecs, whose unsupported cases the stream-rs cases cover."
+    },
+    {"provider": "sevenz-rust2", "category": "wrong_password", "reason": "7z decryption is planned (#78): an encrypted payload or header is refused with or without a password."}
+  ],
+  "writes": [
+    {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
+    {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
+    {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
+    {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
+    {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["deferred:feat/rar-wave3"]},
+    {
+      "id": "rar/rar-6.24-field-notes/rewrite",
+      "provider": "rars",
+      "format": "rar",
+      "operation": "rewrite",
+      "fixture": "rar/rar-6.24-field-notes",
+      "readers": ["deferred:feat/rar-wave3"]
+    },
+    {
+      "id": "tar-ustar/manifest-inputs/create",
+      "provider": "tar-rs",
+      "format": "tar-ustar",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "ustar"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-gnu/manifest-inputs/create",
+      "provider": "tar-rs",
+      "format": "tar-gnu",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "gnu"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-gzip/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "gzip"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-zlib/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "zlib"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-bzip2/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "bzip2"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-xz/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "xz"},
+      "readers": ["python:tarfile"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-zstd/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "zstd"},
+      "readers": ["python:tarfile", "tool:zstd"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-brotli/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "brotli"},
+      "readers": ["tool:brotli"]
+    },
+    {
+      "id": "tar-pax/manifest-inputs-lzip/create",
+      "provider": "tar-rs",
+      "format": "tar-pax",
+      "operation": "create",
+      "create": {"writer": "tar", "variant": "pax", "stream": "lzip"},
+      "readers": ["python:tarfile", "tool:lzip"]
+    },
+    {"id": "tar-ustar/ustar.tar/rewrite", "provider": "tar-rs", "format": "tar-ustar", "operation": "rewrite", "fixture": "tar-ustar/ustar.tar", "readers": ["python:tarfile"]},
+    {"id": "tar-pax/pax.tar/rewrite", "provider": "tar-rs", "format": "tar-pax", "operation": "rewrite", "fixture": "tar-pax/pax.tar", "readers": ["python:tarfile"]},
+    {"id": "tar-gnu/gnu.tar/rewrite", "provider": "tar-rs", "format": "tar-gnu", "operation": "rewrite", "fixture": "tar-gnu/gnu.tar", "readers": ["python:tarfile"]},
+    {
+      "id": "gzip/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "gzip",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "gzip"},
+      "readers": ["python:gzip"]
+    },
+    {
+      "id": "zlib/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "zlib",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "zlib"},
+      "readers": ["python:zlib"]
+    },
+    {
+      "id": "bzip2/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "bzip2",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "bzip2"},
+      "readers": ["python:bz2"]
+    },
+    {"id": "xz/manifest-inputs/create", "provider": "stream-rs", "format": "xz", "operation": "create", "create": {"writer": "stream", "stream": "xz"}, "readers": ["python:lzma"]},
+    {
+      "id": "zstd/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "zstd",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "zstd"},
+      "readers": ["python:compression.zstd", "tool:zstd"]
+    },
+    {
+      "id": "brotli/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "brotli",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "brotli"},
+      "readers": ["tool:brotli"]
+    },
+    {
+      "id": "lzip/manifest-inputs/create",
+      "provider": "stream-rs",
+      "format": "lzip",
+      "operation": "create",
+      "create": {"writer": "stream", "stream": "lzip"},
+      "readers": ["python:lzip", "tool:lzip"]
+    }
+  ],
+  "exemptions": [
+    {
+      "format": "zip64",
+      "operation": "create",
+      "reason": "ArcForge writes ZIP64 records only when a size, offset or count needs them: an entry or archive past 4 GiB or 65,536 entries, beyond what the manifest's small inputs reach. docs/zip64-verification.md records that evidence."
+    },
+    {
+      "format": "rar",
+      "operation": "repair",
+      "reason": "Repair needs a damaged archive with a recovery record; crates/core/src/archive/rar/recovery_tests.rs repairs damaged copies and repairs the result again, which must find nothing left. The UnRAR read-back of repaired archives is on feat/rar-wave3."
+    }
+  ]
+}

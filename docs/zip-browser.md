@@ -68,17 +68,23 @@ the folder hierarchy and each row shows its own name. A folder's
 directory record shares the folder's row, also when the format names
 the folder without a trailing slash, as RAR does.
 
-Click a column heading to sort. Click it again to reverse the order. Turn on
+Click a column heading to sort. Click it again to reverse the order. From
+the keyboard, choose a column, **Archive Order**, **Ascending** or
+**Descending** in **View > Sort By**. Turn on
 **Folders First** from **View** or the column header menu to put folders
 ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
-Columns**. On Windows and Linux, Tab to a column heading and press
-**Shift+F10** or the **Menu** key to open the same menu. Use the arrow keys
-and Enter to choose an option. Escape closes the menu and returns focus
-to the heading. The file selection stays in place. Drag a heading's right
+Columns**; **View > Columns** offers the same choices from the keyboard.
+The archive list is one Tab stop, as a native list or outline view is: Tab
+moves into it after the location bar and out of it to the next control,
+and the arrow keys move the selection inside it (#703). The rows, the
+column headings, the folder disclosure triangles and the path bar below
+the list are not Tab stops. A screen reader can still focus a heading;
+**Shift+F10** or the **Menu** key then opens its menu, and Escape returns
+focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
 turned back on. **Name** always stays visible. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
@@ -238,7 +244,7 @@ review edits from an editor without a save hook.
 
 Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**; a file named as an archive offers **Open Archive** first, and any other file **Open as Archive** (see [Archives inside the archive](#archives-inside-the-archive)). A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
-Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
+Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. **Shift+F10** opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The **Menu** key does the same on keyboards that have one. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
 The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Windows writes every menu item and submenu title in sentence case, as Explorer and its own menus do, in the menu bar, the row, folder, column header and Files menus alike: **Open in default app**, **Extract selected…**, **Update from disk**, **Total size**, **Pin folder to sidebar**. Names keep their case: a file's or an application's, File Explorer, the Recycle Bin, ZIP, CRC-32. macOS and Linux keep the names this guide uses. An item without a standard access key gets the first free letter that starts a word, and a free letter inside a word only when no initial is free. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
@@ -1933,7 +1939,13 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Stop, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
-In the conflict list, **Choose…** opens the system menu on macOS and Windows. The button then shows the chosen action. Escape closes the menu and keeps the previous choice. On Linux the choices use the workspace popup, since the current Linux window does not provide a native menu presenter.
+In the extraction options, **If a file exists**, **If a folder exists**, and
+**If names repeat** open system menus on macOS and Windows. The menu marks the
+current choice, and keyboard focus returns to its control after a selection or
+Escape. The menu changes the extraction options before any files are written.
+In the conflict list, **Choose…** uses the same system menu and shows the chosen
+action on the button. On Linux these choices use workspace popups, since the
+current Linux window does not provide a native menu presenter.
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 

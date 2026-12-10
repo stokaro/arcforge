@@ -57,8 +57,18 @@ impl FilenameReviewSheet {
         explanation.setTextColor(Some(&NSColor::secondaryLabelColor()));
         label(&content, mtm, "Scope", rect(INSET, 358.0, 118.0, 20.0));
         let encoding_label = label(&content, mtm, "", rect(INSET, 326.0, 118.0, 20.0));
-        let scope = popup(&content, target, 356.0, sel!(filenameScopeChanged:));
-        let encoding = popup(&content, target, 324.0, sel!(filenameEncodingChanged:));
+        let scope = popup(
+            &content,
+            target,
+            rect(144.0, 356.0, 416.0, 24.0),
+            sel!(filenameScopeChanged:),
+        );
+        let encoding = popup(
+            &content,
+            target,
+            rect(144.0, 324.0, 416.0, 24.0),
+            sel!(filenameEncodingChanged:),
+        );
         let recovery = checkbox(
             &content,
             target,
@@ -316,11 +326,11 @@ impl FilenameReviewSheet {
     }
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+pub(super) fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn label(
+pub(super) fn label(
     parent: &NSView,
     mtm: MainThreadMarker,
     value: &str,
@@ -332,19 +342,21 @@ fn label(
     field
 }
 
-fn set_label(field: &NSTextField, value: &str) {
+pub(super) fn set_label(field: &NSTextField, value: &str) {
     if field.stringValue().to_string() != value {
         field.setStringValue(&NSString::from_str(value));
         field.setToolTip(Some(&NSString::from_str(value)));
     }
 }
 
-fn popup(parent: &NSView, target: &ShellTarget, y: f64, action: Sel) -> Retained<NSPopUpButton> {
-    let control = NSPopUpButton::initWithFrame_pullsDown(
-        NSPopUpButton::alloc(target.mtm()),
-        rect(144.0, y, 416.0, 24.0),
-        false,
-    );
+pub(super) fn popup(
+    parent: &NSView,
+    target: &ShellTarget,
+    frame: NSRect,
+    action: Sel,
+) -> Retained<NSPopUpButton> {
+    let control =
+        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(target.mtm()), frame, false);
     // SAFETY: Each selector is implemented on the retained shell target and
     // accepts the single NSPopUpButton sender from AppKit.
     unsafe {
@@ -355,7 +367,7 @@ fn popup(parent: &NSView, target: &ShellTarget, y: f64, action: Sel) -> Retained
     control
 }
 
-fn button(
+pub(super) fn button(
     parent: &NSView,
     target: &ShellTarget,
     title: &str,
@@ -376,7 +388,7 @@ fn button(
     button
 }
 
-fn checkbox(
+pub(super) fn checkbox(
     parent: &NSView,
     target: &ShellTarget,
     title: &str,
@@ -397,7 +409,7 @@ fn checkbox(
     button
 }
 
-fn check_state(value: bool) -> isize {
+pub(super) fn check_state(value: bool) -> isize {
     if value {
         NSControlStateValueOn
     } else {
@@ -405,17 +417,17 @@ fn check_state(value: bool) -> isize {
     }
 }
 
-fn set_options(control: &NSPopUpButton, options: &[String], chosen: usize) {
+pub(super) fn set_options(control: &NSPopUpButton, options: &[impl AsRef<str>], chosen: usize) {
     let existing = control.itemTitles();
     if existing.len() != options.len()
         || existing
             .iter()
             .zip(options)
-            .any(|(item, label)| item.to_string() != *label)
+            .any(|(item, label)| item.to_string() != label.as_ref())
     {
         control.removeAllItems();
         for option in options {
-            control.addItemWithTitle(&NSString::from_str(option));
+            control.addItemWithTitle(&NSString::from_str(option.as_ref()));
         }
     }
     if control.indexOfSelectedItem() != chosen as isize {

@@ -1,0 +1,4185 @@
+{
+  "environment": {
+    "appearance": "Light",
+    "build_version": "25G342",
+    "desktop_bounds": "0, 0, 1024, 768",
+    "gatekeeper": "assessments enabled",
+    "machine": "arm64",
+    "older_app": "ArcForge.app",
+    "product_version": "26.7.3"
+  },
+  "failures": [],
+  "image": {
+    "app_tree_sha256": "2738010cc53328852f8b1043bb9d7396c56d6dc6d669bfb85083f89418b76692",
+    "app_version": "0.1.0",
+    "extension": {
+      "build": "0.1.0",
+      "identifier": "com.stokaro.arcforge.quicklook",
+      "minimum_macos": "11.0",
+      "types": [
+        "public.zip-archive",
+        "com.pkware.zip-archive",
+        "org.7-zip.7-zip-archive",
+        "public.tar-archive",
+        "org.gnu.gnu-zip-archive",
+        "org.gnu.gnu-zip-tar-archive",
+        "public.bzip2-archive",
+        "public.tar-bzip2-archive",
+        "org.tukaani.xz-archive",
+        "org.tukaani.tar-xz-archive",
+        "public.z-archive",
+        "com.rarlab.rar-archive",
+        "com.facebook.zst-archive",
+        "com.facebook.tar-zst-archive",
+        "com.google.br-archive",
+        "org.nongnu.lzip-archive",
+        "org.tukaani.lzma-archive",
+        "net.zlib.zlib-archive"
+      ],
+      "version": "0.1.0"
+    },
+    "file": "arcforge-0.1.0-dev-aarch64-apple-darwin-unsigned.dmg",
+    "sha256": "1c545be3452b583dd71d150ff236f365656419d23279af2eda420c542300a6ee"
+  },
+  "scenes": {
+    "baseline": {
+      "arcforge": [],
+      "defaults": {
+        "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "com.facebook.tar-zst-archive": null,
+        "com.facebook.zst-archive": null,
+        "com.google.br-archive": null,
+        "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "com.rarlab.rar-archive": null,
+        "net.zlib.zlib-archive": null,
+        "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.nongnu.lzip-archive": null,
+        "org.tukaani.lzma-archive": null,
+        "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+      },
+      "launch_services_records": [],
+      "offered": [],
+      "pluginkit_v": "(no matches)",
+      "unrelated": [
+        [
+          "com.apple.CalendarUI.SpotlightEventPreview",
+          "1",
+          "",
+          "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+        ],
+        [
+          "com.apple.CoreHapticsTools.QLPreviewExtension",
+          "3",
+          "",
+          "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.HydraQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.Notes.QuickLookExtension",
+          "4.13",
+          "",
+          "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+        ],
+        [
+          "com.apple.OFDPreview",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+        ],
+        [
+          "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+        ],
+        [
+          "com.apple.RAQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.Safari.SafariQuickLookPreview",
+          "27.2",
+          "",
+          "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+        ],
+        [
+          "com.apple.SceneKitQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.helpviewer.HelpViewer-Quicklook",
+          "26.7",
+          "",
+          "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+        ],
+        [
+          "com.apple.mail.MailQuickLookExtension",
+          "16.0",
+          "",
+          "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+        ],
+        [
+          "com.apple.osanalytics.IPSExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+        ],
+        [
+          "com.apple.reminders.quicklookextension",
+          "7.0",
+          "",
+          "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+        ],
+        [
+          "com.apple.shortcuts.QuickLookExtension",
+          "7.0",
+          "",
+          "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+        ],
+        [
+          "com.apple.tips.TipsQuicklook",
+          "1.0",
+          "",
+          "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+        ]
+      ]
+    },
+    "clean_install": {
+      "approve": {
+        "quarantine_removed_as_open_anyway_does": true,
+        "was_quarantined": true
+      },
+      "before_open": {
+        "state": {
+          "arcforge": [],
+          "defaults": {
+            "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+            "com.facebook.zst-archive": "/Applications/ArcForge.app",
+            "com.google.br-archive": "/Applications/ArcForge.app",
+            "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+            "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+            "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+            "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+            "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+          },
+          "offered": [
+            "/Applications/ArcForge.app"
+          ],
+          "pluginkit_v": "(no matches)",
+          "unrelated": [
+            [
+              "com.apple.CalendarUI.SpotlightEventPreview",
+              "1",
+              "",
+              "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+            ],
+            [
+              "com.apple.CoreHapticsTools.QLPreviewExtension",
+              "3",
+              "",
+              "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.HydraQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Notes.QuickLookExtension",
+              "4.13",
+              "",
+              "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.OFDPreview",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+            ],
+            [
+              "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+            ],
+            [
+              "com.apple.RAQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Safari.SafariQuickLookPreview",
+              "27.2",
+              "",
+              "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+            ],
+            [
+              "com.apple.SceneKitQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.helpviewer.HelpViewer-Quicklook",
+              "26.7",
+              "",
+              "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+            ],
+            [
+              "com.apple.mail.MailQuickLookExtension",
+              "16.0",
+              "",
+              "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.osanalytics.IPSExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+            ],
+            [
+              "com.apple.reminders.quicklookextension",
+              "7.0",
+              "",
+              "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.shortcuts.QuickLookExtension",
+              "7.0",
+              "",
+              "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.tips.TipsQuicklook",
+              "1.0",
+              "",
+              "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+            ],
+            [
+              "test.arcforge.quicklook-competitor.preview",
+              "1.0",
+              "",
+              "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+            ]
+          ]
+        },
+        "tar": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [],
+          "expected": null,
+          "file": "Lifecycle.tar",
+          "host": "qlmanage",
+          "installed_inode": 3117660,
+          "launched": [],
+          "ran_installed_executable": false,
+          "served_by": "none"
+        }
+      },
+      "competitor_off": {
+        "7z": {
+          "alert": null,
+          "arcforge_executables": [
+            {
+              "inode": 3117660,
+              "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+              "pid": 5098,
+              "status": "observed"
+            }
+          ],
+          "arcforge_log": [
+            "building the view",
+            "preparing request 1, version 0.1.0 (0.1.0)",
+            "showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+            "preview closed"
+          ],
+          "competitor_log": [],
+          "expected": "arcforge",
+          "file": "Lifecycle.7z",
+          "host": "qlmanage",
+          "installed_inode": 3117660,
+          "launched": [
+            "com.stokaro.arcforge.quicklook"
+          ],
+          "matches_expected": true,
+          "ran_installed_executable": true,
+          "served_by": "arcforge"
+        },
+        "after_default": {
+          "7z": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [
+              "showing .7z"
+            ],
+            "expected": null,
+            "file": "Lifecycle.7z",
+            "host": "qlmanage",
+            "installed_inode": 3117660,
+            "launched": [
+              "test.arcforge.quicklook-competitor.preview"
+            ],
+            "ran_installed_executable": false,
+            "served_by": "competitor"
+          },
+          "zip": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [
+              "showing .zip"
+            ],
+            "expected": null,
+            "file": "Lifecycle.zip",
+            "host": "qlmanage",
+            "installed_inode": 3117660,
+            "launched": [
+              "test.arcforge.quicklook-competitor.preview"
+            ],
+            "ran_installed_executable": false,
+            "served_by": "competitor"
+          }
+        },
+        "competitor_election_after": [
+          ""
+        ],
+        "zip": {
+          "alert": null,
+          "arcforge_executables": [
+            {
+              "inode": 3117660,
+              "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+              "pid": 4826,
+              "status": "observed"
+            }
+          ],
+          "arcforge_log": [
+            "building the view",
+            "preparing request 1, version 0.1.0 (0.1.0)",
+            "showing request 1: state Complete, 2 rows, 20 ms, focus outline",
+            "preview closed"
+          ],
+          "competitor_log": [],
+          "expected": "arcforge",
+          "file": "Lifecycle.zip",
+          "host": "qlmanage",
+          "installed_inode": 3117660,
+          "launched": [
+            "com.stokaro.arcforge.quicklook"
+          ],
+          "matches_expected": true,
+          "ran_installed_executable": true,
+          "served_by": "arcforge"
+        }
+      },
+      "copy": {
+        "replaced": false,
+        "status": 0,
+        "stderr": ""
+      },
+      "open": {
+        "commands": [
+          "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "started": true
+      },
+      "quarantined_open": {
+        "alert": {
+          "dismissed": "clicked Done",
+          "text": [
+            "\u201cArcForge\u201d Not Opened",
+            "Apple could not verify \u201cArcForge\u201d is free of malware that may harm your Mac or compromise your privacy."
+          ]
+        },
+        "running_after_the_alert": false,
+        "state": {
+          "arcforge": [],
+          "defaults": {
+            "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+            "com.facebook.zst-archive": "/Applications/ArcForge.app",
+            "com.google.br-archive": "/Applications/ArcForge.app",
+            "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+            "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+            "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+            "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+            "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+          },
+          "offered": [
+            "/Applications/ArcForge.app"
+          ],
+          "pluginkit_v": "(no matches)",
+          "unrelated": [
+            [
+              "com.apple.CalendarUI.SpotlightEventPreview",
+              "1",
+              "",
+              "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+            ],
+            [
+              "com.apple.CoreHapticsTools.QLPreviewExtension",
+              "3",
+              "",
+              "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.HydraQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Notes.QuickLookExtension",
+              "4.13",
+              "",
+              "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.OFDPreview",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+            ],
+            [
+              "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+            ],
+            [
+              "com.apple.RAQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Safari.SafariQuickLookPreview",
+              "27.2",
+              "",
+              "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+            ],
+            [
+              "com.apple.SceneKitQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.helpviewer.HelpViewer-Quicklook",
+              "26.7",
+              "",
+              "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+            ],
+            [
+              "com.apple.mail.MailQuickLookExtension",
+              "16.0",
+              "",
+              "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.osanalytics.IPSExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+            ],
+            [
+              "com.apple.reminders.quicklookextension",
+              "7.0",
+              "",
+              "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.shortcuts.QuickLookExtension",
+              "7.0",
+              "",
+              "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.tips.TipsQuicklook",
+              "1.0",
+              "",
+              "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+            ],
+            [
+              "test.arcforge.quicklook-competitor.preview",
+              "1.0",
+              "",
+              "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+            ]
+          ]
+        }
+      },
+      "screen_after_open": {
+        "file": "clean-install-after-open.png",
+        "status": "captured"
+      },
+      "selection": {
+        "7z": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .7z"
+          ],
+          "expected": null,
+          "file": "Lifecycle.7z",
+          "host": "qlmanage",
+          "installed_inode": 3117660,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "elections": {
+          "arcforge": "",
+          "competitor": [
+            ""
+          ],
+          "registered": {
+            "com.stokaro.arcforge.quicklook": "2026-12-10 13:02:38 +0000",
+            "test.arcforge.quicklook-competitor.preview": "2026-12-10 13:01:12 +0000"
+          }
+        },
+        "zip": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "qlmanage",
+          "installed_inode": 3117660,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "zip_finder": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "Finder",
+          "installed_inode": 3117660,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor",
+          "space": {
+            "status": 0,
+            "stderr": ""
+          }
+        }
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:02:38 +0000",
+              "UUID": "9E5E996C-1A83-4B9D-87DE-6A8FFBA64BF1"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "launch_services_records": [
+          "/Volumes/ArcForge Unsigned/ArcForge.app",
+          "/Applications/ArcForge.app"
+        ],
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "com.stokaro.arcforge.quicklook(0.1.0)\t9E5E996C-1A83-4B9D-87DE-6A8FFBA64BF1\t2026-12-10 13:02:38 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3117660,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 4136,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 41 ms, focus outline",
+          "preview closed"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3117660,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      },
+      "while_mounted": []
+    },
+    "competitor": {
+      "7z": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [
+          "showing .7z"
+        ],
+        "expected": "competitor",
+        "file": "Lifecycle.7z",
+        "host": "qlmanage",
+        "installed_inode": null,
+        "launched": [
+          "test.arcforge.quicklook-competitor.preview"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "competitor"
+      },
+      "registered": [
+        {
+          "election": "",
+          "fields": {
+            "Display Name": "Lifecycle Competitor Preview",
+            "Parent Bundle": "~/Applications/ArcForgeLifecycleCompetitor.app",
+            "Parent Name": "ArcForgeLifecycleCompetitor",
+            "Path": "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex",
+            "Platform": "macOS",
+            "SDK": "com.apple.quicklook.preview",
+            "Short Name": "Lifecycle Competitor Preview",
+            "Timestamp": "2026-12-10 13:01:12 +0000",
+            "UUID": "488ECD40-43F1-4D28-94D2-9876E4C3A44D"
+          },
+          "id": "test.arcforge.quicklook-competitor.preview",
+          "version": "1.0"
+        }
+      ],
+      "state": {
+        "arcforge": [],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [],
+        "pluginkit_v": "(no matches)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "zip": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [
+          "showing .zip"
+        ],
+        "expected": "competitor",
+        "file": "Lifecycle.zip",
+        "host": "qlmanage",
+        "installed_inode": null,
+        "launched": [
+          "test.arcforge.quicklook-competitor.preview"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "competitor"
+      }
+    },
+    "competitor_removed": {
+      "arcforge": [],
+      "defaults": {
+        "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "com.facebook.tar-zst-archive": null,
+        "com.facebook.zst-archive": null,
+        "com.google.br-archive": null,
+        "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "com.rarlab.rar-archive": null,
+        "net.zlib.zlib-archive": null,
+        "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.nongnu.lzip-archive": null,
+        "org.tukaani.lzma-archive": null,
+        "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+        "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+      },
+      "offered": [],
+      "pluginkit_v": "(no matches)",
+      "unrelated": [
+        [
+          "com.apple.CalendarUI.SpotlightEventPreview",
+          "1",
+          "",
+          "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+        ],
+        [
+          "com.apple.CoreHapticsTools.QLPreviewExtension",
+          "3",
+          "",
+          "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.HydraQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.Notes.QuickLookExtension",
+          "4.13",
+          "",
+          "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+        ],
+        [
+          "com.apple.OFDPreview",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+        ],
+        [
+          "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+        ],
+        [
+          "com.apple.RAQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.Safari.SafariQuickLookPreview",
+          "27.2",
+          "",
+          "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+        ],
+        [
+          "com.apple.SceneKitQLPreviewExtension",
+          "1.0",
+          "",
+          "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+        ],
+        [
+          "com.apple.helpviewer.HelpViewer-Quicklook",
+          "26.7",
+          "",
+          "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+        ],
+        [
+          "com.apple.mail.MailQuickLookExtension",
+          "16.0",
+          "",
+          "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+        ],
+        [
+          "com.apple.osanalytics.IPSExtension",
+          "1.0",
+          "",
+          "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+        ],
+        [
+          "com.apple.reminders.quicklookextension",
+          "7.0",
+          "",
+          "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+        ],
+        [
+          "com.apple.shortcuts.QuickLookExtension",
+          "7.0",
+          "",
+          "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+        ],
+        [
+          "com.apple.tips.TipsQuicklook",
+          "1.0",
+          "",
+          "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+        ]
+      ]
+    },
+    "damaged_extension": {
+      "changed_offset": 3064,
+      "damage": "changed executable",
+      "diagnostics": {
+        "codesign_verify": {
+          "output": [
+            "--prepared:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+            "--validated:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+            "/Applications/ArcForge.app: invalid signature (code or signature have been modified)",
+            "In subcomponent: /Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+            "In architecture: arm64"
+          ],
+          "status": 1
+        },
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t49DC1A3A-073C-4185-BC71-5065D3DD4769\t2026-12-10 13:09:30 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "registered_executables_present": {
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex": true
+        }
+      },
+      "recovery": {
+        "approve": {
+          "quarantine_removed_as_open_anyway_does": true,
+          "was_quarantined": true
+        },
+        "copy": {
+          "replaced": true,
+          "status": 0,
+          "stderr": ""
+        },
+        "diagnostics": {
+          "codesign_verify": {
+            "output": [
+              "--prepared:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "--validated:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "--prepared:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+              "--validated:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+              "/Applications/ArcForge.app: valid on disk",
+              "/Applications/ArcForge.app: satisfies its Designated Requirement"
+            ],
+            "status": 0
+          },
+          "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tAEC73788-2EED-4215-94AA-ED14505374BF\t2026-12-10 13:10:43 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+          "registered_executables_present": {
+            "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex": true
+          }
+        },
+        "open": {
+          "commands": [
+            "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+          ],
+          "started": true
+        },
+        "state": {
+          "arcforge": [
+            {
+              "election": "+",
+              "fields": {
+                "Display Name": "ArcForge Quick Look",
+                "Parent Bundle": "/Applications/ArcForge.app",
+                "Parent Name": "ArcForge",
+                "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+                "Platform": "macOS",
+                "SDK": "com.apple.quicklook.preview",
+                "Short Name": "ArcForge Quick Look",
+                "Timestamp": "2026-12-10 13:10:43 +0000",
+                "UUID": "AEC73788-2EED-4215-94AA-ED14505374BF"
+              },
+              "id": "com.stokaro.arcforge.quicklook",
+              "version": "0.1.0"
+            }
+          ],
+          "defaults": {
+            "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+            "com.facebook.zst-archive": "/Applications/ArcForge.app",
+            "com.google.br-archive": "/Applications/ArcForge.app",
+            "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+            "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+            "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+            "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+            "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+          },
+          "launch_services_records": [
+            "~/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+            "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app",
+            "/Volumes/ArcForge Unsigned/ArcForge.app",
+            "/Volumes/ArcForge Unsigned/ArcForge.app",
+            "/Applications/ArcForge.app"
+          ],
+          "offered": [
+            "/Applications/ArcForge.app"
+          ],
+          "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tAEC73788-2EED-4215-94AA-ED14505374BF\t2026-12-10 13:10:43 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+          "unrelated": [
+            [
+              "com.apple.CalendarUI.SpotlightEventPreview",
+              "1",
+              "",
+              "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+            ],
+            [
+              "com.apple.CoreHapticsTools.QLPreviewExtension",
+              "3",
+              "",
+              "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.HydraQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Notes.QuickLookExtension",
+              "4.13",
+              "",
+              "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.OFDPreview",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+            ],
+            [
+              "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+            ],
+            [
+              "com.apple.RAQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Safari.SafariQuickLookPreview",
+              "27.2",
+              "",
+              "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+            ],
+            [
+              "com.apple.SceneKitQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.helpviewer.HelpViewer-Quicklook",
+              "26.7",
+              "",
+              "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+            ],
+            [
+              "com.apple.mail.MailQuickLookExtension",
+              "16.0",
+              "",
+              "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.osanalytics.IPSExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+            ],
+            [
+              "com.apple.reminders.quicklookextension",
+              "7.0",
+              "",
+              "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.shortcuts.QuickLookExtension",
+              "7.0",
+              "",
+              "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.tips.TipsQuicklook",
+              "1.0",
+              "",
+              "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+            ],
+            [
+              "test.arcforge.quicklook-competitor.preview",
+              "1.0",
+              "",
+              "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+            ]
+          ]
+        },
+        "tar": {
+          "alert": null,
+          "arcforge_executables": [
+            {
+              "inode": 3125545,
+              "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+              "pid": 16662,
+              "status": "observed"
+            }
+          ],
+          "arcforge_log": [
+            "building the view",
+            "preparing request 1, version 0.1.0 (0.1.0)",
+            "showing request 1: state Complete, 2 rows, 5 ms, focus outline",
+            "preview closed"
+          ],
+          "competitor_log": [],
+          "expected": "arcforge",
+          "file": "Lifecycle.tar",
+          "host": "qlmanage",
+          "installed_inode": 3125545,
+          "launched": [
+            "com.stokaro.arcforge.quicklook"
+          ],
+          "matches_expected": true,
+          "ran_installed_executable": true,
+          "served_by": "arcforge"
+        },
+        "while_mounted": [
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        ]
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:09:30 +0000",
+              "UUID": "49DC1A3A-073C-4185-BC71-5065D3DD4769"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t49DC1A3A-073C-4185-BC71-5065D3DD4769\t2026-12-10 13:09:30 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [],
+        "expected": null,
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3125013,
+        "launched": [],
+        "ran_installed_executable": false,
+        "served_by": "none"
+      }
+    },
+    "disable": {
+      "7z": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [
+          "showing .7z"
+        ],
+        "expected": "competitor",
+        "file": "Lifecycle.7z",
+        "host": "qlmanage",
+        "installed_inode": 3120942,
+        "launched": [
+          "test.arcforge.quicklook-competitor.preview"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "competitor"
+      },
+      "reinstall_while_off": {
+        "approve": {
+          "quarantine_removed_as_open_anyway_does": true,
+          "was_quarantined": true
+        },
+        "copy": {
+          "replaced": true,
+          "status": 0,
+          "stderr": ""
+        },
+        "election": "-",
+        "open": {
+          "commands": [
+            "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+          ],
+          "started": true
+        },
+        "while_mounted": [
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        ]
+      },
+      "route": {
+        "pluginkit_again": "-",
+        "pluginkit_first": "-",
+        "settings": {
+          "by_category": "pressed",
+          "capture_after": {
+            "bounds": {
+              "Height": 625,
+              "Width": 723,
+              "X": 150,
+              "Y": 56
+            },
+            "file": "disable-settings-after.png",
+            "status": "captured"
+          },
+          "capture_before": {
+            "bounds": {
+              "Height": 625,
+              "Width": 723,
+              "X": 150,
+              "Y": 56
+            },
+            "file": "disable-settings-before.png",
+            "status": "captured"
+          },
+          "clicks": 1,
+          "election_after": "-",
+          "election_before": "",
+          "info_button": "clicked",
+          "route": "System Settings",
+          "status": "changed",
+          "switch_after": "0",
+          "switch_before": "1",
+          "target": "off"
+        }
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "-",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:04:48 +0000",
+              "UUID": "31469D18-0ADC-48E1-A855-0116C9F8F9DE"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "-    com.stokaro.arcforge.quicklook(0.1.0)\t31469D18-0ADC-48E1-A855-0116C9F8F9DE\t2026-12-10 13:04:48 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [],
+        "expected": "none",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3120942,
+        "launched": [],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "none"
+      },
+      "zip": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [
+          "showing .zip"
+        ],
+        "expected": "competitor",
+        "file": "Lifecycle.zip",
+        "host": "qlmanage",
+        "installed_inode": 3120942,
+        "launched": [
+          "test.arcforge.quicklook-competitor.preview"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "competitor"
+      }
+    },
+    "enable": {
+      "competitor_updated": {
+        "selection": {
+          "7z": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [
+              "showing .7z"
+            ],
+            "expected": null,
+            "file": "Lifecycle.7z",
+            "host": "qlmanage",
+            "installed_inode": 3123830,
+            "launched": [
+              "test.arcforge.quicklook-competitor.preview"
+            ],
+            "ran_installed_executable": false,
+            "served_by": "competitor"
+          },
+          "elections": {
+            "arcforge": "+",
+            "competitor": [
+              ""
+            ],
+            "registered": {
+              "com.stokaro.arcforge.quicklook": "2026-12-10 13:06:55 +0000",
+              "test.arcforge.quicklook-competitor.preview": "2026-12-10 13:08:12 +0000"
+            }
+          },
+          "zip": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [
+              "showing .zip"
+            ],
+            "expected": null,
+            "file": "Lifecycle.zip",
+            "host": "qlmanage",
+            "installed_inode": 3123830,
+            "launched": [
+              "test.arcforge.quicklook-competitor.preview"
+            ],
+            "ran_installed_executable": false,
+            "served_by": "competitor"
+          },
+          "zip_finder": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [
+              "showing .zip"
+            ],
+            "expected": null,
+            "file": "Lifecycle.zip",
+            "host": "Finder",
+            "installed_inode": 3123830,
+            "launched": [
+              "test.arcforge.quicklook-competitor.preview"
+            ],
+            "ran_installed_executable": false,
+            "served_by": "competitor",
+            "space": {
+              "status": 0,
+              "stderr": ""
+            }
+          }
+        }
+      },
+      "route": {
+        "pluginkit_again": "+",
+        "pluginkit_first": "+",
+        "settings": {
+          "by_category": "pressed",
+          "capture_after": {
+            "bounds": {
+              "Height": 625,
+              "Width": 723,
+              "X": 150,
+              "Y": 56
+            },
+            "file": "enable-settings-after.png",
+            "status": "captured"
+          },
+          "capture_before": {
+            "bounds": {
+              "Height": 625,
+              "Width": 723,
+              "X": 150,
+              "Y": 56
+            },
+            "file": "enable-settings-before.png",
+            "status": "captured"
+          },
+          "clicks": 1,
+          "election_after": "+",
+          "election_before": "-",
+          "info_button": "clicked",
+          "route": "System Settings",
+          "status": "changed",
+          "switch_after": "1",
+          "switch_before": "0",
+          "target": "on"
+        }
+      },
+      "selection": {
+        "7z": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .7z"
+          ],
+          "expected": null,
+          "file": "Lifecycle.7z",
+          "host": "qlmanage",
+          "installed_inode": 3123830,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "elections": {
+          "arcforge": "+",
+          "competitor": [
+            ""
+          ],
+          "registered": {
+            "com.stokaro.arcforge.quicklook": "2026-12-10 13:06:55 +0000",
+            "test.arcforge.quicklook-competitor.preview": "2026-12-10 13:01:12 +0000"
+          }
+        },
+        "zip": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "qlmanage",
+          "installed_inode": 3123830,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "zip_finder": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "Finder",
+          "installed_inode": 3123830,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor",
+          "space": {
+            "status": 0,
+            "stderr": ""
+          }
+        }
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:06:55 +0000",
+              "UUID": "AED69022-1DFE-43CE-BFA3-74DD9AB082E0"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tAED69022-1DFE-43CE-BFA3-74DD9AB082E0\t2026-12-10 13:06:55 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3123830,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 11832,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 9 ms, focus outline",
+          "preview closed"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3123830,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      }
+    },
+    "install_again": {
+      "approve": {
+        "quarantine_removed_as_open_anyway_does": true,
+        "was_quarantined": true
+      },
+      "copy": {
+        "replaced": false,
+        "status": 0,
+        "stderr": ""
+      },
+      "election_kept_after_uninstall": "+",
+      "open": {
+        "commands": [
+          "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "started": true
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:13:03 +0000",
+              "UUID": "147EB95A-A759-4A9B-8393-E0180E59D577"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t147EB95A-A759-4A9B-8393-E0180E59D577\t2026-12-10 13:13:03 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3126218,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 20205,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 4 ms, focus outline",
+          "preview closed"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3126218,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      },
+      "while_mounted": []
+    },
+    "install_twice": {
+      "approve": {
+        "quarantine_removed_as_open_anyway_does": true,
+        "was_quarantined": true
+      },
+      "before_open": {
+        "state": {
+          "arcforge": [],
+          "defaults": {
+            "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+            "com.facebook.zst-archive": "/Applications/ArcForge.app",
+            "com.google.br-archive": "/Applications/ArcForge.app",
+            "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+            "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+            "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+            "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+            "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+          },
+          "offered": [
+            "/Applications/ArcForge.app"
+          ],
+          "pluginkit_v": "(no matches)",
+          "unrelated": [
+            [
+              "com.apple.CalendarUI.SpotlightEventPreview",
+              "1",
+              "",
+              "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+            ],
+            [
+              "com.apple.CoreHapticsTools.QLPreviewExtension",
+              "3",
+              "",
+              "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.HydraQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Notes.QuickLookExtension",
+              "4.13",
+              "",
+              "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.OFDPreview",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+            ],
+            [
+              "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+            ],
+            [
+              "com.apple.RAQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Safari.SafariQuickLookPreview",
+              "27.2",
+              "",
+              "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+            ],
+            [
+              "com.apple.SceneKitQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.helpviewer.HelpViewer-Quicklook",
+              "26.7",
+              "",
+              "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+            ],
+            [
+              "com.apple.mail.MailQuickLookExtension",
+              "16.0",
+              "",
+              "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.osanalytics.IPSExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+            ],
+            [
+              "com.apple.reminders.quicklookextension",
+              "7.0",
+              "",
+              "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.shortcuts.QuickLookExtension",
+              "7.0",
+              "",
+              "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.tips.TipsQuicklook",
+              "1.0",
+              "",
+              "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+            ],
+            [
+              "test.arcforge.quicklook-competitor.preview",
+              "1.0",
+              "",
+              "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+            ]
+          ]
+        },
+        "tar": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [],
+          "expected": null,
+          "file": "Lifecycle.tar",
+          "host": "qlmanage",
+          "installed_inode": 3120942,
+          "launched": [],
+          "ran_installed_executable": false,
+          "served_by": "none"
+        }
+      },
+      "copy": {
+        "replaced": true,
+        "status": 0,
+        "stderr": ""
+      },
+      "open": {
+        "commands": [
+          "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "started": true
+      },
+      "replaced_executable": true,
+      "selection": {
+        "7z": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .7z"
+          ],
+          "expected": null,
+          "file": "Lifecycle.7z",
+          "host": "qlmanage",
+          "installed_inode": 3120942,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "elections": {
+          "arcforge": "",
+          "competitor": [
+            ""
+          ],
+          "registered": {
+            "com.stokaro.arcforge.quicklook": "2026-12-10 13:04:48 +0000",
+            "test.arcforge.quicklook-competitor.preview": "2026-12-10 13:01:12 +0000"
+          }
+        },
+        "zip": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "qlmanage",
+          "installed_inode": 3120942,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor"
+        },
+        "zip_finder": {
+          "alert": null,
+          "arcforge_executables": [],
+          "arcforge_log": [],
+          "competitor_log": [
+            "showing .zip"
+          ],
+          "expected": null,
+          "file": "Lifecycle.zip",
+          "host": "Finder",
+          "installed_inode": 3120942,
+          "launched": [
+            "test.arcforge.quicklook-competitor.preview"
+          ],
+          "ran_installed_executable": false,
+          "served_by": "competitor",
+          "space": {
+            "status": 0,
+            "stderr": ""
+          }
+        }
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:04:48 +0000",
+              "UUID": "31469D18-0ADC-48E1-A855-0116C9F8F9DE"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "com.stokaro.arcforge.quicklook(0.1.0)\t31469D18-0ADC-48E1-A855-0116C9F8F9DE\t2026-12-10 13:04:48 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3120942,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 7115,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 14 ms, focus outline"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3120942,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      },
+      "while_mounted": [
+        "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+      ]
+    },
+    "interrupted_upgrade": {
+      "damage": "interrupted copy",
+      "diagnostics": {
+        "codesign_verify": {
+          "output": [
+            "/Applications/ArcForge.app: invalid resource directory (directory or signature have been modified)"
+          ],
+          "status": 1
+        },
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tAED69022-1DFE-43CE-BFA3-74DD9AB082E0\t2026-12-10 13:06:55 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "registered_executables_present": {
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex": false
+        }
+      },
+      "recovery": {
+        "approve": {
+          "quarantine_removed_as_open_anyway_does": true,
+          "was_quarantined": true
+        },
+        "copy": {
+          "replaced": true,
+          "status": 0,
+          "stderr": ""
+        },
+        "diagnostics": {
+          "codesign_verify": {
+            "output": [
+              "--prepared:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "--validated:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "--prepared:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+              "--validated:/Applications/ArcForge.app/Contents/MacOS/arcforge-cli",
+              "/Applications/ArcForge.app: valid on disk",
+              "/Applications/ArcForge.app: satisfies its Designated Requirement"
+            ],
+            "status": 0
+          },
+          "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t49DC1A3A-073C-4185-BC71-5065D3DD4769\t2026-12-10 13:09:30 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+          "registered_executables_present": {
+            "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex": true
+          }
+        },
+        "open": {
+          "commands": [
+            "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+          ],
+          "started": true
+        },
+        "state": {
+          "arcforge": [
+            {
+              "election": "+",
+              "fields": {
+                "Display Name": "ArcForge Quick Look",
+                "Parent Bundle": "/Applications/ArcForge.app",
+                "Parent Name": "ArcForge",
+                "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+                "Platform": "macOS",
+                "SDK": "com.apple.quicklook.preview",
+                "Short Name": "ArcForge Quick Look",
+                "Timestamp": "2026-12-10 13:09:30 +0000",
+                "UUID": "49DC1A3A-073C-4185-BC71-5065D3DD4769"
+              },
+              "id": "com.stokaro.arcforge.quicklook",
+              "version": "0.1.0"
+            }
+          ],
+          "defaults": {
+            "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+            "com.facebook.zst-archive": "/Applications/ArcForge.app",
+            "com.google.br-archive": "/Applications/ArcForge.app",
+            "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+            "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+            "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+            "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+            "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+          },
+          "launch_services_records": [
+            "~/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+            "/Volumes/ArcForge Unsigned/ArcForge.app",
+            "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app",
+            "/Volumes/ArcForge Unsigned/ArcForge.app",
+            "/Applications/ArcForge.app"
+          ],
+          "offered": [
+            "/Applications/ArcForge.app"
+          ],
+          "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t49DC1A3A-073C-4185-BC71-5065D3DD4769\t2026-12-10 13:09:30 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+          "unrelated": [
+            [
+              "com.apple.CalendarUI.SpotlightEventPreview",
+              "1",
+              "",
+              "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+            ],
+            [
+              "com.apple.CoreHapticsTools.QLPreviewExtension",
+              "3",
+              "",
+              "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.HydraQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Notes.QuickLookExtension",
+              "4.13",
+              "",
+              "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.OFDPreview",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+            ],
+            [
+              "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+            ],
+            [
+              "com.apple.RAQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.Safari.SafariQuickLookPreview",
+              "27.2",
+              "",
+              "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+            ],
+            [
+              "com.apple.SceneKitQLPreviewExtension",
+              "1.0",
+              "",
+              "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+            ],
+            [
+              "com.apple.helpviewer.HelpViewer-Quicklook",
+              "26.7",
+              "",
+              "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+            ],
+            [
+              "com.apple.mail.MailQuickLookExtension",
+              "16.0",
+              "",
+              "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.osanalytics.IPSExtension",
+              "1.0",
+              "",
+              "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+            ],
+            [
+              "com.apple.reminders.quicklookextension",
+              "7.0",
+              "",
+              "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+            ],
+            [
+              "com.apple.shortcuts.QuickLookExtension",
+              "7.0",
+              "",
+              "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+            ],
+            [
+              "com.apple.tips.TipsQuicklook",
+              "1.0",
+              "",
+              "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+            ],
+            [
+              "test.arcforge.quicklook-competitor.preview",
+              "1.0",
+              "",
+              "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+            ]
+          ]
+        },
+        "tar": {
+          "alert": null,
+          "arcforge_executables": [
+            {
+              "inode": 3125013,
+              "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+              "pid": 14830,
+              "status": "observed"
+            }
+          ],
+          "arcforge_log": [
+            "building the view",
+            "preparing request 1, version 0.1.0 (0.1.0)",
+            "showing request 1: state Complete, 2 rows, 4 ms, focus outline"
+          ],
+          "competitor_log": [],
+          "expected": "arcforge",
+          "file": "Lifecycle.tar",
+          "host": "qlmanage",
+          "installed_inode": 3125013,
+          "launched": [
+            "com.stokaro.arcforge.quicklook"
+          ],
+          "matches_expected": true,
+          "ran_installed_executable": true,
+          "served_by": "arcforge"
+        },
+        "while_mounted": [
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        ]
+      },
+      "state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:06:55 +0000",
+              "UUID": "AED69022-1DFE-43CE-BFA3-74DD9AB082E0"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tAED69022-1DFE-43CE-BFA3-74DD9AB082E0\t2026-12-10 13:06:55 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [],
+        "expected": null,
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": null,
+        "launched": [],
+        "ran_installed_executable": false,
+        "served_by": "none"
+      }
+    },
+    "uninstall": {
+      "emptied": {
+        "status": 0,
+        "stderr": ""
+      },
+      "in_trash": {
+        "arcforge": [],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [],
+        "pluginkit_v": "(no matches)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "moved": {
+        "status": 0,
+        "stderr": ""
+      },
+      "state": {
+        "arcforge": [],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "launch_services_records": [
+          "~/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+          "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app"
+        ],
+        "offered": [],
+        "pluginkit_v": "(no matches)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [],
+        "expected": "none",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": null,
+        "launched": [],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "none"
+      },
+      "translocated_records": [
+        "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app"
+      ]
+    },
+    "uninstall_again": {
+      "emptied": {
+        "status": 0,
+        "stderr": ""
+      },
+      "in_trash": {
+        "arcforge": [],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [],
+        "pluginkit_v": "(no matches)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "moved": {
+        "status": 0,
+        "stderr": ""
+      },
+      "state": {
+        "arcforge": [],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "launch_services_records": [
+          "~/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+          "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app"
+        ],
+        "offered": [],
+        "pluginkit_v": "(no matches)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [],
+        "arcforge_log": [],
+        "competitor_log": [],
+        "expected": "none",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": null,
+        "launched": [],
+        "matches_expected": true,
+        "ran_installed_executable": false,
+        "served_by": "none"
+      },
+      "translocated_records": [
+        "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app"
+      ]
+    },
+    "upgrade": {
+      "install": {
+        "approve": {
+          "quarantine_removed_as_open_anyway_does": true,
+          "was_quarantined": true
+        },
+        "before_open": {
+          "state": {
+            "arcforge": [],
+            "defaults": {
+              "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+              "com.facebook.zst-archive": "/Applications/ArcForge.app",
+              "com.google.br-archive": "/Applications/ArcForge.app",
+              "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+              "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+              "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+              "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+              "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+              "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+            },
+            "offered": [
+              "/Applications/ArcForge.app"
+            ],
+            "pluginkit_v": "(no matches)",
+            "unrelated": [
+              [
+                "com.apple.CalendarUI.SpotlightEventPreview",
+                "1",
+                "",
+                "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+              ],
+              [
+                "com.apple.CoreHapticsTools.QLPreviewExtension",
+                "3",
+                "",
+                "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+              ],
+              [
+                "com.apple.HydraQLPreviewExtension",
+                "1.0",
+                "",
+                "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+              ],
+              [
+                "com.apple.Notes.QuickLookExtension",
+                "4.13",
+                "",
+                "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+              ],
+              [
+                "com.apple.OFDPreview",
+                "1.0",
+                "",
+                "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+              ],
+              [
+                "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+                "1.0",
+                "",
+                "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+              ],
+              [
+                "com.apple.RAQLPreviewExtension",
+                "1.0",
+                "",
+                "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+              ],
+              [
+                "com.apple.Safari.SafariQuickLookPreview",
+                "27.2",
+                "",
+                "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+              ],
+              [
+                "com.apple.SceneKitQLPreviewExtension",
+                "1.0",
+                "",
+                "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+              ],
+              [
+                "com.apple.helpviewer.HelpViewer-Quicklook",
+                "26.7",
+                "",
+                "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+              ],
+              [
+                "com.apple.mail.MailQuickLookExtension",
+                "16.0",
+                "",
+                "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+              ],
+              [
+                "com.apple.osanalytics.IPSExtension",
+                "1.0",
+                "",
+                "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+              ],
+              [
+                "com.apple.reminders.quicklookextension",
+                "7.0",
+                "",
+                "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+              ],
+              [
+                "com.apple.shortcuts.QuickLookExtension",
+                "7.0",
+                "",
+                "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+              ],
+              [
+                "com.apple.tips.TipsQuicklook",
+                "1.0",
+                "",
+                "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+              ],
+              [
+                "test.arcforge.quicklook-competitor.preview",
+                "1.0",
+                "",
+                "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+              ]
+            ]
+          },
+          "tar": {
+            "alert": null,
+            "arcforge_executables": [],
+            "arcforge_log": [],
+            "competitor_log": [],
+            "expected": null,
+            "file": "Lifecycle.tar",
+            "host": "qlmanage",
+            "installed_inode": 3125883,
+            "launched": [],
+            "ran_installed_executable": false,
+            "served_by": "none"
+          }
+        },
+        "copy": {
+          "replaced": true,
+          "status": 0,
+          "stderr": ""
+        },
+        "open": {
+          "commands": [
+            "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+          ],
+          "started": true
+        },
+        "while_mounted": [
+          "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        ]
+      },
+      "older_open": {
+        "commands": [
+          "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "started": true
+      },
+      "older_state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:11:01 +0000",
+              "UUID": "195AE1AE-BD17-4682-AFBC-5A0E6F8908D5"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": null,
+          "com.facebook.zst-archive": null,
+          "com.google.br-archive": null,
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": null,
+          "net.zlib.zlib-archive": null,
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": null,
+          "org.tukaani.lzma-archive": null,
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "offered": [],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\t195AE1AE-BD17-4682-AFBC-5A0E6F8908D5\t2026-12-10 13:11:01 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "older_tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3125742,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 16966,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 2 ms, focus outline"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3125742,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      },
+      "older_version": "0.1.0",
+      "state": {
+        "arcforge": [
+          {
+            "election": "+",
+            "fields": {
+              "Display Name": "ArcForge Quick Look",
+              "Parent Bundle": "/Applications/ArcForge.app",
+              "Parent Name": "ArcForge",
+              "Path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+              "Platform": "macOS",
+              "SDK": "com.apple.quicklook.preview",
+              "Short Name": "ArcForge Quick Look",
+              "Timestamp": "2026-12-10 13:12:06 +0000",
+              "UUID": "D29D2E43-39DB-4840-8AFC-FF0625912829"
+            },
+            "id": "com.stokaro.arcforge.quicklook",
+            "version": "0.1.0"
+          }
+        ],
+        "defaults": {
+          "Lifecycle.7z": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.tar": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "Lifecycle.zip": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.facebook.tar-zst-archive": "/Applications/ArcForge.app",
+          "com.facebook.zst-archive": "/Applications/ArcForge.app",
+          "com.google.br-archive": "/Applications/ArcForge.app",
+          "com.pkware.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "com.rarlab.rar-archive": "/Applications/ArcForge.app",
+          "net.zlib.zlib-archive": "/Applications/ArcForge.app",
+          "org.7-zip.7-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.gnu.gnu-zip-tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.nongnu.lzip-archive": "/Applications/ArcForge.app",
+          "org.tukaani.lzma-archive": "/Applications/ArcForge.app",
+          "org.tukaani.tar-xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "org.tukaani.xz-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.tar-bzip2-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.z-archive": "/System/Library/CoreServices/Applications/Archive Utility.app",
+          "public.zip-archive": "/System/Library/CoreServices/Applications/Archive Utility.app"
+        },
+        "launch_services_records": [
+          "~/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+          "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/AppTranslocation/F209CB03-E6E8-4950-A4B4-6A129308F416/d/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app",
+          "/Volumes/ArcForge Unsigned/ArcForge.app",
+          "/Applications/ArcForge.app"
+        ],
+        "offered": [
+          "/Applications/ArcForge.app"
+        ],
+        "pluginkit_v": "+    com.stokaro.arcforge.quicklook(0.1.0)\tD29D2E43-39DB-4840-8AFC-FF0625912829\t2026-12-10 13:12:06 +0000\t/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex\n (1 plug-in)",
+        "unrelated": [
+          [
+            "com.apple.CalendarUI.SpotlightEventPreview",
+            "1",
+            "",
+            "/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex"
+          ],
+          [
+            "com.apple.CoreHapticsTools.QLPreviewExtension",
+            "3",
+            "",
+            "/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.HydraQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/Hydra.framework/Plugins/HydraQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Notes.QuickLookExtension",
+            "4.13",
+            "",
+            "/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.OFDPreview",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex"
+          ],
+          [
+            "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex"
+          ],
+          [
+            "com.apple.RAQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.Safari.SafariQuickLookPreview",
+            "27.2",
+            "",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex"
+          ],
+          [
+            "com.apple.SceneKitQLPreviewExtension",
+            "1.0",
+            "",
+            "/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex"
+          ],
+          [
+            "com.apple.helpviewer.HelpViewer-Quicklook",
+            "26.7",
+            "",
+            "/System/Applications/Tips.app/Contents/PlugIns/HelpViewer-Quicklook.appex"
+          ],
+          [
+            "com.apple.mail.MailQuickLookExtension",
+            "16.0",
+            "",
+            "/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.osanalytics.IPSExtension",
+            "1.0",
+            "",
+            "/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex"
+          ],
+          [
+            "com.apple.reminders.quicklookextension",
+            "7.0",
+            "",
+            "/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex"
+          ],
+          [
+            "com.apple.shortcuts.QuickLookExtension",
+            "7.0",
+            "",
+            "/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex"
+          ],
+          [
+            "com.apple.tips.TipsQuicklook",
+            "1.0",
+            "",
+            "/System/Library/CoreServices/TipsSpotlightHandler.app/Contents/PlugIns/TipsQuicklook.appex"
+          ],
+          [
+            "test.arcforge.quicklook-competitor.preview",
+            "1.0",
+            "",
+            "~/Applications/ArcForgeLifecycleCompetitor.app/Contents/PlugIns/CompetitorPreview.appex"
+          ]
+        ]
+      },
+      "tar": {
+        "alert": null,
+        "arcforge_executables": [
+          {
+            "inode": 3125883,
+            "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+            "pid": 19033,
+            "status": "observed"
+          }
+        ],
+        "arcforge_log": [
+          "building the view",
+          "preparing request 1, version 0.1.0 (0.1.0)",
+          "showing request 1: state Complete, 2 rows, 20 ms, focus outline",
+          "preview closed"
+        ],
+        "competitor_log": [],
+        "expected": "arcforge",
+        "file": "Lifecycle.tar",
+        "host": "qlmanage",
+        "installed_inode": 3125883,
+        "launched": [
+          "com.stokaro.arcforge.quicklook"
+        ],
+        "matches_expected": true,
+        "ran_installed_executable": true,
+        "served_by": "arcforge"
+      }
+    }
+  }
+}

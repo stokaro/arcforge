@@ -1,0 +1,483 @@
+//! The portable destination form and the shared validation used to start extraction.
+
+use arcforge_core::archive::{ExtractionLimits, Placement};
+
+use super::{
+    ArchiveWorkspace, ExtractionDialog, ExtractionPolicy, ExtractionScope, ExtractionState,
+    appearance, bounded_display, counted, dialog_actions, extract_into, format_bytes, native_path,
+    property, valid_new_folder_name,
+};
+
+/// Intent from the desktop's extraction form. Policy choices use the order
+/// of the labels in the corresponding form control.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExtractionFormAction {
+    ScopeAll(bool),
+    NewFolder(bool),
+    FolderName(String),
+    Flatten(bool),
+    SkipEmptyFolders(bool),
+    ConflictChoice {
+        policy: ExtractionPolicy,
+        choice: usize,
+    },
+    ChooseParent,
+    Continue,
+    Cancel,
+}
+
+pub struct ExtractionFormPolicy {
+    pub policy: ExtractionPolicy,
+    pub title: &'static str,
+    pub choices: Vec<&'static str>,
+    pub selected: usize,
+}
+
+pub struct ExtractionFormView {
+    pub serial: u64,
+    pub title: String,
+    pub parent: String,
+    pub parent_name: String,
+    pub all: bool,
+    pub selected: usize,
+    pub total: usize,
+    pub new_folder: bool,
+    pub folder_name: String,
+    pub flatten: bool,
+    pub skip_empty_folders: bool,
+    pub policies: Vec<ExtractionFormPolicy>,
+    pub note: String,
+    pub folder_error: Option<&'static str>,
+    pub limits: String,
+    pub action: &'static str,
+    pub can_continue: bool,
+}
+
+#[derive(Default)]
+pub(super) struct FormActions {
+    pub change_parent: bool,
+    pub dismiss: bool,
+    pub start: bool,
+    pub policy_menu: Option<(ExtractionPolicy, egui::Response)>,
+}
+
+impl ExtractionDialog {
+    pub(super) fn input_error(&self, selected: usize) -> Option<&'static str> {
+        if self.destination.as_os_str().is_empty()
+            || (self.placement == Placement::NewDirectory
+                && !valid_new_folder_name(&self.name_input))
+        {
+            Some("Enter a name for the new folder.")
+        } else if self.scope == ExtractionScope::Selected && selected == 0 {
+            Some("Select one or more archive entries to extract.")
+        } else {
+            None
+        }
+    }
+
+    /// The displayed default may have been decoded lossily. Only an explicit,
+    /// valid edit is allowed to replace the native path's final component.
+    fn update_destination_name(&mut self) {
+        self.destination.set_file_name(&self.name_input);
+    }
+}
+
+impl ArchiveWorkspace {
+    pub fn set_native_extraction_form_attached(&mut self, attached: bool) {
+        self.native_extraction_form_attached = attached;
+    }
+
+    fn native_extraction_form_visible(&self) -> bool {
+        self.native_extraction_form_attached
+            && self.extraction.open
+            && matches!(self.extraction.state, ExtractionState::Editing)
+            && !self.extraction.recheck
+            && self.extraction.metadata_review.is_none()
+            && !self.native_picker_pending()
+            && !self.password_pending()
+            && !self.modal_archive_alert_pending()
+            && !self.filename_review.open
+            && !self.filename_review.check_placement
+            && !self.filename_review.preparing
+    }
+
+    pub fn native_extraction_form(&self) -> Option<ExtractionFormView> {
+        if !self.native_extraction_form_visible() {
+            return None;
+        }
+        let form = &self.extraction;
+        let defaults = &self.extraction_defaults;
+        let selected = self.archive_selection_count();
+        let parent = form.parent();
+        let new_folder = form.placement == Placement::NewDirectory;
+        let all = form.scope == ExtractionScope::All;
+        let mut notes = Vec::new();
+        if !self.selected_staged.is_empty() {
+            notes.push("Save to include newly staged items in extraction.");
+        }
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| !doc.edits.files().replaced.is_empty())
+        {
+            notes.push("Save to extract staged replacement contents.");
+        }
+        if new_folder
+            && form
+                .destination
+                .file_name()
+                .is_some_and(|name| name.to_str().is_none())
+        {
+            notes.push("Editing the folder name replaces characters that cannot be displayed.");
+        }
+        if form.metadata_review_unavailable {
+            notes.push("Extract uses the destination’s usual settings.");
+        }
+        notes.push(if new_folder {
+            "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
+        } else {
+            "Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+        });
+        let limits = ExtractionLimits::default();
+        Some(ExtractionFormView {
+            serial: self.extraction_form_serial,
+            title: if all {
+                "Extract Archive".into()
+            } else {
+                format!(
+                    "Extract {}",
+                    counted(selected as u64, "Selected Item", "Selected Items")
+                )
+            },
+            parent: native_path::bounded(&parent),
+            parent_name: extract_into::folder_name(&parent),
+            all,
+            selected,
+            total: self
+                .document
+                .as_ref()
+                .map_or(0, |doc| doc.totals.entries as usize),
+            new_folder,
+            folder_name: form.name_input.clone(),
+            flatten: defaults.flatten,
+            skip_empty_folders: defaults.skip_empty_folders,
+            policies: [
+                ExtractionPolicy::ExistingFile,
+                ExtractionPolicy::ExistingFolder,
+                ExtractionPolicy::DuplicateName,
+            ]
+            .into_iter()
+            .filter(|policy| policy.is_visible(form.placement, defaults.flatten))
+            .map(|policy| {
+                let choices = policy.choices();
+                ExtractionFormPolicy {
+                    policy,
+                    title: policy.title(),
+                    choices: choices.iter().map(|&choice| policy.label(choice)).collect(),
+                    selected: choices
+                        .iter()
+                        .position(|&choice| choice == policy.current(defaults))
+                        .unwrap_or_default(),
+                }
+            })
+            .collect(),
+            note: notes.join(" "),
+            folder_error: (new_folder && !valid_new_folder_name(&form.name_input))
+                .then_some("Enter one folder name without / or \\, other than . or .."),
+            limits: format!(
+                "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}   Output paths: {}",
+                format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
+                limits.max_path_depth,
+                limits.max_path_bytes,
+                limits.max_output_paths
+            ),
+            action: if form.metadata_review_unavailable {
+                "Extract"
+            } else {
+                "Continue…"
+            },
+            can_continue: self.can_run_extraction() && form.input_error(selected).is_none(),
+        })
+    }
+
+    pub fn answer_native_extraction_form(
+        &mut self,
+        serial: u64,
+        action: ExtractionFormAction,
+        context: &egui::Context,
+    ) {
+        if self.extraction_form_serial != serial || !self.native_extraction_form_visible() {
+            return;
+        }
+        use ExtractionFormAction as Action;
+        match action {
+            Action::ScopeAll(all) if all || self.archive_selection_count() > 0 => {
+                self.extraction.scope = if all {
+                    ExtractionScope::All
+                } else {
+                    ExtractionScope::Selected
+                };
+            }
+            Action::NewFolder(new) => {
+                self.extraction.placement = if new {
+                    Placement::NewDirectory
+                } else {
+                    Placement::ExistingDirectory
+                };
+                self.extraction.placement_chosen = true;
+            }
+            Action::FolderName(name)
+                if self.extraction.placement == Placement::NewDirectory
+                    && self.extraction.name_input != name =>
+            {
+                self.extraction.name_input = name;
+                if valid_new_folder_name(&self.extraction.name_input) {
+                    self.extraction.update_destination_name();
+                }
+            }
+            Action::Flatten(flatten) => self.extraction_defaults.flatten = flatten,
+            Action::SkipEmptyFolders(skip) if !self.extraction_defaults.flatten => {
+                self.extraction_defaults.skip_empty_folders = skip;
+            }
+            Action::ConflictChoice { policy, choice }
+                if policy
+                    .is_visible(self.extraction.placement, self.extraction_defaults.flatten)
+                    && let Some(&choice) = policy.choices().get(choice)
+                    && policy.current(&self.extraction_defaults) != choice =>
+            {
+                policy.set(&mut self.extraction_defaults, choice);
+            }
+            Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
+            Action::Continue => self.start_extraction(context),
+            Action::Cancel => self.close_extraction_sheet(),
+            _ => return,
+        }
+        self.refresh_extraction_proposal();
+        context.request_repaint();
+    }
+
+    pub(super) fn show_extraction_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        can_extract: bool,
+    ) -> FormActions {
+        let selected = self.archive_selection_count();
+        let total = self
+            .document
+            .as_ref()
+            .map_or(0, |document| document.totals.entries as usize);
+        let mut actions = FormActions::default();
+        ui.heading(match self.extraction.scope {
+            ExtractionScope::Selected => format!(
+                "Extract {}",
+                counted(selected as u64, "selected item", "selected items")
+            ),
+            ExtractionScope::All => "Extract archive".into(),
+        });
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label("Scope");
+            ui.add_enabled_ui(selected > 0, |ui| {
+                ui.radio_value(
+                    &mut self.extraction.scope,
+                    ExtractionScope::Selected,
+                    appearance::window_text(ui, format!("Selected ({selected})")),
+                );
+            });
+            ui.radio_value(
+                &mut self.extraction.scope,
+                ExtractionScope::All,
+                appearance::window_text(ui, format!("All entries ({total})")),
+            );
+        });
+        ui.small(
+            "Selected folders include their descendants. Paths inside the archive are preserved.",
+        );
+        if !self.selected_staged.is_empty() {
+            ui.small("Save to include newly staged items in extraction.");
+        }
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|document| !document.edits.files().replaced.is_empty())
+        {
+            ui.small("Extraction reads the saved contents. Save to include staged replacements.");
+        }
+        ui.add_space(12.0);
+        let parent = self.extraction.parent();
+        ui.horizontal(|ui| {
+            ui.label("Where");
+            let width = (ui.available_width() - 95.0).max(60.0);
+            // Cut the path at its start, so the folder's own name stays visible.
+            let shown = extract_into::tail_to_fit(ui, &native_path::bounded(&parent), width);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 24.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(width);
+                    ui.label(shown)
+                },
+            )
+            .inner
+            .on_hover_text(native_path::display(&parent));
+            actions.change_parent = ui.button("Choose…").clicked();
+        });
+        ui.add_space(6.0);
+        let parent_name = extract_into::folder_name(&parent);
+        self.extraction.placement_chosen |= ui
+            .radio_value(
+                &mut self.extraction.placement,
+                Placement::ExistingDirectory,
+                appearance::window_text(ui, format!("Directly in “{parent_name}”")),
+            )
+            .clicked();
+        let field = ui
+            .horizontal(|ui| {
+                self.extraction.placement_chosen |= ui
+                    .radio_value(
+                        &mut self.extraction.placement,
+                        Placement::NewDirectory,
+                        appearance::window_text(ui, "In a new folder"),
+                    )
+                    .clicked();
+                let new_folder = self.extraction.placement == Placement::NewDirectory;
+                ui.add_enabled(
+                    new_folder,
+                    egui::TextEdit::singleline(&mut self.extraction.name_input)
+                        .text_color_opt(appearance::editor_color(ui))
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Folder name"),
+                )
+            })
+            .inner;
+        ui.ctx()
+            .accesskit_node_builder(field.id, |node| node.set_label("Folder name"));
+        appearance::editor_outline(ui, &field);
+        let new_folder = self.extraction.placement == Placement::NewDirectory;
+        let name_valid = valid_new_folder_name(&self.extraction.name_input);
+        if field.changed() && name_valid {
+            self.extraction.update_destination_name();
+        }
+        if new_folder && !name_valid {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "Use one folder name without / or \\, other than . or ..",
+            );
+        } else if new_folder
+            && self
+                .extraction
+                .destination
+                .file_name()
+                .is_some_and(|name| name.to_str().is_none())
+        {
+            ui.small("Editing the name replaces characters that cannot be displayed.");
+        }
+        match &self.extraction.top_level {
+            extract_into::TopLevel::One { folder: false, .. } => {
+                ui.small("One file, so no extra folder is needed.");
+            }
+            extract_into::TopLevel::One { .. } if self.extraction_defaults.flatten => {
+                ui.small("Leaving out the archive's folders spreads the files out; a new folder keeps them together.");
+            }
+            extract_into::TopLevel::One { name, .. } => {
+                ui.small(format!(
+                    "Everything is inside “{}”, so no extra folder is needed.",
+                    bounded_display(name)
+                ));
+            }
+            extract_into::TopLevel::Several => {
+                ui.small("There are several top-level items; a new folder keeps them together.");
+            }
+            extract_into::TopLevel::Nothing => {}
+        }
+        if !new_folder {
+            ui.add_space(8.0);
+            egui::Grid::new("extraction_conflict_choices")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    for policy in [
+                        ExtractionPolicy::ExistingFile,
+                        ExtractionPolicy::ExistingFolder,
+                    ] {
+                        ui.label(policy.title());
+                        if let Some(button) =
+                            extract_into::option_picker(ui, policy, &self.extraction_defaults)
+                        {
+                            actions.policy_menu = Some((policy, button));
+                        }
+                        ui.end_row();
+                    }
+                });
+        }
+        ui.add_space(6.0);
+        ui.checkbox(
+            &mut self.extraction_defaults.flatten,
+            appearance::window_text(ui, "Leave out the archive's folders"),
+        );
+        if new_folder && self.extraction_defaults.flatten {
+            // Nothing exists in a new folder, so only files of the
+            // same name can meet; there is no list to ask with.
+            ui.indent("extraction_duplicates", |ui| {
+                ui.horizontal(|ui| {
+                    let policy = ExtractionPolicy::DuplicateName;
+                    ui.label(policy.title());
+                    if let Some(button) =
+                        extract_into::option_picker(ui, policy, &self.extraction_defaults)
+                    {
+                        actions.policy_menu = Some((policy, button));
+                    }
+                });
+            });
+        }
+        ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
+            ui.checkbox(
+                &mut self.extraction_defaults.skip_empty_folders,
+                appearance::window_text(ui, "Leave out empty folders"),
+            );
+        });
+        ui.add_space(8.0);
+        ui.small(if new_folder {
+            "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new folder."
+        } else {
+            "Nothing is written while an existing item has no action; with Ask, ArcForge lists those items first. The source archive is never replaced. If extraction fails or is cancelled, files written before it remain in the folder."
+        });
+        let limits = ExtractionLimits::default();
+        ui.collapsing("Extraction limits", |ui| {
+            egui::Grid::new("extraction_limits")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    // No count, size or time limit: Stop ends it,
+                    // and the disk keeps the reserve free.
+                    property(ui, "Entries", "No limit");
+                    property(ui, "File size", "No limit");
+                    property(ui, "Time", "No limit");
+                    property(
+                        ui,
+                        "Kept free on disk",
+                        &format!(
+                            "Up to {}",
+                            format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE)
+                        ),
+                    );
+                    property(ui, "Path depth", &limits.max_path_depth.to_string());
+                    property(ui, "Path bytes", &limits.max_path_bytes.to_string());
+                    property(ui, "Output paths", &limits.max_output_paths.to_string());
+                });
+        });
+        ui.add_space(10.0);
+        let action = if self.extraction.metadata_review_unavailable {
+            ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
+            "Extract"
+        } else {
+            "Continue…"
+        };
+        let allowed = can_extract && self.extraction.input_error(selected).is_none();
+        dialog_actions(ui, |ui| {
+            actions.start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
+            actions.dismiss = ui.button("Cancel").clicked();
+        });
+        actions.start |=
+            allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        actions
+    }
+}

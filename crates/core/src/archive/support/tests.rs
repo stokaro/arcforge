@@ -22,7 +22,14 @@ fn problems() -> Vec<String> {
 
 #[test]
 fn shipped_records_are_complete_and_match_the_compiled_providers() {
-    assert_eq!(problems(), Vec::<String>::new());
+    let mut problems = problems();
+    // A run that records evidence has no current record of it yet.
+    if std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some() {
+        problems.retain(|problem| {
+            !problem.contains("has no CI record") && !problem.contains("is stale since")
+        });
+    }
+    assert_eq!(problems, Vec::<String>::new());
 }
 
 #[test]
@@ -42,27 +49,313 @@ fn every_matrix_row_has_a_record_and_aliases_are_not_formats() {
 }
 
 #[test]
-fn verified_evidence_names_existing_fixtures_tests_and_release_targets() {
+fn evidence_names_existing_fixtures_tests_cases_and_release_targets() {
     let root = repository();
     let targets = std::fs::read_to_string(root.join("release/targets.json")).unwrap();
     for target in records::SIX_TARGETS {
         assert!(targets.contains(&format!("\"{target}\"")), "{target}");
     }
-    for record in RECORDS {
-        for evidence in record.operations.iter().filter_map(|item| item.evidence) {
-            for fixture in evidence.fixtures {
-                assert!(root.join(fixture).is_file(), "{fixture}");
-            }
-            for test in evidence.tests {
-                let (path, function) = test.rsplit_once("::").unwrap();
-                let source = std::fs::read_to_string(root.join(path)).unwrap();
-                assert!(source.contains(&format!("fn {function}()")), "{test}");
-            }
-            for target in evidence.targets {
-                assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+    for evidence in inputs::all_evidence() {
+        for fixture in evidence.fixtures {
+            assert!(root.join(fixture).is_file(), "{fixture}");
+        }
+        for test in evidence.tests {
+            if let Err(problem) = inputs::test_source(&root, test) {
+                panic!("evidence {}: {problem}", evidence.id);
             }
         }
+        if let Err(problem) = inputs::case_entries(&root, evidence.cases) {
+            panic!("evidence {}: {problem}", evidence.id);
+        }
+        for target in evidence.recorded().map_or(&[][..], |set| &set.targets) {
+            assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+        }
     }
+    // The same name for other inputs would share one CI record.
+    let mut sets = std::collections::BTreeMap::new();
+    for record in RECORDS {
+        let named = record
+            .operations
+            .iter()
+            .filter_map(|item| item.evidence)
+            .chain(record.features.iter().filter_map(|item| item.evidence))
+            .chain(record.codecs.iter().filter_map(|item| item.evidence));
+        for evidence in named {
+            let known = sets.entry(evidence.id).or_insert(evidence);
+            assert_eq!(
+                *known, evidence,
+                "two evidence sets are named {}",
+                evidence.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_test_is_found_by_its_attribute_and_not_by_its_name_in_text() {
+    let root = std::env::temp_dir().join(format!("arcforge-evidence-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("a.rs"),
+        "// fn mentioned() is only a comment\n\
+         fn helper() {}\n\
+         \n\
+         /// Documented.\n\
+         #[test]\n\
+         fn real() {\n    helper();\n}\n\
+         \n\
+         #[test]\n\
+         #[ignore]\n\
+         fn ignored() {}\n\
+         \n\
+         mod inner {\n    #[test]\n    fn nested() {\n        assert!(true);\n    }\n}\n",
+    )
+    .unwrap();
+    let source = inputs::test_source(&root, "a.rs::real").unwrap();
+    assert_eq!(
+        source,
+        "/// Documented.\n#[test]\nfn real() {\n    helper();\n}"
+    );
+    assert!(
+        inputs::test_source(&root, "a.rs::nested")
+            .unwrap()
+            .ends_with("    }")
+    );
+    for (test, problem) in [
+        ("a.rs::mentioned", "0 functions"),
+        ("a.rs::helper", "not a #[test]"),
+        ("a.rs::ignored", "#[ignore]"),
+        ("a.rs::missing", "0 functions"),
+    ] {
+        let error = inputs::test_source(&root, test).unwrap_err();
+        assert!(error.contains(problem), "{test}: {error}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn recorded_evidence_is_well_formed_and_each_set_is_named() {
+    let file: RecordedEvidenceFile = serde_json::from_str(RECORDED_EVIDENCE).unwrap();
+    assert_eq!(file.schema, EVIDENCE_SCHEMA);
+    assert_eq!(file.version, EVIDENCE_SCHEMA_VERSION);
+    assert_eq!(file.sets, recorded_evidence());
+    let named: BTreeSet<&str> = inputs::all_evidence()
+        .iter()
+        .map(|evidence| evidence.id)
+        .collect();
+    let mut seen = BTreeSet::new();
+    for set in &file.sets {
+        assert!(seen.insert(set.id.as_str()), "{} is recorded twice", set.id);
+        assert!(
+            named.contains(set.id.as_str()),
+            "{} is recorded but no record names it",
+            set.id
+        );
+    }
+}
+
+/// Whether a verified claim names the set. Only those fail when it is
+/// missing or stale; a partial or experimental claim shows it on the page.
+fn backs_verified(id: &str) -> bool {
+    let verified = SupportStatus::Verified;
+    let named = |evidence: Option<&Evidence>| evidence.is_some_and(|item| item.id == id);
+    RECORDS.iter().any(|record| {
+        record
+            .operations
+            .iter()
+            .any(|item| item.status == verified && named(item.evidence))
+            || record
+                .features
+                .iter()
+                .any(|item| item.status == verified && named(item.evidence))
+            || record.codecs.iter().any(|item| {
+                (item.decode == verified || item.encode == verified) && named(item.evidence)
+            })
+    }) || PREVIEW_HOSTS
+        .iter()
+        .any(|host| host.status == verified && named(host.evidence))
+}
+
+/// The recorded sets whose inputs differ now, with a line for each.
+fn stale_now() -> Vec<(&'static Evidence, String)> {
+    let root = repository();
+    inputs::all_evidence()
+        .into_iter()
+        .filter_map(|evidence| {
+            let recorded = evidence.recorded()?;
+            let now = inputs::inputs_sha256(evidence, &root).unwrap();
+            (now != recorded.inputs_sha256).then(|| {
+                (
+                    evidence,
+                    format!(
+                        "{}: recorded at {} for inputs {}, which are now {now}",
+                        evidence.id, recorded.revision, recorded.inputs_sha256
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Evidence is about the inputs CI ran. When a named fixture, test or
+/// conformance case changes, the record no longer says anything about it:
+/// record it again from a passing run (docs/conformance.md). A run that
+/// records evidence sets `ARCFORGE_RECORDING_EVIDENCE`, so the stale set
+/// does not fail the run that refreshes it.
+///
+/// Only a set a verified claim names fails here. A stale set behind a
+/// partial or experimental claim is a warning, and `docs/formats.md` says
+/// "stale since" for it (see `format_support_page`).
+#[test]
+fn recorded_evidence_is_current() {
+    let recording = std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some();
+    let (failures, warnings) = stale_verdict(stale_now(), recording);
+    for line in warnings {
+        eprintln!("warning: {line}");
+    }
+    assert!(
+        failures.is_empty(),
+        "stale evidence behind a verified claim; record it again (docs/conformance.md):\n{}",
+        failures.join("\n")
+    );
+}
+
+/// What the stale sets fail and what they only warn about.
+fn stale_verdict(stale: Vec<(&Evidence, String)>, recording: bool) -> (Vec<String>, Vec<String>) {
+    let mut failures = Vec::new();
+    let mut warnings = Vec::new();
+    for (evidence, line) in stale {
+        if recording {
+            warnings.push(format!("stale evidence, being recorded again: {line}"));
+        } else if backs_verified(evidence.id) {
+            failures.push(line);
+        } else {
+            warnings.push(format!(
+                "stale evidence behind a claim that is not verified: {line}"
+            ));
+        }
+    }
+    (failures, warnings)
+}
+
+/// Changing a named test's body, or a named fixture, changes the set's
+/// digest; changing another function in the same file does not. A stale
+/// set behind a verified claim fails, behind a partial one it warns, and a
+/// recording run lets both through.
+#[test]
+fn a_changed_input_makes_its_set_stale_and_the_gate_fails() {
+    let root = std::env::temp_dir().join(format!("arcforge-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("fixture.bin"), b"reference bytes").unwrap();
+    let source = "#[test]\nfn named() {\n    assert!(true);\n}\n\nfn other() {}\n";
+    std::fs::write(root.join("src/lib.rs"), source).unwrap();
+    let evidence = |id| Evidence {
+        id,
+        fixtures: &["fixture.bin"],
+        tests: &["src/lib.rs::named"],
+        cases: &[],
+    };
+    let zip = evidence("zip");
+    let recorded = inputs::inputs_sha256(&zip, &root).unwrap();
+
+    std::fs::write(
+        root.join("src/lib.rs"),
+        source.replace("fn other() {}", "fn other() { }"),
+    )
+    .unwrap();
+    assert_eq!(inputs::inputs_sha256(&zip, &root).unwrap(), recorded);
+    std::fs::write(
+        root.join("src/lib.rs"),
+        source.replace(
+            "    assert!(true);\n",
+            "    assert!(true);\n    assert!(1 == 1);\n",
+        ),
+    )
+    .unwrap();
+    let after_test = inputs::inputs_sha256(&zip, &root).unwrap();
+    assert_ne!(after_test, recorded);
+    std::fs::write(root.join("fixture.bin"), b"other bytes").unwrap();
+    assert_ne!(inputs::inputs_sha256(&zip, &root).unwrap(), after_test);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let partial = evidence("partial-only");
+    let stale = || {
+        vec![
+            (&zip, "zip changed".to_owned()),
+            (&partial, "partial changed".to_owned()),
+        ]
+    };
+    let (failures, warnings) = stale_verdict(stale(), false);
+    assert_eq!(failures, ["zip changed"]);
+    assert_eq!(
+        warnings,
+        ["stale evidence behind a claim that is not verified: partial changed"]
+    );
+    let (failures, warnings) = stale_verdict(stale(), true);
+    assert!(failures.is_empty());
+    assert_eq!(warnings.len(), 2);
+}
+
+#[test]
+fn a_set_behind_a_verified_claim_is_told_apart_from_a_partial_one() {
+    assert!(backs_verified("zip"));
+    assert!(backs_verified("split-zip"));
+    assert!(!backs_verified("never-recorded"));
+    let partial = Evidence {
+        id: "partial-only",
+        fixtures: &["tests/fixtures/python-zipfile.hex"],
+        tests: &[],
+        cases: &["zip/cpython-zipfile/"],
+    };
+    let mut problems = Vec::new();
+    check_evidence(
+        "zip",
+        "list",
+        SupportStatus::Partial,
+        Some(&partial),
+        None,
+        &mut |_, problem| problems.push(problem),
+    );
+    assert_eq!(
+        problems,
+        Vec::<String>::new(),
+        "a partial claim without a CI record"
+    );
+    check_evidence(
+        "zip",
+        "list",
+        SupportStatus::Verified,
+        Some(&partial),
+        None,
+        &mut |_, problem| problems.push(problem),
+    );
+    assert_eq!(
+        problems,
+        ["list evidence partial-only has no CI record in support/evidence.json"]
+    );
+}
+
+#[test]
+fn the_page_marks_stale_evidence_with_its_revision() {
+    let zip = inputs::all_evidence()
+        .into_iter()
+        .find(|evidence| evidence.id == "zip")
+        .unwrap();
+    let Some(recorded) = zip.recorded() else {
+        eprintln!("no CI record of the zip set here");
+        return;
+    };
+    let page = render_markdown_with(&|evidence| evidence.id == "zip");
+    assert!(
+        page.contains(&format!(
+            "`zip`, stale since `{}`",
+            &recorded.revision[..12]
+        )),
+        "{page}"
+    );
+    assert!(page.contains("stale: its inputs changed since"));
+    assert!(!render_markdown_with(&|_| false).contains("stale since"));
 }
 
 #[test]
@@ -83,13 +376,35 @@ fn provider_dependencies_match_the_lockfile() {
     }
 }
 
+/// The page and `support/stale-evidence.json` say which recorded sets
+/// changed since CI ran them; both are regenerated together.
 #[test]
 fn format_support_page() {
     let path = repository().join("docs/formats.md");
-    let generated = render_markdown();
+    let stale_path = repository().join("crates/core/src/archive/support/stale-evidence.json");
+    let mut stale: Vec<String> = stale_now()
+        .into_iter()
+        .map(|(evidence, _)| evidence.id.to_owned())
+        .collect();
+    stale.sort();
+    let stale_file = serde_json::to_string_pretty(&StaleEvidenceFile {
+        note: serde_json::from_str::<StaleEvidenceFile>(STALE_EVIDENCE)
+            .unwrap()
+            .note,
+        stale: stale.clone(),
+    })
+    .unwrap()
+        + "\n";
+    let generated = render_markdown_with(&|evidence| stale.iter().any(|id| id == evidence.id));
     if std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some() {
         std::fs::write(&path, &generated).unwrap();
+        std::fs::write(&stale_path, &stale_file).unwrap();
     }
+    assert!(
+        STALE_EVIDENCE.replace("\r\n", "\n") == stale_file
+            || std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some(),
+        "support/stale-evidence.json is out of date; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page"
+    );
     let committed = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .replace("\r\n", "\n");
@@ -377,8 +692,8 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
     );
 
     // A verified feature without evidence, a duplicate feature, a
-    // duplicate codec, an encoder the provider does not have, and a short
-    // revision.
+    // duplicate codec, an encoder the provider does not have, evidence CI
+    // never recorded, and evidence on a planned operation.
     let mut features = zip_record().features.to_vec();
     features.push(features[0]);
     let comments = features
@@ -393,14 +708,22 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
         .find(|codec| codec.id == "deflate64")
         .unwrap();
     deflate64.encode = SupportStatus::Experimental;
-    static SHORT: Evidence = Evidence {
+    static UNRECORDED: Evidence = Evidence {
+        id: "never-recorded",
         fixtures: &["tests/fixtures/python-zipfile.hex"],
         tests: &["a.rs::b"],
-        targets: &["aarch64-apple-darwin"],
-        revision: "2F967244B1E5A93B6338F4EE24FADC59EC48D991",
+        cases: &[],
     };
     let mut operations = zip_record().operations.to_vec();
-    operations[1].evidence = Some(&SHORT);
+    operations[1].evidence = Some(&UNRECORDED);
+    let planned = operations
+        .iter_mut()
+        .find(|item| item.operation == SupportOperation::Repair)
+        .unwrap();
+    planned.status = SupportStatus::Planned;
+    planned.provider = None;
+    planned.pending = &[1];
+    planned.evidence = zip_record().operations[0].evidence;
     let broken = validate_one(FormatRecord {
         features: features.leak(),
         codecs: codecs.leak(),
@@ -412,7 +735,8 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
         "feature content_encryption has 2 records",
         "codec stored is listed twice",
         "encoded codecs",
-        "lowercase hexadecimal revision",
+        "never-recorded has no CI record",
+        "repair has evidence but is planned",
     ] {
         assert!(
             broken.iter().any(|problem| problem.contains(expected)),

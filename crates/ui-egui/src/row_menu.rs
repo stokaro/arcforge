@@ -5,13 +5,15 @@
 
 use std::path::PathBuf;
 
-use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
+use arcforge_core::archive::{
+    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenameEncoding, UpdateMode,
+};
 
 #[cfg(any(windows, test))]
 use super::desktop_menu::DesktopMenuTarget;
 use super::new_archive::platform_case;
 use super::{
-    ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
+    ArchiveWorkspace, ExtractionPolicy, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
     jobs::PreparedDocument,
 };
 
@@ -30,6 +32,125 @@ impl ChecksumAlgorithm {
             Self::Sha256 => "SHA-256",
         }
     }
+}
+
+/// Show the trigger for a system popup and describe its current value to assistive technology.
+pub(super) fn native_choice_button(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &str,
+    width: f32,
+) -> egui::Response {
+    popup_button(ui, true, name, value, Some(width))
+}
+
+/// A pop-up button: the current value and a disclosure arrow. Clicking it
+/// opens a menu of the choices with [`ArchiveWorkspace::open_context_menu`],
+/// the platform's own menu where the shell shows menus, with a check mark on
+/// the current one. Screen readers hear the purpose, the value and the
+/// pop-up role (#665), for example "CRC32, pop-up button, Checksum
+/// algorithm" in VoiceOver, rather than the value alone. A fixed `width`
+/// cuts a long value at its end.
+pub(super) fn popup_button(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    name: &str,
+    value: &str,
+    width: Option<f32>,
+) -> egui::Response {
+    let disclosure = egui::Atom::paint(egui::vec2(8.0, 8.0), |ui, atom| {
+        super::paint_disclosure(
+            ui.painter(),
+            atom.rect,
+            true,
+            atom.fallback_text_color,
+            None,
+        );
+    });
+    let button = match width {
+        Some(width) => {
+            let width = width.min(ui.available_width());
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.add_sized(
+                    egui::vec2(width, ui.spacing().interact_size.y),
+                    egui::Button::new(value).truncate().right_text(disclosure),
+                )
+            })
+            .inner
+        }
+        None => ui.add_enabled(enabled, egui::Button::new(value).right_text(disclosure)),
+    };
+    let label = popup_name(ui.ctx().os(), name, value);
+    button
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, button.enabled(), &label));
+    ui.ctx().accesskit_node_builder(button.id, |node| {
+        node.set_value(value);
+        // UI Automation reports a combo box's ExpandCollapse state, which
+        // Narrator reads as "collapsed", as for a native combo box. The
+        // Win32 menu is modal, so the button is collapsed whenever the tree
+        // updates. The AppKit and AT-SPI adapters ignore the state.
+        node.set_expanded(false);
+    });
+    button
+}
+
+/// Keep the scroll bar of a drawn menu visible, so a menu taller than the
+/// window shows that it scrolls, as GTK's scroll arrows do (#697).
+pub(super) fn show_menu_scroll_bar(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        dormant_handle_opacity: 0.6,
+        ..egui::style::ScrollStyle::solid()
+    };
+}
+
+/// The accessible name of a pop-up button that chooses `name` and shows
+/// `value`. As in native pop-up buttons, the name is the purpose and the
+/// value is the choice: AppKit reads the value as AXValue and UI
+/// Automation through the Value pattern. AT-SPI gives a combo box no text
+/// value, so Linux readers hear the choice only when the name carries it.
+pub(super) fn popup_name(os: egui::os::OperatingSystem, name: &str, value: &str) -> String {
+    if os == egui::os::OperatingSystem::Nix {
+        format!("{name}, {value}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The encoding pop-up button a [`MenuCommand::ChooseEncoding`] came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EncodingMenu {
+    /// Settings: the filename fallback of the open archive.
+    SettingsFallback { generation: u64 },
+    /// The filename review's reading of the names.
+    ReviewFilename,
+    /// The conversion review's reading of entry comments.
+    ReviewComment,
+}
+
+/// The pop-up menu of an encoding button: Automatic and each encoding,
+/// with a mark on `current` unless a recorded name is chosen instead.
+pub(super) fn encoding_entries(
+    current: FilenameChoice,
+    command: impl Fn(Option<FilenameEncoding>) -> MenuCommand,
+) -> Vec<MenuEntry> {
+    std::iter::once(None)
+        .chain(FilenameEncoding::ALL.iter().copied().map(Some))
+        .map(|encoding| MenuEntry::Item {
+            title: match encoding {
+                None => super::AUTOMATIC_ENCODING,
+                // Windows UI Automation truncates native menu names at
+                // "Shift JIS". Use the encoding's short alias here.
+                Some(FilenameEncoding::ShiftJis) if cfg!(windows) => "Japanese (SJIS, WHATWG)",
+                Some(encoding) => encoding.label(),
+            }
+            .into(),
+            enabled: true,
+            checked: Some(current.representation.is_none() && current.encoding == encoding),
+            radio: true,
+            shortcut: None,
+            command: command(encoding),
+        })
+        .collect()
 }
 
 /// What a context menu item does.
@@ -60,11 +181,27 @@ pub enum MenuCommand {
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
-    ToggleColumn(super::Column),
-    ToggleAutoSizeColumns,
     ShowChecksum(ChecksumAlgorithm),
-    ChooseExtractionConflict {
+    SetInspectorFilenameEncoding {
+        entry: EntryId,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+    },
+    /// A choice from the encoding pop-up button of Settings or of the
+    /// filename review. `previous` is the choice the menu was opened with;
+    /// a menu left open while that choice changed does nothing.
+    ChooseEncoding {
+        menu: EncodingMenu,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+    },
+    SetExtractionPolicy {
         request: u64,
+        policy: ExtractionPolicy,
+        choice: arcforge_core::archive::ConflictChoice,
+    },
+    ChooseExtractionConflict {
+        serial: u64,
         row: usize,
         choice: arcforge_core::archive::ConflictChoice,
     },
@@ -201,6 +338,9 @@ pub(super) struct PendingMenu {
     /// When the menu was asked for. A native menu waits a moment for an
     /// Open With list that is being looked up.
     pub opened: std::time::Instant,
+    /// The window a drawn menu belongs to: the archive window, or the
+    /// Settings window whose pop-up button opened it.
+    viewport: egui::ViewportId,
 }
 
 impl PendingMenu {
@@ -433,6 +573,152 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    pub(super) fn can_edit_inspector_filename(&self) -> bool {
+        !self.source_changed && !self.blocks_selection && self.workspace_idle()
+    }
+
+    fn inspector_menu_filename_choice(&self, entry: EntryId) -> Option<FilenameChoice> {
+        if self.selected != Some(entry) || !self.can_edit_inspector_filename() {
+            return None;
+        }
+        self.policy.entries.get(&entry).copied()
+    }
+
+    pub(super) fn open_inspector_filename_menu(&mut self, entry: EntryId, button: &egui::Response) {
+        if self.menu_open() {
+            return;
+        }
+        let Some(previous) = self.inspector_menu_filename_choice(entry) else {
+            return;
+        };
+        let entries = encoding_entries(previous, |encoding| {
+            MenuCommand::SetInspectorFilenameEncoding {
+                entry,
+                previous,
+                encoding,
+            }
+        });
+        self.open_choice_menu(entries, button);
+    }
+
+    /// The menu of an encoding pop-up button in Settings or the filename
+    /// review, which shows `current`.
+    pub(super) fn open_encoding_menu(
+        &mut self,
+        menu: EncodingMenu,
+        current: FilenameChoice,
+        button: &egui::Response,
+    ) {
+        if self.menu_open() {
+            return;
+        }
+        let entries = encoding_entries(current, |encoding| MenuCommand::ChooseEncoding {
+            menu,
+            previous: current,
+            encoding,
+        });
+        self.open_choice_menu(entries, button);
+    }
+
+    /// A native menu is waiting for the shell, or a drawn menu is open.
+    pub(super) fn menu_open(&self) -> bool {
+        self.context_menu.is_some() || self.drawn_menu.is_some()
+    }
+
+    /// Open the menu of a pop-up button below it, with the keyboard focus
+    /// on its first item and back on the button when it closes. The
+    /// shell places its menus over the archive window only, so a button in
+    /// another egui window, the Linux Settings window, draws its menu there.
+    pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
+        let viewport = button.ctx.viewport_id();
+        let first = entries.iter().position(selectable);
+        self.open_context_menu(entries, button.rect.left_bottom());
+        if viewport != egui::ViewportId::ROOT
+            && let Some(pending) = self.context_menu.take()
+        {
+            self.drawn_menu = Some(pending);
+        }
+        let pending = if viewport == egui::ViewportId::ROOT {
+            self.opened_menu()
+        } else {
+            self.drawn_menu.as_mut()
+        };
+        if let Some(pending) = pending {
+            pending.focus = first;
+            pending.return_focus = Some(button.id);
+            pending.pointer_focus = false;
+            pending.reveal_focus = first.is_some();
+            pending.viewport = viewport;
+        }
+    }
+
+    /// Close a drawn menu of the egui window `viewport`, which has closed.
+    pub(super) fn close_drawn_menu_in(&mut self, viewport: egui::ViewportId) {
+        if self
+            .drawn_menu
+            .as_ref()
+            .is_some_and(|pending| pending.viewport == viewport)
+        {
+            self.drawn_menu = None;
+        }
+    }
+
+    fn can_change_extraction_policy(&self, policy: ExtractionPolicy) -> bool {
+        self.extraction.open
+            && matches!(self.extraction.state, super::ExtractionState::Editing)
+            && self.extraction.metadata_review.is_none()
+            && !self.native_picker_pending()
+            && policy.is_visible(self.extraction.placement, self.extraction_defaults.flatten)
+    }
+
+    pub(super) fn open_extraction_policy_menu(
+        &mut self,
+        policy: ExtractionPolicy,
+        button: &egui::Response,
+    ) {
+        if self.menu_open() || !self.can_change_extraction_policy(policy) {
+            return;
+        }
+        let current = policy.current(&self.extraction_defaults);
+        let entries = policy
+            .choices()
+            .iter()
+            .map(|&choice| MenuEntry::Item {
+                title: policy.label(choice).into(),
+                enabled: true,
+                checked: Some(choice == current),
+                radio: true,
+                shortcut: None,
+                command: MenuCommand::SetExtractionPolicy {
+                    request: self.request,
+                    policy,
+                    choice,
+                },
+            })
+            .collect();
+        self.open_choice_menu(entries, button);
+    }
+
+    pub(super) fn dismiss_extraction_options_menu(&mut self) {
+        let policy_menu = |pending: &Option<PendingMenu>| {
+            pending.as_ref().is_some_and(|pending| {
+                matches!(
+                    pending.menu.entries.first(),
+                    Some(MenuEntry::Item {
+                        command: MenuCommand::SetExtractionPolicy { .. },
+                        ..
+                    })
+                )
+            })
+        };
+        if policy_menu(&self.context_menu) {
+            self.context_menu = None;
+        }
+        if policy_menu(&self.drawn_menu) {
+            self.drawn_menu = None;
+        }
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn open_desktop_menu(&mut self, target: DesktopMenuTarget, anchor: egui::Pos2) {
         if self.native_context_menus {
@@ -479,6 +765,7 @@ impl ArchiveWorkspace {
             reveal_focus: false,
             pointer_focus: true,
             opened: std::time::Instant::now(),
+            viewport: egui::ViewportId::ROOT,
         };
         if self.native_context_menus {
             self.context_menu = Some(pending);
@@ -605,13 +892,47 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
-            MenuCommand::ChooseExtractionConflict {
+            MenuCommand::SetInspectorFilenameEncoding {
+                entry,
+                previous,
+                encoding,
+            } => {
+                if self.inspector_menu_filename_choice(entry) == Some(previous) {
+                    let choice = super::filename_encoding_choice(previous, encoding);
+                    if choice != previous {
+                        self.preview_filename_choice(
+                            super::filename_review::ReviewScope::Entry(entry),
+                            choice,
+                            context,
+                        );
+                    }
+                }
+            }
+            MenuCommand::ChooseEncoding {
+                menu,
+                previous,
+                encoding,
+            } => self.choose_menu_encoding(menu, previous, encoding, context),
+            MenuCommand::SetExtractionPolicy {
                 request,
+                policy,
+                choice,
+            } => {
+                if self.request == request
+                    && self.can_change_extraction_policy(policy)
+                    && policy.choices().contains(&choice)
+                    && policy.current(&self.extraction_defaults) != choice
+                {
+                    policy.set(&mut self.extraction_defaults, choice);
+                }
+            }
+            MenuCommand::ChooseExtractionConflict {
+                serial,
                 row,
                 choice,
             } => {
                 if self.extraction.open
-                    && self.request == request
+                    && self.extraction_conflict_serial == serial
                     && let super::ExtractionState::Conflicts(conflicts) = &mut self.extraction.state
                     && row < conflicts.rows.len()
                 {
@@ -620,16 +941,6 @@ impl ArchiveWorkspace {
             }
             MenuCommand::Files(action) => self.run_files_action(action, context),
             MenuCommand::AppleDouble(command) => self.run_apple_double_command(command, context),
-            MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
-                self.column_mask ^= column.bit();
-                self.save_archive_columns(context);
-            }
-            MenuCommand::ToggleColumn(_) => {}
-            MenuCommand::ToggleAutoSizeColumns => {
-                self.column_resize = None;
-                self.auto_size_columns = !self.auto_size_columns;
-                self.save_archive_columns(context);
-            }
         }
     }
 
@@ -964,8 +1275,8 @@ impl ArchiveWorkspace {
             })
     }
 
-    /// Shift+F10 and the Menu key open the focused column header's menu or
-    /// the menu for the selected archive row on Windows and Linux.
+    /// Shift+F10 and the Menu key open the focused column header's menu,
+    /// the selected archive row's menu, or the open folder's menu.
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
@@ -973,7 +1284,7 @@ impl ArchiveWorkspace {
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
-        if cfg!(target_os = "macos") || !self.keyboard_context_menu_pressed(context) {
+        if !self.keyboard_context_menu_pressed(context) {
             return;
         }
         let Some(document) = self.document.clone() else {
@@ -1325,6 +1636,9 @@ impl ArchiveWorkspace {
         let Some(pending) = &mut self.drawn_menu else {
             return;
         };
+        if pending.viewport != context.viewport_id() {
+            return;
+        }
         if pending.generation != self.generation {
             self.drawn_menu = None;
             return;
@@ -1432,10 +1746,7 @@ impl ArchiveWorkspace {
                     // come from a short popup or submenu.
                     ui.set_max_height(scroll_height);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                        dormant_handle_opacity: 0.6,
-                        ..egui::style::ScrollStyle::solid()
-                    };
+                    show_menu_scroll_bar(ui);
                     // One width for the menu and its submenus, so a page
                     // that slides in keeps the menu's edges.
                     let layout = DrawnLayout::measure(
@@ -1476,6 +1787,7 @@ impl ArchiveWorkspace {
                                 }
                             }
                         });
+                    crate::appearance::name_scroll_bars(ui.ctx(), scroll.id);
                     pending.scroll_offsets[page] = scroll.state.clamped_offset().y;
                 });
             });

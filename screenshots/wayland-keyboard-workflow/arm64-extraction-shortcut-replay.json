@@ -1,0 +1,47 @@
+{
+  "source_commit": "9b4ff3e99177f84551cdb3ca7dc167c9c263c205",
+  "source_dirty": false,
+  "target": "aarch64-unknown-linux-gnu",
+  "driver_commit": "ce2c623c1cbd765832b7a88c295d82a750207a7b",
+  "input": "XTEST keyboard through nested Wayland",
+  "appearance": "light",
+  "app_zoom": 1,
+  "display_scale": 1,
+  "composed_frame_pixels": [
+    1600,
+    1000
+  ],
+  "package_artifact": "https://github.com/stokaro/arcforge/actions/runs/48143626493/artifacts/16209761123",
+  "observations": [
+    {
+      "desktop": "GNOME Shell 46.0",
+      "os": "Ubuntu 24.04.5 LTS",
+      "open_during_extraction_options_blocked": true,
+      "focus_retained_on_continue": true,
+      "archive_closed": true,
+      "source_unchanged": true,
+      "saved_copy_verified": true,
+      "extracted_verified_bytes": 36,
+      "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48149055716/artifacts/16210262568",
+      "report_sha256": "3e7f6c2669b15d14f08d8e495035d933f3bd0fb5d540af8fb609088e92965483",
+      "frame_file": "gnome-arm64-extraction-options.png",
+      "original_frame": "flow/08-extraction-options.png",
+      "original_frame_sha256": "9a137c7d2111c88248f800a3b9d33e5f1313dee33444a8bca45be51c9bb932e7"
+    },
+    {
+      "desktop": "KDE Plasma 6.6.7",
+      "os": "Ubuntu 26.04.1 LTS",
+      "open_during_extraction_options_blocked": true,
+      "focus_retained_on_continue": true,
+      "archive_closed": true,
+      "source_unchanged": true,
+      "saved_copy_verified": true,
+      "extracted_verified_bytes": 36,
+      "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48149055716/artifacts/16210560755",
+      "report_sha256": "23ce68a69ba924d83758bf289224644f0c7ce3037a5e19f9019d3186d0d0f3e4",
+      "frame_file": "plasma-arm64-extraction-options.png",
+      "original_frame": "flow/08-extraction-options.png",
+      "original_frame_sha256": "9774cf1300ceda7d2d9efd308a5e78ed7fac0d0148e828711dff58fc688ef562"
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "keys": "n i h o n n, Space, Space, Up or Down to 日本, Return, k a n a, Escape, Escape, k a n a, BackSpace, BackSpace",
+  "modules": {
+    "ibus": {
+      "steps": {
+        "1-second-reading": {
+          "preedit": "かな",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ],
+            [
+              618,
+              536,
+              129,
+              46
+            ]
+          ]
+        },
+        "2-after-first-escape": {
+          "preedit": "",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        },
+        "3-after-second-escape": {
+          "preedit": "",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        },
+        "4-after-backspaces": {
+          "preedit": "",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        }
+      }
+    },
+    "xim": {
+      "steps": {
+        "1-second-reading": {
+          "preedit": "かな",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ],
+            [
+              644,
+              536,
+              129,
+              46
+            ]
+          ]
+        },
+        "2-after-first-escape": {
+          "preedit": "かな",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        },
+        "3-after-second-escape": {
+          "preedit": "",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        },
+        "4-after-backspaces": {
+          "preedit": "か",
+          "text": "日本",
+          "windows": [
+            [
+              589,
+              457,
+              422,
+              85
+            ]
+          ]
+        }
+      },
+      "xim_sequence": [
+        "292552 device KeyPress 45",
+        "292552 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 45, \"state\": 0}",
+        "292554 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"ｋ\"}",
+        "292555 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "292555 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "292612 device KeyRelease 45",
+        "292612 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+        "292613 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+        "292614 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "292673 device KeyPress 38",
+        "292673 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+        "292675 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"か\"}",
+        "292675 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "292676 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "292733 device KeyRelease 38",
+        "292733 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "292734 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "292734 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "292793 device KeyPress 57",
+        "292793 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 57, \"state\": 0}",
+        "292795 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"かｎ\"}",
+        "292795 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "292796 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "292854 device KeyRelease 57",
+        "292854 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+        "292855 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+        "292855 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "292914 device KeyPress 38",
+        "292914 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+        "292916 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"かな\"}",
+        "292916 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "292917 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "292974 device KeyRelease 38",
+        "292974 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "292975 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "292975 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "294694 device KeyPress 9",
+        "294694 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+        "294754 device KeyRelease 9",
+        "294755 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+        "294756 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+        "294756 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "296485 device KeyPress 9",
+        "296485 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+        "296487 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+        "296487 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "296487 gtk_entry -> ibus-x11 GET_IC_VALUES {\"ic\": 14}",
+        "296487 ibus-x11 -> gtk_entry GET_IC_VALUES_REPLY {\"ic\": 14}",
+        "296487 gtk_entry -> ibus-x11 RESET_IC {\"ic\": 14}",
+        "296487 ibus-x11 -> gtk_entry RESET_IC_REPLY {\"ic\": 14}",
+        "296487 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "296488 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "296488 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 0, \"chg_first\": 0, \"chg_length\": 2, \"status\": 1, \"text\": \"\"}",
+        "296488 ibus-x11 -> gtk_entry PREEDIT_DONE {\"ic\": 14}",
+        "296489 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "296489 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "296546 device KeyRelease 9",
+        "296546 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+        "296547 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+        "296547 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "296547 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "296548 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298278 device KeyPress 45",
+        "298278 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 45, \"state\": 0}",
+        "298280 ibus-x11 -> gtk_entry PREEDIT_START {\"ic\": 14}",
+        "298280 gtk_entry -> ibus-x11 PREEDIT_START_REPLY {\"ic\": 14}",
+        "298280 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 0, \"status\": 0, \"text\": \"ｋ\"}",
+        "298281 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "298281 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "298338 device KeyRelease 45",
+        "298338 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+        "298339 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+        "298339 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298399 device KeyPress 38",
+        "298399 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+        "298401 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"か\"}",
+        "298401 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "298401 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "298459 device KeyRelease 38",
+        "298459 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "298460 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "298460 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298519 device KeyPress 57",
+        "298519 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 57, \"state\": 0}",
+        "298521 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"かｎ\"}",
+        "298522 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "298522 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "298580 device KeyRelease 57",
+        "298580 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+        "298581 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+        "298581 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298640 device KeyPress 38",
+        "298640 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+        "298642 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"かな\"}",
+        "298643 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "298643 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "298701 device KeyRelease 38",
+        "298701 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "298701 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+        "298701 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298793 device KeyPress 22",
+        "298793 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 22, \"state\": 0}",
+        "298795 ibus-x11 -> gtk_entry PREEDIT_DRAW {\"ic\": 14, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"か\"}",
+        "298796 gtk_entry -> ibus-x11 SET_IC_VALUES {\"ic\": 14}",
+        "298796 ibus-x11 -> gtk_entry SET_IC_VALUES_REPLY {\"ic\": 14}",
+        "298853 device KeyRelease 22",
+        "298853 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 22, \"state\": 0}",
+        "298854 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 22, \"state\": 0}",
+        "298854 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}",
+        "298914 device KeyPress 22",
+        "298914 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 22, \"state\": 0}",
+        "298974 device KeyRelease 22",
+        "298974 gtk_entry -> ibus-x11 FORWARD_EVENT {\"ic\": 14, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 22, \"state\": 0}",
+        "298975 ibus-x11 -> gtk_entry FORWARD_EVENT {\"ic\": 14, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 22, \"state\": 0}",
+        "298975 gtk_entry -> ibus-x11 SYNC_REPLY {\"ic\": 14}"
+      ]
+    }
+  }
+}

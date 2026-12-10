@@ -2,6 +2,7 @@
 //!
 //! The workspace/xtask split follows ArtCraft; see THIRD_PARTY_NOTICES.md.
 
+mod baselines;
 mod cargo_env;
 mod gui_capture;
 mod layers;
@@ -21,9 +22,11 @@ const HELP: &str = "ArcForge workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check    Check formatting, skills, dependency layers, notices, Clippy, tests and builds
+  check    Check formatting, skills, dependency layers, notices, baselines, Clippy, tests and builds
   layers   Check workspace layering and headless core/CLI dependencies
   notices  Verify license notice snapshot hashes match the committed inputs
+  baselines  Check release/tested-baselines.json and its generated docs page
+  baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -32,6 +35,7 @@ Usage: cargo xtask <command> [options]
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
   ci-matrix  Print native target/runner matrix from release/targets.json
   verify-package  Inspect and smoke-test an unpacked native development bundle
+  bench-package  Time the packaged CLI on a fixed corpus and write a report (report only)
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
   verify-release  Check the exact complete release assets and native evidence
   verify-msi  Install, upgrade and remove the Windows MSI on a disposable native machine
@@ -43,8 +47,13 @@ package: [--target TARGET] [--release] [--sign-macos] (always uses release profi
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
+                [--conformance-evidence NEW_DIR] (independent readers for the
+                                                  TAR, stream and RAR writes; needs Python)
+bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
 verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
+                [--conformance-reports DIR] (each target's TARGET.json from the provider
+                                             conformance harness; required in CI)
 verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
             [--opengl OPENGL32_DLL] (a software OpenGL 2.0 driver for the window checks;
                                      without it they use the machine's own driver)
@@ -68,6 +77,9 @@ struct Options {
     commit: Option<String>,
     zip_write_evidence: Option<PathBuf>,
     sevenz_write_evidence: Option<PathBuf>,
+    conformance_evidence: Option<PathBuf>,
+    conformance_reports: Option<PathBuf>,
+    report: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
     msi_evidence: Option<PathBuf>,
@@ -104,6 +116,7 @@ fn execute() -> Result<()> {
             skills::check(&root)?;
             layers::run(&root)?;
             notices::run(&root)?;
+            baselines::check(&root)?;
             let mut clippy = cargo(&root);
             clippy.args([
                 "clippy",
@@ -120,6 +133,8 @@ fn execute() -> Result<()> {
         }
         Some("layers") => layers::run(&root),
         Some("notices") => notices::run(&root),
+        Some("baselines") => baselines::check(&root),
+        Some("baselines-sync") => baselines::sync(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
@@ -127,6 +142,7 @@ fn execute() -> Result<()> {
         Some("package") => package::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
+        Some("bench-package") => release::bench::bench_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
         Some("verify-msi") => release::msi::verify_msi(&root, &options),
@@ -182,6 +198,36 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
                     .ok_or("--sevenz-write-evidence requires a new output directory")?;
                 options.sevenz_write_evidence = Some(PathBuf::from(path));
+            }
+            Some("--conformance-reports") => {
+                if options.conformance_reports.is_some() {
+                    return Err("--conformance-reports may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--conformance-reports requires a directory")?;
+                options.conformance_reports = Some(PathBuf::from(path));
+            }
+            Some("--report") => {
+                if options.report.is_some() {
+                    return Err("--report may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--report requires a new output directory")?;
+                options.report = Some(PathBuf::from(path));
+            }
+            Some("--conformance-evidence") => {
+                if options.conformance_evidence.is_some() {
+                    return Err("--conformance-evidence may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--conformance-evidence requires a new output directory")?;
+                options.conformance_evidence = Some(PathBuf::from(path));
             }
             Some(flag @ ("--msi-evidence" | "--opengl")) => {
                 let slot = if flag == "--msi-evidence" {
@@ -257,6 +303,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "test"
             | "package"
             | "verify-package"
+            | "bench-package"
             | "verify-dmg"
             | "verify-msi"
             | "gui-capture"
@@ -266,6 +313,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "bench-package"
             | "verify-dmg"
             | "verify-release"
             | "verify-msi"
@@ -281,15 +329,27 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             && !matches!(command, "package" | "verify-package" | "verify-release"))
         || ((options.zip_write_evidence.is_some()
             || options.sevenz_write_evidence.is_some()
+            || options.conformance_evidence.is_some()
             || options.large_zip64)
             && command != "verify-package")
         || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
             && command != "verify-msi")
+        || (options.report.is_some() && command != "bench-package")
+        || (options.conformance_reports.is_some() && command != "verify-release")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
     if command == "verify-msi" && options.msi_evidence.is_none() {
         return Err("verify-msi requires --msi-evidence NEW_DIR".into());
+    }
+    if command == "bench-package" && options.report.is_none() {
+        return Err("bench-package requires --report NEW_DIR".into());
+    }
+    if command == "verify-release"
+        && options.conformance_reports.is_none()
+        && reports_required(std::env::var("CI").ok().as_deref())
+    {
+        return Err("in CI, verify-release requires --conformance-reports DIR with every target's provider conformance report".into());
     }
     if command == "verify-release" && options.commit.is_none() {
         return Err("verify-release requires --commit FULL_SHA".into());
@@ -298,6 +358,12 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         return Err("--large-zip64 requires --zip-write-evidence NEW_DIR".into());
     }
     Ok(())
+}
+
+/// Whether verify-release must check the provider conformance reports:
+/// always in CI, where every native leg uploads one; optional locally.
+fn reports_required(ci: Option<&str>) -> bool {
+    ci.is_some_and(|value| value.eq_ignore_ascii_case("true"))
 }
 
 fn workspace_root() -> Result<PathBuf> {
@@ -382,6 +448,19 @@ fn metadata(root: &Path, resolve_dependencies: bool) -> Result<serde_json::Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conformance_reports_are_required_in_ci_only() {
+        assert!(reports_required(Some("true")));
+        assert!(!reports_required(None));
+        assert!(!reports_required(Some("")));
+        let reports = Options {
+            conformance_reports: Some(PathBuf::from("reports")),
+            ..Options::default()
+        };
+        assert!(validate_options("verify-package", &reports).is_err());
+        assert!(validate_options("bench-package", &reports).is_err());
+    }
 
     #[test]
     fn rejects_incomplete_or_ambiguous_targets() {

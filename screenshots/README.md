@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact Inspector properties](compact-inspector-properties/README.md) | Stacked property labels at 2.4× app zoom, scroll access, and restoration of the ordinary layout |
 | [Compact Inspector property labels](compact-inspector-property-labels/README.md) | Whole-word macOS captions and compact overview checks on Windows, GNOME, and Plasma |
 | [Exact Inspector byte counts](inspector-exact-byte-counts/README.md) | Complete Size and Compressed values in the Inspector alongside a selected image preview |
+| [Inspector filename encoding](inspector-filename-encoding/README.md) | AppKit and Win32 popup pixels and the Linux X11 workspace dropdown |
 | [Inspector file checksums](inspector-checksums/README.md) | AppKit and Win32 checksum menus, on-demand SHA-256, and system clipboard readback on macOS, Windows Server, and Openbox X11 |
 | [Pinned folders in Files](files-pinned-locations/README.md) | Pin, reorder in both directions, unpin, and restore the order after restart on Windows, GNOME Wayland, and Plasma Wayland |
 | [Pinned folder status](files-row-status/README.md) | The unavailable message fits next to the folder name in a narrow Files pane |
@@ -44,6 +45,11 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
+| [Pop-up buttons and their menus](native-pickers/README.md) | Inspector filename encoding with the AppKit and Win32 menus, and the drawn Linux menus of the encoding and Extract policy buttons |
+| [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
+| [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
+| [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
+| [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [General Settings](general-settings/README.md) | CP850 review and Cancel, native Reset, focus restoration, and a separate scrollable command catalog |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
@@ -66,6 +72,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
+| [Pane motion, dividers and rectangle selection at 2×](parity-replay-2x/README.md) | Both pane toggles, held dividers that collapse and reopen, and rectangle selection released outside the window, with motion off and on, on macOS 26 at virtual 2×, Windows 11 ARM64 at 150% and Windows Server 2025 x64, GNOME Shell and Plasma Wayland at 2× |
 | [Scoped archive listings](scoped-listing/README.md) | Current View and Selection in TXT and CSV, cancellation and Unicode readback on Windows, GNOME Wayland, and Plasma Wayland with KDE FileChooser |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
@@ -75,6 +82,15 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Save external edits into an archive](external-editor-save-back/README.md) | Native approval on macOS 26, Windows and Linux, followed by a verified Save As |
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
+| [Windows keyboard-only workflow](windows-keyboard-workflow/README.md) | Open, browse, search, rename, the native Extract archive dialog, Save As and Close from the keyboard alone, with UI Automation focus on the selected row, on Windows Server 2025 x64 and Windows 11 ARM64 |
+| [Windows UI Automation audit](windows-accessibility-tree/README.md) | Names, roles and patterns of every focusable control in the workspace, the List view, Rename, Inspector, Settings, the folder picker, Extract and the task dialogs on x64 and ARM64 |
+| [Windows dead keys](windows-dead-keys/README.md) | US-International acute accent composed in Search and Rename without triggering shortcuts on x64 and ARM64 |
+| [Narrator reading](windows-narrator-reading/README.md) | Narrator Speech recap for the window title, the keyboard-selected row with its position, the checksum pop-up, the row after a List view round trip, a Settings tab and the filename fallback pop-up on x64 and ARM64 |
+| [Windows Japanese archive search](windows-archive-search/README.md) | Microsoft Japanese IME candidates and confirmation in Search and Rename on Windows 11 ARM64, Windows Server 2025 x64 and Windows Server 2022 x64 |
+| [Wayland keyboard archive workflow](wayland-keyboard-workflow/README.md) | Open, browse, search, staged deletion, Save As, Extract and Close from the keyboard on GNOME Shell and Plasma Wayland, x64 and ARM64 |
+| [Linux keyboard-only workflow](linux-keyboard-workflow/README.md) | Open, browse, search, rename, Save As, Extract and Close from XTEST keys alone on Openbox X11, GNOME Shell and Plasma Wayland, with AT-SPI focus, row positions, menu roles and scroll bar names |
+| [Linux input methods in Search](linux-ime-search/README.md) | IBus Mozc readings, candidates, commit and Escape on GNOME Shell Wayland and over XIM on Openbox X11, a US-International dead key, and a GTK reference entry |
+| [Moving between GNOME monitors](gnome-monitor-scale/README.md) | The window moved by keyboard between 100% and 200% monitors in nested GNOME Shell, with the compositor scale and ArcForge's buffer scale |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
 | [Compact Windows archive views](windows-archive-views/README.md) | List, Flat List, and Columns at 96 DPI in both appearances, including detached Preview, clipboard readback, and focus return |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |
@@ -134,8 +150,13 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archives inside an archive](nested-archives/README.md) | The copy of an inner ZIP with its progress and Stop, the inner ZIP in the same window with its chain in the title and path bar and its read-only Info, and Back to the parent with the entry selected, on macOS 26, Windows and Linux |
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
+| [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
+
+## Captures from CI
+
+Every push to main captures the native scenes. A pull request captures them only with the `ci-screenshots` label: add it to the open pull request to start a run with the captures, and download the `native-gui-<target>` artifacts from that run. The captures also check the interface, so a pull request that changes it must carry the label and needs a green run with the label before it is merged; a green run without the label is not enough. [CI captures](../docs/development.md#ci-captures-and-the-ci-screenshots-label) lists the paths that count as interface changes.
 
 ## Add or update a scene
 

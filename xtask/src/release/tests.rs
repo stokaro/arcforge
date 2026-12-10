@@ -238,6 +238,13 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
+        // A macOS bundle's native evidence names its Quick Look extension.
+        let mut evidence = evidence_fixture(target, build, &digest);
+        evidence["preview_extensions"] = json!(super::extensions::records(&unpacked.0, target)?);
+        fs::write(
+            dist.join(target.evidence_filename()),
+            serde_json::to_vec(&evidence)?,
+        )?;
         let path = dist.join(&image);
         fs::write(&path, format!("fixture disk image for {}", target.target))?;
         let image_digest = crate::package::hash_file(&path)?;
@@ -318,7 +325,9 @@ fn disk_image_evidence_fixture(
 
 fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
     json!({
-        "schema_version": 1,
+        "schema_version": EVIDENCE_SCHEMA,
+        "backends": backends::passing_section(),
+        "conformance": conformance::passing_section().expect("the conformance plan"),
         "evidence_class": EVIDENCE_CLASS,
         "archive": target.filename(),
         "archive_sha256": digest,
@@ -902,6 +911,75 @@ fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<(
 }
 
 #[test]
+fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    fs::create_dir_all(root.join("release"))?;
+    fs::copy(
+        crate::workspace_root()?.join("release/targets.json"),
+        root.join("release/targets.json"),
+    )?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &build)?;
+    }
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    verify_release(&root, &options)?;
+    let target = manifest.target("x86_64-apple-darwin")?;
+    let path = dist.join(target.evidence_filename());
+    let original = fs::read(&path)?;
+    let mut evidence: Value = serde_json::from_slice(&original)?;
+    assert_eq!(evidence["preview_extensions"][0]["architecture"], "x86_64");
+    for change in [
+        "drop",
+        "architecture",
+        "executable_sha256",
+        "signature",
+        "extra",
+    ] {
+        let mut changed = evidence.clone();
+        match change {
+            "drop" => {
+                changed
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("preview_extensions");
+            }
+            "extra" => {
+                let record = changed["preview_extensions"][0].clone();
+                changed["preview_extensions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(record);
+            }
+            field => changed["preview_extensions"][0][field] = json!("other"),
+        }
+        fs::write(&path, serde_json::to_vec(&changed)?)?;
+        let error = verify_release(&root, &options).unwrap_err().to_string();
+        assert!(
+            error.contains("preview extension evidence"),
+            "{change}: {error}"
+        );
+    }
+    // A Linux bundle's evidence names no extension.
+    fs::write(&path, &original)?;
+    let linux = manifest.target("x86_64-unknown-linux-gnu")?;
+    let linux_path = dist.join(linux.evidence_filename());
+    evidence = serde_json::from_slice(&fs::read(&linux_path)?)?;
+    evidence["preview_extensions"] = json!([]);
+    fs::write(&linux_path, serde_json::to_vec(&evidence)?)?;
+    assert!(verify_release(&root, &options).is_err());
+    Ok(())
+}
+
+#[test]
 fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit() -> Result<()> {
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
@@ -1331,4 +1409,159 @@ fn a_host_runs_its_own_target_and_never_another_platform() {
         execution("aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"),
         None
     );
+}
+
+/// Runs the packaged conformance cases against a CLI a developer built,
+/// for example `ARCFORGE_CONFORMANCE_CLI=target/release/arcforge-cli`, and
+/// with `ARCFORGE_CONFORMANCE_READERS=1` the independent readers too.
+/// Without the variable the test has nothing to run.
+#[test]
+fn packaged_conformance_passes_with_a_built_cli() -> Result<()> {
+    let Some(cli) = std::env::var_os("ARCFORGE_CONFORMANCE_CLI") else {
+        return Ok(());
+    };
+    let cli = std::path::absolute(PathBuf::from(cli))?;
+    let bundle = Directory::new()?;
+    let name = cli.file_name().ok_or("the CLI path has no file name")?;
+    fs::copy(&cli, bundle.0.join(name))?;
+    let mut run = conformance::run(&bundle.0, name.to_str().ok_or("non-UTF-8 CLI name")?)?;
+    if std::env::var_os("ARCFORGE_CONFORMANCE_READERS").is_some() {
+        let output = bundle.0.join("readers");
+        conformance::read_independently(
+            &crate::workspace_root()?,
+            &mut run,
+            &output,
+            &json!({"schema_version": 1}),
+        )?;
+        conformance::validate(&conformance::section(run.cases.clone()))?;
+        println!("{}", serde_json::to_string_pretty(&run.cases)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn packaged_writes_need_an_independent_reader_or_a_recorded_reason() -> Result<()> {
+    conformance::validate(&conformance::passing_section()?)?;
+    let set_reader = |id: &str, reader: Value| -> Result<Value> {
+        let mut section = conformance::passing_section()?;
+        let case = section["cases"]
+            .as_array_mut()
+            .and_then(|cases| cases.iter_mut().find(|case| case["id"] == id))
+            .ok_or("no such case")?;
+        case["independent_reader"] = reader;
+        Ok(section)
+    };
+    let deferred = json!({"outcome": "deferred", "reason": "RAR read-back runs on feat/rar-wave3"});
+    // RAR alone may defer its reader to the branch that covers it.
+    conformance::validate(&set_reader("rar/packaged-inputs/create", deferred.clone())?)?;
+    assert!(conformance::validate(&set_reader("gzip/packaged-inputs/create", deferred)?).is_err());
+    assert!(
+        conformance::validate(&set_reader(
+            "rar/packaged-inputs/create",
+            json!({"outcome": "deferred"})
+        )?)
+        .is_err()
+    );
+    // A reader may be missing only where the plan allows it, with a reason.
+    let unavailable = json!({"outcome": "unavailable", "reason": "no brotli program"});
+    conformance::validate(&set_reader(
+        "brotli/packaged-inputs/create",
+        unavailable.clone(),
+    )?)?;
+    assert!(
+        conformance::validate(&set_reader(
+            "tar-pax/packaged-inputs-gzip/create",
+            unavailable
+        )?)
+        .is_err()
+    );
+    assert!(
+        conformance::validate(&set_reader(
+            "tar-pax/packaged-inputs-gzip/create",
+            json!({"outcome": "not_run"})
+        )?)
+        .is_err()
+    );
+    let mut short = conformance::passing_section()?;
+    short["cases"].as_array_mut().ok_or("no cases")?.pop();
+    assert!(conformance::validate(&short).is_err());
+    let mut failed = conformance::passing_section()?;
+    failed["cases"][0]["outcome"] = json!("failed");
+    assert!(conformance::validate(&failed).is_err());
+    Ok(())
+}
+
+fn core_report() -> Value {
+    json!({
+        "schema": "arcforge.conformance-report",
+        "version": 1,
+        "manifest": "tests/fixtures/conformance-manifest.json",
+        "manifest_sha256": "m".repeat(64),
+        "source": {"revision": COMMIT, "dirty": false},
+        "target": "x86_64-unknown-linux-gnu",
+        "os": "linux",
+        "arch": "x86_64",
+        "passed": 3,
+        "failed": 0,
+        "cases": [
+            {"id": "tar-pax/pax.tar/list", "format": "tar-pax", "case_sha256": "a".repeat(64), "outcome": "passed"},
+            {"id": "gzip/manifest-inputs/create", "format": "gzip", "case_sha256": "b".repeat(64), "outcome": "passed",
+             "independent_reader": {"name": "CPython gzip", "version": "3.12", "outcome": "passed"}},
+            {"id": "rar/manifest-inputs/create", "format": "rar", "case_sha256": "c".repeat(64), "outcome": "passed",
+             "independent_reader": {"name": "UnRAR", "version": "", "outcome": "deferred", "reason": "feat/rar-wave3"}},
+        ],
+    })
+}
+
+#[test]
+fn release_conformance_reports_must_come_from_this_revision_and_pass() -> Result<()> {
+    let target = "x86_64-unknown-linux-gnu";
+    let manifest = "m".repeat(64);
+    let check =
+        |report: &Value| conformance::validate_core_report(report, target, COMMIT, &manifest);
+    assert_eq!(check(&core_report())?, 3);
+    let broken: [(&str, Value); 9] = [
+        ("/target", json!("aarch64-unknown-linux-gnu")),
+        ("/source/revision", json!("0".repeat(40))),
+        ("/source/dirty", json!(true)),
+        ("/manifest_sha256", json!("n".repeat(64))),
+        ("/failed", json!(1)),
+        ("/cases/0/outcome", json!("failed")),
+        ("/cases/1/id", json!("tar-pax/pax.tar/list")),
+        ("/cases/1/independent_reader/outcome", json!("deferred")),
+        ("/cases/2/independent_reader/reason", json!("")),
+    ];
+    for (pointer, value) in broken {
+        let mut report = core_report();
+        *report.pointer_mut(pointer).ok_or(pointer)? = value;
+        let error = check(&report).expect_err(pointer).to_string();
+        assert!(error.starts_with(target), "{pointer}: {error}");
+    }
+    let mut unavailable = core_report();
+    unavailable["cases"][1]["independent_reader"] =
+        json!({"name": "zstd", "version": "", "outcome": "unavailable", "reason": "not installed"});
+    check(&unavailable)?;
+    Ok(())
+}
+
+/// Checks a report the core harness wrote, named by
+/// `ARCFORGE_CORE_CONFORMANCE_REPORT`, against this checkout's commit and
+/// manifest for the host target. Without the variable the test has
+/// nothing to check.
+#[test]
+fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
+    let Some(path) = std::env::var_os("ARCFORGE_CORE_CONFORMANCE_REPORT") else {
+        return Ok(());
+    };
+    let root = crate::workspace_root()?;
+    let report: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let (commit, _) = source_state(&root)?;
+    let cases = conformance::validate_core_report(
+        &report,
+        &crate::package::host_target(&root)?,
+        &commit.ok_or("no commit")?,
+        &conformance::manifest_sha256(&root)?,
+    )?;
+    println!("{cases} cases");
+    Ok(())
 }

@@ -1,0 +1,146 @@
+{
+  "status": "captured",
+  "reason": null,
+  "source_commit": "c96f9977b60c516d0fbf1e3cfb1158409412e4ca",
+  "harness_commit": "2d085eba77024cddfd8ca8f6dc1bea1b103db421",
+  "appearance": "light",
+  "os_version": "10.0.26200.0",
+  "input": "SetCursorPos and SendInput on the interactive Windows desktop",
+  "observation": "composed divider pixels, verified pointer coordinate, and toolbar checkbox bounds",
+  "capture": "Composed ArcForge window using Desktop CopyFromScreen",
+  "pixel_dimensions": [
+    1420,
+    887
+  ],
+  "dpi": 144,
+  "divider_resize": [
+    {
+      "Action": "initial",
+      "PaneWidths": [
+        331,
+        496
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "files-narrow-while-held",
+      "PaneWidths": [
+        284,
+        496
+      ],
+      "Pointer": [
+        285,
+        532
+      ]
+    },
+    {
+      "Action": "files-closed-while-held",
+      "PaneWidths": [
+        0,
+        496
+      ],
+      "Pointer": [
+        180,
+        532
+      ]
+    },
+    {
+      "Action": "files-reversed-while-held",
+      "PaneWidths": [
+        291,
+        496
+      ],
+      "Pointer": [
+        292,
+        532
+      ]
+    },
+    {
+      "Action": "files-closed-again-while-held",
+      "PaneWidths": [
+        0,
+        496
+      ],
+      "Pointer": [
+        180,
+        532
+      ]
+    },
+    {
+      "Action": "files-released",
+      "PaneWidths": [
+        0,
+        496
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "files-restored",
+      "PaneWidths": [
+        331,
+        496
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "inspector-narrow-while-held",
+      "PaneWidths": [
+        331,
+        457
+      ],
+      "Pointer": [
+        962,
+        532
+      ]
+    },
+    {
+      "Action": "inspector-closed-while-held",
+      "PaneWidths": [
+        331,
+        0
+      ],
+      "Pointer": [
+        1082,
+        532
+      ]
+    },
+    {
+      "Action": "inspector-reversed-while-held",
+      "PaneWidths": [
+        331,
+        477
+      ],
+      "Pointer": [
+        942,
+        532
+      ]
+    },
+    {
+      "Action": "inspector-closed-again-while-held",
+      "PaneWidths": [
+        331,
+        0
+      ],
+      "Pointer": [
+        1082,
+        532
+      ]
+    },
+    {
+      "Action": "inspector-released",
+      "PaneWidths": [
+        331,
+        0
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "inspector-restored",
+      "PaneWidths": [
+        331,
+        496
+      ],
+      "Pointer": null
+    }
+  ]
+}

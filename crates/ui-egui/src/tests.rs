@@ -16,8 +16,10 @@ fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
+/// The deadline only ends a job that never finishes. A loaded machine can
+/// take more than 10 seconds to fingerprint a 32 MiB file (#695).
 pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
-    finish_job_with_timeout(workspace, std::time::Duration::from_secs(10));
+    finish_job_with_timeout(workspace, std::time::Duration::from_secs(60));
 }
 
 pub(super) fn finish_job_with_timeout(
@@ -2043,10 +2045,13 @@ struct Fixture {
     path: PathBuf,
 }
 
-#[cfg(target_os = "linux")]
+/// Every platform reads the selected state of a row in a named list, and
+/// can open and close a folder from its row (#688).
 #[test]
 fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+
+    let (table_role, row_role) = super::archive_list_roles(true);
 
     let fixture = Fixture::new(b"unused.txt");
     fs::write(
@@ -2084,7 +2089,7 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         update
             .nodes
             .into_iter()
-            .find(|(_, node)| node.role() == Role::Row && node.label() == Some(label))
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
             .expect("visible archive row")
     };
     let vertical_navigation_gap = |update: &TreeUpdate| {
@@ -2146,18 +2151,38 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     let (_, table) = expanded
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::TreeGrid && node.label() == Some("Archive contents"))
-        .expect("a named tree grid");
+        .find(|(_, node)| node.role() == table_role && node.label() == Some("Archive contents"))
+        .expect("a named archive list");
     let (row_container, _) = expanded
         .nodes
         .iter()
         .find(|(_, node)| node.children().contains(&documents))
         .expect("the folder has a parent");
     assert!(table.children().contains(row_container));
+    assert_eq!(
+        table.size_of_set(),
+        Some(3),
+        "readers count the visible rows, not the column headers (#698)"
+    );
+    let position = |label| {
+        expanded
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
+            .and_then(|(_, node)| node.position_in_set())
+    };
+    assert_eq!(
+        [
+            position("Documents"),
+            position("Guide.txt"),
+            position("README.txt")
+        ],
+        [Some(0), Some(1), Some(2)]
+    );
     let (_, guide) = expanded
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+        .find(|(_, node)| node.role() == row_role && node.label() == Some("Guide.txt"))
         .expect("the expanded folder reveals its file");
     assert_eq!(guide.level(), Some(1));
     let (expanded_documents, node) = find_row(expanded, "Documents");
@@ -2171,7 +2196,7 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         !collapsed
             .nodes
             .iter()
-            .any(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+            .any(|(_, node)| node.role() == row_role && node.label() == Some("Guide.txt"))
     );
     assert_eq!(
         find_row(collapsed, "Documents").1.is_expanded(),
@@ -2538,11 +2563,11 @@ fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
     assert!(!workspace.auto_size_columns);
     assert!(workspace.list_order.sort.is_none());
-    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleAutoSizeColumns, &context);
     let automatic = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
     let (heading, _) = painted_text_rect(&automatic, "Modified").expect("automatic heading");
     assert!((heading.left() - modified.left()).abs() < 2.0);
-    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleAutoSizeColumns, &context);
     let manual = native_workspace_frame(&context, &mut workspace, size, 7, vec![]);
     let (heading, _) = painted_text_rect(&manual, "Modified").expect("restored manual heading");
     assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
@@ -2961,7 +2986,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         matches!(
             line,
             MenuEntry::Item {
-                command: MenuCommand::ToggleColumn(Column::Name),
+                command: MenuCommand::Workspace(WorkspaceCommand::ToggleColumn(Column::Name)),
                 ..
             }
         )
@@ -2978,7 +3003,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         matches!(
             line,
             MenuEntry::Item {
-                command: MenuCommand::ToggleColumn(Column::Packed),
+                command: MenuCommand::Workspace(WorkspaceCommand::ToggleColumn(Column::Packed)),
                 ..
             }
         )
@@ -3259,6 +3284,83 @@ fn choose_extraction_parent(workspace: &mut ArchiveWorkspace, scope: ExtractionS
         .expect("choose an existing parent");
     workspace.poll_native_picker(&context);
     assert!(workspace.extraction.open);
+}
+
+#[test]
+fn workspace_exposes_operation_results_and_errors_through_the_live_region() {
+    use egui::accesskit::{Live, Role};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let fixture = Fixture::new(b"selected.txt");
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        status: "Extraction complete".into(),
+        ..ArchiveWorkspace::default()
+    };
+    let frame = |workspace: &mut ArchiveWorkspace, index, label, role, live| {
+        let output = native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(900.0, 660.0),
+            index,
+            Vec::new(),
+        );
+        let update = output.platform_output.accesskit_update.unwrap();
+        let mut announcements = update.nodes.iter().filter(|(_, node)| {
+            // Native adapters omit text runs as standalone elements.
+            (node.label() == Some(label) || node.value() == Some(label))
+                && !node.is_hidden()
+                && node.role() != Role::TextRun
+        });
+        let (id, node) = announcements.next().expect("the status is accessible");
+        assert_eq!((node.role(), node.live()), (role, live), "{label}");
+        assert!(
+            announcements.next().is_none(),
+            "the status is exposed only once"
+        );
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, parent)| parent.children().contains(id)),
+            "the announcement belongs to the window tree"
+        );
+        assert_ne!(update.focus, *id);
+        *id
+    };
+    let id = frame(
+        &mut workspace,
+        1,
+        "Extraction complete",
+        Role::Status,
+        Some(Live::Polite),
+    );
+    let reason = "Desktop portal unavailable";
+    let error = "Could not open the file chooser: Desktop portal unavailable";
+    workspace.report_native_picker_failure(reason);
+    assert_eq!(
+        frame(&mut workspace, 2, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    assert_eq!(
+        frame(&mut workspace, 3, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    workspace.report_native_picker_failure(reason);
+    assert_ne!(
+        frame(&mut workspace, 4, error, Role::Alert, Some(Live::Assertive)),
+        id
+    );
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.document.is_none());
+    frame(
+        &mut workspace,
+        5,
+        "Archive closed.",
+        Role::Status,
+        Some(Live::Polite),
+    );
 }
 
 #[test]
@@ -4058,6 +4160,81 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
 }
 
 #[test]
+fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+            (b"Zipped notes.txt", b"notes"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let readme = workspace
+        .rows
+        .iter()
+        .position(|row| {
+            row.entry.is_some_and(|index| {
+                workspace.document.as_ref().unwrap().snapshot.entries[index]
+                    .name
+                    .display
+                    == "README.txt"
+            })
+        })
+        .expect("README.txt row");
+    workspace.select_row(readme, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    let subject = workspace.selected.expect("an Inspector subject");
+    workspace.inspector_tab = 1;
+    assert!(workspace.preview.is_some());
+
+    for mode in [
+        ViewMode::List,
+        ViewMode::Outline,
+        ViewMode::Icons,
+        ViewMode::Columns,
+    ] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.view_mode, mode);
+        assert_eq!(
+            workspace.selected_entries,
+            BTreeSet::from([subject]),
+            "{mode:?}"
+        );
+        assert_eq!(workspace.selected, Some(subject), "{mode:?}");
+        assert!(workspace.preview.is_some(), "{mode:?}");
+        assert_eq!(workspace.inspector_tab, 1, "{mode:?}");
+    }
+
+    // An entry the new view hides leaves the selection and the Inspector.
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    let guide = workspace
+        .rows
+        .iter()
+        .position(|row| row.depth == 1)
+        .expect("Guide.txt inside the expanded folder");
+    workspace.select_row(guide, egui::Modifiers::NONE);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.selected.is_some());
+    workspace.set_view(ViewMode::Icons, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.selected, None);
+    assert!(workspace.preview.is_none());
+}
+
+#[test]
 fn clearing_the_selection_removes_the_preview_from_the_status() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
@@ -4264,6 +4441,152 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         "Local name.txt"
     );
     assert!(!workspace.toolbar_state().dirty);
+}
+
+#[test]
+fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let value = "Selected archive name";
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(125.0, 280.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            let available = ui.available_rect_before_wrap();
+            let button = row_menu::native_choice_button(ui, "Filename encoding", value, 160.0);
+            assert!(
+                available.contains_rect(button.rect),
+                "{available:?} vs {:?}",
+                button.rect
+            );
+        },
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    let label = row_menu::popup_name(context.os(), "Filename encoding", value);
+    assert!(update.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some(label.as_str())
+            && node.value() == Some(value)
+    }));
+}
+
+#[test]
+fn inspector_entry_encoding_menu_reviews_one_entry_and_rejects_stale_answers() {
+    use super::filename_review::{PreparedChange, ReviewScope};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"first"), (b"other.txt", b"second")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_context_menus(true);
+    let initial = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp437),
+        ..FilenameChoice::default()
+    };
+    workspace.preview_filename_choice(ReviewScope::Entry(0), initial, &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0]);
+
+    let size = egui::vec2(1400.0, 1300.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    if painted_text_rect(&output, "Override this entry's filename interpretation").is_none() {
+        let (header, clip) = painted_text_rect(&output, "Filename and archive metadata")
+            .expect("filename metadata disclosure");
+        assert!(clip.contains_rect(header));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            header.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (trigger, clip) = painted_text_rect(&output, FilenameEncoding::Cp437.label())
+        .expect("the active filename encoding");
+    assert!(clip.contains_rect(trigger));
+    let click = trigger.center();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        7,
+    );
+    let menu = workspace
+        .take_context_menu()
+        .expect("the system owns the encoding popup");
+    let checked = menu.entries.iter().find(|item| {
+        matches!(
+            item,
+            MenuEntry::Item {
+                checked: Some(true),
+                radio: true,
+                ..
+            }
+        )
+    });
+    assert!(
+        matches!(checked, Some(MenuEntry::Item { title, .. }) if title == FilenameEncoding::Cp437.label())
+    );
+    let cp850 = menu
+        .entries
+        .iter()
+        .position(|item| {
+            matches!(item,
+                MenuEntry::Item { title, .. } if title == FilenameEncoding::Cp850.label()
+            )
+        })
+        .unwrap();
+
+    // The target changed while the system menu tracked the pointer.
+    workspace.selected = Some(1);
+    workspace.answer_context_menu(Some(cp850), &context);
+    assert!(!workspace.filename_review.open);
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+
+    workspace.selected = Some(0);
+    native_workspace_frame(&context, &mut workspace, size, 10, vec![]);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        click,
+        egui::PointerButton::Primary,
+        11,
+    );
+    assert!(workspace.take_context_menu().is_some());
+    workspace.answer_context_menu(Some(cp850), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    assert_eq!(workspace.filename_review.scope, ReviewScope::Entry(0));
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    let PreparedChange::Interpretation(preview) =
+        &workspace.filename_review.prepared.as_ref().unwrap().change
+    else {
+        panic!("entry interpretation preview");
+    };
+    assert_eq!(preview.rows.len(), 1);
+    assert_eq!(preview.rows[0].proposed_path, "Søren.txt");
+    workspace.cancel_filename_review();
+    assert_eq!(workspace.policy.entries.get(&0), Some(&initial));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]
@@ -5788,6 +6111,66 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 }
 
 #[test]
+fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
+    let rows = [
+        (
+            "Volume files",
+            [
+                format!("1. Field.z01, {}", detailed_size(65_536)),
+                format!("2. Field.z02, {}", detailed_size(65_512)),
+                format!("3. Field.zip, {}", detailed_size(1_046)),
+            ]
+            .join("\n"),
+        ),
+        ("Size of all volumes", detailed_size(132_094)),
+        ("Opened from", "volume 1 (Field.z01)".into()),
+    ];
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(270.0, 420.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            macos_inspector_card(ui, &rows);
+        },
+    );
+    output.textures_delta.clear();
+
+    let painted = |expected: &str| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == expected => {
+                Some((text, shape.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    for (name, value) in [&rows[1], &rows[0]] {
+        let (heading, _) = painted(name).unwrap();
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for (index, item) in value.split('\n').enumerate() {
+            let (text, clip) = painted(item).expect("each listed value has its own label");
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            assert!(
+                !text.galley.elided,
+                "{name} lost part of {}",
+                text.galley.job.text
+            );
+            if index == 0 {
+                assert!(rect.left() > heading.pos.x + heading.galley.size().x);
+            }
+            assert!(rect.top() >= previous_bottom - 1.0);
+            previous_bottom = rect.bottom();
+            assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
+        }
+    }
+}
+
+#[test]
 fn inspector_property_card_keeps_exact_byte_counts_visible() {
     let rows = [
         (
@@ -6701,6 +7084,113 @@ fn compact_inspector_heading_leaves_room_for_the_preview_action() {
 }
 
 #[test]
+fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
+    // The checked item of a View submenu, matched by its command.
+    fn checked(menus: &[MenuEntry], submenu: &str) -> Vec<WorkspaceCommand> {
+        let view = menus
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu { title, entries, .. } if title == "View" => Some(entries),
+                _ => None,
+            })
+            .expect("View menu");
+        let entries = view
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu { title, entries, .. }
+                    if title.eq_ignore_ascii_case(submenu) =>
+                {
+                    Some(entries)
+                }
+                _ => None,
+            })
+            .expect("View submenu");
+        entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    checked: Some(true),
+                    command: MenuCommand::Workspace(command),
+                    ..
+                } => Some(command.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"b.txt", b"short"), (b"a.txt", b"much longer")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    let names = |workspace: &ArchiveWorkspace| {
+        let document = workspace.document.as_ref().unwrap();
+        workspace
+            .rows
+            .iter()
+            .map(|row| {
+                document.snapshot.entries[row.entry.unwrap()]
+                    .name
+                    .display
+                    .clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        checked(&workspace.desktop_menus(), "Sort by"),
+        [WorkspaceCommand::SortBy(None)]
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::SortBy(Some(Column::Size)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
+    assert_eq!(
+        checked(&workspace.desktop_menus(), "Sort by"),
+        [
+            WorkspaceCommand::SortBy(Some(Column::Size)),
+            WorkspaceCommand::SortDescending(false)
+        ]
+    );
+    workspace.dispatch_command(WorkspaceCommand::SortDescending(true), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["a.txt", "b.txt"]);
+    workspace.dispatch_command(WorkspaceCommand::SortBy(Some(Column::Name)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["a.txt", "b.txt"]);
+    assert_eq!(
+        workspace.list_order.sort.map(|sort| sort.descending),
+        Some(false),
+        "another column starts ascending"
+    );
+    workspace.dispatch_command(WorkspaceCommand::SortBy(None), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
+
+    let columns = workspace.column_mask;
+    assert!(
+        !checked(&workspace.desktop_menus(), "Columns")
+            .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Packed), &context);
+    assert_eq!(workspace.column_mask, columns ^ Column::Packed.bit());
+    assert!(
+        checked(&workspace.desktop_menus(), "Columns")
+            .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Name), &context);
+    assert_eq!(
+        workspace.column_mask,
+        columns ^ Column::Packed.bit(),
+        "Name stays"
+    );
+}
+
+#[test]
 fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
     fn submenu<'a>(entries: &'a [MenuEntry], name: &str) -> &'a [MenuEntry] {
         entries
@@ -6961,6 +7451,126 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     assert!(!egui::Popup::is_any_open(&context));
     render(&mut workspace, vec![Event::Text("x".into())]);
     assert_eq!(workspace.query, "guidex");
+}
+
+#[test]
+fn native_desktop_settings_updates_and_persists_toolbar_without_a_drawn_window() {
+    use arcforge_core::settings::ToolbarLabels;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("native-toolbar-settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.set_native_desktop_settings_attached(true);
+
+    workspace.extraction.open = true;
+    assert!(!workspace.toolbar_state().can_open_settings);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    assert!(!workspace.show_settings);
+    workspace.extraction.open = false;
+
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    assert!(!frame(&mut workspace).contains("Button labels"));
+    let request = workspace
+        .take_native_desktop_settings()
+        .expect("native window request");
+    assert_eq!(request.page, SettingsPage::Toolbar);
+    assert!(!request.can_choose_filename);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    workspace.request_open_archive();
+    assert!(workspace.take_native_desktop_settings().is_none());
+    assert!(!workspace.native_picker_pending());
+
+    for change in [
+        ToolbarSetting::Move {
+            item: ToolbarItem::Files,
+            earlier: true,
+        },
+        ToolbarSetting::Move {
+            item: ToolbarItem::Open,
+            earlier: true,
+        },
+        ToolbarSetting::Show(ToolbarItem::Files, false),
+        ToolbarSetting::Labels(ToolbarLabels::Text),
+        ToolbarSetting::Select(ToolbarItem::Inspector),
+    ] {
+        workspace.apply_native_toolbar_setting(change, &context);
+    }
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    workspace.finish_native_desktop_settings(Ok(DesktopSettingsExit::Close), &context);
+    assert!(!workspace.modal_archive_alert_pending());
+
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.labels,
+        ToolbarLabels::Text,
+        "a late event is ignored"
+    );
+    drop(workspace);
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings, &context);
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    workspace.set_native_desktop_settings_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
+    workspace.take_native_desktop_settings().unwrap();
+    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
+    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
+}
+
+#[test]
+fn native_desktop_settings_reuses_the_generation_bound_filename_review() {
+    let fixture = Fixture::new(b"unused");
+    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"legacy")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_desktop_settings_attached(true);
+
+    let generation = workspace.generation;
+    for selected_generation in [generation.wrapping_add(1), generation] {
+        workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+        let request = workspace
+            .take_native_desktop_settings()
+            .expect("native Settings");
+        assert_eq!(request.page, SettingsPage::General);
+        assert!(request.can_choose_filename);
+        assert_eq!(request.generation, generation);
+        workspace.finish_native_desktop_settings(
+            Ok(DesktopSettingsExit::ReviewFilename {
+                generation: selected_generation,
+                encoding: Some(FilenameEncoding::Cp850),
+                recovery: false,
+            }),
+            &context,
+        );
+        assert_eq!(
+            workspace.filename_review.open,
+            generation == selected_generation
+        );
+        assert_eq!(workspace.policy, FilenamePolicy::default());
+    }
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.filename_review.choice.encoding,
+        Some(FilenameEncoding::Cp850)
+    );
+    workspace.cancel_filename_review();
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(workspace.policy, FilenamePolicy::default());
 }
 
 #[test]
@@ -8526,8 +9136,8 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     let mut workspace = ArchiveWorkspace::default();
     let empty = frame(&mut workspace);
     assert!(empty.contains("Drop an archive here to open"));
-    assert!(empty.contains("Open archive…"));
-    assert!(empty.contains("New Archive…"));
+    assert!(empty.contains(crate::STARTUP_ACTIONS[0]));
+    assert!(empty.contains(crate::STARTUP_ACTIONS[1]));
     assert_eq!(workspace.native_startup_controls(), [None; 2]);
     assert!(empty.contains("Previews and file details appear here."));
     assert!(!workspace.toolbar_state().inspector_has_archive);
@@ -8578,6 +9188,49 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
 }
 
 #[test]
+fn drawn_startup_actions_match_in_size_and_capitalization() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(640.0, 480.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.empty_workspace(ui),
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    let size = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+            })
+            .and_then(|(_, node)| node.bounds())
+            .map(|bounds| (bounds.width(), bounds.height()))
+            .unwrap_or_else(|| panic!("{label} is a drawn button"))
+    };
+    let [open, create] = crate::STARTUP_ACTIONS;
+    assert_eq!(size(open), size(create));
+    // Windows writes both in sentence case; GNOME, KDE and macOS in title case.
+    let title_case = !cfg!(windows);
+    for label in crate::STARTUP_ACTIONS {
+        let second = label.split(' ').nth(1).unwrap();
+        assert_eq!(
+            second.starts_with(char::is_uppercase),
+            title_case,
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
     let context = egui::Context::default();
     configure_style(&context);
@@ -8595,8 +9248,8 @@ fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
     output.textures_delta.clear();
     for label in [
         "Drop an archive here to open",
-        "Open archive…",
-        "New Archive…",
+        crate::STARTUP_ACTIONS[0],
+        crate::STARTUP_ACTIONS[1],
     ] {
         let (text, clip) = painted_text_rect(&output, label)
             .unwrap_or_else(|| panic!("{label} must be painted at compact startup"));
@@ -8624,8 +9277,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     assert!(create.top() > open.bottom());
     assert!((open.center().x - label.center().x).abs() <= 1.0);
     assert!((create.center().x - label.center().x).abs() <= 1.0);
-    assert!(painted_text_rect(&empty, "Open archive…").is_none());
-    assert!(painted_text_rect(&empty, "New Archive…").is_none());
+    assert!(painted_text_rect(&empty, crate::STARTUP_ACTIONS[0]).is_none());
+    assert!(painted_text_rect(&empty, crate::STARTUP_ACTIONS[1]).is_none());
 
     // 900 × 440 window at 2× UI zoom.
     workspace.set_native_titlebar_inset(32.0);
@@ -8674,7 +9327,7 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         cancel_requested: true,
     };
     let text = frame(&mut workspace);
-    assert!(text.contains("Cancelling extraction"));
+    assert!(text.contains("Canceling extraction"));
     assert!(text.contains("Waiting for the worker"));
     assert!(
         !text.contains("0 of 0"),
@@ -8798,6 +9451,130 @@ fn storage_full_reports_render_failure_and_placement() {
             "displaying a report performs no I/O"
         );
     }
+}
+
+#[test]
+fn native_extraction_form_leaves_workspace_keyboard_focus_intact() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        ..Default::default()
+    };
+    workspace.set_native_extraction_form_attached(true);
+    let search = egui::Id::unique("archive_search");
+    let size = egui::vec2(1100.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    context.memory_mut(|memory| memory.request_focus(search));
+    native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    assert!(context.memory(|memory| memory.has_focus(search)));
+
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    assert!(workspace.extraction.open);
+    native_workspace_frame(&context, &mut workspace, size, 3, Vec::new());
+    native_workspace_frame(&context, &mut workspace, size, 4, Vec::new());
+
+    assert!(context.memory(|memory| memory.top_modal_layer().is_none()));
+    assert!(context.memory(|memory| memory.has_focus(search)));
+}
+
+#[test]
+fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        ..Default::default()
+    };
+    let search = egui::Id::unique("archive_search");
+    let mut frame_index = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace,
+                     command: Option<(egui::Key, egui::Modifiers)>| {
+        frame_index += 1;
+        let (events, modifiers) = command.map_or_else(
+            || (Vec::new(), egui::Modifiers::NONE),
+            |(key, modifiers)| {
+                let events = [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                });
+                (events.to_vec(), modifiers)
+            },
+        );
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            egui::vec2(1100.0, 780.0),
+            frame_index,
+            events,
+            modifiers,
+        )
+        .platform_output
+        .accesskit_update
+        .expect("enabled accessibility tree")
+    };
+    frame(&mut workspace, None);
+    context.memory_mut(|memory| memory.request_focus(search));
+    frame(&mut workspace, None);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    for _ in 0..3 {
+        frame(&mut workspace, None);
+    }
+    let mut reached_continue = false;
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        for _ in 0..12 {
+            let update = frame(&mut workspace, Some((egui::Key::Tab, modifiers)));
+            let focused = context.memory(|memory| memory.focused());
+            if let Some(response) = focused.and_then(|id| context.read_response(id)) {
+                assert_eq!(
+                    response.layer_id.id,
+                    egui::Id::unique("extraction_sheet"),
+                    "Tab must keep focus inside the extraction options",
+                );
+            }
+            reached_continue |= update
+                .nodes
+                .iter()
+                .any(|(id, node)| *id == update.focus && node.label() == Some("Continue…"));
+        }
+    }
+    assert!(reached_continue, "the keyboard must reach Continue");
+
+    frame(
+        &mut workspace,
+        Some((egui::Key::O, egui::Modifiers::COMMAND)),
+    );
+    assert!(
+        workspace.native_picker_request.is_none(),
+        "Open Archive must not interrupt the extraction form",
+    );
+    assert!(!workspace.toolbar_state().can_open);
+
+    frame(
+        &mut workspace,
+        Some((egui::Key::Escape, egui::Modifiers::NONE)),
+    );
+    frame(&mut workspace, None);
+    assert!(!workspace.extraction.open);
+    assert!(context.memory(|memory| memory.has_focus(search)));
+    assert!(workspace.worker.is_none(), "Escape performs no extraction");
+    assert!(workspace.toolbar_state().can_open);
+    frame(
+        &mut workspace,
+        Some((egui::Key::O, egui::Modifiers::COMMAND)),
+    );
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::OpenArchive)
+    ));
 }
 
 #[test]
@@ -9823,6 +10600,7 @@ mod open_failure;
 mod open_with;
 mod palette;
 mod passwords;
+mod popup_buttons;
 #[cfg(feature = "native-capture")]
 mod rar_capture;
 mod recovery;
@@ -10264,6 +11042,195 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
     assert!(alert.detail.contains("Active · No Limits"));
     assert_eq!(alert.actions[0].label, platform_case("Use Standard"));
     assert_eq!(alert.actions[1].label, platform_case("Use Large Archives"));
+}
+
+#[test]
+fn command_catalog_drawn_window_scrolls_to_the_last_command_and_closes_with_escape() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    let size = egui::vec2(1100.0, 620.0);
+    for index in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, index, vec![]);
+    }
+
+    let first = arcforge_core::COMMANDS.first().unwrap().name;
+    let last = arcforge_core::COMMANDS.last().unwrap().name;
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (label, clip) = painted_text_rect(&output, first).expect("the first catalog command");
+    assert!(clip.contains_rect(label));
+    let shows_last_command = |frame: &egui::FullOutput| {
+        painted_text_rect(frame, last).is_some_and(|(label, clip)| clip.contains_rect(label))
+    };
+    assert!(!shows_last_command(&output));
+    let hover = label.center();
+    for index in 4..12 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            index,
+            vec![
+                egui::Event::PointerMoved(hover),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -180.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let scrolled = native_workspace_frame(&context, &mut workspace, size, 12, vec![]);
+    assert!(
+        shows_last_command(&scrolled),
+        "scrolling shows the last command"
+    );
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(
+        !workspace.show_commands,
+        "Escape closes the workspace catalog"
+    );
+    assert_eq!(workspace.selection_count(), 1);
+}
+
+#[test]
+fn detached_command_catalog_does_not_close_on_escape_in_the_archive_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
+    assert!(workspace.show_commands && workspace.show_open_path);
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100.0, 620.0),
+        0,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+
+    assert!(
+        !workspace.show_open_path,
+        "Escape cancels the archive path prompt"
+    );
+    assert!(workspace.show_commands, "the detached catalog remains open");
+}
+
+#[test]
+fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let calls = Rc::new(Cell::new(0));
+    let finished = Arc::new(AtomicBool::new(false));
+    workspace.set_command_catalog_presenter({
+        let calls = calls.clone();
+        let finished = finished.clone();
+        move |_| {
+            calls.set(calls.get() + 1);
+            let finished = finished.clone();
+            Box::pin(std::future::poll_fn(move |_| {
+                if finished.load(Ordering::Relaxed) {
+                    Poll::Ready(NativeAlertAnswer::Cancel)
+                } else {
+                    Poll::Pending
+                }
+            }))
+        }
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+    assert!(workspace.modal_archive_alert_pending());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 1);
+
+    finished.store(true, Ordering::Relaxed);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.modal_archive_alert_pending());
+    assert!(workspace.error.is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn command_catalog_yields_to_an_archive_owner_dialog() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| panic!("the picker already owns the window"));
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(workspace.show_commands, "the menu queued the catalog");
+
+    workspace.request_open_archive();
+    assert!(!workspace.can_show_command_catalog());
+    workspace.service_command_catalog(AlertParent::default(), &context);
+    assert!(
+        !workspace.show_commands,
+        "don't reopen later without a request"
+    );
+    assert!(!workspace.command_catalog.active());
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    assert!(
+        !workspace.show_commands,
+        "Settings can't queue a second dialog"
+    );
+}
+
+#[test]
+fn command_catalog_reports_an_unavailable_native_window() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_command_catalog_presenter(|_| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
+            "the archive window is unavailable".into(),
+        )))
+    });
+
+    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    assert!(!workspace.modal_archive_alert_pending());
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("Could not open Command availability: the archive window is unavailable")
+    );
+    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
 }
 
 #[test]
@@ -11470,4 +12437,305 @@ fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
         assert_eq!(elide(ui, name, 0.0, Elision::Middle), "…");
     });
     output.textures_delta.clear();
+}
+
+/// #676 and #677: every drawn Tab stop has a name and the role a screen
+/// reader should announce.
+#[test]
+fn archive_controls_have_names_and_roles() {
+    use egui::accesskit::{Action, Role};
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let fixture = Fixture::new(b"selected.txt");
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        show_inspector: true,
+        ..ArchiveWorkspace::default()
+    };
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    let update = output.platform_output.accesskit_update.unwrap();
+    let named = |label: &str, role: Role| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label) && node.role() == role)
+            .map(|(_, node)| node.clone())
+            .unwrap_or_else(|| panic!("no {role:?} named {label}"))
+    };
+
+    named("Search archive", Role::TextInput);
+    // macOS draws no Inspector tabs without its native toolbar.
+    if workspace.uses_inspector_tabs() {
+        for (tab, selected) in [("File", true), ("Info", false), ("Hex", false)] {
+            assert_eq!(named(tab, Role::Tab).is_selected(), Some(selected), "{tab}");
+        }
+        named("Inspector", Role::TabList);
+    }
+
+    let unnamed: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| {
+            node.supports_action(Action::Focus)
+                && !node.is_hidden()
+                && node.label().is_none_or(str::is_empty)
+                && node.value().is_none_or(str::is_empty)
+        })
+        .map(|(_, node)| format!("{:?}", node.role()))
+        .collect();
+    assert!(unnamed.is_empty(), "unnamed Tab stops: {unnamed:?}");
+
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        },
+        |ui| workspace.desktop_toolbar(ui),
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    let commands: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Button)
+        .map(|(_, node)| (node.label().unwrap_or_default().to_owned(), node.toggled()))
+        .collect();
+    assert!(
+        commands.iter().any(|(label, _)| label == "Open"),
+        "{commands:?}"
+    );
+    assert!(
+        commands.iter().all(|(_, toggled)| toggled.is_none()),
+        "a command is not a toggle: {commands:?}"
+    );
+}
+
+/// #681: screen readers follow the row the arrow keys select, through the
+/// focused node's active descendant, and not while a text field has focus.
+/// A flat list counts its rows for the screen reader, and each row reports
+/// its place and selection without a toggle (#688).
+#[test]
+fn the_flat_archive_list_reports_row_positions_and_selection() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    let update = output.platform_output.accesskit_update.unwrap();
+    let (list_role, row_role) = super::archive_list_roles(false);
+    let (_, list) = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == list_role && node.label() == Some("Archive contents"))
+        .expect("a named archive list");
+    assert_eq!(list.size_of_set(), Some(2));
+    assert!(list.is_multiselectable());
+    let row = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
+            .map(|(_, node)| node.clone())
+            .unwrap_or_else(|| panic!("missing row {label}"))
+    };
+    for (index, label, selected) in [(0, "first.txt", false), (1, "second.txt", true)] {
+        let node = row(label);
+        assert_eq!(node.position_in_set(), Some(index), "{label}");
+        assert_eq!(node.is_selected(), Some(selected), "{label}");
+        assert_eq!(node.toggled(), None, "{label}");
+    }
+    if !cfg!(target_os = "linux") {
+        assert_ne!(row_role, Role::Row, "UI Automation selects no Row");
+    }
+}
+
+#[test]
+fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Docs/Guide.txt", b"guide"),
+            (b"first.txt", b"one"),
+            (b"second.txt", b"two"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = true;
+    let size = egui::vec2(1100.0, 700.0);
+    let tab = egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let first = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry.is_some() && row.depth == 0)
+        .expect("a file row");
+    workspace.select_row(first, egui::Modifiers::NONE);
+    // Each Tab stop: the focused node's role and name, and the role and
+    // name of the node a screen reader follows inside it.
+    let mut stops = Vec::new();
+    for frame in 0..60 {
+        let events = if frame % 2 == 0 {
+            vec![tab.clone()]
+        } else {
+            Vec::new()
+        };
+        let output = native_workspace_frame(&context, &mut workspace, size, 2 + frame, events);
+        if frame % 2 == 0 {
+            continue;
+        }
+        let update = output.platform_output.accesskit_update.unwrap();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+        };
+        let Some(focus) = node(update.focus) else {
+            continue;
+        };
+        let inside = focus
+            .active_descendant()
+            .and_then(node)
+            .map(|inside| (inside.role(), inside.label().unwrap_or_default().to_owned()));
+        stops.push((
+            focus.role(),
+            focus.label().unwrap_or_default().to_owned(),
+            inside,
+        ));
+    }
+    let (_, row_role) = super::archive_list_roles(true);
+    assert!(
+        !stops.iter().any(|(role, _, _)| matches!(
+            role,
+            Role::Row | Role::TreeItem | Role::ListBoxOption | Role::ColumnHeader
+        ) || *role == row_role),
+        "rows and column headers are not Tab stops: {stops:?}"
+    );
+    assert!(
+        !stops
+            .iter()
+            .any(|(_, name, _)| name.starts_with("Expand ") || name.starts_with("Collapse ")),
+        "disclosure buttons are not Tab stops: {stops:?}"
+    );
+    let list = stops
+        .iter()
+        .filter(|(role, name, _)| *role == Role::Pane && name == "Archive contents")
+        .collect::<Vec<_>>();
+    assert!(!list.is_empty(), "the list is a Tab stop: {stops:?}");
+    assert!(
+        list.iter().all(|(_, _, inside)| inside
+            .as_ref()
+            .is_some_and(|(role, name)| *role == row_role && name.starts_with("first.txt"))),
+        "a reader follows the selected row inside the list (#681): {list:?}"
+    );
+    // The location bar's archive name leads to the list; the path bar
+    // below the list is not a second stop with the same name.
+    let location = stops
+        .iter()
+        .position(|(role, name, _)| *role == Role::Button && name == "fixture.zip")
+        .expect("the location bar");
+    assert_eq!(stops[location + 1].1, "Archive contents", "{stops:?}");
+    assert!(
+        location == 0 || stops[location - 1].1 != "fixture.zip",
+        "{stops:?}"
+    );
+}
+
+#[test]
+fn a_keyboard_selected_row_takes_accessibility_focus() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    // The name of the node a screen reader treats as focused.
+    let focused_name = |workspace: &mut ArchiveWorkspace, frame, events| {
+        let output = native_workspace_frame(&context, workspace, size, frame, events);
+        let update = output.platform_output.accesskit_update.unwrap();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+                .expect("the node is in the update")
+        };
+        let focus = node(update.focus);
+        let focus = focus.active_descendant().map_or(focus, node);
+        (focus.role(), focus.label().unwrap_or_default().to_owned())
+    };
+    focused_name(&mut workspace, 1, Vec::new());
+    let after = |workspace: &mut ArchiveWorkspace, frame, event| {
+        focused_name(workspace, frame, vec![event]);
+        focused_name(workspace, frame + 1, Vec::new())
+    };
+    let (role, name) = after(&mut workspace, 2, key(egui::Key::ArrowDown));
+    assert_eq!(
+        role,
+        super::archive_list_roles(workspace.view_mode == ViewMode::Outline).1
+    );
+    assert!(name.starts_with("first.txt"), "{name}");
+    let (_, name) = after(&mut workspace, 4, key(egui::Key::ArrowDown));
+    assert!(name.starts_with("second.txt"), "{name}");
+    let (_, name) = after(&mut workspace, 6, key(egui::Key::ArrowUp));
+    assert!(name.starts_with("first.txt"), "{name}");
+
+    workspace.show_search = true;
+    focused_name(&mut workspace, 8, Vec::new());
+    context.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+    // The field locks the arrow keys once it has drawn with focus.
+    focused_name(&mut workspace, 9, Vec::new());
+    let (role, name) = after(&mut workspace, 10, key(egui::Key::ArrowDown));
+    assert_eq!(
+        (role, name.as_str()),
+        (egui::accesskit::Role::TextInput, "Search archive"),
+        "a text field keeps focus"
+    );
 }

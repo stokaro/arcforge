@@ -84,6 +84,33 @@ and COM interfaces on the same thread.
 - A failed call returns its `HRESULT` as `Answer::Unavailable`; the workspace
   logs it and keeps the document. An unknown button ID is reported as Cancel.
 
+- Extraction options use an owned `DialogBoxIndirectParamW` window with native
+  combo boxes, edit controls, buttons, and check boxes. Its aligned template
+  and callback state live through the modal loop on the dialog thread. The
+  dialog stores a pointer to that state in `DWLP_USER`. Programmatic updates
+  guard synchronous control notifications from reentering the form state.
+  The workspace assigns each draft a serial and validates edits on its own
+  thread. The dialog enables Continue after applying the latest revision. A
+  disconnected update channel closes the form. Destination and confirmation
+  actions reach the workspace after Windows closes the form and releases its
+  owner. Display strings never replace the native destination path.
+
+- Extraction conflicts use an owned dialog with a virtual `SysListView32`.
+  Win32 holds selection and focus. The dialog asks the workspace's read-only
+  row view for visible cell text, and native combo boxes submit choices for
+  the selected item or all compatible items. The workspace applies actions to
+  the current review serial and validates the revision before enabling
+  Extract. Enter while a choice is pending can only proceed with that choice's
+  revision. The dialog shows the full review notice in a scrollable,
+  read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
+
+- Extraction progress uses an owned dialog with a native progress-bar
+  control and Cancel button. A workspace stage owns each dialog session.
+  Cancel signals the workspace once and keeps the modal loop active until
+  the stage ends. The session closes before the next extraction dialog can
+  take the archive owner.
+  [Windows progress bar controls](https://learn.microsoft.com/en-us/windows/win32/controls/progress-bar-controls)
+
 - Archive passwords (#49) are asked in a modal dialog built from an in-memory
   `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
   `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask

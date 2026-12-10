@@ -12,7 +12,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
     cfg!(windows)
         && matches!(
             scene,
-            "01-text-preview"
+            "00-fresh-start"
+                | "01-text-preview"
                 | "02-image-preview"
                 | "03-empty-window"
                 | "41-dark-staged-changes"

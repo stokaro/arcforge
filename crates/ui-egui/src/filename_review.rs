@@ -25,6 +25,7 @@ use super::jobs::{
     PreparedDocument, ReportProgress, Task, ViewMode, ViewRow, check_cancel, open_progress,
     preparation_sample, work_progress,
 };
+use super::row_menu::EncodingMenu;
 use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
 
 /// Status-line actions of the review's progress, matching the status each
@@ -530,6 +531,61 @@ impl ArchiveWorkspace {
         self.filename_review.check_placement = true;
     }
 
+    /// A choice from an encoding pop-up menu of Settings or the review. A
+    /// menu whose control has changed or closed since it opened does nothing.
+    pub(super) fn choose_menu_encoding(
+        &mut self,
+        menu: EncodingMenu,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+        context: &egui::Context,
+    ) {
+        let choice = super::filename_encoding_choice(previous, encoding);
+        if choice == previous {
+            return;
+        }
+        let review = &mut self.filename_review;
+        let editable = review.open && !review.applying;
+        match menu {
+            EncodingMenu::SettingsFallback { generation } => {
+                if generation == self.generation && self.policy.archive == previous {
+                    self.dispatch_command(
+                        super::WorkspaceCommand::ReviewSettingsFilenameFallback {
+                            generation,
+                            choice,
+                        },
+                        context,
+                    );
+                    if self.filename_review.open {
+                        self.show_settings = false;
+                    }
+                }
+                return;
+            }
+            EncodingMenu::ReviewFilename
+                if editable
+                    && review.purpose == ReviewPurpose::Interpretation
+                    && review.choice == previous =>
+            {
+                review.choice = choice;
+                review.choice_changed = true;
+            }
+            EncodingMenu::ReviewComment
+                if editable
+                    && review.purpose == ReviewPurpose::Conversion
+                    && comment_filename_choice(review.comment_choice) == previous =>
+            {
+                review.comment_choice = CommentChoice {
+                    encoding: choice.encoding,
+                    recovery: choice.recovery,
+                };
+            }
+            EncodingMenu::ReviewFilename | EncodingMenu::ReviewComment => return,
+        }
+        self.filename_review.needs_preview = true;
+        self.pump_filename_review(context);
+    }
+
     pub(super) fn pump_filename_review(&mut self, context: &egui::Context) {
         if self.filename_review.resume_placement {
             self.filename_review.resume_placement = false;
@@ -834,7 +890,14 @@ impl ArchiveWorkspace {
                 }
             });
             if self.filename_review.purpose == ReviewPurpose::Interpretation {
-                changed |= encoding_picker(ui, "review_filename_encoding", &mut self.filename_review.choice);
+                let current = self.filename_review.choice;
+                let (button, recovery) = encoding_picker(ui, "Filename encoding", &mut self.filename_review.choice);
+                changed |= recovery;
+                #[cfg(feature = "native-capture")]
+                self.filename_review.controls.insert("encoding", button.rect);
+                if button.clicked() {
+                    self.open_encoding_menu(EncodingMenu::ReviewFilename, current, &button);
+                }
                 ui.horizontal_wrapped(|ui| {
                     let accept = ui.button("Accept current CP437");
                     let reset = ui.button("Reset to Automatic");
@@ -874,10 +937,15 @@ impl ArchiveWorkspace {
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Entry comments");
-                    let mut choice = FilenameChoice { encoding: self.filename_review.comment_choice.encoding, recovery: self.filename_review.comment_choice.recovery, representation: None };
-                    if encoding_picker(ui, "review_comment_encoding", &mut choice) {
+                    let mut choice = comment_filename_choice(self.filename_review.comment_choice);
+                    let current = choice;
+                    let (button, recovery) = encoding_picker(ui, "Entry comment encoding", &mut choice);
+                    if recovery {
                         self.filename_review.comment_choice = CommentChoice { encoding: choice.encoding, recovery: choice.recovery };
                         changed = true;
+                    }
+                    if button.clicked() {
+                        self.open_encoding_menu(EncodingMenu::ReviewComment, current, &button);
                     }
                 });
             }
@@ -1068,5 +1136,14 @@ impl ArchiveWorkspace {
                 }
             }
         }
+    }
+}
+
+/// A comment reading as the choice an encoding pop-up button shows.
+fn comment_filename_choice(choice: CommentChoice) -> FilenameChoice {
+    FilenameChoice {
+        encoding: choice.encoding,
+        recovery: choice.recovery,
+        representation: None,
     }
 }

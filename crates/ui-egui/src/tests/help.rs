@@ -138,3 +138,113 @@ fn every_help_item_has_a_title_and_the_menu_separates_its_groups() {
         .collect();
     assert_eq!(separated, [false, true, false, true, false, true]);
 }
+
+/// A shell attach that fails, as `apps/arcforge` reports one on macOS (#664):
+/// one alert names the reason, the drawn menu bar keeps the commands
+/// reachable below the native title bar, Copy Diagnostics records the
+/// reason, and Quit closes the window through the ordinary close path.
+#[test]
+fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let reason = "the AppKit window containing the desktop view was not found";
+    let size = egui::vec2(1100.0, 700.0);
+    let shown = |answer: NativeAlertAnswer| {
+        let context = egui::Context::default();
+        let alerts = Rc::new(RefCell::new(Vec::<NativeAlert>::new()));
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_native_alerts(Box::new({
+            let alerts = alerts.clone();
+            move |alert, _| {
+                alerts.borrow_mut().push(alert);
+                Box::pin(std::future::ready(answer.clone()))
+            }
+        }));
+        (context, workspace, alerts)
+    };
+
+    let (context, mut workspace, alerts) = shown(NativeAlertAnswer::Cancel);
+    let before = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert_eq!(
+        painted_text_rect(&before, "File").is_some(),
+        !cfg!(target_os = "macos"),
+        "only macOS takes its menu bar from the shell",
+    );
+    assert!(!workspace.diagnostics(&context).contains("Native shell"));
+
+    // The title bar of a full-size content view covers this much content.
+    let title_bar = 28.0;
+    workspace.report_native_shell_failure(reason, title_bar);
+    for _ in 0..3 {
+        workspace.service_native_picker(&NoNativeParent, &context);
+    }
+    {
+        let alerts = alerts.borrow();
+        assert_eq!(alerts.len(), 1, "the failure is reported once");
+        let alert = &alerts[0];
+        assert_eq!(alert.kind, AlertKind::Warning);
+        assert_eq!(alert.dismiss, Dismiss::Ok);
+        assert_eq!(alert.actions.len(), 1);
+        assert_eq!(alert.actions[0].label, "Quit ArcForge");
+        assert!(
+            alert
+                .details
+                .as_deref()
+                .is_some_and(|details| details.contains(reason)),
+            "the alert names the reason: {:?}",
+            alert.details
+        );
+    }
+    let clear_panes = |context: &egui::Context| {
+        let mut colors = None;
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            colors = Some([crate::sidebar_color(ui), crate::inspector_color(ui)]);
+        });
+        output.textures_delta.clear();
+        colors.unwrap() == [egui::Color32::TRANSPARENT; 2]
+    };
+    assert_eq!(
+        clear_panes(&context),
+        cfg!(target_os = "macos"),
+        "macOS side panes show the shell's AppKit material"
+    );
+    // Where the menu bar was already drawn (Windows and Linux), its new top
+    // margin takes egui one frame to lay out, and that frame paints no
+    // headings. Judge the frame after it.
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let after = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(
+        !clear_panes(&context),
+        "without the shell no material lies behind the side panes"
+    );
+    let (file, _) = painted_text_rect(&after, "File")
+        .expect("the drawn menu bar replaces the missing AppKit menus");
+    assert!(
+        file.min.y >= title_bar,
+        "the menu bar starts below the title bar: {file:?}"
+    );
+    assert!(
+        !after.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Close),
+        "OK keeps the window open"
+    );
+    let report = workspace.diagnostics(&context);
+    assert!(
+        report.contains(&format!("Native shell: unavailable ({reason})")),
+        "{report}"
+    );
+
+    let (context, mut workspace, alerts) = shown(NativeAlertAnswer::Action(0));
+    workspace.report_native_shell_failure(reason, 0.0);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(alerts.borrow().len(), 1);
+    let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(
+        output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Close),
+        "Quit ArcForge closes the window"
+    );
+}
