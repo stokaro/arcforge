@@ -1,0 +1,1316 @@
+#!/usr/bin/env python3
+"""Follow ArcForge's Quick Look extension through a user's installation (#98).
+
+Run only on a disposable Mac: a GitHub-hosted macOS runner, or a test VM
+started with ARCFORGE_DISPOSABLE_MAC=1. The script installs into
+/Applications, registers a test-only competing Quick Look extension,
+changes Quick Look elections, scripts Finder and System Settings, turns
+Gatekeeper's assessments on if they are off (and back off at the end), and
+moves ArcForge to the Trash. It refuses to run anywhere else.
+
+Each step records ArcForge's registration as `pluginkit -m -v -i
+com.stokaro.arcforge.quicklook` prints it (path, version, election), every
+other Quick Look extension, Launch Services' default apps for ArcForge's
+types and files, and what the Quick Look host did: `qlmanage -p` previews a
+TAR, which only ArcForge previews, and a ZIP and a 7z, which the test
+competitor previews too. Which extension served a preview comes from the
+host's log (RunningBoard names the extension process it launched) and from
+the extensions' own log lines, never from content-type declarations. For a
+preview ArcForge served, `lsof` names the inode of the executable the
+extension process runs, which must be the installed file's.
+
+Scenes, in order:
+
+1. baseline: nothing of ArcForge installed;
+2. competitor: a minimal preview extension for ZIP and 7z
+   (scripts/macos_quicklook_competitor.swift), signed ad hoc and
+   registered from ~/Applications, must serve both; its state is the
+   baseline the later scenes compare other extensions with;
+3. clean install: the disk image, quarantined as a browser download is, is
+   attached; Finder copies ArcForge.app to /Applications; the image is
+   ejected. Recorded, not required: the registration and a TAR preview
+   before ArcForge was ever opened, and the first open of the quarantined
+   copy, which Gatekeeper refuses. Then the quarantine is removed, as Open
+   Anyway does (scripts/check_macos_dmg_install.py goes through Open
+   Anyway itself), the app is opened once and quit. Required: one
+   registration, from /Applications, with the image's version; ArcForge
+   serves the TAR; other extensions and default apps unchanged. The ZIP
+   and 7z previews, in qlmanage and in Finder, record which of the two
+   extensions macOS chose. Then the competitor is switched off, as a user
+   does when another app's preview appears: ArcForge must serve both; the
+   competitor is set back to the default election;
+4. install twice: Finder copies the same image over the installed app,
+   choosing Replace, and the app is opened: the same requirements, and the
+   TAR preview runs the new copy's executable;
+5. disable: System Settings' Quick Look switch for ArcForge (General >
+   Login Items & Extensions > Extensions, By Category on macOS 26, the
+   Quick Look info button) is turned off, where the check finds it, and
+   then `pluginkit -e ignore`
+   repeats it. Required: the election is `-` after both, ArcForge serves
+   nothing, the competitor serves ZIP and 7z. Recorded: whether the
+   election survives a reinstall while it is off;
+6. re-enable: the switch, then `pluginkit -e use`: election `+`, ArcForge
+   serves the TAR again. Then the competitor is registered again, as an
+   update of that app does, and the ZIP and 7z previews record which
+   extension macOS chooses;
+7. interrupted upgrade: the installed app is replaced by a copy without
+   the extension's executable and the app's seal, as a copy that stopped
+   midway leaves it; the diagnostics are recorded; Finder's Replace from
+   the image must recover one working registration and no orphan;
+8. damaged extension: one byte of the extension's executable is changed;
+   the same diagnostics and recovery;
+9. upgrade, with --older-app: the older app is installed and opened, it
+   serves the TAR from its own executable; Finder replaces it from the
+   image; recorded before the new app is opened, required after: one
+   registration, the new executable serves the TAR, no other version;
+10. uninstall: Finder moves the app to the Trash (recorded while it is
+    there) and empties the Trash. Required: no ArcForge registration,
+    other extensions as in the competitor's baseline, default apps as in
+    the first baseline, no Launch Services record of an existing ArcForge
+    copy;
+11. install and uninstall once more: the cycle repeats from a clean state,
+    and the election the user chose earlier is recorded;
+12. the competitor is removed, and every Quick Look extension must be as in
+    the first baseline.
+
+report.json and the PNG captures are written to --output. A capture macOS
+refuses is recorded as unavailable with the reason. The exit status is
+nonzero when a requirement fails; the report names each.
+
+Python 3.9 or later; no third-party modules.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_macos_dmg_install as install  # noqa: E402
+from check_macos_dmg_install import Failure, osascript, run  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+APP_NAME = install.APP_NAME
+INSTALLED = install.INSTALLED
+VOLUME = install.VOLUME
+EXTENSION_ID = install.EXTENSION_ID
+QUICK_LOOK = "com.apple.quicklook.preview"
+APPEX = "Contents/PlugIns/ArcForgeQuickLook.appex"
+EXTENSION_EXECUTABLE = f"{APPEX}/Contents/MacOS/arcforge-quicklook"
+EXTENSION_PROCESS = "arcforge-quicklook"
+ARCFORGE_PREFIX = "ArcForge Quick Look:"
+SHOWING = re.compile(r"showing request (\d+): state (\S+)")
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister"
+)
+# The test-only competitor. "test" is reserved for testing (RFC 2606), so
+# the identifiers name no real developer.
+COMPETITOR_APP = "ArcForgeLifecycleCompetitor.app"
+COMPETITOR_APP_ID = "test.arcforge.quicklook-competitor"
+COMPETITOR_ID = f"{COMPETITOR_APP_ID}.preview"
+COMPETITOR_NAME = "Lifecycle Competitor"
+COMPETITOR_PROCESS = "competitor-preview"
+COMPETITOR_PREFIX = "ArcForge lifecycle competitor:"
+COMPETITOR_TYPES = ["public.zip-archive", "org.7-zip.7-zip-archive"]
+SETTINGS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+# The file each scene previews, and which extensions declare its type.
+FIXTURES = {"tar": "Lifecycle.tar", "zip": "Lifecycle.zip", "7z": "Lifecycle.7z"}
+EXTENSION_LAUNCH = re.compile(r"xpcservice<([A-Za-z0-9._-]+)\(")
+ELECTION_MARKS = "+-=!?"
+
+
+def parse_pluginkit(text: str) -> list:
+    """Entries of `pluginkit -m -A -D -vvv`: identifier, version, the
+    user's election (`+` use, `-` ignore, `=` superseded by another copy,
+    empty for the default) and the indented fields, such as Path, UUID and
+    Timestamp."""
+    entries = []
+    current = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("("):
+            continue
+        field = re.match(r"([A-Za-z][A-Za-z ]*?) = (.*)", stripped)
+        if field and current is not None and line[:1] in (" ", "\t"):
+            current["fields"][field.group(1)] = field.group(2)
+            continue
+        mark = line[0] if line[0] in ELECTION_MARKS else ""
+        head = re.match(r"([^\s(]+)\(([^)]*)\)", line[1:].strip() if mark else stripped)
+        if not head:
+            continue
+        current = {"id": head.group(1), "version": head.group(2), "election": mark, "fields": {}}
+        entries.append(current)
+    return entries
+
+
+def launched_extensions(lines: list) -> list:
+    """The extensions a Quick Look host's log says RunningBoard launched,
+    such as `xpcservice<com.stokaro.arcforge.quicklook([anon<qlmanage>...`."""
+    found = []
+    for line in lines:
+        for identifier in EXTENSION_LAUNCH.findall(line):
+            if identifier not in found:
+                found.append(identifier)
+    return found
+
+
+def log_pid(line: str, process: str) -> int | None:
+    """The process ID in a compact `log show` line of `process`."""
+    match = re.search(rf"\s{re.escape(process)}\[(\d+):", line)
+    return int(match.group(1)) if match else None
+
+
+def served_by(arcforge: list, competitor: list) -> str:
+    """Which extension showed a preview, from their own log lines."""
+    shown = any(SHOWING.search(line) for line in arcforge)
+    if shown and competitor:
+        return "both"
+    if shown:
+        return "arcforge"
+    if competitor:
+        return "competitor"
+    return "none"
+
+
+def lsof_executable(text: str, name: str) -> dict | None:
+    """The inode and path of `name` among the files `lsof -F in` lists."""
+    inode = None
+    for line in text.splitlines():
+        if line.startswith("i"):
+            inode = line[1:]
+        elif line.startswith("n") and line.endswith(f"/{name}"):
+            return {"inode": int(inode) if inode and inode.isdigit() else None, "path": line[1:]}
+    return None
+
+
+def app_processes(listing: str) -> list:
+    """The process IDs of `ps -axo pid=,command=` lines that run an
+    ArcForge.app's main executable, wherever the copy is."""
+    found = []
+    for line in listing.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        command = parts[1]
+        executable = f"/{APP_NAME}/Contents/MacOS/arcforge"
+        at = command.find(executable)
+        folder = command[:at]
+        # The executable itself, not an argument naming it.
+        own = at > 0 and folder.startswith("/") and not folder.endswith(" ") and " /" not in folder
+        if own and command[at + len(executable):at + len(executable) + 1] in ("", " "):
+            found.append(int(parts[0]))
+    return found
+
+
+def translocated(path: str) -> bool:
+    """A path inside App Translocation's read-only mirror of a quarantined
+    app."""
+    return "/AppTranslocation/" in path
+
+
+def displays(text: str) -> list:
+    """Name, resolution in points and pixels of each display that
+    `system_profiler -json SPDisplaysDataType` lists."""
+    try:
+        cards = json.loads(text).get("SPDisplaysDataType", [])
+    except ValueError:
+        return []
+    return [
+        {"name": display.get("_name"), "resolution": display.get("_spdisplays_resolution"),
+         "pixels": display.get("_spdisplays_pixels")}
+        for card in cards for display in card.get("spdisplays_ndrvs", [])
+    ]
+
+
+def unrelated(entries: list) -> list:
+    """Every other Quick Look extension, as the comparisons see it: what a
+    user could notice, not the registration's UUID or time."""
+    return sorted(
+        [entry["id"], entry["version"], entry["election"], entry["fields"].get("Path", "")]
+        for entry in entries if entry["id"] != EXTENSION_ID
+    )
+
+
+def damage_offset(header: bytes) -> int:
+    """An offset in the padding after a 64-bit Mach-O's load commands:
+    still on the first page, which the kernel checks against the code
+    signature when the process starts."""
+    if header[:4] != bytes([0xCF, 0xFA, 0xED, 0xFE]) or len(header) < 32:
+        raise Failure("the extension's executable is not a 64-bit Mach-O file")
+    commands = int.from_bytes(header[20:24], "little")
+    offset = 32 + commands + 16
+    if offset >= len(header) or offset >= 0x4000:
+        raise Failure("the extension's load commands leave no padding to damage")
+    return offset
+
+
+class Lifecycle:
+    def __init__(self, options):
+        self.options = options
+        self.output = options.output
+        self.work = Path(tempfile.mkdtemp(prefix="arcforge-quicklook-lifecycle-"))
+        self.report = {"failures": [], "scenes": {}}
+        self.created = []
+        self.helper = self.build("macos_install_probe.swift", "install-probe")
+        self.types = []
+        self.image_version = None
+        self.competitor = None
+        self.created_user_applications = False
+        self.enabled_gatekeeper = False
+
+    # Helpers.
+
+    def build(self, source: str, name: str) -> Path:
+        binary = self.work / name
+        run("xcrun", "swiftc", ROOT / "scripts" / source, "-o", binary, timeout=600)
+        return binary
+
+    def require(self, scene: str, condition: bool, message: str) -> bool:
+        if not condition:
+            self.report["failures"].append(f"{scene}: {message}")
+        return bool(condition)
+
+    def query(self, *arguments) -> dict:
+        result = run(self.helper, *arguments, check=False, timeout=60)
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            return {"status": "failed", "reason": result.stderr.strip()}
+
+    def wait(self, condition, timeout: float, interval: float = 1.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            value = condition()
+            if value or time.monotonic() >= deadline:
+                return value
+            time.sleep(interval)
+
+    def pids(self, name: str) -> list:
+        return [int(pid) for pid in run("pgrep", "-x", name, check=False).stdout.split()]
+
+    def app_pids(self) -> list:
+        """ArcForge's app processes: the installed copy's, or a translocated
+        one's, which macOS starts for a quarantined copy where Gatekeeper
+        does not assess apps."""
+        return app_processes(run("ps", "-axo", "pid=,command=").stdout)
+
+    def quit_app(self) -> None:
+        for pid in self.app_pids():
+            subprocess.run(["kill", "-TERM", str(pid)], check=False)
+        if not self.wait(lambda: not self.app_pids(), 10, 0.5):
+            for pid in self.app_pids():
+                subprocess.run(["kill", "-KILL", str(pid)], check=False)
+
+    def screen(self, name: str) -> dict:
+        png = self.output / f"{name}.png"
+        result = run("screencapture", "-x", png, check=False, timeout=30)
+        if result.returncode == 0 and png.exists():
+            return {"status": "captured", "file": png.name}
+        return {"status": "unavailable", "reason": result.stderr.strip() or f"exit {result.returncode}"}
+
+    def window_capture(self, process: str, name: str) -> dict:
+        """The largest on-screen window of `process`, with its chrome."""
+        pids = self.pids(process)
+        windows = [window for window in (self.query("windows", *pids).get("windows", []) if pids else [])
+                   if window.get("window_id") is not None and window.get("layer") == 0]
+        if not windows:
+            return {"status": "unavailable", "reason": f"{process} has no window on screen"}
+        window = max(windows, key=lambda item: item["bounds"]["Width"] * item["bounds"]["Height"])
+        png = self.output / f"{name}.png"
+        result = run("screencapture", "-x", "-o", "-l", window["window_id"], png, check=False, timeout=30)
+        if result.returncode == 0 and png.exists():
+            return {"status": "captured", "file": png.name, "bounds": window["bounds"]}
+        return {"status": "unavailable", "reason": result.stderr.strip() or f"exit {result.returncode}"}
+
+    # What macOS has registered.
+
+    def pluginkit_entries(self, *selector) -> list:
+        return parse_pluginkit(run("pluginkit", "-m", "-A", "-D", "-vvv", *selector).stdout)
+
+    def arcforge_entries(self) -> list:
+        return [entry for entry in self.pluginkit_entries("-i", EXTENSION_ID) if entry["id"] == EXTENSION_ID]
+
+    def launch_services_records(self) -> list:
+        dump = run(LSREGISTER, "-dump", check=False, timeout=300).stdout
+        records = []
+        identifier = re.compile(rf"^identifier:\s+{re.escape(install.APP_ID)}\s*$", re.MULTILINE)
+        path = re.compile(r"^path:\s+(.*?)(?: \(0x[0-9a-f]+\))?\s*$", re.MULTILINE)
+        for block in re.split(r"^-{20,}\s*$", dump, flags=re.MULTILINE):
+            if identifier.search(block):
+                found = path.search(block)
+                records.append(found.group(1) if found else None)
+        return records
+
+    def state(self, records: bool = False) -> dict:
+        """ArcForge's registration as `pluginkit -m -v -i` prints it, every
+        Quick Look extension, and Launch Services' default apps."""
+        listing = run("pluginkit", "-m", "-v", "-i", EXTENSION_ID, check=False)
+        everything = self.pluginkit_entries("-p", QUICK_LOOK)
+        types = self.query("handlers", *self.types)
+        files = self.query("files", *sorted(self.fixtures.iterdir()))
+        if types.get("status") != "observed" or files.get("status") != "observed":
+            raise Failure(f"Launch Services did not answer: {types} {files}")
+        answers = [*types["types"].values(), *files["files"].values()]
+        state = {
+            "pluginkit_v": listing.stdout.strip(),
+            "arcforge": [entry for entry in everything if entry["id"] == EXTENSION_ID],
+            "unrelated": unrelated(everything),
+            "defaults": {
+                **{identifier: value.get("default") for identifier, value in types["types"].items()},
+                **{name: value.get("default") for name, value in files["files"].items()},
+            },
+            # Every ArcForge copy Open With offers for a type or file.
+            "offered": sorted({path for answer in answers for path in answer.get("handlers", [])
+                               if path.endswith(f"/{APP_NAME}")}),
+        }
+        if records:
+            state["launch_services_records"] = self.launch_services_records()
+        return state
+
+    def election(self) -> str | None:
+        entries = self.arcforge_entries()
+        return entries[0]["election"] if len(entries) == 1 else None
+
+    # What the Quick Look host does.
+
+    def extension_lines(self, since: str) -> tuple:
+        result = run(
+            "/usr/bin/log", "show", "--style", "compact", "--start", since, "--predicate",
+            f'eventMessage CONTAINS "{ARCFORGE_PREFIX}" OR eventMessage CONTAINS "{COMPETITOR_PREFIX}"',
+            check=False, timeout=120,
+        )
+        arcforge = [line for line in result.stdout.splitlines()
+                    if ARCFORGE_PREFIX in line and f" {EXTENSION_PROCESS}[" in line]
+        competitor = [line for line in result.stdout.splitlines()
+                      if COMPETITOR_PREFIX in line and f" {COMPETITOR_PROCESS}[" in line]
+        return arcforge, competitor
+
+    def host_lines(self, since: str, hosts: tuple) -> list:
+        predicate = " OR ".join(f'process == "{host}"' for host in hosts)
+        result = run("/usr/bin/log", "show", "--style", "compact", "--start", since,
+                     "--predicate", predicate, check=False, timeout=180)
+        return [line for line in result.stdout.splitlines() if "xpcservice<" in line]
+
+    def executable_of(self, pid: int) -> dict:
+        result = run("lsof", "-a", "-p", pid, "-d", "txt", "-F", "in", check=False, timeout=30)
+        found = lsof_executable(result.stdout, EXTENSION_PROCESS)
+        if found is None:
+            return {"pid": pid, "status": "unavailable", "reason": result.stderr.strip() or "not listed"}
+        return {"pid": pid, "status": "observed", **found}
+
+    def installed_inode(self) -> int | None:
+        path = INSTALLED / EXTENSION_EXECUTABLE
+        return path.stat().st_ino if path.exists() else None
+
+    def preview(self, kind: str, expect: str | None = None, finder: bool = False, timeout: float = 45.0) -> dict:
+        """Preview a fixture in qlmanage, or with Space in Finder, and
+        record which extension the host launched and which one showed it.
+        A preview nothing showed is waited for `timeout` seconds; one
+        expected to show nothing, 12."""
+        path = self.fixtures / FIXTURES[kind]
+        if expect == "none":
+            timeout = 12.0
+        for attempt in (1, 2):
+            result = self.preview_once(path, finder, timeout)
+            # On the Intel runners qlmanage sometimes stalls before Quick
+            # Look launches any extension (check_macos_quicklook.py's
+            # host_stall); start it once more then.
+            stalled = result["served_by"] == "none" and not result["launched"] and expect not in (None, "none")
+            if not stalled or attempt == 2:
+                if attempt == 2:
+                    result["started_again_after_stall"] = True
+                break
+        result["expected"] = expect
+        if expect is not None:
+            result["matches_expected"] = result["served_by"] == expect
+        return result
+
+    def preview_once(self, path: Path, finder: bool, timeout: float) -> dict:
+        since = time.strftime("%Y-%m-%d %H:%M:%S")
+        time.sleep(1)
+        result = {"file": path.name, "host": "Finder" if finder else "qlmanage"}
+        viewer = None
+        if finder:
+            script = f'''
+tell application "Finder"
+    activate
+    reveal POSIX file "{path}"
+    select POSIX file "{path}"
+end tell
+delay 1
+tell application "System Events" to key code 49'''
+            pressed = osascript(script, timeout=60)
+            result["space"] = {"status": pressed.returncode, "stderr": pressed.stderr.strip()}
+        else:
+            viewer = subprocess.Popen(["qlmanage", "-p", str(path)],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            lines = self.wait(
+                lambda: (lambda found: found if (any(SHOWING.search(line) for line in found[0]) or found[1])
+                         else None)(self.extension_lines(since)),
+                timeout,
+            )
+            # While the preview is up: the file the extension process runs.
+            arcforge, _ = lines or self.extension_lines(since)
+            pids = sorted({pid for pid in (log_pid(line, EXTENSION_PROCESS) for line in arcforge) if pid})
+            result["arcforge_executables"] = [self.executable_of(pid) for pid in pids]
+            result["alert"] = self.gatekeeper_alert()
+        finally:
+            if viewer is not None:
+                viewer.terminate()
+                try:
+                    viewer.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    viewer.kill()
+            if finder:
+                osascript('tell application "System Events" to key code 53', timeout=30)
+                time.sleep(1)
+                osascript('tell application "Finder" to close every window', timeout=30)
+        time.sleep(1)
+        arcforge, competitor = self.extension_lines(since)
+        hosts = ("Finder", "QuickLookUIService") if finder else ("qlmanage",)
+        result["launched"] = launched_extensions(self.host_lines(since, hosts))
+        result["arcforge_log"] = [line.split(ARCFORGE_PREFIX, 1)[1].strip() for line in arcforge]
+        result["competitor_log"] = [line.split(COMPETITOR_PREFIX, 1)[1].strip() for line in competitor]
+        result["served_by"] = served_by(arcforge, competitor)
+        inode = self.installed_inode()
+        result["installed_inode"] = inode
+        observed = [item.get("inode") for item in result["arcforge_executables"] if item.get("status") == "observed"]
+        result["ran_installed_executable"] = bool(observed) and all(value == inode for value in observed)
+        return result
+
+    def gatekeeper_alert(self) -> dict | None:
+        """Gatekeeper's alert, if one is up: its text, then Done, which
+        leaves the app where it is (never Return: the default button is Move
+        to Trash)."""
+        if not self.pids("CoreServicesUIAgent"):
+            return None
+        texts = osascript('''
+tell application "System Events" to tell process "CoreServicesUIAgent"
+    if (count of windows) is 0 then return ""
+    set found to {}
+    repeat with candidate in windows
+        repeat with item_ in (static texts of candidate)
+            set end of found to (value of item_ as text)
+        end repeat
+    end repeat
+    set AppleScript's text item delimiters to linefeed
+    return found as text
+end tell''', timeout=30).stdout.strip()
+        if not texts:
+            return None
+        self.screen(f"gatekeeper-alert-{int(time.time())}")
+        # Done in Gatekeeper's alert; Cancel in the prompt macOS shows for
+        # a downloaded app when Gatekeeper does not assess apps.
+        clicked = osascript('''
+tell application "System Events" to tell process "CoreServicesUIAgent"
+    repeat with label in {"Done", "Cancel"}
+        repeat with candidate in windows
+            if exists button (label as text) of candidate then
+                click button (label as text) of candidate
+                return "clicked " & label
+            end if
+        end repeat
+    end repeat
+end tell
+return "no Done or Cancel button"''', timeout=30).stdout.strip()
+        return {"text": texts.splitlines(), "dismissed": clicked}
+
+    # Installing and removing.
+
+    def fixtures_and_types(self) -> None:
+        """The fixtures, and the types the image's app declares; a 7z needs
+        ArcForge's own CLI, run from the image."""
+        self.fixtures = self.work / "fixtures"
+        self.fixtures.mkdir()
+        source = self.work / "source.txt"
+        source.write_text("Previewed by the lifecycle check.\n")
+        with zipfile.ZipFile(self.fixtures / FIXTURES["zip"], "w") as writer:
+            writer.write(source, "Notes/source.txt")
+        with tarfile.open(self.fixtures / FIXTURES["tar"], "w") as writer:
+            writer.add(source, "Notes/source.txt")
+        mount = self.work / "inspect"
+        run("hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mount, self.options.dmg)
+        try:
+            app = mount / APP_NAME
+            plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            appex = plistlib.loads((app / APPEX / "Contents/Info.plist").read_bytes())
+            run(app / "Contents/MacOS/arcforge-cli", "create", source, "--output",
+                self.fixtures / FIXTURES["7z"], "--format", "7z", cwd=self.work)
+            self.image_tree = install.tree_digest(app)
+        finally:
+            run("hdiutil", "detach", mount, check=False)
+        self.types = plist["CFBundleDocumentTypes"][0]["LSItemContentTypes"]
+        self.image_version = appex["CFBundleShortVersionString"]
+        self.report["image"] = {
+            "file": self.options.dmg.name,
+            "sha256": install.file_digest(self.options.dmg),
+            "app_tree_sha256": self.image_tree,
+            "app_version": plist["CFBundleShortVersionString"],
+            "extension": {
+                "identifier": appex["CFBundleIdentifier"],
+                "version": appex["CFBundleShortVersionString"],
+                "build": appex["CFBundleVersion"],
+                "minimum_macos": appex.get("LSMinimumSystemVersion"),
+                "types": appex["NSExtension"]["NSExtensionAttributes"]["QLSupportedContentTypes"],
+            },
+        }
+
+    def attach_image(self) -> Path:
+        """The image as a browser download: quarantined, then attached.
+        The app on the volume carries the quarantine, and so does the copy
+        Finder makes of it."""
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(exist_ok=True)
+        copy = downloads / self.options.dmg.name
+        if copy not in self.created:
+            if copy.exists():
+                raise Failure(f"{copy} exists; remove it first")
+            self.created.append(copy)
+            shutil.copyfile(self.options.dmg, copy)
+            run("xattr", "-w", "com.apple.quarantine", f"0081;{int(time.time()):x};Safari;", copy)
+        run("hdiutil", "attach", "-noautoopen", copy, timeout=300)
+        volume = Path("/Volumes") / VOLUME
+        if not self.wait(volume.exists, 60):
+            raise Failure("the image did not attach")
+        return volume
+
+    def detach_image(self, scene: str) -> None:
+        result = run("hdiutil", "detach", f"/Volumes/{VOLUME}", check=False, timeout=120)
+        self.require(scene, result.returncode == 0, f"the image did not eject: {result.stderr.strip()}")
+
+    def finder_copy(self, scene: str) -> dict:
+        """Finder's Replace, when ArcForge is installed already."""
+        replacing = INSTALLED.exists()
+        result = osascript(
+            'tell application "Finder" to duplicate '
+            f'(POSIX file "/Volumes/{VOLUME}/{APP_NAME}" as alias) '
+            'to (POSIX file "/Applications" as alias) with replacing',
+            timeout=600,
+        )
+        osascript('tell application "Finder" to close every window')
+        copied = {"replaced": replacing, "status": result.returncode, "stderr": result.stderr.strip()}
+        self.require(scene, result.returncode == 0, f"Finder did not copy the app: {copied['stderr']}")
+        self.require(scene, INSTALLED.exists() and install.tree_digest(INSTALLED) == self.image_tree,
+                     "the installed app is not exactly the image's")
+        return copied
+
+    def open_app(self, scene: str) -> dict:
+        """Open the installed app once and quit it, as a user does after an
+        install or upgrade; macOS registers the extension then."""
+        process = subprocess.Popen(["open", str(INSTALLED)], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE, text=True)
+        started = self.wait(self.app_pids, 30)
+        self.require(scene, bool(started), "the app did not start")
+        commands = [line.strip() for line in run("ps", "-o", "command=", "-p", ",".join(map(str, started))).stdout
+                    .splitlines()] if started else []
+        self.require(scene, not started or all(command.startswith(str(INSTALLED)) for command in commands),
+                     f"the app did not run from /Applications: {commands}")
+        time.sleep(3)
+        self.quit_app()
+        try:
+            process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        return {"started": bool(started), "commands": commands}
+
+    def approve(self) -> dict:
+        """What Open Anyway leaves: the copy without its quarantine.
+        scripts/check_macos_dmg_install.py goes through Open Anyway; this
+        check needs the result only."""
+        quarantined = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).returncode == 0
+        run("xattr", "-dr", "com.apple.quarantine", INSTALLED, check=False)
+        return {"was_quarantined": quarantined, "quarantine_removed_as_open_anyway_does": True}
+
+    def install_from_image(self, scene: str, before_open: bool = True) -> dict:
+        """Attach the image, let Finder copy or replace the app, eject, then
+        open the app once. With `before_open`, the registration and a TAR
+        preview are recorded before the app is opened."""
+        result = {}
+        self.attach_image()
+        result["while_mounted"] = [entry["fields"].get("Path") for entry in self.arcforge_entries()]
+        result["copy"] = self.finder_copy(scene)
+        self.detach_image(scene)
+        if before_open:
+            time.sleep(5)
+            result["before_open"] = {"state": self.state(), "tar": self.preview("tar")}
+        result["approve"] = self.approve()
+        result["open"] = self.open_app(scene)
+        return result
+
+    def installed_requirements(self, scene: str, state: dict, version: str | None = None) -> None:
+        """One registration, from /Applications, with the expected version;
+        other extensions and every default app as they were."""
+        entries = state["arcforge"]
+        self.require(scene, len(entries) == 1,
+                     f"pluginkit lists {len(entries)} registrations of ArcForge's extension: {state['pluginkit_v']}")
+        if entries:
+            path = entries[0]["fields"].get("Path", "")
+            self.require(scene, path == str(INSTALLED / APPEX), f"the extension is registered from {path}")
+            expected = version or self.image_version
+            self.require(scene, entries[0]["version"] == expected,
+                         f"pluginkit reports version {entries[0]['version']}, not {expected}")
+        offered = self.offered(state)
+        self.require(scene, offered == [str(INSTALLED)],
+                     f"Open With offers ArcForge from {offered}, not once from /Applications")
+        self.unchanged(scene, state)
+
+    def unchanged(self, scene: str, state: dict, baseline: dict | None = None, installed: bool = True) -> None:
+        """Other Quick Look extensions as in `baseline`, and every default
+        app as before the install. As scripts/check_macos_dmg_install.py
+        requires, a default another app held stays, and a type or file no
+        app opened may get the installed ArcForge as its only app while it
+        is installed."""
+        baseline = baseline or self.competitor_baseline
+        added = [entry for entry in state["unrelated"] if entry not in baseline["unrelated"]]
+        removed = [entry for entry in baseline["unrelated"] if entry not in state["unrelated"]]
+        self.require(scene, not added and not removed,
+                     f"another Quick Look extension changed: added {added}, removed {removed}")
+        changed = {}
+        for key, value in self.baseline["defaults"].items():
+            now = state["defaults"].get(key)
+            if now != value and not (installed and value is None and now == str(INSTALLED)):
+                changed[key] = (value, now)
+        self.require(scene, not changed, f"default apps changed: {changed}")
+
+    def tar_served(self, scene: str, preview: dict) -> None:
+        self.require(scene, preview["served_by"] == "arcforge",
+                     f"ArcForge did not show the TAR preview ({preview['served_by']}, launched {preview['launched']})")
+        if preview["served_by"] == "arcforge":
+            self.require(scene, preview["ran_installed_executable"],
+                         f"the extension process did not run the installed executable: {preview['arcforge_executables']}")
+
+    def offered(self, state: dict) -> list:
+        """The ArcForge copies Open With offers, apart from a translocated
+        mirror and the older app the upgrade scene copies from."""
+        source = str(self.options.older_app) if self.options.older_app else None
+        return [path for path in state["offered"] if not translocated(path) and path != source]
+
+    def no_orphans(self, scene: str, state: dict) -> None:
+        stale = [entry["fields"].get("Path") for entry in state["arcforge"]
+                 if not Path(entry["fields"].get("Path", "/nonexistent")).exists()]
+        self.require(scene, not stale, f"registrations of copies that no longer exist: {stale}")
+        others = [entry["fields"].get("Path") for entry in state["arcforge"]
+                  if entry["fields"].get("Path") != str(INSTALLED / APPEX)]
+        self.require(scene, not others, f"registrations of other copies: {others}")
+        superseded = [entry for entry in state["arcforge"] if entry["election"] == "="]
+        self.require(scene, not superseded, f"superseded registrations remain: {superseded}")
+
+    # The competitor.
+
+    def build_competitor(self) -> Path:
+        applications = Path.home() / "Applications"
+        if not applications.exists():
+            applications.mkdir()
+            self.created_user_applications = True
+        app = applications / COMPETITOR_APP
+        if app.exists():
+            raise Failure(f"{app} exists; remove it first")
+        self.created.append(app)
+        appex = app / "Contents/PlugIns/CompetitorPreview.appex"
+        (app / "Contents/MacOS").mkdir(parents=True)
+        (appex / "Contents/MacOS").mkdir(parents=True)
+        target = f"{platform.machine()}-apple-macos11"
+        empty = self.work / "competitor-app.swift"
+        empty.write_text("import Foundation\n")
+        run("xcrun", "swiftc", "-target", target, empty, "-o", app / "Contents/MacOS/competitor", timeout=600)
+        run("xcrun", "swiftc", "-application-extension", "-target", target,
+            ROOT / "scripts/macos_quicklook_competitor.swift",
+            "-o", appex / "Contents/MacOS" / COMPETITOR_PROCESS, timeout=600)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": COMPETITOR_APP_ID,
+            "CFBundleName": "ArcForgeLifecycleCompetitor",
+            "CFBundleDisplayName": COMPETITOR_NAME,
+            "CFBundleExecutable": "competitor",
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+            "LSMinimumSystemVersion": "11.0",
+            "LSUIElement": True,
+        }))
+        (appex / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": COMPETITOR_ID,
+            "CFBundleName": "CompetitorPreview",
+            "CFBundleDisplayName": f"{COMPETITOR_NAME} Preview",
+            "CFBundleExecutable": COMPETITOR_PROCESS,
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundlePackageType": "XPC!",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+            "CFBundleSupportedPlatforms": ["MacOSX"],
+            "LSMinimumSystemVersion": "11.0",
+            "NSExtension": {
+                "NSExtensionAttributes": {
+                    "QLIsDataBasedPreview": False,
+                    "QLSupportedContentTypes": COMPETITOR_TYPES,
+                    "QLSupportsSearchableItems": False,
+                },
+                "NSExtensionPointIdentifier": QUICK_LOOK,
+                "NSExtensionPrincipalClass": "ArcForgeLifecycleCompetitorController",
+            },
+        }))
+        # An extension without the sandbox does not load; the competitor
+        # needs nothing else.
+        entitlements = self.work / "competitor.entitlements"
+        entitlements.write_bytes(plistlib.dumps({
+            "com.apple.security.app-sandbox": True,
+            "com.apple.security.files.user-selected.read-only": True,
+        }))
+        run("codesign", "--force", "--sign", "-", "--options", "runtime", "--entitlements", entitlements, appex)
+        run("codesign", "--force", "--sign", "-", "--options", "runtime", app)
+        run("codesign", "--verify", "--deep", "--strict", app)
+        return app
+
+    def add_competitor(self, scene: str) -> dict:
+        app = self.build_competitor()
+        run(LSREGISTER, "-f", "-R", "-trusted", app)
+        run("pluginkit", "-a", app / "Contents/PlugIns/CompetitorPreview.appex")
+        self.competitor = app
+        registered = self.wait(
+            lambda: [entry for entry in self.pluginkit_entries("-i", COMPETITOR_ID) if entry["id"] == COMPETITOR_ID],
+            30,
+        ) or []
+        result = {"registered": registered}
+        self.require(scene, len(registered) == 1, f"the competitor did not register: {registered}")
+        result["zip"] = self.preview("zip", "competitor")
+        result["7z"] = self.preview("7z", "competitor")
+        for kind in ("zip", "7z"):
+            self.require(scene, result[kind]["served_by"] == "competitor",
+                         f"the competitor did not show the {kind} preview, so it cannot compete")
+        return result
+
+    def remove_competitor(self) -> None:
+        if self.competitor is None:
+            return
+        subprocess.run(["pluginkit", "-r", str(self.competitor / "Contents/PlugIns/CompetitorPreview.appex")],
+                       check=False, capture_output=True)
+        subprocess.run([LSREGISTER, "-u", str(self.competitor)], check=False, capture_output=True)
+        shutil.rmtree(self.competitor, ignore_errors=True)
+        self.competitor = None
+
+    # System Settings.
+
+    def settings(self, enable: bool, name: str) -> dict:
+        """Turn ArcForge's Quick Look switch on or off in System Settings:
+        General > Login Items & Extensions, under Extensions (By Category on
+        macOS 26) the info button of Quick Look, then the switch named
+        ArcForge in the sheet. On macOS 15 the switch reads off until the
+        user turned it on (pluginkit's election `+`), also when Quick Look
+        uses the extension by default, so turning it off from the default
+        takes two presses there: on, then off."""
+        result = {"route": "System Settings", "target": "on" if enable else "off"}
+        run("open", SETTINGS_PANE, check=False)
+        shown = self.wait(lambda: osascript(
+            'tell application "System Events" to tell process "System Settings" to return (count of windows) > 0',
+            timeout=30).stdout.strip() == "true", 20)
+        if not shown:
+            return {**result, "status": "unavailable", "reason": "System Settings opened no window"}
+        # macOS 26 lists extensions by app first; its By Category view is
+        # the list macOS 15 shows, with a Quick Look row.
+        by_category = '''
+tell application "System Events" to tell process "System Settings"
+    set everything to entire contents of window 1
+    repeat with element in everything
+        try
+            if role of element is "AXRadioButton" and (description of element as text) is "By Category" then
+                perform action "AXPress" of element
+                return "pressed"
+            end if
+        end try
+    end repeat
+    return "absent"
+end tell'''
+        time.sleep(3)
+        result["by_category"] = osascript(by_category, timeout=120).stdout.strip()
+        # The pane lists the extensions a few seconds after it opens.
+        info_button = '''
+tell application "System Events" to tell process "System Settings"
+    set found to false
+    set everything to entire contents of window 1
+    repeat with element in everything
+        try
+            if found and role of element is "AXButton" then
+                click element
+                return "clicked"
+            end if
+            if role of element is "AXStaticText" and (value of element as text) is "Quick Look" then set found to true
+        end try
+    end repeat
+    if found then return "no button after Quick Look"
+    return "no Quick Look row"
+end tell'''
+        opened = self.wait(
+            lambda: (lambda text: text if text != "no Quick Look row" else None)(
+                osascript(info_button, timeout=120).stdout.strip()),
+            30, 2) or "no Quick Look row"
+        result["info_button"] = opened
+        if opened != "clicked":
+            result["screen"] = self.screen(f"{name}-unavailable")
+            self.close_settings()
+            return {**result, "status": "unavailable", "reason": opened}
+        time.sleep(2)
+        switch = '''
+tell application "System Events" to tell process "System Settings"
+    set everything to entire contents of sheet 1 of window 1
+    repeat with element in everything
+        try
+            if role of element is "AXCheckBox" and (name of element as text) is "ArcForge" then
+                ACTION
+            end if
+        end try
+    end repeat
+    return "missing"
+end tell'''
+        read = switch.replace("ACTION", "return (value of element as text)")
+        # Pressed with its accessibility action, as VoiceOver does; a click
+        # at the switch's position did not toggle it in a test VM.
+        click = switch.replace("ACTION", 'perform action "AXPress" of element\n                return "clicked"')
+        before = osascript(read, timeout=60).stdout.strip()
+        result["switch_before"] = before
+        result["capture_before"] = self.window_capture("System Settings", f"{name}-before")
+        if before not in ("0", "1"):
+            self.close_settings()
+            return {**result, "status": "unavailable", "reason": f"no ArcForge switch in the sheet: {before}"}
+        clicks = 0
+        wanted = "1" if enable else "0"
+        current = before
+        election = self.election()
+        # Off from the default election takes on, then off.
+        if not enable and before == "0" and election != "-":
+            osascript(click, timeout=60)
+            clicks += 1
+            time.sleep(2)
+            current = osascript(read, timeout=60).stdout.strip()
+        if current != wanted:
+            osascript(click, timeout=60)
+            clicks += 1
+            time.sleep(2)
+        result["clicks"] = clicks
+        result["election_before"] = election
+        result["switch_after"] = osascript(read, timeout=60).stdout.strip()
+        result["capture_after"] = self.window_capture("System Settings", f"{name}-after")
+        self.close_settings()
+        time.sleep(2)
+        result["election_after"] = self.election()
+        result["status"] = "changed"
+        return result
+
+    def close_settings(self) -> None:
+        osascript('''
+tell application "System Events" to tell process "System Settings"
+    try
+        set everything to entire contents of sheet 1 of window 1
+        repeat with element in everything
+            if role of element is "AXButton" and (name of element as text) is "Done" then
+                click element
+                exit repeat
+            end if
+        end repeat
+    end try
+end tell''', timeout=60)
+        time.sleep(1)
+        osascript('tell application "System Settings" to quit', timeout=30)
+        self.wait(lambda: not self.pids("System Settings"), 10)
+
+    def elect(self, scene: str, enable: bool, label: str) -> dict:
+        """The user's route, where the check finds it, then pluginkit's,
+        which must leave the same election."""
+        mark = "+" if enable else "-"
+        result = {"settings": self.settings(enable, f"{label}-settings")}
+        if result["settings"]["status"] == "changed":
+            self.require(scene, result["settings"]["election_after"] == mark,
+                         f"System Settings left election {result['settings']['election_after']!r}, not {mark!r}")
+        command = ["pluginkit", "-e", "use" if enable else "ignore", "-i", EXTENSION_ID]
+        for attempt in ("first", "again"):
+            run(*command)
+            time.sleep(2)
+            result[f"pluginkit_{attempt}"] = self.election()
+            self.require(scene, result[f"pluginkit_{attempt}"] == mark,
+                         f"`{' '.join(command)}` ({attempt}) left election {result[f'pluginkit_{attempt}']!r}")
+        return result
+
+    # Scenes.
+
+    def environment(self) -> None:
+        self.report["environment"] = {
+            "product_version": run("sw_vers", "-productVersion").stdout.strip(),
+            "build_version": run("sw_vers", "-buildVersion").stdout.strip(),
+            "machine": platform.machine(),
+            "gatekeeper": run("spctl", "--status", check=False).stdout.strip(),
+            "older_app": self.options.older_app.name if self.options.older_app else None,
+            # For the captures: Dark, or Light when the key is absent.
+            "appearance": run("defaults", "read", "-g", "AppleInterfaceStyle", check=False).stdout.strip() or "Light",
+            "displays": displays(run("system_profiler", "-json", "SPDisplaysDataType", check=False,
+                                     timeout=120).stdout),
+        }
+        # Gatekeeper assesses apps on a user's Mac; a test VM may have it
+        # off, and then macOS runs a quarantined copy translocated. Turned
+        # on as scripts/check_macos_dmg_install.py does, and back off at the
+        # end.
+        if "disabled" in self.report["environment"]["gatekeeper"]:
+            enabled = run("sudo", "-n", "spctl", "--master-enable", check=False)
+            self.enabled_gatekeeper = enabled.returncode == 0
+            self.report["environment"]["gatekeeper_enabled_for_the_check"] = {
+                "status": enabled.returncode, "stderr": enabled.stderr.strip(),
+                "now": run("spctl", "--status", check=False).stdout.strip(),
+            }
+
+    def clean_install(self, scene: str) -> dict:
+        result = {}
+        self.attach_image()
+        result["while_mounted"] = [entry["fields"].get("Path") for entry in self.arcforge_entries()]
+        result["copy"] = self.finder_copy(scene)
+        self.detach_image(scene)
+        time.sleep(5)
+        result["before_open"] = {"state": self.state(), "tar": self.preview("tar")}
+        # The first open of the quarantined copy: Gatekeeper refuses the ad
+        # hoc signed app. Recorded, with the registration it leaves.
+        opened = subprocess.Popen(["open", str(INSTALLED)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, text=True)
+        alert = self.wait(lambda: self.app_pids() or self.gatekeeper_alert(), 30)
+        result["quarantined_open"] = {
+            "started": bool(self.app_pids()),
+            "alert": alert if isinstance(alert, dict) else None,
+        }
+        self.quit_app()
+        if opened.poll() is None:
+            opened.kill()
+        time.sleep(3)
+        result["quarantined_open"]["state"] = self.state()
+        result["approve"] = self.approve()
+        result["open"] = self.open_app(scene)
+        result["screen_after_open"] = self.screen("clean-install-after-open")
+        state = result["state"] = self.state(records=True)
+        self.installed_requirements(scene, state)
+        self.no_orphans(scene, state)
+        result["tar"] = self.preview("tar", "arcforge")
+        self.tar_served(scene, result["tar"])
+        result["selection"] = self.selection()
+        result["competitor_off"] = self.competitor_off(scene)
+        return result
+
+    def selection(self) -> dict:
+        """Which extension macOS chose for ZIP and 7z while ArcForge's and
+        the competitor's are both enabled, in qlmanage and Finder."""
+        return {
+            "elections": {
+                "arcforge": self.election(),
+                "competitor": [entry["election"] for entry in self.pluginkit_entries("-i", COMPETITOR_ID)
+                               if entry["id"] == COMPETITOR_ID],
+                "registered": {
+                    entry["id"]: entry["fields"].get("Timestamp")
+                    for entry in self.pluginkit_entries("-p", QUICK_LOOK)
+                    if entry["id"] in (EXTENSION_ID, COMPETITOR_ID)
+                },
+            },
+            "zip": self.preview("zip"),
+            "7z": self.preview("7z"),
+            "zip_finder": self.preview("zip", finder=True),
+        }
+
+    def reinstall(self, scene: str) -> dict:
+        before = self.installed_inode()
+        result = self.install_from_image(scene)
+        state = result["state"] = self.state()
+        self.installed_requirements(scene, state)
+        self.no_orphans(scene, state)
+        result["replaced_executable"] = before != self.installed_inode()
+        result["tar"] = self.preview("tar", "arcforge")
+        self.tar_served(scene, result["tar"])
+        result["selection"] = self.selection()
+        return result
+
+    def disable(self, scene: str) -> dict:
+        result = {"route": self.elect(scene, False, "disable")}
+        state = result["state"] = self.state()
+        self.unchanged(scene, state)
+        result["tar"] = self.preview("tar", "none")
+        self.require(scene, "arcforge" != result["tar"]["served_by"] and EXTENSION_ID not in result["tar"]["launched"],
+                     f"Quick Look launched the disabled extension: {result['tar']['launched']}")
+        for kind in ("zip", "7z"):
+            result[kind] = self.preview(kind, "competitor")
+            self.require(scene, result[kind]["served_by"] == "competitor",
+                         f"with ArcForge's extension off, the competitor did not show the {kind} preview")
+        # Recorded: whether a reinstall keeps the user's choice.
+        kept = self.install_from_image(f"{scene}_reinstall", before_open=False)
+        kept["election"] = self.election()
+        result["reinstall_while_off"] = kept
+        return result
+
+    def enable(self, scene: str) -> dict:
+        result = {"route": self.elect(scene, True, "enable")}
+        state = result["state"] = self.state()
+        self.installed_requirements(scene, state)
+        result["tar"] = self.preview("tar", "arcforge")
+        self.tar_served(scene, result["tar"])
+        result["selection"] = self.selection()
+        result["competitor_updated"] = self.competitor_updated()
+        return result
+
+    def competitor_updated(self) -> dict:
+        """Register the competitor again, as an update of that app does,
+        while ArcForge's extension is switched on, and record which of the
+        two macOS chooses then."""
+        run(LSREGISTER, "-f", "-R", "-trusted", self.competitor)
+        time.sleep(3)
+        return {"selection": self.selection()}
+
+    def competitor_off(self, scene: str) -> dict:
+        """The user's remedy when another app's preview appears: switch the
+        other extension off. ArcForge must then serve ZIP and 7z. The
+        competitor is set back to the default election, and which extension
+        serves then is recorded."""
+        run("pluginkit", "-e", "ignore", "-i", COMPETITOR_ID)
+        time.sleep(2)
+        result = {kind: self.preview(kind, "arcforge") for kind in ("zip", "7z")}
+        for kind in ("zip", "7z"):
+            self.require(scene, result[kind]["served_by"] == "arcforge",
+                         f"with the competitor switched off, ArcForge did not show the {kind} preview")
+        run("pluginkit", "-e", "default", "-i", COMPETITOR_ID)
+        time.sleep(2)
+        result["competitor_election_after"] = [
+            entry["election"] for entry in self.pluginkit_entries("-i", COMPETITOR_ID) if entry["id"] == COMPETITOR_ID
+        ]
+        self.require(scene, result["competitor_election_after"] == [""],
+                     f"the competitor's election did not return to the default: {result['competitor_election_after']}")
+        result["after_default"] = {kind: self.preview(kind) for kind in ("zip", "7z")}
+        return result
+
+    def diagnose(self) -> dict:
+        """What a user or support sees when the installed copy is broken."""
+        verify = run("codesign", "--verify", "--deep", "--strict", "--verbose=2", INSTALLED, check=False)
+        listing = run("pluginkit", "-m", "-v", "-i", EXTENSION_ID, check=False).stdout.strip()
+        registered = [entry["fields"].get("Path", "") for entry in self.arcforge_entries()]
+        return {
+            "codesign_verify": {"status": verify.returncode, "output": verify.stderr.strip().splitlines()[-6:]},
+            "pluginkit_v": listing,
+            "registered_executables_present": {
+                path: (Path(path) / "Contents/MacOS" / EXTENSION_PROCESS).exists() for path in registered
+            },
+        }
+
+    def broken(self, scene: str, damage: str) -> dict:
+        """Break the installed copy, record what macOS and Quick Look do and
+        what the diagnostics say, then recover with Finder's Replace."""
+        result = {"damage": damage}
+        self.quit_app()
+        if damage == "interrupted copy":
+            volume = self.attach_image()
+            shutil.rmtree(INSTALLED)
+            run("ditto", volume / APP_NAME, INSTALLED)
+            self.detach_image(scene)
+            (INSTALLED / EXTENSION_EXECUTABLE).unlink()
+            (INSTALLED / "Contents/_CodeSignature/CodeResources").unlink()
+        else:
+            executable = INSTALLED / EXTENSION_EXECUTABLE
+            data = bytearray(executable.read_bytes())
+            offset = damage_offset(bytes(data[:0x4000]))
+            data[offset] ^= 0xFF
+            executable.write_bytes(bytes(data))
+            result["changed_offset"] = offset
+        time.sleep(3)
+        result["state"] = self.state()
+        result["diagnostics"] = self.diagnose()
+        self.require(scene, result["diagnostics"]["codesign_verify"]["status"] != 0,
+                     "codesign accepted the damaged app, so the diagnostics would not show the damage")
+        result["tar"] = self.preview("tar")
+        self.require(scene, result["tar"]["served_by"] != "arcforge",
+                     "the damaged extension still showed a preview")
+        recovery = result["recovery"] = self.install_from_image(f"{scene}_recovery", before_open=False)
+        state = recovery["state"] = self.state(records=True)
+        self.installed_requirements(f"{scene}_recovery", state)
+        self.no_orphans(f"{scene}_recovery", state)
+        recovery["diagnostics"] = self.diagnose()
+        self.require(f"{scene}_recovery", recovery["diagnostics"]["codesign_verify"]["status"] == 0,
+                     "the recovered app does not verify")
+        recovery["tar"] = self.preview("tar", "arcforge")
+        self.tar_served(f"{scene}_recovery", recovery["tar"])
+        return result
+
+    def upgrade(self, scene: str) -> dict:
+        result = {}
+        older = self.options.older_app
+        self.quit_app()
+        if INSTALLED.exists():
+            shutil.rmtree(INSTALLED)
+        run("ditto", older, INSTALLED)
+        older_plist = plistlib.loads((INSTALLED / APPEX / "Contents/Info.plist").read_bytes())
+        result["older_version"] = older_plist["CFBundleShortVersionString"]
+        result["older_open"] = self.open_app(scene)
+        state = result["older_state"] = self.state()
+        self.installed_requirements(scene, state, version=result["older_version"])
+        result["older_tar"] = self.preview("tar", "arcforge")
+        self.tar_served(scene, result["older_tar"])
+        result["install"] = self.install_from_image(scene)
+        state = result["state"] = self.state(records=True)
+        self.installed_requirements(scene, state)
+        self.no_orphans(scene, state)
+        result["tar"] = self.preview("tar", "arcforge")
+        self.tar_served(scene, result["tar"])
+        return result
+
+    def uninstall(self, scene: str) -> dict:
+        self.quit_app()
+        result = {}
+        moved = osascript(f'tell application "Finder" to delete (POSIX file "{INSTALLED}" as alias)', timeout=120)
+        result["moved"] = {"status": moved.returncode, "stderr": moved.stderr.strip()}
+        self.require(scene, moved.returncode == 0 and not INSTALLED.exists(),
+                     f"Finder did not move the app to the Trash: {moved.stderr.strip()}")
+        time.sleep(10)
+        result["in_trash"] = self.state()
+        emptied = osascript('tell application "Finder" to empty trash', timeout=300)
+        result["emptied"] = {"status": emptied.returncode, "stderr": emptied.stderr.strip()}
+        trash = Path.home() / ".Trash"
+        left = sorted(path.name for path in trash.iterdir() if path.name.startswith("ArcForge")) \
+            if trash.is_dir() else []
+        self.require(scene, emptied.returncode == 0 and not left,
+                     f"Finder did not empty the Trash: {emptied.stderr.strip()} {left}")
+        for name in left:
+            shutil.rmtree(trash / name, ignore_errors=True)
+        after = self.wait(lambda: (lambda state: state if not state["arcforge"] else None)(self.state()), 120, 10) \
+            or self.state()
+        after["launch_services_records"] = self.launch_services_records()
+        result["state"] = after
+        self.require(scene, not after["arcforge"], f"pluginkit still lists ArcForge's extension: {after['pluginkit_v']}")
+        self.unchanged(scene, after, installed=False)
+        # A translocated copy is the read-only mirror macOS made when the
+        # quarantined copy was opened (where Gatekeeper let it run, as in a
+        # test VM); it stays mounted until the session ends. Recorded, and
+        # required not to be offered in Open With.
+        source = str(self.options.older_app) if self.options.older_app else None
+        existing = [path for path in after["launch_services_records"]
+                    if path and Path(path).exists() and path != source and not translocated(path)]
+        self.require(scene, not existing, f"Launch Services still records ArcForge at {existing}")
+        result["translocated_records"] = [path for path in after["launch_services_records"]
+                                          if path and translocated(path)]
+        self.require(scene, not self.offered(after), f"Open With still offers ArcForge: {after['offered']}")
+        result["tar"] = self.preview("tar", "none")
+        self.require(scene, result["tar"]["served_by"] == "none" and EXTENSION_ID not in result["tar"]["launched"],
+                     "Quick Look still launched ArcForge's extension after the uninstall")
+        return result
+
+    def check(self) -> None:
+        self.environment()
+        self.fixtures_and_types()
+        scenes = self.report["scenes"]
+        self.baseline = scenes["baseline"] = self.state(records=True)
+        self.require("baseline", not self.baseline["arcforge"], "ArcForge's extension was registered before the install")
+        scenes["competitor"] = self.add_competitor("competitor")
+        self.competitor_baseline = scenes["competitor"]["state"] = self.state()
+        scenes["clean_install"] = self.clean_install("clean_install")
+        scenes["install_twice"] = self.reinstall("install_twice")
+        scenes["disable"] = self.disable("disable")
+        scenes["enable"] = self.enable("enable")
+        scenes["interrupted_upgrade"] = self.broken("interrupted_upgrade", "interrupted copy")
+        scenes["damaged_extension"] = self.broken("damaged_extension", "changed executable")
+        if self.options.older_app:
+            scenes["upgrade"] = self.upgrade("upgrade")
+        scenes["uninstall"] = self.uninstall("uninstall")
+        again = scenes["install_again"] = self.install_from_image("install_again", before_open=False)
+        again["state"] = self.state()
+        again["election_kept_after_uninstall"] = self.election()
+        self.installed_requirements("install_again", again["state"])
+        again["tar"] = self.preview("tar", "arcforge")
+        self.tar_served("install_again", again["tar"])
+        scenes["uninstall_again"] = self.uninstall("uninstall_again")
+        self.remove_competitor()
+        final = scenes["competitor_removed"] = self.state()
+        self.unchanged("competitor_removed", final, self.baseline, installed=False)
+        self.require("competitor_removed", not final["arcforge"], "ArcForge's extension is registered at the end")
+
+    def cleanup(self) -> None:
+        subprocess.run(["pkill", "-x", "qlmanage"], check=False)
+        if self.enabled_gatekeeper:
+            restored = run("sudo", "-n", "spctl", "--master-disable", check=False)
+            self.report["gatekeeper_restored"] = {"status": restored.returncode, "stderr": restored.stderr.strip()}
+        osascript('tell application "System Settings" to quit', timeout=30)
+        self.quit_app()
+        if Path(f"/Volumes/{VOLUME}").exists():
+            run("hdiutil", "detach", "-force", f"/Volumes/{VOLUME}", check=False)
+        if INSTALLED.exists():
+            subprocess.run(["pluginkit", "-r", str(INSTALLED / APPEX)], check=False, capture_output=True)
+            shutil.rmtree(INSTALLED, ignore_errors=True)
+        self.remove_competitor()
+        for path in self.created:
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            elif path.exists():
+                path.unlink()
+        applications = Path.home() / "Applications"
+        if self.created_user_applications and applications.exists() and not any(applications.iterdir()):
+            applications.rmdir()
+        shutil.rmtree(self.work, ignore_errors=True)
+
+
+def summary(report: dict) -> dict:
+    """Which extension served each preview of the selection scenes."""
+    picks = {}
+    for scene, value in report.get("scenes", {}).items():
+        selection = value.get("selection") if isinstance(value, dict) else None
+        if selection:
+            picks[scene] = {kind: selection[kind]["served_by"] for kind in ("zip", "7z", "zip_finder")}
+        updated = value.get("competitor_updated") if isinstance(value, dict) else None
+        if updated:
+            picks[f"{scene}_competitor_updated"] = {
+                kind: updated["selection"][kind]["served_by"] for kind in ("zip", "7z", "zip_finder")
+            }
+    return {"selection": picks, "failures": len(report.get("failures", []))}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dmg", required=True, type=Path, help="the development disk image")
+    parser.add_argument("--older-app", type=Path, help="an older ArcForge.app to upgrade from")
+    parser.add_argument("--output", required=True, type=Path, help="a new folder for report.json and captures")
+    options = parser.parse_args()
+    if not install.disposable_mac(os.environ):
+        print("This check installs into /Applications and changes Quick Look elections; "
+              "run it only on a GitHub-hosted runner or a disposable VM (ARCFORGE_DISPOSABLE_MAC=1).",
+              file=sys.stderr)
+        return 2
+    if sys.platform != "darwin":
+        print("This check runs on macOS.", file=sys.stderr)
+        return 2
+    if INSTALLED.exists():
+        print(f"{INSTALLED} exists; start from a Mac without ArcForge.", file=sys.stderr)
+        return 2
+    if Path(f"/Volumes/{VOLUME}").exists():
+        print(f"/Volumes/{VOLUME} is mounted; eject it first.", file=sys.stderr)
+        return 2
+    options.dmg = options.dmg.resolve()
+    if options.older_app:
+        options.older_app = options.older_app.resolve()
+    options.output.mkdir(parents=True)
+    lifecycle = Lifecycle(options)
+    try:
+        lifecycle.check()
+    except (Failure, subprocess.TimeoutExpired, OSError, KeyError, ValueError) as error:
+        lifecycle.report["failures"].append(f"aborted: {error}")
+    finally:
+        lifecycle.cleanup()
+        # The report is published as CI evidence: keep the account name out.
+        text = json.dumps(lifecycle.report, indent=2, sort_keys=True).replace(str(Path.home()), "~")
+        (options.output / "report.json").write_text(text + "\n")
+    for failure in lifecycle.report["failures"]:
+        print(f"FAILED {failure}", file=sys.stderr)
+    print(json.dumps(summary(lifecycle.report), indent=2))
+    print(f"Report: {options.output / 'report.json'}")
+    return 1 if lifecycle.report["failures"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
