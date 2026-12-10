@@ -71,6 +71,37 @@ def run(application, output, source):
               "platform": platform.platform(), "input": "XTEST keyboard events only",
               "status": "failed", "steps": [], "frames": []}
     trees = []
+    # Contract misses are recorded and fail the run after the last step, so
+    # one miss still leaves the later frames and trees as evidence.
+    findings = report["contract_findings"] = []
+
+    # Record the focus events a screen reader such as Orca would follow.
+    focus_events = report["focus_events"] = []
+    try:
+        from gi.repository import Atspi, GLib
+
+        def on_focus(event):
+            try:
+                if event.type.startswith("object:state-changed:focused") and not event.detail1:
+                    return
+                focus_events.append({"event": event.type, "role": event.source.get_role_name(),
+                                     "name": event.source.get_name()})
+            except Exception:
+                pass
+
+        focus_listener = Atspi.EventListener.new(on_focus)
+        focus_listener.register("object:state-changed:focused")
+        focus_listener.register("object:active-descendant-changed")
+
+        def pump_events():
+            context = GLib.MainContext.default()
+            while context.iteration(False):
+                pass
+    except Exception as error:
+        report["focus_event_error"] = f"{type(error).__name__}: {error}"
+
+        def pump_events():
+            pass
 
     def press(*chords):
         report["steps"].append({"keys": chords})
@@ -114,6 +145,33 @@ def run(application, output, source):
     def selected(name):
         entry = row(name)
         return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
+
+    def focused_rows():
+        app = workspace()
+        if not app:
+            return []
+        return [node.name for node in walk(app) if node.getRoleName() == "table row"
+                and node.getState().contains(pyatspi.STATE_FOCUSED)]
+
+    def browse(key, name, other):
+        """Move the selection and check that the accessibility focus follows it."""
+        pump_events()
+        first_event = len(focus_events)
+        press(key)
+        wait(f"{name} selected", lambda: selected(name) and not selected(other))
+        until = time.monotonic() + 4
+        while not (focused := focused_rows() == [name]) and time.monotonic() < until:
+            pump_events()
+            time.sleep(0.10)
+        pump_events()
+        events = [event for event in focus_events[first_event:] if event["role"] == "table row"]
+        report.setdefault("row_focus", []).append({
+            "key": key, "selected": name, "focused_rows": focused_rows(),
+            "row_focus_events": events,
+        })
+        if not focused:
+            findings.append(f"after {key} the selected row {name} did not take the accessibility focus; "
+                            f"focused rows: {focused_rows()}")
 
     def focused_editor():
         app = workspace()
@@ -289,12 +347,9 @@ def run(application, output, source):
             assert opened["surface"] == empty["surface"], "Open replaced the workspace window"
 
             # Browse
-            press("Down")
-            wait("Guide.txt selected", lambda: selected(GUIDE) and not selected(NOTES))
-            press("Down")
-            wait("Notes.txt selected", lambda: selected(NOTES) and not selected(GUIDE))
-            press("Up")
-            wait("Guide.txt reselected", lambda: selected(GUIDE) and not selected(NOTES))
+            browse("Down", GUIDE, NOTES)
+            browse("Down", NOTES, GUIDE)
+            browse("Up", GUIDE, NOTES)
             mark("02-keyboard-browse")
             record_tree("main window with the Inspector", workspace())
 
@@ -445,6 +500,9 @@ def run(application, output, source):
                 report["settings_closed"] = True
             except Exception as error:
                 report["settings_audit_error"] = f"{type(error).__name__}: {error}"
+            if findings:
+                report["status"] = "failed"
+                raise AssertionError(f"contract findings: {findings}")
         except Exception as error:
             report["reason"] = f"{type(error).__name__}: {error}"
             report["focus_by_application"] = {
