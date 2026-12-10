@@ -40,19 +40,24 @@ EVENTS = {2: "KeyPress", 3: "KeyRelease"}
 
 def compound_text(raw):
     """Decode the COMPOUND_TEXT that IBus sends, as far as it is needed here."""
-    text, upper, index = [], "latin-1", 0
+    text, lower, upper, index = [], "ascii", "latin-1", 0
     while index < len(raw):
         if raw.startswith(b"\x1b%G", index):
             end = raw.find(b"\x1b%@", index + 3)
             end = len(raw) if end < 0 else end
             text.append(raw[index + 3:end].decode("utf-8", "replace"))
             index = end + 3
+        elif raw.startswith(b"\x1b$(B", index):
+            lower, index = "jis", index + 4
         elif raw.startswith(b"\x1b$)B", index):
             upper, index = "euc-jp", index + 4
         elif raw.startswith(b"\x1b-A", index):
             upper, index = "latin-1", index + 3
         elif raw.startswith(b"\x1b(B", index):
-            index += 3
+            lower, index = "ascii", index + 3
+        elif 0x21 <= raw[index] <= 0x7E and lower == "jis":
+            text.append(bytes(byte | 0x80 for byte in raw[index:index + 2]).decode("euc-jp", "replace"))
+            index += 2
         elif raw[index] >= 0xA0 and upper == "euc-jp":
             text.append(raw[index:index + 2].decode("euc-jp", "replace"))
             index += 2
