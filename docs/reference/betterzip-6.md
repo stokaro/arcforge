@@ -1312,6 +1312,25 @@ Open gaps: scenes 101 to 104 are new and need CI captures on all three
 platforms. Hiding or grouping `._` rows in the list is a separate decision
 that has not been made.
 
+### Windows installer — 2026-12-10
+
+BetterZip has no Windows version, so the comparison is with archive managers
+users install on Windows and with Windows' own rules. ArcForge ships one MSI
+per architecture (#59). Double-clicking it shows Windows Installer's own
+progress window and installs for the current user without questions or
+elevation; per-machine installation, another folder and `arcforge-cli` on
+PATH are msiexec properties. WixUI's wizard dialogs were declined: they
+look like Windows 2000, their bitmaps blur at high DPI, and their folder
+check would add an MS-RL custom action DLL. ArcForge registers its ProgIDs
+under `OpenWithProgids` and never becomes the default program; Windows asks
+the user when a type has no chosen program. The
+[decision record](../decisions/windows-installer.md) has the details and the
+rejected alternatives, and the
+[installer captures](../../screenshots/windows-msi/README.md) show both
+architectures. Open gap: a small signed bootstrapper with a task dialog
+(for me or for everyone, PATH) would be a better first run than Windows
+Installer's own progress window; it waits for signing in #61.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

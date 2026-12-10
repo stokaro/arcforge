@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 pub(crate) mod dmg;
 pub(crate) mod macho;
+pub(crate) mod msi;
 pub(crate) mod quicklook;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         return Err("--sign-macos packaging requires a macOS target".into());
     }
     crate::release::remove_if_present(&root.join("dist").join(delivery.evidence_filename()))?;
+    if let Some(evidence) = delivery.installer_evidence_filename() {
+        crate::release::remove_if_present(&root.join("dist").join(evidence))?;
+    }
     let mut build = crate::cargo(root);
     build.args([
         "build",
@@ -179,16 +183,20 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         fs::remove_file(&archive)?;
     }
     fs::rename(&temporary_archive, &archive)?;
-    let digest = hash_file(&archive)?;
-    let filename = archive
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("invalid archive filename")?;
-    fs::write(
-        dist.join(format!("{filename}.sha256")),
-        format!("{digest}  {filename}\n"),
-    )?;
-    println!("Created {}\nSHA-256 {digest}", archive.display());
+    write_checksum(&archive)?;
+    if let Some(installer) = delivery.installer_filename() {
+        let output = dist.join(installer);
+        msi::build(
+            root,
+            &target,
+            &staging,
+            &staging.join(&delivery.cli),
+            msi::Variant::default(),
+            &msi::product_version(version)?,
+            &output,
+        )?;
+        write_checksum(&output)?;
+    }
     // The development disk image carries the ad hoc signed app. A signed
     // build gets its notarized image from the release signing of #61.
     if let Some(image) = delivery.disk_image_filename() {
@@ -198,6 +206,21 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             dmg::create(root, &target_dir, &staging, delivery, &image)?;
         }
     }
+    Ok(())
+}
+
+/// Write `<file>.sha256` in the `sha256sum` format beside a release asset.
+fn write_checksum(path: &Path) -> Result<()> {
+    let digest = hash_file(path)?;
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid release asset filename")?;
+    fs::write(
+        path.with_file_name(format!("{filename}.sha256")),
+        format!("{digest}  {filename}\n"),
+    )?;
+    println!("Created {}\nSHA-256 {digest}", path.display());
     Ok(())
 }
 
@@ -498,7 +521,60 @@ pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Targe
         let gui = path.file_name().is_some_and(|name| name == "arcforge");
         verify_macos_executable(path, minimum, gui)?;
     }
+    if target.target.contains("windows") {
+        verify_static_runtime(&read_image(path)?, path)?;
+    }
     Ok(())
+}
+
+/// The largest Windows image the package checks read whole.
+const IMAGE_LIMIT: u64 = 256 * 1024 * 1024;
+
+fn read_image(path: &Path) -> Result<Vec<u8>> {
+    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(IMAGE_LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > IMAGE_LIMIT {
+        return Err(format!("{} is larger than {IMAGE_LIMIT} bytes", path.display()).into());
+    }
+    Ok(bytes)
+}
+
+/// The DLLs of the Visual C++ runtime. ArcForge links it statically
+/// (`.cargo/config.toml`), so a clean Windows needs no Redistributable; a
+/// binary that imports one of these would fail to start there.
+fn is_dynamic_c_runtime(dll: &str) -> bool {
+    let dll = dll.to_ascii_lowercase();
+    [
+        "vcruntime",
+        "msvcp",
+        "msvcr",
+        "ucrtbase",
+        "api-ms-win-crt-",
+        "concrt",
+        "vccorlib",
+        "vcomp",
+    ]
+    .iter()
+    .any(|prefix| dll.starts_with(prefix))
+}
+
+/// Reject a Windows image that loads the C runtime from a DLL.
+pub(crate) fn verify_static_runtime(bytes: &[u8], path: &Path) -> Result<()> {
+    let imports = pe_imports(bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    let runtime: Vec<_> = imports
+        .iter()
+        .filter(|dll| is_dynamic_c_runtime(dll))
+        .collect();
+    if runtime.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} imports the C runtime from {runtime:?}; build with the static runtime from .cargo/config.toml so it starts without the Visual C++ Redistributable",
+            path.display()
+        )
+        .into())
+    }
 }
 
 /// The macOS SDK the GUI must be linked against for AppKit's current
@@ -550,100 +626,166 @@ pub(crate) fn verify_macos_executable(path: &Path, minimum: &str, gui: bool) -> 
     Ok(())
 }
 
-/// Check a Windows DLL: the target's machine, the DLL flag and `exports`.
+/// Check a Windows DLL: the target's machine, the DLL flag, `exports` and
+/// a statically linked C runtime.
 pub(crate) fn verify_library(path: &Path, target: &str, exports: &[&str]) -> Result<()> {
     verify_binary(path, target)?;
-    const LIMIT: u64 = 256 * 1024 * 1024;
-    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(format!("{} is larger than {LIMIT} bytes", path.display()).into());
-    }
+    let bytes = read_image(path)?;
     let names = pe_exports(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
     let missing: Vec<_> = exports
         .iter()
         .filter(|export| !names.iter().any(|name| name == *export))
         .collect();
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} does not export {missing:?}", path.display()).into())
+    if !missing.is_empty() {
+        return Err(format!("{} does not export {missing:?}", path.display()).into());
+    }
+    verify_static_runtime(&bytes, path)
+}
+
+/// The headers of a PE32+ image, read with checked offsets.
+struct PeImage<'a> {
+    bytes: &'a [u8],
+    characteristics: u16,
+    optional: usize,
+    sections: usize,
+    section_table: usize,
+}
+
+impl<'a> PeImage<'a> {
+    fn parse(bytes: &'a [u8]) -> Result<Self> {
+        let mut image = Self {
+            bytes,
+            characteristics: 0,
+            optional: 0,
+            sections: 0,
+            section_table: 0,
+        };
+        let pe = image.u32_at(60)? as usize;
+        if bytes.get(pe..pe.checked_add(4).ok_or("PE offset overflow")?) != Some(b"PE\0\0") {
+            return Err("no PE signature".into());
+        }
+        let coff = pe + 4;
+        image.sections = usize::from(image.u16_at(coff + 2)?);
+        let optional_size = usize::from(image.u16_at(coff + 16)?);
+        image.characteristics = image.u16_at(coff + 18)?;
+        image.optional = coff + 20;
+        image.section_table = image.optional + optional_size;
+        if image.u16_at(image.optional)? != 0x020b {
+            return Err("not a PE32+ image".into());
+        }
+        Ok(image)
+    }
+
+    fn u16_at(&self, offset: usize) -> Result<u16> {
+        let field = self
+            .bytes
+            .get(offset..offset.checked_add(2).ok_or("PE offset overflow")?)
+            .ok_or("truncated PE header")?;
+        Ok(u16::from_le_bytes(field.try_into()?))
+    }
+
+    fn u32_at(&self, offset: usize) -> Result<u32> {
+        let field = self
+            .bytes
+            .get(offset..offset.checked_add(4).ok_or("PE offset overflow")?)
+            .ok_or("truncated PE header")?;
+        Ok(u32::from_le_bytes(field.try_into()?))
+    }
+
+    /// The RVA of data directory `index`, or None when the image has none.
+    fn directory(&self, index: usize) -> Result<Option<u32>> {
+        if self.u32_at(self.optional + 108)? as usize <= index {
+            return Ok(None);
+        }
+        let rva = self.u32_at(self.optional + 112 + index * 8)?;
+        Ok((rva != 0).then_some(rva))
+    }
+
+    fn offset_of(&self, rva: u32) -> Result<usize> {
+        for index in 0..self.sections {
+            let section = self.section_table + index * 40;
+            let start = self.u32_at(section + 12)?;
+            let size = self.u32_at(section + 16)?;
+            let raw = self.u32_at(section + 20)?;
+            if rva >= start && rva - start < size {
+                return Ok(raw as usize + (rva - start) as usize);
+            }
+        }
+        Err(format!("RVA {rva:#x} is outside every section").into())
+    }
+
+    fn name_at(&self, rva: u32) -> Result<String> {
+        let start = self.offset_of(rva)?;
+        let tail = self.bytes.get(start..).ok_or("name beyond the file")?;
+        let end = tail
+            .iter()
+            .take(512)
+            .position(|byte| *byte == 0)
+            .ok_or("unterminated name")?;
+        Ok(String::from_utf8(tail[..end].to_vec())?)
     }
 }
 
 /// The names a PE32+ DLL exports.
 pub(crate) fn pe_exports(bytes: &[u8]) -> Result<Vec<String>> {
     const IMAGE_FILE_DLL: u16 = 0x2000;
-    let u16_at = |offset: usize| -> Result<u16> {
-        let field = bytes
-            .get(offset..offset.checked_add(2).ok_or("PE offset overflow")?)
-            .ok_or("truncated PE header")?;
-        Ok(u16::from_le_bytes(field.try_into()?))
-    };
-    let u32_at = |offset: usize| -> Result<u32> {
-        let field = bytes
-            .get(offset..offset.checked_add(4).ok_or("PE offset overflow")?)
-            .ok_or("truncated PE header")?;
-        Ok(u32::from_le_bytes(field.try_into()?))
-    };
-    let pe = u32_at(60)? as usize;
-    if bytes.get(pe..pe + 4) != Some(b"PE\0\0") {
-        return Err("no PE signature".into());
-    }
-    let coff = pe + 4;
-    let sections = usize::from(u16_at(coff + 2)?);
-    let optional_size = usize::from(u16_at(coff + 16)?);
-    if u16_at(coff + 18)? & IMAGE_FILE_DLL == 0 {
+    let image = PeImage::parse(bytes)?;
+    if image.characteristics & IMAGE_FILE_DLL == 0 {
         return Err("not a DLL".into());
     }
-    let optional = coff + 20;
-    if u16_at(optional)? != 0x020b {
-        return Err("not a PE32+ image".into());
-    }
-    if u32_at(optional + 108)? == 0 {
+    let Some(export_rva) = image.directory(0)? else {
         return Ok(Vec::new());
-    }
-    let export_rva = u32_at(optional + 112)?;
-    if export_rva == 0 {
-        return Ok(Vec::new());
-    }
-    let table = optional + optional_size;
-    let offset_of = |rva: u32| -> Result<usize> {
-        for index in 0..sections {
-            let section = table + index * 40;
-            let start = u32_at(section + 12)?;
-            let size = u32_at(section + 16)?;
-            let raw = u32_at(section + 20)?;
-            if rva >= start && rva - start < size {
-                return Ok(raw as usize + (rva - start) as usize);
-            }
-        }
-        Err(format!("RVA {rva:#x} is outside every section").into())
     };
-    let directory = offset_of(export_rva)?;
-    let count = u32_at(directory + 24)?;
+    let directory = image.offset_of(export_rva)?;
+    let count = image.u32_at(directory + 24)?;
     if count > 65_536 {
         return Err("implausible export count".into());
     }
-    let names = offset_of(u32_at(directory + 32)?)?;
+    let names = image.offset_of(image.u32_at(directory + 32)?)?;
     (0..count as usize)
-        .map(|index| {
-            let start = offset_of(u32_at(names + index * 4)?)?;
-            let tail = bytes.get(start..).ok_or("export name beyond the file")?;
-            let end = tail
-                .iter()
-                .take(512)
-                .position(|byte| *byte == 0)
-                .ok_or("unterminated export name")?;
-            Ok(String::from_utf8(tail[..end].to_vec())?)
-        })
+        .map(|index| image.name_at(image.u32_at(names + index * 4)?))
         .collect()
+}
+
+/// The DLLs a PE32+ image imports, loaded at start or on first use.
+pub(crate) fn pe_imports(bytes: &[u8]) -> Result<Vec<String>> {
+    const IMPORT: usize = 1;
+    const DELAY_IMPORT: usize = 13;
+    const LIMIT: usize = 4096;
+    let image = PeImage::parse(bytes)?;
+    let mut names = Vec::new();
+    // IMAGE_IMPORT_DESCRIPTOR: 20 bytes, the DLL name's RVA at 12; a zero
+    // descriptor ends the table. ImgDelayDescr: 32 bytes, the name at 4.
+    for (index, size, name_field) in [(IMPORT, 20, 12), (DELAY_IMPORT, 32, 4)] {
+        let Some(rva) = image.directory(index)? else {
+            continue;
+        };
+        let table = image.offset_of(rva)?;
+        for entry in 0..=LIMIT {
+            if entry == LIMIT {
+                return Err("implausible import count".into());
+            }
+            let descriptor = table + entry * size;
+            let name = image.u32_at(descriptor + name_field)?;
+            if name == 0 {
+                break;
+            }
+            names.push(image.name_at(name)?);
+        }
+    }
+    Ok(names)
 }
 
 /// A minimal PE32+ image with one section of exports, for tests.
 #[cfg(test)]
 pub(crate) fn library_fixture(arm: bool, exports: &[&str], dll: bool) -> Vec<u8> {
+    image_fixture(arm, exports, &[], dll)
+}
+
+/// A minimal PE32+ image with one section of exports and imports, for
+/// tests: the export directory, then the import descriptors, then names.
+#[cfg(test)]
+pub(crate) fn image_fixture(arm: bool, exports: &[&str], imports: &[&str], dll: bool) -> Vec<u8> {
     let mut bytes = vec![0_u8; 0x200];
     bytes[..2].copy_from_slice(b"MZ");
     bytes[60..64].copy_from_slice(&0x40_u32.to_le_bytes());
@@ -658,13 +800,14 @@ pub(crate) fn library_fixture(arm: bool, exports: &[&str], dll: bool) -> Vec<u8>
     bytes[optional..optional + 2].copy_from_slice(&0x020b_u16.to_le_bytes());
     bytes[optional + 68..optional + 70].copy_from_slice(&2_u16.to_le_bytes());
     bytes[optional + 108..optional + 112].copy_from_slice(&16_u32.to_le_bytes());
-    // The export section at RVA 0x1000, file offset 0x200.
+    // The section at RVA 0x1000, file offset 0x200.
     let base = 0x1000_u32;
     let count = exports.len() as u32;
     let names_rva = base + 40;
     let ordinals_rva = names_rva + 4 * count;
     let functions_rva = ordinals_rva + 2 * count;
-    let mut strings_rva = functions_rva + 4 * count;
+    let imports_rva = functions_rva + 4 * count;
+    let mut strings_rva = imports_rva + 20 * (imports.len() as u32 + 1);
     let mut section = vec![0_u8; 40];
     section[20..24].copy_from_slice(&count.to_le_bytes());
     section[24..28].copy_from_slice(&count.to_le_bytes());
@@ -675,6 +818,8 @@ pub(crate) fn library_fixture(arm: bool, exports: &[&str], dll: bool) -> Vec<u8>
     for export in exports {
         section.extend_from_slice(&strings_rva.to_le_bytes());
         strings_rva += export.len() as u32 + 1;
+        strings.extend_from_slice(export.as_bytes());
+        strings.push(0);
     }
     for index in 0..count as u16 {
         section.extend_from_slice(&index.to_le_bytes());
@@ -682,16 +827,28 @@ pub(crate) fn library_fixture(arm: bool, exports: &[&str], dll: bool) -> Vec<u8>
     for _ in 0..count {
         section.extend_from_slice(&0x2000_u32.to_le_bytes());
     }
-    for export in exports {
-        strings.extend_from_slice(export.as_bytes());
+    for import in imports {
+        let mut descriptor = [0_u8; 20];
+        descriptor[12..16].copy_from_slice(&strings_rva.to_le_bytes());
+        section.extend_from_slice(&descriptor);
+        strings_rva += import.len() as u32 + 1;
+        strings.extend_from_slice(import.as_bytes());
         strings.push(0);
     }
+    section.extend_from_slice(&[0_u8; 20]);
     section.extend_from_slice(&strings);
     let size = section.len() as u32;
-    bytes[optional + 112..optional + 116].copy_from_slice(&base.to_le_bytes());
-    bytes[optional + 116..optional + 120].copy_from_slice(&size.to_le_bytes());
+    if !exports.is_empty() {
+        bytes[optional + 112..optional + 116].copy_from_slice(&base.to_le_bytes());
+        bytes[optional + 116..optional + 120].copy_from_slice(&size.to_le_bytes());
+    }
+    if !imports.is_empty() {
+        bytes[optional + 120..optional + 124].copy_from_slice(&imports_rva.to_le_bytes());
+        bytes[optional + 124..optional + 128]
+            .copy_from_slice(&(20 * (imports.len() as u32 + 1)).to_le_bytes());
+    }
     let header = optional + 240;
-    bytes[header..header + 6].copy_from_slice(b".edata");
+    bytes[header..header + 6].copy_from_slice(b".rdata");
     bytes[header + 8..header + 12].copy_from_slice(&size.to_le_bytes());
     bytes[header + 12..header + 16].copy_from_slice(&base.to_le_bytes());
     bytes[header + 16..header + 20].copy_from_slice(&size.to_le_bytes());

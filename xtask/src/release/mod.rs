@@ -3,6 +3,7 @@
 pub(crate) mod disk_image;
 pub(crate) mod macos_signing;
 mod manifest;
+pub(crate) mod msi;
 pub(crate) mod unpack;
 
 #[cfg(test)]
@@ -342,9 +343,27 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             256 * 1024,
         )?)?;
         validate_evidence(&evidence, target, &expected_build, &digest)?;
+        if let Some(evidence_name) = target.installer_evidence_filename() {
+            let installer = msi::installer_digest(&dist, target)?;
+            let evidence: Value =
+                serde_json::from_slice(&read_small(&dist.join(evidence_name), 16 * 1024 * 1024)?)?;
+            msi::validate(
+                &evidence,
+                target,
+                &expected_build,
+                &digest,
+                &installer,
+                &msi::bundle_inventory(&directory.0)?,
+            )?;
+        }
     }
+    let installers = manifest
+        .targets
+        .iter()
+        .filter(|target| target.installer.is_some())
+        .count();
     println!(
-        "Verified complete release: {} native bundles, {assets} exact assets, source {commit}",
+        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, source {commit}",
         manifest.targets.len(),
     );
     Ok(())

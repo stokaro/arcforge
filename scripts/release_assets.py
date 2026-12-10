@@ -38,6 +38,9 @@ def inventory(root):
         extension = "tar.gz" if platform == "unknown-linux-gnu" else "zip"
         if row.get("archive") != extension:
             raise ValueError("release archive format does not match its platform")
+        installer = "msi" if platform == "pc-windows-msvc" else None
+        if row.get("installer") != installer:
+            raise ValueError("release installer does not match its platform")
         # A macOS row names its disk image, but a signed release carries
         # none yet: the unsigned development image is never a release asset,
         # and the notarized image comes with Developer ID signing (#61).
@@ -47,6 +50,9 @@ def inventory(root):
         archive = f"{stem}.{extension}"
         group = "macos-direct" if platform == "apple-darwin" else "github"
         groups[group].update((archive, f"{archive}.sha256", f"{stem}.evidence.json"))
+        if installer:
+            package = f"{stem}.{installer}"
+            groups[group].update((package, f"{package}.sha256", f"{package}.evidence.json"))
     return groups
 
 
