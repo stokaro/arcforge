@@ -414,3 +414,116 @@ fn windows_bundles_explain_the_unregistered_preview_handler() {
     );
     assert!(!macos.contains("No file associations"), "{macos}");
 }
+
+#[test]
+fn a_truncated_executable_is_rejected_on_every_format() -> Result<()> {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("binary");
+    // ELF: a section header table at 4096, 10 entries of 64 bytes.
+    let mut elf = vec![0_u8; 4096 + 640];
+    elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    elf[18..20].copy_from_slice(&62_u16.to_le_bytes());
+    elf[0x28..0x30].copy_from_slice(&4096_u64.to_le_bytes());
+    elf[0x3a..0x3c].copy_from_slice(&64_u16.to_le_bytes());
+    elf[0x3c..0x3e].copy_from_slice(&10_u16.to_le_bytes());
+    // Mach-O: one LC_SEGMENT_64 covering 8 KiB.
+    let mut segment = vec![0_u8; 72];
+    segment[..4].copy_from_slice(&0x19_u32.to_le_bytes());
+    segment[4..8].copy_from_slice(&72_u32.to_le_bytes());
+    segment[48..56].copy_from_slice(&8192_u64.to_le_bytes());
+    let mut macho = macho_fixture(0x0100_0007, &[segment]);
+    macho.resize(8192, 0);
+    // PE32+: one section whose data ends at 0x1400.
+    let mut pe = vec![0_u8; 0x1400];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[60..64].copy_from_slice(&64_u32.to_le_bytes());
+    pe[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+    pe[70..72].copy_from_slice(&1_u16.to_le_bytes());
+    pe[84..86].copy_from_slice(&240_u16.to_le_bytes());
+    pe[88..90].copy_from_slice(&[0x0b, 0x02]);
+    let section = 88 + 240;
+    pe[section + 16..section + 20].copy_from_slice(&0x1000_u32.to_le_bytes());
+    pe[section + 20..section + 24].copy_from_slice(&0x400_u32.to_le_bytes());
+    for (target, bytes) in [
+        ("x86_64-unknown-linux-gnu", elf),
+        ("x86_64-apple-darwin", macho),
+        ("x86_64-pc-windows-msvc", pe),
+    ] {
+        fs::write(&path, &bytes)?;
+        verify_complete(&path, target)?;
+        fs::write(&path, &bytes[..bytes.len() - 1])?;
+        let error = verify_complete(&path, target).expect_err("a truncated image passed");
+        assert!(
+            error.to_string().contains("is truncated"),
+            "{target}: {error}"
+        );
+    }
+    Ok(())
+}
+
+/// A 64-bit ELF with one PT_LOAD over the whole file and a PT_DYNAMIC
+/// that names `needed` and, as DT_RUNPATH, `search`.
+fn elf_with_libraries(needed: &[&str], search: &[&str]) -> Vec<u8> {
+    let mut strings = vec![0_u8];
+    let mut entries: Vec<(u64, u64)> = Vec::new();
+    for (tag, names) in [(1_u64, needed), (29, search)] {
+        for name in names {
+            entries.push((tag, strings.len() as u64));
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
+        }
+    }
+    let strings_at = 64 + 2 * 56;
+    let dynamic_at = (strings_at + strings.len()).next_multiple_of(8);
+    entries.push((5, strings_at as u64));
+    entries.push((0, 0));
+    let mut bytes = vec![0_u8; dynamic_at + entries.len() * 16];
+    bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    bytes[18..20].copy_from_slice(&62_u16.to_le_bytes());
+    bytes[0x20..0x28].copy_from_slice(&64_u64.to_le_bytes());
+    bytes[0x36..0x38].copy_from_slice(&56_u16.to_le_bytes());
+    bytes[0x38..0x3a].copy_from_slice(&2_u16.to_le_bytes());
+    let length = bytes.len() as u64;
+    for (index, (kind, file, size)) in [(1_u32, 0_u64, length), (2, dynamic_at as u64, (entries.len() * 16) as u64)]
+        .into_iter()
+        .enumerate()
+    {
+        let header = 64 + index * 56;
+        bytes[header..header + 4].copy_from_slice(&kind.to_le_bytes());
+        bytes[header + 8..header + 16].copy_from_slice(&file.to_le_bytes());
+        bytes[header + 16..header + 24].copy_from_slice(&file.to_le_bytes());
+        bytes[header + 32..header + 40].copy_from_slice(&size.to_le_bytes());
+    }
+    bytes[strings_at..strings_at + strings.len()].copy_from_slice(&strings);
+    for (index, (tag, value)) in entries.iter().enumerate() {
+        let at = dynamic_at + index * 16;
+        bytes[at..at + 8].copy_from_slice(&tag.to_le_bytes());
+        bytes[at + 8..at + 16].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
+    let directory = TestDirectory::new();
+    let cli = directory.0.join("arcforge-cli");
+    let helper = directory.0.join("arcforge-alert-gtk");
+    let glibc = ["libgcc_s.so.1", "libm.so.6", "libc.so.6", "ld-linux-x86-64.so.2"];
+    fs::write(&cli, elf_with_libraries(&glibc, &[]))?;
+    assert_eq!(elf_dynamic(&fs::read(&cli)?)?.0, glibc);
+    verify_linux_libraries(&cli)?;
+    // GTK is the helper's documented prerequisite, not the CLI's.
+    let gtk = ["libgtk-4.so.1", "libadwaita-1.so.0", "libc.so.6"];
+    fs::write(&helper, elf_with_libraries(&gtk, &[]))?;
+    verify_linux_libraries(&helper)?;
+    fs::write(&cli, elf_with_libraries(&gtk, &[]))?;
+    let error = verify_linux_libraries(&cli).expect_err("GTK accepted for the CLI");
+    assert!(error.to_string().contains("loads libgtk-4.so.1"), "{error}");
+    fs::write(&cli, elf_with_libraries(&["libzstd.so.1", "libc.so.6"], &[]))?;
+    let error = verify_linux_libraries(&cli).expect_err("an undocumented library accepted");
+    assert!(error.to_string().contains("loads libzstd.so.1"), "{error}");
+    fs::write(&cli, elf_with_libraries(&glibc, &["/home/runner/work/lib"]))?;
+    let error = verify_linux_libraries(&cli).expect_err("a build-time search path accepted");
+    assert!(error.to_string().contains("searches /home/runner/work/lib"), "{error}");
+    Ok(())
+}

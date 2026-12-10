@@ -517,12 +517,180 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
 /// deployment target, the SDK and the libraries it loads.
 pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Target) -> Result<()> {
     verify_binary(path, &target.target)?;
+    verify_complete(path, &target.target)?;
     if let Some(minimum) = &target.minimum_macos {
         let gui = path.file_name().is_some_and(|name| name == "arcforge");
         verify_macos_executable(path, minimum, gui)?;
     }
     if target.target.contains("windows") {
         verify_static_runtime(&read_image(path)?, path)?;
+    }
+    if target.target.contains("linux") {
+        verify_linux_libraries(path)?;
+    }
+    Ok(())
+}
+
+/// glibc and libgcc, which every Linux system ArcForge supports has.
+const LINUX_RUNTIME: [&str; 8] = [
+    "libc.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "libdl.so.2",
+    "libpthread.so.0",
+    "librt.so.1",
+    "ld-linux-x86-64.so.2",
+    "ld-linux-aarch64.so.1",
+];
+
+/// GTK 4 and libadwaita with the libraries GTK 4 itself loads: the runtime
+/// prerequisites docs/development.md lists for the GTK alert helper only.
+const LINUX_GTK_RUNTIME: [&str; 7] = [
+    "libgtk-4.so.1",
+    "libadwaita-1.so.0",
+    "libpango-1.0.so.0",
+    "libgdk_pixbuf-2.0.so.0",
+    "libgio-2.0.so.0",
+    "libgobject-2.0.so.0",
+    "libglib-2.0.so.0",
+];
+
+/// Reject a Linux executable that loads a library a user's system may
+/// lack: anything beyond glibc and libgcc (and, for the GTK helper, its
+/// documented GTK 4 and libadwaita runtime), or a library search path
+/// recorded at build time.
+pub(crate) fn verify_linux_libraries(path: &Path) -> Result<()> {
+    let (needed, search) =
+        elf_dynamic(&read_image(path)?).map_err(|error| format!("{}: {error}", path.display()))?;
+    if let Some(search) = search.first() {
+        return Err(format!(
+            "{} searches {search} for libraries (RPATH or RUNPATH), which a user's system does not have",
+            path.display()
+        )
+        .into());
+    }
+    let helper = path
+        .file_name()
+        .is_some_and(|name| name == "arcforge-alert-gtk");
+    if let Some(library) = needed.iter().find(|library| {
+        !LINUX_RUNTIME.contains(&library.as_str())
+            && !(helper && LINUX_GTK_RUNTIME.contains(&library.as_str()))
+    }) {
+        return Err(format!(
+            "{} loads {library}, which the bundle does not ship and docs/development.md does not list as a runtime prerequisite",
+            path.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The DT_NEEDED libraries and the DT_RPATH and DT_RUNPATH entries of a
+/// 64-bit little-endian ELF image, read with checked offsets.
+pub(crate) fn elf_dynamic(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>)> {
+    let field = |offset: usize, size: usize| -> Result<u64> {
+        let slice = bytes
+            .get(offset..offset.checked_add(size).ok_or("ELF offset overflow")?)
+            .ok_or("truncated ELF header")?;
+        let mut value = [0_u8; 8];
+        value[..size].copy_from_slice(slice);
+        Ok(u64::from_le_bytes(value))
+    };
+    let offset = |value: u64| usize::try_from(value).map_err(|_| "ELF offset overflow");
+    let table = offset(field(0x20, 8)?)?;
+    let entry = offset(field(0x36, 2)?)?;
+    let mut loads = Vec::new();
+    let mut dynamic = None;
+    for index in 0..field(0x38, 2)? as usize {
+        let header = table + index * entry;
+        let kind = field(header, 4)?;
+        let (file, address, size) = (
+            field(header + 8, 8)?,
+            field(header + 16, 8)?,
+            field(header + 32, 8)?,
+        );
+        match kind {
+            1 => loads.push((address, file, size)),
+            2 => dynamic = Some((offset(file)?, offset(size)?)),
+            _ => {}
+        }
+    }
+    let Some((start, size)) = dynamic else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let mut entries = Vec::new();
+    for at in (start..start + size).step_by(16) {
+        let (tag, value) = (field(at, 8)?, field(at + 8, 8)?);
+        if tag == 0 {
+            break;
+        }
+        entries.push((tag, value));
+    }
+    let strings = entries
+        .iter()
+        .find(|(tag, _)| *tag == 5)
+        .and_then(|(_, address)| {
+            loads.iter().find_map(|(start, file, size)| {
+                (*start..start + size)
+                    .contains(address)
+                    .then(|| file + (address - start))
+            })
+        })
+        .ok_or("no dynamic string table")?;
+    let string = |index: u64| -> Result<String> {
+        let at = offset(strings.checked_add(index).ok_or("ELF offset overflow")?)?;
+        let tail = bytes.get(at..).ok_or("string beyond the file")?;
+        let end = tail
+            .iter()
+            .take(4096)
+            .position(|byte| *byte == 0)
+            .ok_or("unterminated string")?;
+        Ok(String::from_utf8(tail[..end].to_vec())?)
+    };
+    let mut needed = Vec::new();
+    let mut search = Vec::new();
+    for (tag, value) in entries {
+        match tag {
+            1 => needed.push(string(value)?),
+            15 | 29 => search.push(string(value)?),
+            _ => {}
+        }
+    }
+    Ok((needed, search))
+}
+
+/// Reject an executable or library cut short, for example by an
+/// interrupted copy: the file must hold every byte its headers place in it
+/// (the ELF section and program header tables, the Mach-O segments, the
+/// PE section data).
+pub(crate) fn verify_complete(path: &Path, target: &str) -> Result<()> {
+    let length = fs::metadata(path)?.len();
+    let extent = if target.contains("linux") {
+        let mut header = [0_u8; 64];
+        File::open(path)?.read_exact(&mut header)?;
+        let word =
+            |offset: usize| u64::from(u16::from_le_bytes([header[offset], header[offset + 1]]));
+        let long = |offset: usize| {
+            u64::from_le_bytes(header[offset..offset + 8].try_into().unwrap_or_default())
+        };
+        let table = |offset: u64, size: u64, count: u64| offset.checked_add(size * count);
+        table(long(0x28), word(0x3a), word(0x3c))
+            .zip(table(long(0x20), word(0x36), word(0x38)))
+            .map(|(sections, programs)| sections.max(programs))
+            .ok_or_else(|| format!("{} has an invalid ELF header", path.display()))?
+    } else if target.contains("apple") {
+        macho::MachO::read(path)?.extent
+    } else {
+        PeImage::parse(&read_image(path)?)
+            .and_then(|image| image.extent())
+            .map_err(|error| format!("{}: {error}", path.display()))?
+    };
+    if extent > length {
+        return Err(format!(
+            "{} is truncated: its headers place data up to byte {extent}, but the file has {length} bytes",
+            path.display()
+        )
+        .into());
     }
     Ok(())
 }
@@ -630,6 +798,7 @@ pub(crate) fn verify_macos_executable(path: &Path, minimum: &str, gui: bool) -> 
 /// a statically linked C runtime.
 pub(crate) fn verify_library(path: &Path, target: &str, exports: &[&str]) -> Result<()> {
     verify_binary(path, target)?;
+    verify_complete(path, target)?;
     let bytes = read_image(path)?;
     let names = pe_exports(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
     let missing: Vec<_> = exports
@@ -699,6 +868,16 @@ impl<'a> PeImage<'a> {
         }
         let rva = self.u32_at(self.optional + 112 + index * 8)?;
         Ok((rva != 0).then_some(rva))
+    }
+
+    /// The end of the last section's data in the file.
+    fn extent(&self) -> Result<u64> {
+        (0..self.sections).try_fold(0_u64, |end, index| {
+            let section = self.section_table + index * 40;
+            let size = u64::from(self.u32_at(section + 16)?);
+            let raw = u64::from(self.u32_at(section + 20)?);
+            Ok(end.max(raw + size))
+        })
     }
 
     fn offset_of(&self, rva: u32) -> Result<usize> {
