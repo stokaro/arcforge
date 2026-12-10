@@ -491,9 +491,12 @@ tell application "System Events" to tell process "CoreServicesUIAgent"
     if (count of windows) is 0 then return ""
     set found to {}
     repeat with candidate in windows
-        repeat with item_ in (static texts of candidate)
-            set end of found to (value of item_ as text)
-        end repeat
+        -- Not the "Verifying" progress window that comes first on Intel.
+        if (exists button "Done" of candidate) or (exists button "Cancel" of candidate) then
+            repeat with item_ in (static texts of candidate)
+                set end of found to (value of item_ as text)
+            end repeat
+        end if
     end repeat
     set AppleScript's text item delimiters to linefeed
     return found as text
@@ -977,9 +980,10 @@ end tell''', timeout=60)
         opened = subprocess.Popen(["open", str(INSTALLED)], stdout=subprocess.DEVNULL,
                                   stderr=subprocess.PIPE, text=True)
         # The refused app's process exists for a moment before the alert
-        # appears, so the alert is awaited first; where Gatekeeper does not
+        # appears, so the alert is awaited first; on the Intel runner a
+        # "Verifying" progress window comes before it. Where Gatekeeper does not
         # assess apps, none comes and the app runs.
-        alert = self.wait(self.gatekeeper_alert, 20)
+        alert = self.wait(self.gatekeeper_alert, 60)
         result["quarantined_open"] = {
             "alert": alert,
             "running_after_the_alert": bool(self.app_pids()),
