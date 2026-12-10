@@ -1,0 +1,443 @@
+{
+  "scene": "03-settings",
+  "window_title": "ArcForge Settings",
+  "window_class": "Window Class",
+  "client": "Windows PowerShell 5.1 System.Windows.Automation",
+  "elements": [
+    {
+      "depth": 0,
+      "path": "",
+      "control_type": "Window",
+      "localized_control_type": "region",
+      "name": "ArcForge Settings",
+      "automation_id": null,
+      "class_name": "Window Class",
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Window"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        26,
+        26,
+        516,
+        539
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "TitleBar",
+      "localized_control_type": "title bar",
+      "name": "ArcForge Settings",
+      "automation_id": "TitleBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        34,
+        34,
+        500,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+      "control_type": "MenuBar",
+      "localized_control_type": "menu bar",
+      "name": "System Menu Bar",
+      "automation_id": "SystemMenuBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        34,
+        34,
+        22,
+        22
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings” > MenuBar “System Menu Bar”",
+      "control_type": "MenuItem",
+      "localized_control_type": "menu item",
+      "name": "System",
+      "automation_id": "Item 1",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        34,
+        34,
+        22,
+        22
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt + Space",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Minimize",
+      "automation_id": "Minimize",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        395,
+        27,
+        47,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Maximize",
+      "automation_id": "Maximize",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        442,
+        27,
+        46,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Close",
+      "automation_id": "Close",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        488,
+        27,
+        47,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Pane",
+      "localized_control_type": "region",
+      "name": "",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "General",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        65,
+        56,
+        24
+      ],
+      "interactive": true,
+      "findings": [],
+      "toggle_state": "On"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Toolbar",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        105,
+        65,
+        55,
+        24
+      ],
+      "interactive": true,
+      "findings": [],
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Archive filename fallback",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Invoke",
+        "Text"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        105,
+        131,
+        16
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Invoke",
+        "Text"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        126,
+        465,
+        30
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        161,
+        100,
+        24
+      ],
+      "interactive": true,
+      "findings": [
+        "unnamed"
+      ],
+      "value": "Automatic",
+      "read_only": false,
+      "expand_state": "LeafNode"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Recovery: ignore filename metadata",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": false,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        190,
+        207,
+        20
+      ],
+      "interactive": true,
+      "findings": [],
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Interpretation does not rewrite the source archive.",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Invoke",
+        "Text"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        215,
+        242,
+        15
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Command availability…",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        246,
+        138,
+        24
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Pane",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Reset Workspace Settings…",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        286,
+        160,
+        24
+      ],
+      "interactive": true,
+      "findings": []
+    }
+  ]
+}

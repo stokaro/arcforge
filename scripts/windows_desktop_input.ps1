@@ -1,0 +1,579 @@
+# Shared keyboard input and observation for the Windows desktop replays.
+# Dot-source it from a check script that runs on a disposable hosted desktop.
+# Input is SendInput keyboard events only. UI Automation and Win32 queries
+# observe the result; they never press a control.
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
+$script:DesktopFramework = @(
+    [System.Drawing.Bitmap].Assembly.Location
+) + @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([System.Drawing.Bitmap].Assembly.Location)) `
+    -Filter 'System.Private.Windows.*.dll' | ForEach-Object FullName)
+$script:DesktopFrameworkNames = @($script:DesktopFramework | ForEach-Object { [IO.Path]::GetFileName($_) })
+$script:DesktopReferences = @(Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
+    Where-Object { $script:DesktopFrameworkNames -notcontains $_.Name } | ForEach-Object FullName) + $script:DesktopFramework
+
+Add-Type -ReferencedAssemblies @($script:DesktopReferences | Sort-Object -Unique) -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+public static class ArcForgeDesktop
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardInput { public ushort Key, Scan; public uint Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public InputUnion Data; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MenuBarInfo
+    {
+        public uint Size;
+        public NativeRect Bounds;
+        public IntPtr Menu, Popup;
+        public uint Focus;
+    }
+
+    delegate bool WindowVisitor(IntPtr hwnd, IntPtr state);
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hwnd, IntPtr order, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint key, uint mapType, IntPtr layout);
+    [DllImport("user32.dll")] static extern bool GetMenuBarInfo(IntPtr hwnd, int objectId, int item, ref MenuBarInfo info);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] static extern int GetMenuStringW(IntPtr menu, uint position, StringBuilder label, int size, uint flags);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint position, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint key, out NativeRect bounds, int length);
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
+
+    public static void SetNativeScale()
+    {
+        if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static uint ProcessOf(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        return pid;
+    }
+
+    public static string Title(IntPtr hwnd)
+    {
+        var text = new StringBuilder(512);
+        GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static string ClassOf(IntPtr hwnd)
+    {
+        var text = new StringBuilder(256);
+        GetClassName(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static IntPtr Owner(IntPtr hwnd) { return GetWindow(hwnd, 4); }
+
+    public static long ForegroundHandle() { return GetForegroundWindow().ToInt64(); }
+
+    public static bool ForegroundIsProcess(int pid)
+    {
+        return ProcessOf(GetForegroundWindow()) == (uint)pid;
+    }
+
+    // A visible top-level window of the process whose title matches exactly,
+    // or contains the text when exact is false.
+    public static IntPtr Find(int pid, string title, bool exact)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hwnd, state) => {
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd)) return true;
+            string text = Title(hwnd);
+            bool match = exact ? text == title : text.IndexOf(title, StringComparison.Ordinal) >= 0;
+            if (!match) return true;
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static string[] Describe(int pid)
+    {
+        var lines = new List<string>();
+        IntPtr foreground = GetForegroundWindow();
+        EnumWindows((hwnd, state) => {
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd)) return true;
+            lines.Add(ClassOf(hwnd) + " | " + Title(hwnd) + " | owner=" + Owner(hwnd).ToInt64() +
+                " | handle=" + hwnd.ToInt64() + (hwnd == foreground ? " | foreground" : ""));
+            return true;
+        }, IntPtr.Zero);
+        return lines.ToArray();
+    }
+
+    // Close the visible top-level windows of a process, such as the
+    // Narrator welcome or updates window, with WM_CLOSE. Returns their titles.
+    public static string[] CloseWindowsOf(int pid)
+    {
+        var closed = new List<string>();
+        EnumWindows((hwnd, state) => {
+            // Untitled windows, such as Narrator's focus highlight, stay.
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd) || Title(hwnd).Length == 0) return true;
+            closed.Add(ClassOf(hwnd) + " | " + Title(hwnd));
+            PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return closed.ToArray();
+    }
+
+    public static void Close(IntPtr hwnd) { PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+    static IntPtr Layout(IntPtr hwnd)
+    {
+        return GetKeyboardLayout(GetWindowThreadProcessId(hwnd, out _));
+    }
+
+    public static long LayoutHandle(IntPtr hwnd) { return Layout(hwnd).ToInt64(); }
+
+    // Ask the window's thread to switch to a keyboard layout, such as
+    // 00020409 for United States-International.
+    public static long RequestLayout(IntPtr hwnd, string id)
+    {
+        IntPtr layout = LoadKeyboardLayout(id, 1);
+        if (layout == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "LoadKeyboardLayout " + id);
+        PostMessage(hwnd, 0x0050, IntPtr.Zero, layout);
+        return layout.ToInt64();
+    }
+
+    static bool Extended(ushort key)
+    {
+        return (key >= 0x21 && key <= 0x28) || key == 0x2D || key == 0x2E || key == 0x5B || key == 0x5C;
+    }
+
+    static Input KeyEvent(ushort key, bool released, IntPtr layout)
+    {
+        uint scan = MapVirtualKeyEx(key, 4, layout);
+        uint flags = Extended(key) || (scan & 0xFF00) != 0 ? 1u : 0u;
+        if (released) flags |= 2;
+        return new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput {
+            Key = key, Scan = (ushort)(scan & 0xFF), Flags = flags } } };
+    }
+
+    static void Send(Input[] inputs)
+    {
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        if (sent != inputs.Length) throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput");
+    }
+
+    // Press one key with modifiers held, after checking that the expected
+    // process owns the foreground window. Pass pid 0 to skip the check.
+    public static void Chord(int pid, ushort key, ushort[] modifiers)
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (pid != 0 && ProcessOf(foreground) != (uint)pid)
+            throw new InvalidOperationException("The replayed application lost the foreground before a key press: " +
+                ClassOf(foreground) + " | " + Title(foreground));
+        IntPtr layout = Layout(foreground);
+        foreach (var modifier in modifiers) { Send(new[] { KeyEvent(modifier, false, layout) }); Thread.Sleep(25); }
+        try
+        {
+            Send(new[] { KeyEvent(key, false, layout) });
+            Thread.Sleep(40);
+            Send(new[] { KeyEvent(key, true, layout) });
+        }
+        finally
+        {
+            for (int i = modifiers.Length - 1; i >= 0; i--) { Thread.Sleep(25); Send(new[] { KeyEvent(modifiers[i], true, layout) }); }
+        }
+        Thread.Sleep(90);
+    }
+
+    // Type text as Unicode keyboard events, one UTF-16 unit at a time.
+    public static void TypeText(int pid, string text)
+    {
+        foreach (char unit in text)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (pid != 0 && ProcessOf(foreground) != (uint)pid)
+                throw new InvalidOperationException("The replayed application lost the foreground while typing.");
+            Send(new[] {
+                new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Scan = unit, Flags = 4 } } },
+                new Input { Type = 1, Data = new InputUnion { Keyboard = new KeyboardInput { Scan = unit, Flags = 6 } } },
+            });
+            Thread.Sleep(20);
+        }
+        Thread.Sleep(90);
+    }
+
+    static void ForPopups(int pid, Func<IntPtr, IntPtr, bool> visitor)
+    {
+        EnumWindows((hwnd, state) => {
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd) || ClassOf(hwnd) != "#32768") return true;
+            var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+            return !GetMenuBarInfo(hwnd, -4, 0, ref info) || info.Menu == IntPtr.Zero || visitor(hwnd, info.Menu);
+        }, IntPtr.Zero);
+    }
+
+    static string PopupLabel(IntPtr menu, uint position)
+    {
+        var text = new StringBuilder(256);
+        GetMenuStringW(menu, position, text, text.Capacity, 0x400);
+        return text.ToString().Split('\t')[0].Replace("&", "").TrimEnd('.', '…').Trim();
+    }
+
+    // Each open native popup as one line; the highlighted item in brackets
+    // and a disabled item with a leading minus.
+    public static string[] Popups(int pid)
+    {
+        var lines = new List<string>();
+        ForPopups(pid, (hwnd, menu) => {
+            var line = new StringBuilder();
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                string text = PopupLabel(menu, position);
+                if (text.Length == 0) continue;
+                uint flags = GetMenuState(menu, position, 0x400);
+                if ((flags & 0x3) != 0) text = "-" + text;
+                line.Append((flags & 0x80) != 0 ? "[" + text + "] " : text + " ");
+            }
+            lines.Add(line.ToString().TrimEnd());
+            return true;
+        });
+        return lines.ToArray();
+    }
+
+    public static bool PopupHighlighted(int pid, string label)
+    {
+        bool found = false;
+        ForPopups(pid, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                if (!String.Equals(PopupLabel(menu, position), label, StringComparison.OrdinalIgnoreCase)) continue;
+                uint flags = GetMenuState(menu, position, 0x400);
+                if (flags != uint.MaxValue && (flags & 0x80) != 0 && (flags & 0x3) == 0) { found = true; return false; }
+            }
+            return true;
+        });
+        return found;
+    }
+
+    public static bool PopupContains(int pid, string label)
+    {
+        bool found = false;
+        ForPopups(pid, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+                if (String.Equals(PopupLabel(menu, position), label, StringComparison.OrdinalIgnoreCase)) { found = true; return false; }
+            return true;
+        });
+        return found;
+    }
+
+    static Rectangle Frame(IntPtr hwnd)
+    {
+        int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
+        if (result != 0) Marshal.ThrowExceptionForHR(result);
+        return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+    }
+
+    public static int[] FrameSize(IntPtr hwnd)
+    {
+        var frame = Frame(hwnd);
+        return new[] { frame.Width, frame.Height };
+    }
+
+    public static int[] ClientSize(IntPtr hwnd)
+    {
+        if (!GetClientRect(hwnd, out NativeRect bounds)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return new[] { bounds.Right, bounds.Bottom };
+    }
+
+    public static int[] Screen() { return new[] { GetSystemMetrics(0), GetSystemMetrics(1) }; }
+
+    public static void MoveIntoView(IntPtr hwnd)
+    {
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 24, 24, 0, 0, 0x0015))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    // Capture the window frame together with any visible popups and owned
+    // windows of the same process that overlap it.
+    public static int[] Capture(IntPtr hwnd, int pid, string file)
+    {
+        var area = Frame(hwnd);
+        EnumWindows((other, state) => {
+            if (other == hwnd || ProcessOf(other) != (uint)pid || !IsWindowVisible(other)) return true;
+            string name = ClassOf(other);
+            if (name == "#32768" || Owner(other) == hwnd || Owner(other) == Owner(hwnd) && Owner(hwnd) != IntPtr.Zero)
+            {
+                if (GetWindowRect(other, out NativeRect bounds))
+                {
+                    var rect = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+                    if (rect.Width > 0 && rect.Height > 0 && rect.IntersectsWith(Rectangle.Inflate(area, 200, 200)))
+                        area = Rectangle.Union(area, rect);
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        area = Rectangle.Intersect(area, new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1)));
+        DwmFlush();
+        Thread.Sleep(120);
+        DwmFlush();
+        using var bitmap = new Bitmap(area.Width, area.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        bitmap.Save(file, ImageFormat.Png);
+        return new[] { area.Width, area.Height };
+    }
+}
+'@
+
+[ArcForgeDesktop]::SetNativeScale()
+
+$script:Keys = @{
+    Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; Escape = 0x1B
+    Space = 0x20; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
+    Insert = 0x2D; Delete = 0x2E; Apostrophe = 0xDE; Comma = 0xBC
+}
+foreach ($number in 1..12) { $script:Keys["F$number"] = 0x6F + $number }
+
+function Get-VirtualKey([string]$Name) {
+    if ($script:Keys.ContainsKey($Name)) { return [uint16]$script:Keys[$Name] }
+    if ($Name.Length -eq 1 -and $Name -match '^[A-Za-z0-9]$') { return [uint16][char]$Name.ToUpperInvariant() }
+    throw "Unknown key $Name."
+}
+
+# Send one chord such as 'Ctrl+Shift+S', 'Alt+F', 'Down' or 'F2' to the
+# foreground window, which must belong to process $AppId (0 skips the check).
+function Send-Chord([int]$AppId, [string]$Chord) {
+    $parts = @($Chord -split '\+')
+    $modifiers = [Collections.Generic.List[uint16]]::new()
+    $held = if ($parts.Count -gt 1) { $parts[0..($parts.Count - 2)] } else { @() }
+    foreach ($part in $held) {
+        switch ($part) {
+            'Ctrl' { $modifiers.Add(0x11) }
+            'Shift' { $modifiers.Add(0x10) }
+            'Alt' { $modifiers.Add(0x12) }
+            'Win' { $modifiers.Add(0x5B) }
+            'Insert' { $modifiers.Add(0x2D) }
+            default { throw "Unknown modifier $part." }
+        }
+    }
+    [ArcForgeDesktop]::Chord($AppId, (Get-VirtualKey $parts[-1]), $modifiers.ToArray())
+}
+
+function Wait-For([string]$Description, [scriptblock]$Probe, [double]$Seconds = 15) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $observed = & $Probe
+            if ($observed) { return $observed }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+        } catch [System.Runtime.InteropServices.COMException] { }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt $Seconds)
+    throw "Timed out waiting for $Description."
+}
+
+function Get-Root([IntPtr]$Window) { [System.Windows.Automation.AutomationElement]::FromHandle($Window) }
+
+function Get-Focused([int]$AppId) {
+    $element = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($element -and $element.Current.ProcessId -eq $AppId) { return $element }
+}
+
+function Get-ElementValue($Element) {
+    if (-not $Element) { return $null }
+    $pattern = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        return $pattern.Current.Value
+    }
+}
+
+function Describe-Element($Element) {
+    if (-not $Element) { return $null }
+    $current = $Element.Current
+    $selected = $null
+    $pattern = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+        $selected = $pattern.Current.IsSelected
+    }
+    [ordered]@{
+        name = $current.Name
+        control_type = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+        automation_id = $current.AutomationId
+        value = Get-ElementValue $Element
+        selected = $selected
+        keyboard_focus = $current.HasKeyboardFocus
+    }
+}
+
+function Find-Named([IntPtr]$Window, [string]$Name) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+# The visible archive rows: AccessKit rows are UI Automation data items. A
+# staged row appends its change, as in "Notes renamed.txt, renamed".
+function Get-Rows([IntPtr]$Window) {
+    $type = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::DataItem)
+    @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants, $type) |
+        Where-Object { -not $_.Current.IsOffscreen })
+}
+
+function Test-RowName([string]$Label, [string]$Name) {
+    $Label -ceq $Name -or $Label.StartsWith("$Name, ", [StringComparison]::Ordinal)
+}
+
+function Find-Row([IntPtr]$Window, [string]$Name) {
+    Get-Rows $Window | Where-Object { Test-RowName $_.Current.Name $Name } | Select-Object -First 1
+}
+
+# Which of the given names have a visible row.
+function Get-VisibleNames([IntPtr]$Window, [string[]]$Names) {
+    $labels = @(Get-Rows $Window | ForEach-Object { $_.Current.Name })
+    @($Names | Where-Object { $name = $_; $labels | Where-Object { Test-RowName $_ $name } })
+}
+
+function Test-Selected([IntPtr]$Window, [string]$Name) {
+    $element = Find-Row $Window $Name
+    if (-not $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+        if ($pattern.Current.IsSelected) { return $true }
+    }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        return $pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+    }
+    return $false
+}
+
+# Move keyboard focus with Tab (or another chord) until the focused element
+# of $AppId has one of the given names. Never activates anything.
+function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [int]$Maximum = 30) {
+    $trail = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -le $Maximum; $i++) {
+        $focused = Get-Focused $AppId
+        $name = if ($focused) { ($focused.Current.Name -replace '[&…]', '').Trim().TrimEnd('.') } else { '' }
+        $trail.Add($name)
+        foreach ($candidate in $Names) {
+            if ($name -ieq $candidate) { return $trail.ToArray() }
+        }
+        if ($i -lt $Maximum) {
+            Send-Chord $AppId $Chord
+            Start-Sleep -Milliseconds 120
+        }
+    }
+    throw "Could not reach $($Names -join ' or ') with $Chord. Focus trail: $($trail -join ' > ')"
+}
+
+# Open popup items with the arrow keys until the label is highlighted.
+function Move-MenuTo([int]$AppId, [string]$Label, [string]$Chord = 'Down', [int]$Maximum = 40) {
+    for ($i = 0; $i -lt $Maximum; $i++) {
+        if ([ArcForgeDesktop]::PopupHighlighted($AppId, $Label)) { return }
+        Send-Chord $AppId $Chord
+        Start-Sleep -Milliseconds 80
+    }
+    if ([ArcForgeDesktop]::PopupHighlighted($AppId, $Label)) { return }
+    throw "Could not reach $Label by keyboard. Open popups: $([ArcForgeDesktop]::Popups($AppId) -join ' / ')"
+}
+
+function Read-ZipEntries([string]$Path) {
+    # Python's zipfile reads the archive independently of ArcForge's reader.
+    $python = @(Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue)
+    if ($python.Count -eq 0) { throw 'Python is required to read the saved ZIP independently.' }
+    $python = $python[0].Source
+    $code = 'import base64,json,sys,zipfile' + "`n" +
+        'with zipfile.ZipFile(sys.argv[1]) as z:' + "`n" +
+        '    bad = z.testzip()' + "`n" +
+        '    print(json.dumps({"bad": bad, "entries": [[i.filename, base64.b64encode(z.read(i)).decode(), i.CRC] for i in z.infolist()]}))'
+    $json = & $python -I -c $code $Path
+    if ($LASTEXITCODE -ne 0) { throw "Python could not read $Path." }
+    $json | ConvertFrom-Json
+}
+
+function New-FixtureZip([string]$Path, [System.Collections.Specialized.OrderedDictionary]$Files) {
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew)
+    $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($item in $Files.GetEnumerator()) {
+            $entry = $archive.CreateEntry($item.Key, [IO.Compression.CompressionLevel]::NoCompression)
+            $entry.LastWriteTime = [DateTimeOffset]::new(2026, 1, 15, 10, 30, 0, [TimeSpan]::Zero)
+            $entryStream = $entry.Open()
+            try {
+                $bytes = [Text.Encoding]::UTF8.GetBytes($item.Value)
+                $entryStream.Write($bytes, 0, $bytes.Length)
+            } finally { $entryStream.Dispose() }
+        }
+    } finally { $archive.Dispose() }
+}
+
+function Get-ProductIdentity([string]$Application) {
+    $build = Join-Path ([IO.Path]::GetDirectoryName($Application)) 'BUILD-INFO.json'
+    $identity = [ordered]@{
+        application_sha256 = (Get-FileHash -LiteralPath $Application).Hash.ToLowerInvariant()
+        driver_commit = $env:GITHUB_SHA
+        product_commit = $env:ARCFORGE_PRODUCT_COMMIT
+    }
+    if (Test-Path -LiteralPath $build) {
+        $info = Get-Content -LiteralPath $build -Raw | ConvertFrom-Json
+        $identity.product_commit = $info.source_commit
+        $identity.source_dirty = $info.source_dirty
+        $identity.target = $info.target
+    }
+    $identity
+}
+
+function Get-DesktopIdentity {
+    $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    [ordered]@{
+        product = $version.ProductName
+        display_version = $version.DisplayVersion
+        build = "$($version.CurrentBuild).$($version.UBR)"
+        architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        runner_image = $env:ImageOS
+        runner_image_version = $env:ImageVersion
+        screen = [ArcForgeDesktop]::Screen()
+    }
+}
