@@ -10,7 +10,7 @@ import pyatspi
 
 
 INTERACTIVE = {
-    "push button", "toggle button", "check box", "radio button", "combo box", "menu item",
+    "push button", "button", "toggle button", "check box", "radio button", "combo box", "menu item",
     "check menu item", "radio menu item", "menu", "text", "entry", "password text", "table row",
     "table cell", "page tab", "list item", "tree item", "link", "slider", "spin button",
 }

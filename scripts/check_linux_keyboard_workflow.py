@@ -29,6 +29,8 @@ ARCHIVE = "Desktop smoke.zip"
 GUIDE = "Guide.txt"
 NOTES = "Notes.txt"
 RENAMED = "Renamed notes.txt"
+# at-spi2-core 2.60 (Ubuntu 26.04) names the GTK 4 button role "button".
+BUTTONS = ("push button", "button")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -206,11 +208,12 @@ def run(application, output, source):
         # of its helper PID. The main workspace is the separate arcforge root.
         return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
-    def showing(root, role, prefix):
-        """A shown node of this role whose name starts with this text."""
+    def showing(root, roles, prefix):
+        """A shown node of one of these roles whose name starts with this text."""
         if root is None:
             return False
-        return any(node.getRoleName() == role and node.name.startswith(prefix)
+        roles = (roles,) if isinstance(roles, str) else roles
+        return any(node.getRoleName() in roles and node.name.startswith(prefix)
                    and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(root))
 
     def scene(name, words, accessible):
@@ -481,7 +484,7 @@ def run(application, output, source):
             press("Return")
             wait("the native metadata confirmation helper", gtk_alert)
             scene("Native Extract confirmation", ("extract archive entries",),
-                  lambda: showing(gtk_alert(), "push button", "Review Metadata"))
+                  lambda: showing(gtk_alert(), BUTTONS, "Review Metadata"))
             mark("11-native-extract-confirmation")
             record_tree("native Extract confirmation (GTK helper)", gtk_alert())
             activate(gtk_alert, {"extract"})
@@ -499,7 +502,7 @@ def run(application, output, source):
             assert written[RENAMED].read_bytes() == CONTENTS[NOTES]
             wait("the native extraction report helper", gtk_alert)
             scene("Extraction report", ("extraction complete",),
-                  lambda: showing(gtk_alert(), "push button", "Copy Destination"))
+                  lambda: showing(gtk_alert(), BUTTONS, "Copy Destination"))
             mark("12-extraction-complete")
             record_tree("native extraction report (GTK helper)", gtk_alert())
             activate(gtk_alert, {"done"})
@@ -529,8 +532,11 @@ def run(application, output, source):
                             if app.name != "arcforge" and app.get_process_id() != process.pid:
                                 continue
                             for node in app:
-                                if (node.getRoleName() in ("frame", "window")
-                                        and "settings" in node.name.casefold()):
+                                # The window may carry no name; its Settings
+                                # tab list (General, Toolbar) identifies it.
+                                if node.getRoleName() in ("frame", "window") and (
+                                        "settings" in node.name.casefold()
+                                        or find(node, "Settings", "page tab list")):
                                     return node
                         except (LookupError, RuntimeError):
                             continue
@@ -548,6 +554,14 @@ def run(application, output, source):
                 report["settings_closed"] = True
             except Exception as error:
                 report["settings_audit_error"] = f"{type(error).__name__}: {error}"
+                roots = []
+                for app in desktop:
+                    try:
+                        roots.append({"application": app.name, "pid": app.get_process_id(),
+                                      "children": [[node.getRoleName(), node.name] for node in app]})
+                    except (LookupError, RuntimeError):
+                        continue
+                report["settings_accessible_roots"] = roots
             if findings:
                 report["status"] = "failed"
                 raise AssertionError(f"contract findings: {findings}")
