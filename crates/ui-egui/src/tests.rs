@@ -4374,9 +4374,11 @@ fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
     );
     output.textures_delta.clear();
     let update = output.platform_output.accesskit_update.unwrap();
+    let label = row_menu::popup_name(context.os(), "Filename encoding", value);
     assert!(update.nodes.iter().any(|(_, node)| {
         node.role() == egui::accesskit::Role::ComboBox
-            && node.label() == Some("Filename encoding, Selected archive name")
+            && node.label() == Some(label.as_str())
+            && node.value() == Some(value)
     }));
 }
 

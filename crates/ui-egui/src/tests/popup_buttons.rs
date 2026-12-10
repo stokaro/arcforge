@@ -9,8 +9,11 @@ use egui::accesskit::Role;
 
 use super::*;
 
-/// The bounds of the pop-up button that screen readers hear as `label`.
-fn popup_button(output: &egui::FullOutput, label: &str) -> egui::Rect {
+/// The bounds of the pop-up button that chooses `name` and shows `value`,
+/// with the name and value screen readers hear on this platform.
+fn popup_button(output: &egui::FullOutput, name: &str, value: &str) -> egui::Rect {
+    let label = crate::row_menu::popup_name(egui::os::OperatingSystem::default(), name, value);
+    let label = label.as_str();
     let update = output
         .platform_output
         .accesskit_update
@@ -25,7 +28,11 @@ fn popup_button(output: &egui::FullOutput, label: &str) -> egui::Rect {
     let bounds = update
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::ComboBox && node.label() == Some(label))
+        .find(|(_, node)| {
+            node.role() == Role::ComboBox
+                && node.label() == Some(label)
+                && node.value() == Some(value)
+        })
         .and_then(|(_, node)| node.bounds())
         .unwrap_or_else(|| panic!("no pop-up button {label:?} among {names:?}"));
     egui::Rect::from_min_max(
@@ -125,7 +132,7 @@ fn the_settings_filename_fallback_is_a_pop_up_button_with_a_drawn_menu() {
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let button = popup_button(&output, "Archive filename fallback, Automatic");
+    let button = popup_button(&output, "Archive filename fallback", "Automatic");
 
     click_workspace(
         &context,
@@ -182,8 +189,11 @@ fn the_review_encoding_menu_applies_its_choice_and_ignores_a_stale_one() {
     let size = egui::vec2(1300.0, 900.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let label = format!("Filename encoding, {}", FilenameEncoding::Cp437.label());
-    let button = popup_button(&output, &label);
+    let button = popup_button(
+        &output,
+        "Filename encoding",
+        FilenameEncoding::Cp437.label(),
+    );
 
     click_workspace(
         &context,
@@ -248,8 +258,8 @@ fn extraction_policies_open_a_drawn_menu_without_native_menus() {
     native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let button = popup_button(&output, "If a file exists, Ask");
-    popup_button(&output, "If a folder exists, Merge");
+    let button = popup_button(&output, "If a file exists", "Ask");
+    popup_button(&output, "If a folder exists", "Merge");
 
     click_workspace(
         &context,
@@ -274,4 +284,34 @@ fn extraction_policies_open_a_drawn_menu_without_native_menus() {
     );
     assert!(workspace.extraction.open);
     assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"old");
+}
+
+/// The name of a pop-up button is its purpose and the value its choice,
+/// except over AT-SPI, which has no text value for a combo box and hears the
+/// choice in the name.
+#[test]
+fn a_pop_up_button_reports_its_purpose_as_name_and_its_choice_as_value() {
+    use egui::os::OperatingSystem;
+
+    for (os, expected) in [
+        (OperatingSystem::Mac, "Checksum algorithm"),
+        (OperatingSystem::Windows, "Checksum algorithm"),
+        (OperatingSystem::Nix, "Checksum algorithm, CRC32"),
+    ] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        context.set_os(os);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            crate::row_menu::native_choice_button(ui, "Checksum algorithm", "CRC32", 160.0);
+        });
+        output.textures_delta.clear();
+        let update = output.platform_output.accesskit_update.unwrap();
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::ComboBox)
+            .expect("a pop-up button");
+        assert_eq!(node.label(), Some(expected), "{os:?}");
+        assert_eq!(node.value(), Some("CRC32"), "{os:?}");
+    }
 }

@@ -525,8 +525,11 @@ choice marked. The keyboard focus starts on the first item and returns to
 the button when the menu closes. Linux draws the menu, as it does for the
 context menus. The Linux Settings window is a separate winit window, so its
 menu is drawn in that window rather than in the archive window.
-Assistive technology reads the purpose, the value and the pop-up role, for
-example "Checksum algorithm, CRC32, pop-up button" (#665). Before this, the
+Assistive technology reads the purpose, the value and the pop-up role
+(#665). As in native pop-up buttons, the purpose is the name and the
+choice is the value, for example "CRC32, pop-up button, Checksum algorithm"
+in VoiceOver. AT-SPI gives a combo box no text value, so on Linux the name
+also carries the choice, "Checksum algorithm, CRC32". Before this, the
 checksum button announced only "CRC32", and the other choices were egui
 combo boxes, which drew their own list in every OS.
 [Evidence](../../screenshots/native-pickers/README.md).
