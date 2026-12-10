@@ -78,6 +78,12 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Save external edits into an archive](external-editor-save-back/README.md) | Native approval on macOS 26, Windows and Linux, followed by a verified Save As |
 | [Open or add a dropped archive](archive-disk-drop/README.md) | Disk-file drop, native choice, and resulting archive or input review on macOS 26, Windows and Linux X11 |
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
+| [Windows keyboard-only workflow](windows-keyboard-workflow/README.md) | Open, browse, search, rename, the native Extract archive dialog, Save As and Close from the keyboard alone, with UI Automation focus on the selected row, on Windows Server 2025 x64 and Windows 11 ARM64 |
+| [Windows UI Automation audit](windows-accessibility-tree/README.md) | Names, roles and patterns of every focusable control in the workspace, Rename, Inspector, Settings, the folder picker, Extract and the task dialogs on x64 and ARM64 |
+| [Windows dead keys](windows-dead-keys/README.md) | US-International acute accent composed in Search and Rename without triggering shortcuts on x64 and ARM64 |
+| [Narrator reading](windows-narrator-reading/README.md) | Narrator Speech recap for the window title, the keyboard-selected row, a Settings tab and the filename fallback pop-up on x64 and ARM64 |
+| [Windows Japanese archive search](windows-archive-search/README.md) | Microsoft Japanese IME candidates and confirmation in Search and Rename on Windows 11 ARM64, Windows Server 2025 x64 and Windows Server 2022 x64 |
+| [Wayland keyboard archive workflow](wayland-keyboard-workflow/README.md) | Open, browse, search, staged deletion, Save As, Extract and Close from the keyboard on GNOME Shell and Plasma Wayland, x64 and ARM64 |
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
 | [Compact Windows archive views](windows-archive-views/README.md) | List, Flat List, and Columns at 96 DPI in both appearances, including detached Preview, clipboard readback, and focus return |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |

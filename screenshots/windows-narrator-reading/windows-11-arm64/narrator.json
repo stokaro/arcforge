@@ -1,12 +1,10 @@
 {
-  "status": "failed",
+  "status": "passed",
   "stage": "open Speech recap",
   "product": {
-    "application_sha256": "15ec8665c1a55be4a6a61c411d459f9b02234d30c06d224ea213636cd4981d90",
-    "driver_commit": "f6e1dbb5cbfb0ee3a18db5e17bc01b4617d9f1ac",
-    "product_commit": "ae347448bb4a74c439ee18955ee8c84e77d9f79e",
-    "source_dirty": false,
-    "target": "aarch64-pc-windows-msvc"
+    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
   },
   "desktop": {
     "product": "Windows 10 Enterprise",
@@ -28,22 +26,22 @@
   "narrator_windows": [],
   "after_title_command": {
     "title": "Narrator reading.zip - ArcForge",
-    "focused": {
-      "name": "Narrator reading.zip - ArcForge",
-      "control_type": "Window",
-      "automation_id": "",
-      "value": null,
-      "selected": null,
-      "keyboard_focus": true
-    }
+    "focused": null
   },
   "row_selected": true,
-  "row_focused": false,
-  "row_focus": null,
-  "settings_focus": {
-    "name": "General",
-    "control_type": "Button",
+  "row_focused": true,
+  "row_focus": {
+    "name": "Workspace speech proof.txt",
+    "control_type": "DataItem",
     "automation_id": "",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "settings_focus": {
+    "name": "Automatic (use filename evidence)",
+    "control_type": "Pane",
+    "automation_id": "102",
     "value": null,
     "selected": null,
     "keyboard_focus": true
@@ -51,27 +49,14 @@
   "recap": {
     "recap_window": "Speech recap",
     "text": [
-      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region\rNarrator updates window, Next, button, \rpage 1 of 4\rReview and edit faster in Word with Narrator\rNarrator now helps you review and edit documents in Microsoft Word more efficiently, so you can check your writing and work through comments with fewer keystrokes. Check spelling and grammar: With Narrator on, press F7 to start spellcheck. Narrator announces the type of issue, the word in error, the surrounding context, and each available suggestion, and it slows down briefly when spelling out the misspelled word so it is easier to follow. To fix an issue, press 1 to apply the first suggestion, 2 to apply the second, and so on. Press i to ignore once, g to ignore all, or a to add the word to your dictionary. Read and work through comments: When your cursor is on text that contains a comment, press Alt+Shift+' to hear the full context of the comment, including the author's name, any assigned task, and the number of replies, without leaving your place in the document. To work with the comment, press Alt+F12 to move into the comment card, then press Alt+Shift+' again to hear the commented text, so you always know which part of the document the comment refers to. If there is no comment on the selected text, Narrator tells you clearly. These experiences work through Narrator extensions, which are turned on by default. If they do not work for you, make sure Enable Narrator extensions is turned on in Narrator settings.\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region, \r,\rArcForge Settings region, \rArcForge Settings region, General, button, on, \rGeneral, button, on, ",
-      "Vertical"
+      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region\rNarrator reading.zip - ArcForge region, \rPreviewed 39 bytes · CRC32 verified, \rNarrator reading.zip - ArcForge region, Workspace speech proof.txt, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, \r,\rWorkspace speech proof.txt disabled.\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, "
     ]
   },
   "heard": {
     "title": true,
-    "row": false,
+    "row": true,
     "settings_control": true
   },
-  "reason": "Down selected the archive row, but UI Automation focus stayed elsewhere.",
-  "narrator_processes": [
-    4124
-  ],
-  "visible_windows": [
-    "UAC_InputIndicatorOverlayWnd |  | owner=0 | handle=328462",
-    "UAC Input Indicator |  | owner=0 | handle=590276",
-    "Window Class | ArcForge Settings | owner=0 | handle=525044",
-    "Window Class | Narrator reading.zip - ArcForge | owner=0 | handle=459576",
-    "Winit Thread Event Target |  | owner=0 | handle=328486"
-  ],
-  "focused": null,
   "dismissed_narrator_windows": [
     "ShellUXFrameWindowClass | Narrator updates"
   ]

@@ -265,15 +265,24 @@ try {
         'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $entered; route = $folderRoute })
 
     $report.stage = 'extraction options by keyboard'
-    $null = Wait-For 'the extraction options with Continue' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'Continue…')
+    # Newer products show the options in a native Win32 dialog owned by the
+    # workspace; older ones draw an Extract window inside it.
+    $options = Wait-For 'the extraction options with Continue' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
+            [ordered]@{ kind = 'native dialog'; handle = $foreground }
+        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
+            [ordered]@{ kind = 'drawn window'; handle = $workspace }
+        }
     } 20
     $optionsFocus = Describe-Element (Get-Focused $app.Id)
     $trail = Move-FocusTo $app.Id @('Continue') -Maximum 80
     Save-Frame $workspace '09-extraction-options'
     Press 'Enter'
     Add-Step 'extraction options' @('Tab until Continue…', 'Enter') ([ordered]@{
-        focused_on_open = $optionsFocus; focus_trail = $trail })
+        window = $options.kind; title = [ArcForgeDesktop]::Title($options.handle)
+        class = [ArcForgeDesktop]::ClassOf($options.handle); focused_on_open = $optionsFocus; focus_trail = $trail })
 
     $report.stage = 'confirm extraction'
     $confirm = Wait-AlertWith 'Extract' 'Extract archive entries'

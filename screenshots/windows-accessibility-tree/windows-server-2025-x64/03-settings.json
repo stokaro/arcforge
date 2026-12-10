@@ -1,33 +1,682 @@
 {
   "scene": "03-settings",
   "window_title": "ArcForge Settings",
-  "window_class": "Window Class",
+  "window_class": "#32770",
   "client": "Windows PowerShell 5.1 System.Windows.Automation",
   "elements": [
     {
       "depth": 0,
       "path": "",
       "control_type": "Window",
-      "localized_control_type": "region",
+      "localized_control_type": "Dialog",
       "name": "ArcForge Settings",
       "automation_id": null,
-      "class_name": "Window Class",
-      "framework_id": "AccessKit",
+      "class_name": "#32770",
+      "framework_id": "Win32",
       "patterns": [
         "Window"
       ],
       "keyboard_focusable": true,
       "enabled": true,
       "offscreen": false,
-      "has_keyboard_focus": true,
+      "has_keyboard_focus": false,
       "bounds": [
-        130,
-        130,
-        516,
-        539
+        245,
+        138,
+        534,
+        444
       ],
       "interactive": false,
       "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Archive filename fallback",
+      "automation_id": "101",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        233,
+        280,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+f"
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "Archive filename fallback",
+      "automation_id": "102",
+      "class_name": "ComboBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        263,
+        457,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+f",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Archive filename fallback",
+      "automation_id": "ListBox",
+      "class_name": "ComboLBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        0,
+        23,
+        457,
+        197
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Automatic (use filename evidence)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        24,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "UTF-8",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        39,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "CP437 (DOS)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        54,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "CP850 (DOS Latin-1)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        69,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "CP866 (DOS Cyrillic)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        84,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Windows-1251 (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        99,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Windows-1252 (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        114,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "KOI8-R",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        129,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "KOI8-U (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        144,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Shift JIS (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        159,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "GBK (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        174,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Big5 (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        189,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback” > List “Archive filename fallback”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "EUC-KR (WHATWG)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        204,
+        455,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Drop Down Button",
+      "automation_id": "DropDown",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        724,
+        264,
+        15,
+        21
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Recovery: ignore filename metadata",
+      "automation_id": "103",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": false,
+      "enabled": false,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        304,
+        444,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Review…",
+      "automation_id": "104",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        338,
+        126,
+        28
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+R"
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Command availability…",
+      "automation_id": "105",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        381,
+        210,
+        28
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Reset workspace settings…",
+      "automation_id": "106",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        283,
+        418,
+        210,
+        28
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Close",
+      "automation_id": "1",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        652,
+        533,
+        105,
+        28
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “ArcForge Settings”",
+      "control_type": "Tab",
+      "localized_control_type": "tab",
+      "name": "",
+      "automation_id": "100",
+      "class_name": "SysTabControl32",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "Scroll"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        267,
+        184,
+        490,
+        341
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Tab",
+      "control_type": "TabItem",
+      "localized_control_type": "tab item",
+      "name": "General",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        269,
+        186,
+        52,
+        20
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “ArcForge Settings” > Tab",
+      "control_type": "TabItem",
+      "localized_control_type": "tab item",
+      "name": "Toolbar",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        321,
+        186,
+        52,
+        20
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
     },
     {
       "depth": 1,
@@ -44,9 +693,9 @@
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
-        138,
-        138,
-        500,
+        253,
+        146,
+        518,
         23
       ],
       "interactive": false,
@@ -62,16 +711,11 @@
       "class_name": null,
       "framework_id": "Win32",
       "patterns": [],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": true,
-      "bounds": [
-        138,
-        138,
-        22,
-        22
-      ],
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
       "interactive": false,
       "findings": []
     },
@@ -91,70 +735,11 @@
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": [
-        138,
-        138,
-        22,
-        22
-      ],
+      "bounds": null,
       "interactive": true,
       "findings": [],
       "access_key": "Alt + Space",
       "expand_state": "Collapsed"
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Minimize",
-      "automation_id": "Minimize",
-      "class_name": null,
-      "framework_id": "Win32",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        499,
-        131,
-        47,
-        30
-      ],
-      "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Maximize",
-      "automation_id": "Maximize",
-      "class_name": null,
-      "framework_id": "Win32",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        546,
-        131,
-        46,
-        30
-      ],
-      "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ]
     },
     {
       "depth": 2,
@@ -173,271 +758,15 @@
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
-        592,
-        131,
-        47,
+        738,
+        139,
+        34,
         30
       ],
       "interactive": true,
       "findings": [
         "not keyboard focusable"
       ]
-    },
-    {
-      "depth": 1,
-      "path": "Window “ArcForge Settings”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "General",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        169,
-        56,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Toolbar",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        209,
-        169,
-        55,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Archive filename fallback",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        209,
-        131,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        230,
-        465,
-        30
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "ComboBox",
-      "localized_control_type": "combo box",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Selection",
-        "ExpandCollapse",
-        "Value"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        265,
-        100,
-        24
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ],
-      "value": "Automatic",
-      "read_only": false,
-      "expand_state": "LeafNode"
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Recovery: ignore filename metadata",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        294,
-        207,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Interpretation does not rewrite the source archive.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        319,
-        242,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Command availability…",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        350,
-        138,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “ArcForge Settings” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Reset Workspace Settings…",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        146,
-        390,
-        160,
-        24
-      ],
-      "interactive": true,
-      "findings": []
     }
   ]
 }

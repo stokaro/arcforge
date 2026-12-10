@@ -1,12 +1,10 @@
 {
-  "status": "failed",
+  "status": "passed",
   "stage": "open Speech recap",
   "product": {
-    "application_sha256": "1a26437269696bc183e53876b2192ded9afc3f9764b412abb35320ccc1e2a883",
-    "driver_commit": "f6e1dbb5cbfb0ee3a18db5e17bc01b4617d9f1ac",
-    "product_commit": "ae347448bb4a74c439ee18955ee8c84e77d9f79e",
-    "source_dirty": false,
-    "target": "x86_64-pc-windows-msvc"
+    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -28,22 +26,29 @@
   "narrator_windows": [],
   "after_title_command": {
     "title": "Narrator reading.zip - ArcForge",
-    "focused": null
+    "focused": {
+      "name": "Narrator reading.zip - ArcForge",
+      "control_type": "Window",
+      "automation_id": "",
+      "value": null,
+      "selected": null,
+      "keyboard_focus": true
+    }
   },
   "row_selected": true,
-  "row_focused": false,
+  "row_focused": true,
   "row_focus": {
-    "name": "Narrator reading.zip - ArcForge",
-    "control_type": "Window",
+    "name": "Workspace speech proof.txt",
+    "control_type": "DataItem",
     "automation_id": "",
     "value": null,
     "selected": null,
     "keyboard_focus": true
   },
   "settings_focus": {
-    "name": "General",
-    "control_type": "Button",
-    "automation_id": "",
+    "name": "Automatic (use filename evidence)",
+    "control_type": "Pane",
+    "automation_id": "102",
     "value": null,
     "selected": null,
     "keyboard_focus": true
@@ -51,26 +56,14 @@
   "recap": {
     "recap_window": "Speech recap",
     "text": [
-      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rNarrator updates window, Done, button, \rpage 1 of 1\rReview Narrator's spoken output with new Speech recap\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region, \r,\rArcForge Settings region, \rArcForge Settings region, General, button, on, \rGeneral, button, on, "
+      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rPreviewed 39 bytes · CRC32 verified, \rNarrator reading.zip - ArcForge region, Workspace speech proof.txt, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, \r,\rWorkspace speech proof.txt disabled.\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, "
     ]
   },
   "heard": {
     "title": true,
-    "row": false,
+    "row": true,
     "settings_control": true
   },
-  "reason": "Down selected the archive row, but UI Automation focus stayed elsewhere.",
-  "narrator_processes": [
-    9320
-  ],
-  "visible_windows": [
-    "UAC_InputIndicatorOverlayWnd |  | owner=0 | handle=66272",
-    "UAC Input Indicator |  | owner=0 | handle=66264",
-    "Window Class | ArcForge Settings | owner=0 | handle=721516",
-    "Window Class | Narrator reading.zip - ArcForge | owner=0 | handle=524900",
-    "Winit Thread Event Target |  | owner=0 | handle=393816"
-  ],
-  "focused": null,
   "dismissed_narrator_windows": [
     "ShellUXFrameWindowClass | Narrator updates"
   ]

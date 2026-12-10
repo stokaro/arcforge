@@ -15,6 +15,7 @@
           "screenshots/desktop-history/README.md"
         ],
         "accessibility-tree": ["screenshots/macos-compact-preview-control/README.md"],
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
         "ime": ["screenshots/zip-rename/macos-26-ime/README.md"],
         "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
       }
@@ -28,6 +29,7 @@
       "session": "aqua",
       "scales": [1.0],
       "checks": {
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
         "package": ["screenshots/macos-dmg/README.md"]
       }
     },
@@ -51,9 +53,30 @@
       "session": "win32",
       "scales": [1.0],
       "checks": {
-        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
-        "accessibility-tree": ["screenshots/secondary-window-accessibility/README.md"],
+        "keyboard": [
+          "screenshots/workspace-pane-focus/README.md",
+          "screenshots/windows-keyboard-workflow/README.md"
+        ],
+        "accessibility-tree": [
+          "screenshots/secondary-window-accessibility/README.md",
+          "screenshots/windows-accessibility-tree/README.md"
+        ],
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
+        "ime": ["screenshots/windows-archive-search/windows-server-2025-x64/README.md"],
+        "dead-keys": ["screenshots/windows-dead-keys/README.md"],
         "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "os": "Windows Server 2022",
+      "version": "10.0.20348",
+      "desktop": "Windows desktop",
+      "session": "win32",
+      "scales": [1.0],
+      "checks": {
+        "ime": ["screenshots/windows-archive-search/windows-server-2022-x64/README.md"]
       }
     },
     {
@@ -64,7 +87,18 @@
       "session": "win32",
       "scales": [1.0, 1.25],
       "checks": {
-        "accessibility-tree": ["screenshots/secondary-window-accessibility/README.md"],
+        "keyboard": ["screenshots/windows-keyboard-workflow/README.md"],
+        "accessibility-tree": [
+          "screenshots/secondary-window-accessibility/README.md",
+          "screenshots/windows-accessibility-tree/README.md"
+        ],
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
+        "ime": [
+          "screenshots/windows-archive-search/README.md",
+          "screenshots/zip-rename/windows-arm64-ime/README.md"
+        ],
+        "dead-keys": ["screenshots/windows-dead-keys/README.md"],
         "hidpi": ["screenshots/windows-compact-commands/README.md"],
         "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
       }
@@ -77,7 +111,24 @@
       "session": "x11",
       "scales": [1.0],
       "checks": {
-        "ime": ["screenshots/zip-rename/x11-mozc/README.md"]
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
+        "ime": ["screenshots/zip-rename/x11-mozc/README.md"],
+        "native-dialogs": ["screenshots/linux-file-chooser/README.md"]
+      }
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "os": "Ubuntu",
+      "version": "24.04.5",
+      "desktop": "GNOME Shell 46.0",
+      "session": "wayland",
+      "scales": [1.0],
+      "checks": {
+        "keyboard": ["screenshots/wayland-keyboard-workflow/README.md"],
+        "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["docs/architecture.md#ui-and-platform-decisions"],
+        "dead-keys": ["screenshots/zip-rename/gnome-wayland-dead-keys/README.md"]
       }
     },
     {
@@ -88,7 +139,11 @@
       "session": "wayland",
       "scales": [1.0],
       "checks": {
-        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
+        "keyboard": [
+          "screenshots/workspace-pane-focus/README.md",
+          "screenshots/wayland-keyboard-workflow/README.md"
+        ],
+        "dead-keys": ["screenshots/zip-rename/plasma-wayland-dead-keys/README.md"],
         "native-dialogs": ["screenshots/archive-file-relocation/README.md"]
       }
     },
@@ -100,13 +155,27 @@
       "session": "wayland",
       "scales": [1.0, 2.0],
       "checks": {
-        "keyboard": ["screenshots/workspace-pane-focus/README.md"],
+        "keyboard": [
+          "screenshots/workspace-pane-focus/README.md",
+          "screenshots/wayland-keyboard-workflow/README.md"
+        ],
         "accessibility-tree": [
           "screenshots/gnome-archive-accessibility/README.md",
           "screenshots/secondary-window-accessibility/README.md"
         ],
         "hidpi": ["screenshots/gnome-hidpi-workspace/README.md"],
         "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
+      }
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "os": "Ubuntu",
+      "version": "26.04.1",
+      "desktop": "Plasma 6.6.7",
+      "session": "wayland",
+      "scales": [1.0],
+      "checks": {
+        "keyboard": ["screenshots/wayland-keyboard-workflow/README.md"]
       }
     },
     {
