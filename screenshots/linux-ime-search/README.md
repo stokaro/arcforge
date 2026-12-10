@@ -39,7 +39,9 @@ uses XIM through `XMODIFIERS=@im=ibus`.
 | [03-candidates.png](x11/03-candidates.png) | Space, Space, Up | The candidate window lists 日本 selected, below the field. All four rows stay |
 | [04-committed-search.png](x11/04-committed-search.png) | Return | 日本 is committed, the field keeps focus, and only `日本-guide.txt` remains |
 | [05-first-escape-keeps-reading.png](x11/05-first-escape-keeps-reading.png) | `k a n a`, Escape | The reading かな appeared after 日本 in the field ([#686](https://github.com/stokaro/arcforge/issues/686)) and the rows stayed filtered by 日本. Escape closed Mozc's suggestion window and kept the reading, as the GTK reference does |
-| [06-second-escape-keeps-reading.png](x11/06-second-escape-keeps-reading.png) | Escape | **Fails:** the field still holds 日本かな with かな underlined. The GTK XIM reference clears the reading here ([#694](https://github.com/stokaro/arcforge/issues/694)) |
+| [05-escape-cancels-composition.png](x11/05-escape-cancels-composition.png) | Escape | The reading is canceled: the focused field holds 日本, with no U+001B, and only `日本-guide.txt` remains ([#694](https://github.com/stokaro/arcforge/issues/694)) |
+| [05-third-composition.png](x11/05-third-composition.png) | `k a n a` | A new reading after the cancel reaches the field as 日本かな (#686). Escape twice cancels it again |
+| [06-escape-leaves-search.png](x11/06-escape-leaves-search.png) | Escape | The field lost focus; the query 日本 and the single row stay |
 
 AT-SPI and X window geometry put the field at 841,230 (360 × 28). The
 suggestion window was at 841,256 (82 × 94) and the candidate window at
@@ -56,24 +58,33 @@ once with `GTK_IM_MODULE=xim`, which is ArcForge's path, and once with
 | --- | --- | --- | --- |
 | `k a n a` | 日本 + preedit かな | 日本 + preedit かな | 日本 + preedit かな |
 | first Escape | 日本 + preedit かな | 日本 + preedit かな | 日本 |
-| second Escape | 日本 + preedit かな | 日本 | 日本 |
+| second Escape | 日本 | 日本 | 日本 |
+| `k a n a`, BackSpace, BackSpace | not replayed | 日本 + preedit か | 日本 |
 
 `scripts/linux_xim_record.py` recorded the XIM messages of both XIM clients
 with the X RECORD extension (`checks.xim_sequence` in
 [replay.json](x11/replay.json) and `modules.xim.xim_sequence` in
-native-reference.json). Mozc consumes the first Escape. ibus-x11 returns the
-second Escape unhandled to both clients. GTK then resets the input context
-(`RESET_IC`), and ibus-x11 clears the preedit with an empty `PREEDIT_DRAW` and
-`PREEDIT_DONE`. ArcForge sends nothing more, so the reading stays. Before
-`069f45cc`, winit committed the returned key as text, and the field read
-`日本` followed by U+001B (run
-[48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308)
-on `1103b5ff`).
+native-reference.json). Mozc consumes the first Escape and returns the second
+one unhandled. ArcForge then sends `RESET_IC`, and ibus-x11 answers with an
+empty `PREEDIT_DRAW` and `PREEDIT_DONE`, as it does for the GTK entry. The
+next reading starts with a new `PREEDIT_START`.
 
-The X11 replay fails on #694. Everything else in the contract holds on X11:
-the reading and the candidate do not filter the rows (#675), the second
-reading reaches the field (#686), and the input method windows stay off the
-field text (#687). [gnome/replay.json](gnome/replay.json) and
+Over XIM, deleting the last reading character with BackSpace leaves it on
+screen: Mozc consumes the key, and ibus-x11 sends no preedit update. The GTK
+XIM entry keeps か the same way. ArcForge kept 日本か in run
+[48592409911](https://github.com/stokaro/arcforge/actions/runs/48592409911).
+That is input method behavior, so the replay cancels its third reading with
+Escape.
+
+Earlier product states on X11:
+
+- `069f45cc`, run [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041): the second Escape left 日本かな because nothing reset the input context.
+- `1103b5ff`, run [48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308): winit committed the returned Escape as text, and the field read 日本 followed by U+001B.
+
+The X11 replay passes. The reading and the candidate do not filter the rows
+(#675), later readings reach the field (#686), the input method windows stay
+off the field text (#687), and Escape cancels a reading as the GTK XIM entry
+does (#694). [gnome/replay.json](gnome/replay.json) and
 [x11/replay.json](x11/replay.json) hold each step, the field text and rows
 after it, and the findings.
 
@@ -81,13 +92,13 @@ after it, and the findings.
 
 | Item | GNOME Wayland | Openbox X11 |
 | --- | --- | --- |
-| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `069f45cc`, built from probe `b0081291` |
+| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `ed1f4332`, built from probe `5ba957be` |
 | Desktop | Ubuntu 24.04.5 x86_64, GNOME Shell 46.0 and Mutter 46.2 nested in Xvfb 21.1.12 | Ubuntu 24.04.5 x86_64, Openbox 3.6.1 on Xvfb 21.1.12 |
 | Input method | IBus 1.5.29, ibus-mozc 2.28.4715.102 through GNOME Shell | IBus 1.5.29 over XIM, ibus-mozc 2.28.4715.102; GTK 3 reference entry from Ubuntu 24.04 |
-| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041), job `x11-ime` |
+| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48594795624](https://github.com/stokaro/arcforge/actions/runs/48594795624), job `x11-ime` |
 
 Each probe commit matches its product commit in `crates`, `apps`, `vendor`
-and `Cargo.lock` (and `Cargo.toml` for `069f45cc`), and each
+and `Cargo.lock` (and `Cargo.toml` for `ed1f4332`), and each
 `BUILD-INFO.json` reports a clean tree. Both use
 `cargo xtask package --target x86_64-unknown-linux-gnu`, a checksum check
 before launch, `scripts/run_linux_desktop_replay.sh` and

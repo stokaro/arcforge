@@ -7,7 +7,7 @@
    "value": ""
   },
   {
-   "t": 0.076,
+   "t": 0.077,
    "event": "preedit",
    "value": "ｎ"
   },
@@ -27,17 +27,17 @@
    "value": "にほ"
   },
   {
-   "t": 0.558,
+   "t": 0.559,
    "event": "preedit",
    "value": "にほｎ"
   },
   {
-   "t": 0.679,
+   "t": 0.68,
    "event": "preedit",
    "value": "にほん"
   },
   {
-   "t": 0.841,
+   "t": 0.842,
    "event": "preedit",
    "value": "日本"
   },
@@ -57,7 +57,7 @@
    "value": "日本"
   },
   {
-   "t": 2.353,
+   "t": 2.354,
    "event": "preedit",
    "value": "ｋ"
   },
@@ -77,14 +77,39 @@
    "value": "かな"
   },
   {
-   "t": 6.286,
+   "t": 6.287,
    "event": "preedit",
    "value": ""
   },
   {
-   "t": 6.345,
+   "t": 6.346,
    "event": "preedit",
    "value": ""
+  },
+  {
+   "t": 8.079,
+   "event": "preedit",
+   "value": "ｋ"
+  },
+  {
+   "t": 8.2,
+   "event": "preedit",
+   "value": "か"
+  },
+  {
+   "t": 8.32,
+   "event": "preedit",
+   "value": "かｎ"
+  },
+  {
+   "t": 8.441,
+   "event": "preedit",
+   "value": "かな"
+  },
+  {
+   "t": 8.594,
+   "event": "preedit",
+   "value": "か"
   }
  ]
 }
