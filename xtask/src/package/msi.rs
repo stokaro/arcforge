@@ -735,6 +735,33 @@ mod tests {
     }
 
     #[test]
+    fn no_property_that_chooses_the_folder_is_secure() {
+        // A restricted elevated installation passes Secure properties from
+        // a standard user's command line to the server side.
+        let template = std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE))
+            .expect("read the WiX source");
+        for id in [
+            "ARCFORGE_FOLDER",
+            "ARCFORGE_SAVED_USER_FOLDER",
+            "ARCFORGE_SAVED_MACHINE_FOLDER",
+            "ARCFORGE_SAVED_USER_PATH",
+            "ARCFORGE_SAVED_MACHINE_PATH",
+        ] {
+            let declared = format!(r#"Id="{id}""#);
+            for line in template.lines().filter(|line| line.contains(&declared)) {
+                assert!(!line.contains("Secure"), "{line}");
+            }
+        }
+        // A per-user installation stops beside a per-machine one.
+        assert!(
+            template.contains(
+                r#"Condition="Installed OR ALLUSERS OR NOT ARCFORGE_SAVED_MACHINE_FOLDER""#
+            )
+        );
+        assert!(template.contains("MSIINSTALLPERUSER=&quot;&quot;"));
+    }
+
+    #[test]
     fn the_package_source_keeps_the_recorded_upgrade_code() {
         let template = std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE))
             .expect("read the WiX source");

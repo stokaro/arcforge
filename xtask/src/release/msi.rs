@@ -39,6 +39,7 @@ pub(crate) const REQUIRED: &[&str] = &[
     "per-machine-upgrade-keeps-folder-and-path",
     "portable-registration-kept",
     "per-machine-install",
+    "per-user-refused-beside-per-machine",
     "non-ascii-install-path",
     "standard-user-no-elevation",
     "machine-state-restored",

@@ -58,13 +58,18 @@
          choice unless the command line sets the property again. -->
     <Property Id="ADD_CLI_TO_PATH" Secure="yes" />
     <!-- An upgrade reads the earlier installation's choices before it
-         removes that installation. Secure: the values reach the
-         installation's server side also after the full UI ran. -->
-    <Property Id="ARCFORGE_SAVED_USER_PATH" Secure="yes">
+         removes that installation. These properties, and ARCFORGE_FOLDER
+         set below, are not Secure: a restricted elevated installation, such as
+         one under AlwaysInstallElevated, then drops them from a standard
+         user's command line, and its own AppSearch and SetProperty actions
+         set them again. Secure, a standard user could point the
+         per-machine folder, App Paths and the system PATH at a folder of
+         their own. -->
+    <Property Id="ARCFORGE_SAVED_USER_PATH">
       <RegistrySearch Id="SavedUserPath" Root="HKCU" Key="Software\Stokaro\ArcForge"
                       Name="AddCliToUserPath" Type="raw" />
     </Property>
-    <Property Id="ARCFORGE_SAVED_MACHINE_PATH" Secure="yes">
+    <Property Id="ARCFORGE_SAVED_MACHINE_PATH">
       <RegistrySearch Id="SavedMachinePath" Root="HKLM" Key="Software\Stokaro\ArcForge"
                       Name="AddCliToSystemPath" Type="raw" Bitness="always64" />
     </Property>
@@ -75,15 +80,20 @@
          per-user installation's folders to the user's profile in
          CostFinalize and drops that choice, so it is kept here and set
          again afterwards. Repairs and upgrades find the folder used last. -->
-    <Property Id="ARCFORGE_SAVED_USER_FOLDER" Secure="yes">
+    <Property Id="ARCFORGE_SAVED_USER_FOLDER">
       <RegistrySearch Id="SavedUserFolder" Root="HKCU" Key="Software\Stokaro\ArcForge"
                       Name="InstallFolder" Type="raw" />
     </Property>
-    <Property Id="ARCFORGE_SAVED_MACHINE_FOLDER" Secure="yes">
+    <Property Id="ARCFORGE_SAVED_MACHINE_FOLDER">
       <RegistrySearch Id="SavedMachineFolder" Root="HKLM" Key="Software\Stokaro\ArcForge"
                       Name="InstallFolder" Type="raw" Bitness="always64" />
     </Property>
-    <Property Id="ARCFORGE_FOLDER" Secure="yes" />
+    <!-- A per-user installation beside a per-machine one would be a second,
+         separate installation: Windows Installer upgrades only within one
+         context. The registry value exists while ArcForge is installed for
+         all users. -->
+    <Launch Condition="Installed OR ALLUSERS OR NOT ARCFORGE_SAVED_MACHINE_FOLDER"
+            Message="ArcForge is already installed for all users of this computer. To upgrade or repair it, run the installer as an administrator with MSIINSTALLPERUSER=&quot;&quot;." />
     <SetProperty Action="KeepChosenFolder" Id="ARCFORGE_FOLDER" Value="[INSTALLFOLDER]"
                  Before="CostInitialize" Sequence="both" Condition="INSTALLFOLDER" />
     <SetProperty Action="KeepSavedUserFolder" Id="ARCFORGE_FOLDER" Value="[ARCFORGE_SAVED_USER_FOLDER]"

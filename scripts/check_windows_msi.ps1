@@ -1030,6 +1030,12 @@ Invoke-Check 'package-contents' {
     $properties = @{}
     foreach ($row in [ArcForgeMsi]::Query($Msi, 'SELECT `Property`, `Value` FROM `Property`')) { $properties[$row[0]] = $row[1] }
     Assert ($properties['ALLUSERS'] -eq '2' -and $properties['MSIINSTALLPERUSER'] -eq '1') 'The package is not per-user by default.'
+    # A restricted elevated installation passes Secure properties from a
+    # standard user's command line; none of them may choose the folder.
+    $secure = @(([string]$properties['SecureCustomProperties']) -split ';' | Where-Object { $_ })
+    $folderChoices = @('ARCFORGE_FOLDER', 'ARCFORGE_SAVED_USER_FOLDER', 'ARCFORGE_SAVED_MACHINE_FOLDER', 'ARCFORGE_SAVED_USER_PATH', 'ARCFORGE_SAVED_MACHINE_PATH')
+    $redirecting = @($secure | Where-Object { $_ -in $folderChoices })
+    Assert ($redirecting.Count -eq 0) "Secure properties choose the installation folder: $($redirecting -join ', ')"
     $classes = @($Rows | Where-Object { $_[1] -like 'Software\Classes\.*' -and $_[1] -notmatch '^Software\\Classes\\\.[^\\]+\\OpenWithProgids$' })
     Assert ($classes.Count -eq 0) "The package writes an extension key beyond OpenWithProgids: $(($classes | ForEach-Object { $_[1] }) -join ', ')"
     Assert (-not ($Rows | Where-Object { $_[1] -match 'UserChoice|FileExts' })) 'The package writes UserChoice or FileExts.'
@@ -1044,6 +1050,7 @@ Invoke-Check 'package-contents' {
     $files = [ArcForgeMsi]::Query($Msi, 'SELECT `File` FROM `File`')
     [ordered]@{
         template = $template
+        secure_properties = $secure
         custom_actions = @($actions | ForEach-Object { "$($_[0]):$($_[1])" })
         binary_table_rows = 0
         files = $files.Count
@@ -1437,6 +1444,25 @@ Invoke-Check 'per-machine-install' {
     Assert-Removed $MachinePrograms $MachineShortcut
     Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' -Exact | Out-Null
     [ordered]@{ install = $run; product = $product; registry_values = $values; windows_asks = $decided; cli = $cli; uninstall = $remove }
+}
+
+# Windows Installer upgrades only within one context, so a per-user
+# installation beside a per-machine one would be a second installation.
+Invoke-Check 'per-user-refused-beside-per-machine' {
+    $machine = Invoke-Msiexec "/i `"$Msi`" MSIINSTALLPERUSER=`"`"" 'machine-before-user'
+    Assert ($machine.exit_code -eq 0) "The per-machine installation returned $($machine.exit_code)."
+    $run = Invoke-Msiexec "/i `"$Msi`"" 'user-beside-machine'
+    Assert ($run.exit_code -eq 1603) "A per-user installation beside the per-machine one returned $($run.exit_code)."
+    $log = Get-Content -LiteralPath (Join-Path $Output $run.log) -Raw
+    Assert ($log -match [regex]::Escape('run the installer as an administrator with MSIINSTALLPERUSER=""')) 'The log lacks the launch condition''s message.'
+    $product = Get-Single
+    Assert ($product.assignment -eq '1') "Assignment type $($product.assignment) after the refused per-user installation."
+    Assert (-not (Test-Path -LiteralPath $UserPrograms)) 'The refused installation left a per-user folder.'
+    Assert (-not (Test-Path -LiteralPath $UserShortcut)) 'The refused installation left a per-user shortcut.'
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'machine-before-user-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $MachinePrograms $MachineShortcut
+    [ordered]@{ per_machine = $machine; per_user_attempt = $run; uninstall = $remove }
 }
 
 Invoke-Check 'non-ascii-install-path' {

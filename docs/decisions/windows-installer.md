@@ -45,9 +45,17 @@ Contract: [Windows installer](../release.md#windows-installer).
    repairs and upgrades. Windows Installer treats the two contexts as
    separate installations: an upgrade finds only the installation of its
    own context. An administrator therefore upgrades a per-machine
-   installation with `MSIINSTALLPERUSER=""` again; without it, the new
-   version installs for the current user beside the per-machine one, and
-   the two coexist. To switch contexts, uninstall first.
+   installation with `MSIINSTALLPERUSER=""` again. Without it, a launch
+   condition stops the installation with a message that names the
+   property, rather than installing a second, per-user copy that later
+   upgrades would treat separately. The reverse is allowed: a per-machine
+   installation cannot see other users' per-user installations, and they
+   coexist. To switch contexts, uninstall first. None of the properties
+   that keep or choose the folder is Secure, so a restricted elevated
+   installation (`AlwaysInstallElevated`, or a managed per-machine
+   installation a user starts) drops them from a standard user's command
+   line instead of installing for all users into a folder that user
+   controls.
 5. **The CLI goes on PATH only when asked.** `ADD_CLI_TO_PATH=1` adds the
    installation folder to the user's PATH (per user) or the system PATH (per
    machine). An upgrade keeps the choice without the property, as it keeps

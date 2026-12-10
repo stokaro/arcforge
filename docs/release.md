@@ -213,8 +213,13 @@ An upgrade keeps the installation folder and the PATH choice without
 properties on its command line. Per-user and per-machine installations are
 separate to Windows Installer, and an upgrade finds only the one of its own
 context: upgrade a per-machine installation with `MSIINSTALLPERUSER=""`
-again. Without it the new version installs for the current user beside the
-per-machine one. To switch contexts, uninstall first.
+again. Without it the installer stops and says so, instead of installing a
+second copy for the current user. A per-machine installation does not look
+for per-user ones, which may belong to other users. To switch contexts,
+uninstall first. No property that chooses the folder is Secure: in a
+restricted elevated installation, such as one under
+`AlwaysInstallElevated`, a standard user's command line cannot point the
+per-machine folder at a folder of their own.
 
 ### Installer lifecycle evidence
 
@@ -242,8 +247,8 @@ In order, the checks are:
 
 1. The package runs no custom action code, embeds no binaries, defaults to
    per user, writes no extension default, `UserChoice` or `FileExts` key, no
-   open command under `Applications\arcforge.exe`, and targets this
-   architecture.
+   open command under `Applications\arcforge.exe`, makes no property that
+   chooses the folder Secure, and targets this architecture.
 2. A competing application becomes the user's handler for `.zip`, beside
    the `.zip` entries already there.
 3. A failing installation rolls back completely.
@@ -280,11 +285,13 @@ In order, the checks are:
     installation and uninstallation.
 20. A per-machine installation uses Program Files, HKLM and the all-users
     shortcut, and nothing of the user's.
-21. An installation folder with spaces, Cyrillic and Chinese works.
-22. A standard account installs and removes the package without elevation.
+21. Beside a per-machine installation, a per-user installation stops with
+    a message that names `MSIINSTALLPERUSER=""`, and leaves nothing.
+22. An installation folder with spaces, Cyrillic and Chinese works.
+23. A standard account installs and removes the package without elevation.
     Windows Server refuses that by default (`DisableMSI`); on a server the
     check applies the Windows client rule and restores the policy.
-23. Every type opens as it did with the competitor in place; then the saved
+24. Every type opens as it did with the competitor in place; then the saved
     keys are restored and every type opens as before the run.
 
 The command writes `arcforge-{version}-{target}.msi.evidence.json` beside the
