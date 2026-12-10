@@ -544,6 +544,37 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_volume_root_holds_exactly_the_layout_and_no_event_log() -> Result<()> {
+        let directory = crate::release::unpack::Directory::new()?;
+        let volume = directory.0.join("volume");
+        fs::create_dir_all(volume.join(APP))?;
+        fs::create_dir_all(volume.join(BACKGROUND_FOLDER))?;
+        fs::create_dir_all(volume.join(FSEVENTS_FOLDER))?;
+        fs::write(volume.join(STORE), b"store")?;
+        fs::write(volume.join(VOLUME_ICON_FILE), b"icon")?;
+        std::os::unix::fs::symlink("/Applications", volume.join(APPLICATIONS))?;
+        let marker = volume.join(FSEVENTS_FOLDER).join(FSEVENTS_NO_LOG);
+        fs::write(&marker, b"")?;
+        check_root(&volume)?;
+
+        // An event log fseventsd wrote on detach.
+        let log = volume.join(FSEVENTS_FOLDER).join("0000000000000001");
+        fs::write(&log, b"log")?;
+        assert!(check_root(&volume).is_err());
+        fs::remove_file(&log)?;
+        fs::write(&marker, b"x")?;
+        assert!(check_root(&volume).is_err());
+        fs::write(&marker, b"")?;
+
+        let stray = volume.join(".Trashes");
+        fs::create_dir(&stray)?;
+        assert!(check_root(&volume).is_err());
+        fs::remove_dir(&stray)?;
+        check_root(&volume)
+    }
+
     /// scripts/check_macos_dmg_install.py computes the same digest; its
     /// test holds the same fixture to the same value.
     #[cfg(unix)]

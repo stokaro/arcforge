@@ -179,7 +179,10 @@ encrypted. Only `hdiutil`, `xattr` and the system's file tools build it; it
 attaches the read-write image with `-nobrowse -noautoopen` at a mount point
 in a private temporary folder, so Finder never sees it, and Finder is never
 scripted. Every file of the app gets the mode its ZIP entry records, and the
-image carries no extended attributes. A `--sign-macos` build writes no
+image carries no extended attributes but the volume's Finder info (a build
+on a desktop Mac may also carry `com.apple.provenance`; see below). Before
+compressing, `package` attaches the finished image read-only and checks its
+root entries, since fseventsd writes only when a volume is detached. A `--sign-macos` build writes no
 image: the notarized image is part of
 [#61](https://github.com/stokaro/arcforge/issues/61). The
 [decision record](decisions/macos-dmg.md) explains the layout, the format,
@@ -212,7 +215,12 @@ Finder, and requires:
   `codesign --verify --deep --strict` and the extension's entitlements to
   pass on the copy in the image;
 - every executable in the app to be built for the target, record the
-  manifest's minimum macOS and load only system libraries;
+  manifest's minimum macOS and load only libraries from macOS's own
+  locations;
+- no extended attribute but the volume's Finder info (the custom icon
+  flag), apart from `com.apple.provenance`, which the kernel adds to files
+  a provenance-tracked process writes, such as a build started from some
+  terminal apps, and which a CI build does not have;
 - the bundled CLI to print its version when started from the image with an
   empty `PATH`.
 
@@ -227,16 +235,21 @@ failing attempt removes earlier evidence first. `verify-release` checks the
 sidecar and this evidence on any host, and computes `app_tree_sha256` again
 from the ZIP's app, so the image's app must be the delivered ZIP's.
 
-The install itself is checked on GitHub's macOS runners by
-[scripts/check_macos_dmg_install.py](../scripts/check_macos_dmg_install.py):
-the image is opened with Finder as a quarantined download, the app is
-copied to `/Applications` with Finder, launched, opens an archive, the CLI
-runs through a link with nothing else on `PATH`, Launch Services' default
-apps are compared before and after, the Quick Look extension's registration
-is followed through upgrade and uninstall, and Finder moves the app to the
-Trash. The script refuses to run outside a GitHub runner or a disposable
-test VM. [Its evidence](../screenshots/macos-dmg/README.md) records the
-runs.
+The install itself is not part of CI, because it changes the Mac it runs
+on: it installs into `/Applications`, turns Gatekeeper's assessments on if
+they are off, and scripts Finder.
+[scripts/check_macos_dmg_install.py](../scripts/check_macos_dmg_install.py)
+runs it on a disposable Mac, a GitHub macOS runner in a probe workflow or a
+test VM, and refuses to run anywhere else. The image is opened with Finder
+as a quarantined download and Finder must open the window the `.DS_Store`
+describes; Finder copies the app to `/Applications`; Gatekeeper must reject
+the quarantined app; the app is launched, opens an archive, the CLI runs
+through a link with nothing else on `PATH`, Launch Services' default apps
+are compared before and after, the Quick Look extension's registration is
+followed through upgrade and uninstall, and Finder moves the app to the
+Trash. A step that Finder or `hdiutil` refuses fails the check rather than
+falling back. [Its evidence](../screenshots/macos-dmg/README.md) records
+the runs.
 
 ## macOS Developer ID signing
 

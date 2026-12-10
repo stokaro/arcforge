@@ -18,8 +18,8 @@ Scenes, in order:
    is ejected;
 3. first launch: Gatekeeper's verdict on the quarantined copy, and the
    alert macOS shows when it is opened, captured and read, then dismissed
-   with Escape. Gatekeeper is turned on first where it is off, as on a
-   GitHub runner or a test VM. Then a launch after the quarantine is
+   with Escape. Gatekeeper is turned on first where it is off, as in a
+   test VM; GitHub's runners have it on. Then a launch after the quarantine is
    removed, as Open Anyway does; the first window, and a ZIP opened with
    the app;
 4. the CLI through a link in a private bin folder, with nothing else on
@@ -231,13 +231,53 @@ class Probe:
             if len(line.split(None, 1)) == 2 and line.split(None, 1)[1].startswith(executable)
         ]
 
-    def launch(self, *arguments) -> None:
+    def launch(self, *arguments) -> subprocess.Popen:
         """`open` without waiting for it: it does not return while macOS
         asks about a downloaded app."""
-        self.launches.append(subprocess.Popen(
+        process = subprocess.Popen(
             ["open", *[str(argument) for argument in arguments]],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        ))
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )
+        self.launches.append(process)
+        return process
+
+    @staticmethod
+    def launch_result(process: subprocess.Popen, timeout: float) -> dict:
+        """What `open` reported, or that it is still waiting."""
+        try:
+            _, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return {"status": None, "waiting": True}
+        return {"status": process.returncode, "stderr": stderr.strip()}
+
+    def dismiss_alert(self) -> dict:
+        """Choose Done, which leaves the app where it is. Never Return: the
+        default button is Move to Trash. The agent showing the alert does not
+        take keyboard focus, so a key press reaches it only once it is made
+        frontmost."""
+        clicked = osascript('''
+tell application "System Events" to tell process "CoreServicesUIAgent"
+    repeat with candidate in windows
+        if exists button "Done" of candidate then
+            click button "Done" of candidate
+            return "clicked Done"
+        end if
+    end repeat
+end tell
+return "no Done button"''', timeout=30)
+        result = {"click": clicked.stdout.strip() or clicked.stderr.strip()}
+        if self.wait(lambda: not self.alert_windows(), 5):
+            result["dismissed"] = True
+            return result
+        escape = osascript('''
+tell application "System Events"
+    set frontmost of process "CoreServicesUIAgent" to true
+    delay 0.5
+    key code 53
+end tell''', timeout=30)
+        result["escape"] = {"status": escape.returncode, "stderr": escape.stderr.strip()}
+        result["dismissed"] = bool(self.wait(lambda: not self.alert_windows(), 5))
+        return result
 
     def alert_windows(self) -> list:
         """On-screen windows of the agent that shows Gatekeeper's alerts."""
@@ -403,7 +443,7 @@ class Probe:
         result["assessment"] = {"status": assessment.returncode, "output": assessment.stderr.strip()}
         result["signature"] = run("codesign", "-dv", INSTALLED, check=False).stderr.strip()
         result["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).stdout.strip()
-        self.launch(INSTALLED)
+        opened = self.launch(INSTALLED)
         alerts = []
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not alerts and not self.app_pids(INSTALLED):
@@ -417,14 +457,17 @@ class Probe:
             run("screencapture", "-x", screen, check=False)
             result["screen_text"] = self.recognize(screen) if screen.exists() else []
         if alerts:
+            # The alert grows into place; take its settled frame.
+            alerts = self.alert_windows() or alerts
+            alert = max(alerts, key=lambda window: window["bounds"]["Width"] * window["bounds"]["Height"])
+            result["alert_window"] = alert
             png = self.output / "gatekeeper-alert.png"
-            run("screencapture", "-x", "-o", "-l", alerts[0]["window_id"], png, check=False)
+            run("screencapture", "-x", "-o", "-l", alert["window_id"], png, check=False)
             result["alert_text"] = self.recognize(png) if png.exists() else []
         if not result["launched_while_quarantined"]:
-            # Escape picks Done or Cancel, which leave the app where it is.
-            osascript('tell application "System Events" to key code 53')
-            dismissed = self.wait(lambda: not self.alert_windows(), 10)
-            result["alert_dismissed"] = bool(dismissed)
+            result["alert_dismissed"] = self.dismiss_alert()
+            self.require(scene, result["alert_dismissed"]["dismissed"], "Gatekeeper's alert did not close")
+        result["open"] = self.launch_result(opened, 10)
         # The verdict is the requirement. Whether macOS then shows its alert
         # also depends on the machine: a test VM with System Integrity
         # Protection off started the rejected app without one.
@@ -437,10 +480,15 @@ class Probe:
 
     def first_launch(self, scene: str, archives: Path, captures: bool) -> dict:
         result = {}
-        self.launch(INSTALLED)
+        opened = self.launch(INSTALLED)
         pids = self.wait(lambda: self.app_pids(INSTALLED), 30)
         self.require(scene, bool(pids), "the installed app did not start")
         if not pids:
+            result["open"] = self.launch_result(opened, 5)
+            result["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED,
+                                       check=False).stdout.strip()
+            result["assessment"] = run("spctl", "-a", "-vv", "-t", "exec", INSTALLED,
+                                       check=False).stderr.strip()
             screen = self.output / f"{scene}-screen.png"
             run("screencapture", "-x", screen, check=False)
             result["screen_text"] = self.recognize(screen) if screen.exists() else []
