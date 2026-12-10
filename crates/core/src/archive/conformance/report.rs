@@ -61,7 +61,7 @@ pub(super) struct Case {
 
 #[derive(Debug, Serialize)]
 struct Source {
-    /// `GITHUB_SHA`, or the checkout's `HEAD`.
+    /// The checkout's `HEAD`, or `GITHUB_SHA` without `git`.
     revision: Option<String>,
     /// Uncommitted changes to tracked files, when `git` could tell.
     dirty: Option<bool>,
@@ -79,7 +79,30 @@ struct Report<'a> {
     arch: &'static str,
     passed: usize,
     failed: usize,
+    /// Set by a run that records evidence (`ARCFORGE_RECORDING_EVIDENCE`).
+    recording: bool,
+    /// The digest of each evidence set's inputs in this checkout, which
+    /// `scripts/update_support_evidence.py` records with the revision.
+    evidence: Vec<EvidenceDigest>,
     cases: &'a [Case],
+}
+
+#[derive(Debug, Serialize)]
+struct EvidenceDigest {
+    id: &'static str,
+    inputs_sha256: String,
+}
+
+fn evidence() -> Vec<EvidenceDigest> {
+    let root = super::manifest::repository();
+    crate::archive::support::inputs::all_evidence()
+        .into_iter()
+        .map(|evidence| EvidenceDigest {
+            id: evidence.id,
+            inputs_sha256: crate::archive::support::inputs::inputs_sha256(evidence, &root)
+                .unwrap_or_else(|problem| panic!("evidence {}: {problem}", evidence.id)),
+        })
+        .collect()
 }
 
 /// The release target this test binary was built for, or `None`.
@@ -108,9 +131,9 @@ fn git(arguments: &[&str]) -> Option<String> {
 }
 
 fn source() -> Source {
-    let revision = std::env::var("GITHUB_SHA")
-        .ok()
-        .or_else(|| git(&["rev-parse", "HEAD"]));
+    // HEAD is what was built; GITHUB_SHA names a merge commit for a pull
+    // request, or the workflow's commit when a job checks out another.
+    let revision = git(&["rev-parse", "HEAD"]).or_else(|| std::env::var("GITHUB_SHA").ok());
     let dirty =
         git(&["status", "--porcelain", "--untracked-files=no"]).map(|status| !status.is_empty());
     Source { revision, dirty }
@@ -141,6 +164,8 @@ pub(super) fn write_to(path: &std::path::Path, cases: &[Case]) {
             .iter()
             .filter(|case| case.outcome == Outcome::Failed)
             .count(),
+        recording: std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some(),
+        evidence: evidence(),
         cases,
     };
     if let Some(parent) = path
