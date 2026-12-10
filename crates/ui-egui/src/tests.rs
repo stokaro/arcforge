@@ -12125,3 +12125,79 @@ fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
     });
     output.textures_delta.clear();
 }
+
+/// #676 and #677: every drawn Tab stop has a name and the role a screen
+/// reader should announce.
+#[test]
+fn archive_controls_have_names_and_roles() {
+    use egui::accesskit::{Action, Role};
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let fixture = Fixture::new(b"selected.txt");
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        show_search: true,
+        show_inspector: true,
+        ..ArchiveWorkspace::default()
+    };
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    let update = output.platform_output.accesskit_update.unwrap();
+    let named = |label: &str, role: Role| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label) && node.role() == role)
+            .map(|(_, node)| node.clone())
+            .unwrap_or_else(|| panic!("no {role:?} named {label}"))
+    };
+
+    named("Search archive", Role::TextInput);
+    // macOS draws no Inspector tabs without its native toolbar.
+    if workspace.uses_inspector_tabs() {
+        for (tab, selected) in [("File", true), ("Info", false), ("Hex", false)] {
+            assert_eq!(named(tab, Role::Tab).is_selected(), Some(selected), "{tab}");
+        }
+        named("Inspector", Role::TabList);
+    }
+
+    let unnamed: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| {
+            node.supports_action(Action::Focus)
+                && !node.is_hidden()
+                && node.label().is_none_or(str::is_empty)
+                && node.value().is_none_or(str::is_empty)
+        })
+        .map(|(_, node)| format!("{:?}", node.role()))
+        .collect();
+    assert!(unnamed.is_empty(), "unnamed Tab stops: {unnamed:?}");
+
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        },
+        |ui| workspace.desktop_toolbar(ui),
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    let commands: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Button)
+        .map(|(_, node)| (node.label().unwrap_or_default().to_owned(), node.toggled()))
+        .collect();
+    assert!(
+        commands.iter().any(|(label, _)| label == "Open"),
+        "{commands:?}"
+    );
+    assert!(
+        commands.iter().all(|(_, toggled)| toggled.is_none()),
+        "a command is not a toggle: {commands:?}"
+    );
+}

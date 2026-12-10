@@ -109,6 +109,8 @@ impl ArchiveWorkspace {
                 .desired_width(f32::INFINITY)
                 .hint_text("No comment"),
         );
+        ui.ctx()
+            .accesskit_node_builder(editor.id, |node| node.set_label("Comment"));
         appearance::editor_outline(ui, &editor);
         let revealed_at = self
             .comment_draft

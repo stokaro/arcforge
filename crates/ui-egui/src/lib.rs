@@ -61,6 +61,7 @@ mod search_composition;
 mod side_pane;
 mod status_announcement;
 mod system_open;
+mod tab_strip;
 mod temporary_copies;
 mod testing;
 pub mod typography;
@@ -6286,6 +6287,9 @@ impl ArchiveWorkspace {
                 // Return may confirm an input method candidate; see below.
                 .return_key(None),
         );
+        // The hint is not exposed to screen readers (#676).
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label("Search archive"));
         appearance::editor_outline(ui, &edit);
         if self
             .search_composition
@@ -8175,13 +8179,12 @@ impl ArchiveWorkspace {
                             (x - RESIZE_HANDLE)..=(x + RESIZE_HANDLE),
                             header.y_range(),
                         );
-                        let resize = ui
-                            .interact(
-                                divider,
-                                ui.scope_id().with(("archive-column-divider", column as u8)),
-                                egui::Sense::click_and_drag(),
-                            )
-                            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+                        let resize = pointer_only(
+                            ui,
+                            divider,
+                            ui.scope_id().with(("archive-column-divider", column as u8)),
+                        )
+                        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
                         if resize.secondary_clicked() {
                             columns_menu = resize.interact_pointer_pos();
                         }
@@ -8731,11 +8734,8 @@ impl ArchiveWorkspace {
                                 egui::pos2(list.left(), rows_bottom),
                                 list.max,
                             );
-                            let response = ui.interact(
-                                empty,
-                                ui.scope_id().with("contents_empty_drop"),
-                                egui::Sense::click_and_drag(),
-                            );
+                            let response =
+                                pointer_only(ui, empty, ui.scope_id().with("contents_empty_drop"));
                             self.start_marquee(&response, None);
                             self.empty_area_context_menu(&response);
                             let control_click =
@@ -9049,9 +9049,12 @@ impl ArchiveWorkspace {
                             ui.spacing_mut().button_padding.x = 3.0;
                             ui.spacing_mut().interact_size.x = 0.0;
                         }
-                        for (tab, label) in [(0, "File"), (1, "Info"), (2, "Hex")] {
-                            ui.selectable_value(&mut self.inspector_tab, tab, label);
-                        }
+                        tab_strip::tab_strip(
+                            ui,
+                            "Inspector",
+                            &mut self.inspector_tab,
+                            &[(0, "File"), (1, "Info"), (2, "Hex")],
+                        );
                     });
                 });
             horizontal_hairline(ui);
@@ -10548,8 +10551,12 @@ impl ArchiveWorkspace {
     fn settings_contents(&mut self, ui: &mut egui::Ui) -> bool {
         if !cfg!(target_os = "macos") {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.settings_toolbar_page, false, "General");
-                ui.selectable_value(&mut self.settings_toolbar_page, true, "Toolbar");
+                tab_strip::tab_strip(
+                    ui,
+                    "Settings",
+                    &mut self.settings_toolbar_page,
+                    &[(false, "General"), (true, "Toolbar")],
+                );
             });
             ui.separator();
             if self.settings_toolbar_page {
@@ -11025,6 +11032,16 @@ fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
     } else {
         palette(ui).inactive_sidebar
     }
+}
+
+/// A pointer target with no keyboard equivalent of its own, such as a column
+/// divider or the space below the rows: kept out of the Tab order and out of
+/// the accessibility tree, where it would be an unnamed stop (#676).
+fn pointer_only(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
+    let response = ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG);
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_hidden());
+    response
 }
 
 fn horizontal_hairline(ui: &mut egui::Ui) {
