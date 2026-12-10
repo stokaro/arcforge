@@ -76,6 +76,39 @@ extension, and requires the extension's signed entitlements to equal the
 committed file, App Sandbox included. An ad hoc signature identifies no developer; Gatekeeper treats
 the bundle as unsigned when it is downloaded.
 
+Each macOS package identifies the extension as a component of its own
+(#98). Native `verify-package` writes it into the native evidence as a
+`preview_extensions` record: component `quicklook-preview-extension`,
+extension point `com.apple.quicklook.preview`, the bundle and executable
+paths, the bundle ID, version and build, the architecture (from the
+executable's Mach-O CPU type), the minimum macOS, the executable's
+SHA-256, the declared content types, the license (MIT) and the notices
+that cover it (the app's `Contents/Resources/LICENSE`, `NOTICE`,
+`THIRD_PARTY_NOTICES.md` and `licenses`), the signature (`ad-hoc`, or
+`developer-id` when the bundle carries the notarization report) and the
+evidence classes below. The record does not depend on the edition: the
+extension's identifier is the app's plus `.quicklook` in every edition,
+and the Mac App Store edition (#635) adds only its signature. Before it writes the record, the extension's
+version and build must equal the app's, its minimum macOS must equal the
+app's and the manifest's, and its executable must be a thin Mach-O file
+of the target's architecture that records that minimum. `verify-dmg`
+checks the image's copy the same way. `verify-release` computes the record
+again from the delivered ZIP on any host and requires the evidence to name
+exactly it; the evidence of a Linux or Windows bundle names none. The
+Windows Explorer preview handler gets a record of the same shape once its
+installer registers it (after #59).
+
+| Evidence class | What shows it | Status |
+| --- | --- | --- |
+| Declaration | The extension's Info.plist equals the contract (types, extension point, sandbox entitlement) | Written by `package`; checked by `verify-package`, `verify-dmg` and `verify-release` |
+| Build | Architecture, minimum macOS, system libraries, version agreement with the app, `codesign --verify` of the ad hoc signature | Checked by `verify-package` and `verify-dmg` on a Mac; `verify-release` repeats all but `codesign` on any host |
+| Ad hoc activation (free GitHub build) | Quick Look runs the installed extension, through install, election, recovery and uninstall | [Lifecycle check](#quick-look-extension-lifecycle) on disposable Macs |
+| Developer ID activation (paid direct download) | The same with the Developer ID signed and notarized bundle | Not verified (#61) |
+| App Store activation | The same through the store's install, update and deletion | Not verified (#635) |
+
+A declaration is never taken as activation: that macOS chose ArcForge's
+extension for a file comes only from the Quick Look host.
+
 ### Application icon
 
 The macOS bundle declares the `ArcForge` catalog icon and its
@@ -144,7 +177,7 @@ The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verifica
 
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted. A macOS record also names the bundle's Quick Look extension (`preview_extensions`, see [Quick Look extension](#quick-look-extension)).
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
@@ -428,6 +461,71 @@ and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
 release, a probe workflow runs the same check on both images, on Apple
 silicon macOS 15 and 26 and on Intel macOS 15;
 [its evidence](../screenshots/macos-dmg/README.md) records such a run.
+
+### Quick Look extension lifecycle
+
+The extension has no installer of its own in any edition: it is installed,
+updated and removed with the app, and macOS registers it. Each edition must
+show the same lifecycle, through its own install route:
+
+1. **Install.** After the app is installed and opened once, `pluginkit -m
+   -v -i com.stokaro.arcforge.quicklook` lists exactly one registration,
+   from the installed app, with the app's version, and Quick Look runs that
+   copy's executable for an archive only ArcForge previews. Other Quick
+   Look extensions and the default apps of other apps' formats are
+   unchanged.
+2. **Install again and update.** The same, with the new copy's executable;
+   no registration of the replaced copy remains.
+3. **Disable and enable.** The System Settings switch and `pluginkit -e
+   ignore|use` set the same election; with the extension off, Quick Look
+   never launches it.
+4. **Failed update.** A copy that stopped midway or a changed executable
+   leaves a state `codesign --verify` reports and the user's route (install
+   the app again) recovers, with one registration and no orphan.
+5. **Uninstall.** Once the app is gone, no registration and no Launch
+   Services record of an existing copy remain, and other extensions and
+   default apps are as before the install.
+6. **Another app's extension.** Which extension serves a shared type comes
+   from the Quick Look host, never from declarations, and switching the
+   other extension off gives the type to ArcForge.
+
+| Edition | Install, update, uninstall | Status |
+| --- | --- | --- |
+| Free GitHub build, ad hoc signed | Disk image, Finder copy and Replace, Trash | Checked natively, below |
+| Paid direct download, Developer ID and notarized | The same disk image route; Gatekeeper opens the app without Open Anyway | Not verified (#61): run the check below on the notarized image, and the manual test #667 on a real install: the first open registers the extension without a Gatekeeper alert |
+| Mac App Store, reduced (no Open in ArcForge, no sandbox exception) | The App Store installs into `/Applications` and updates in place; deletion from `/Applications` or Launchpad | Not verified (#635), manual test #668: the six points above through the store's install, an update the store applies, and deletion from Launchpad and from Finder; that the store's update keeps the user's election; and that the extension carries no temporary sandbox exception |
+
+[scripts/check_macos_quicklook_lifecycle.py](../scripts/check_macos_quicklook_lifecycle.py)
+checks the free build's disk image, the build a test Mac can install. Like
+the install check it changes the Mac it runs on and runs only on a
+GitHub-hosted runner or a test VM started with `ARCFORGE_DISPOSABLE_MAC=1`.
+It turns Gatekeeper's assessments on if they are off, and tries to turn
+them back off at the end; macOS 15 and 26 refuse that from the command
+line, and the report records it. It builds and registers a test-only competing extension for ZIP and
+7z (`scripts/macos_quicklook_competitor.swift`, signed ad hoc, identifier
+`test.arcforge.quicklook-competitor.preview`) from `~/Applications`, and
+removes it at the end. Each scene records ArcForge's registration as
+`pluginkit -m -v` prints it, every Quick Look extension with its election,
+the default apps of ArcForge's types and fixture files, and Quick Look
+previews in `qlmanage` (and, for ZIP, Finder's Space): which extension the
+host launched, from RunningBoard's lines in the host's log, which one
+showed the preview, from the extensions' own log lines, and, for
+ArcForge's, the inode of the executable the extension process runs
+(`lsof`), which must be the installed file's. The scenes are listed in the
+script; the System Settings route is automated where the check finds the
+switch, and `pluginkit -e` repeats each change, so the two routes are
+compared on every run.
+
+The **Quick Look lifecycle macOS 15 ARM64** job (`macos-quicklook-lifecycle`)
+runs it on main only, like the disk image job, on the aarch64 image of the
+same run and with the app of the latest green main build to upgrade from,
+and uploads `report.json` and the captures as
+`quicklook-lifecycle-evidence-aarch64-apple-darwin`. Before a release, a
+probe workflow runs it on both images, on Apple silicon macOS 15 and 26 and
+on Intel macOS 15; [its evidence](../screenshots/quicklook-lifecycle/README.md)
+records such a run and what macOS did. What no runner or test VM can
+show has a manual test: macOS 11 to 14 (#666) and another archive app's
+extension beside ArcForge's (#669).
 
 ## macOS Developer ID signing
 

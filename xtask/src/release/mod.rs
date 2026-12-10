@@ -1,6 +1,7 @@
 //! Release inventory and evidence for the actual delivered development bundles.
 
 pub(crate) mod disk_image;
+pub(crate) mod extensions;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
@@ -187,6 +188,11 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     if let Some(translation) = execution.translation() {
         evidence["translation"] = json!(translation);
     }
+    // Each preview extension as a component of its own (#98).
+    let extensions = extensions::records(&directory.0, target)?;
+    if !extensions.is_empty() {
+        evidence["preview_extensions"] = json!(extensions);
+    }
     let temporary = evidence_path.with_extension("json.partial");
     remove_if_present(&temporary)?;
     fs::write(&temporary, serde_json::to_vec_pretty(&evidence)?)?;
@@ -342,6 +348,7 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             &dist.join(target.evidence_filename()),
             256 * 1024,
         )?)?;
+        extensions::validate(&evidence, &directory.0, target)?;
         validate_evidence(&evidence, target, &expected_build, &digest)?;
         if let Some(evidence_name) = target.installer_evidence_filename() {
             let installer = msi::installer_digest(&dist, target)?;
