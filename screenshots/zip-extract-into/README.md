@@ -15,8 +15,6 @@ the sheet lists every item in the way with a choice per row.
 
 The sections below give each native window's source and replay. Linux keeps
 the workspace form, a [recorded exception](../../docs/verification/native-controls.md#drawn-controls).
-The [matched workspace states](../workspace-native-states/README.md#conflicts-passwords-recovery-and-fresh-start)
-repeat scenes 35 and 36 on all three systems from one later commit.
 
 The [per-file action menu gallery](conflict-menu/README.md) shows the native
 choices on macOS and Windows and the in-window menu on Linux.
