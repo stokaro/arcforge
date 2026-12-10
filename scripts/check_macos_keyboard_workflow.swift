@@ -342,6 +342,39 @@ func rowNamed(_ name: String, in found: [String: [String: Any]]) -> [String: Any
 
 func shown(_ name: String) -> Bool { rowNamed(name, in: rows()) != nil }
 
+/// The pop-up buttons in the archive window, such as the Inspector's
+/// checksum algorithm, with the name and value VoiceOver reads.
+func popUps() -> [[String: Any]] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { text($0, "AXRole") == "AXPopUpButton" }.map { node in
+        var entry = describe(node)
+        entry["title"] = text(node, "AXTitle") ?? ""
+        entry["description"] = text(node, "AXDescription") ?? ""
+        return entry
+    }
+}
+
+/// The selected row's container and AX state: the row should be an
+/// AXOutlineRow inside the "Archive contents" outline, and keyboard focus
+/// should follow the selection.
+func selectedRowState() -> [String: Any] {
+    guard let window = mainWindow() else { return [:] }
+    for node in descendants(window) where text(node, "AXRole") == "AXRow" && text(node, "AXSelected") == "true" {
+        var entry = describe(node)
+        entry["subrole"] = text(node, "AXSubrole") ?? ""
+        entry["selected"] = true
+        if let parent = element(node, "AXParent") {
+            entry["container_role"] = text(parent, "AXRole") ?? ""
+            entry["container_label"] = label(parent) ?? ""
+        }
+        if let focus = focused() {
+            entry["is_focused_element"] = CFEqual(focus, node)
+        }
+        return entry
+    }
+    return [:]
+}
+
 func isSelected(_ name: String) -> Bool {
     guard let row = rowNamed(name, in: rows()) else { return false }
     // AccessKit exposes a selected row's toggle as its AXValue on macOS.
@@ -488,7 +521,8 @@ do {
         try key(Key.up, name: "Up")
         _ = try awaitState("Up did not reselect Guide.txt") { isSelected(guide) && !isSelected(notes) ? true : nil }
         capture("04-browse")
-        return ["first_selected": first, "rows": rows()]
+        return ["first_selected": first, "rows": rows(), "selected_row": selectedRowState(),
+                "pop_up_buttons": popUps()]
     }
 
     try step("search with Command-F") {
