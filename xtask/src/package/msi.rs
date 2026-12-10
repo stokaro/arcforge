@@ -363,7 +363,33 @@ pub(crate) fn verify_extracted_tool(package: &Path, extracted: &Path) -> Result<
     Ok(())
 }
 
-/// The SHA-256 of each file under `tools/` in a NuGet package.
+/// A NuGet package entry's name as NuGet extracts it: NuGet escapes a
+/// file name in the package as a URI path, a space as `%20` and `+` as
+/// `%2B`, and unescapes it when it extracts the package.
+fn unescape_entry_name(name: &str) -> Result<String> {
+    let bytes = name.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escaped = (bytes[index] == b'%')
+            .then(|| bytes.get(index + 1..index + 3))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(byte) = escaped {
+            decoded.push(byte);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded)
+        .map_err(|_| format!("the package entry {name} does not unescape to UTF-8").into())
+}
+
+/// The SHA-256 of each file under `tools/` in a NuGet package, by the
+/// name NuGet extracts it to.
 fn tool_entries(package: &Path) -> Result<BTreeMap<String, String>> {
     use sha2::{Digest, Sha256};
 
@@ -372,7 +398,7 @@ fn tool_entries(package: &Path) -> Result<BTreeMap<String, String>> {
     for index in 0..archive.len() {
         // Raw, as xtask's zip has no Deflate backend; flate2 inflates.
         let entry = archive.by_index_raw(index)?;
-        let name = entry.name()?.into_owned();
+        let name = unescape_entry_name(&entry.name()?)?;
         if !name.starts_with("tools/") || name.ends_with('/') {
             continue;
         }
@@ -655,6 +681,9 @@ mod tests {
                 "tools/net6.0/any/DotnetToolSettings.xml",
                 b"<settings />".as_slice(),
             ),
+            // NuGet escapes these names in the package.
+            ("tools/net6.0/any/en%20US/strings.txt", b"space".as_slice()),
+            ("tools/net6.0/any/C%2B%2B.dll", b"plus".as_slice()),
         ] {
             writer.start_file(name, stored)?;
             writer.write_all(contents)?;
@@ -665,6 +694,9 @@ mod tests {
         fs::create_dir_all(&any)?;
         fs::write(any.join("wix.dll"), b"tool")?;
         fs::write(any.join("DotnetToolSettings.xml"), b"<settings />")?;
+        fs::create_dir(any.join("en US"))?;
+        fs::write(any.join("en US/strings.txt"), b"space")?;
+        fs::write(any.join("C++.dll"), b"plus")?;
         // NuGet's own files beside the tools folder do not count.
         fs::write(extracted.join("wix.nuspec"), b"<package />")?;
         verify_extracted_tool(&package, &extracted)?;
@@ -674,9 +706,31 @@ mod tests {
         fs::write(any.join("extra.dll"), b"extra")?;
         assert!(verify_extracted_tool(&package, &extracted).is_err());
         fs::remove_file(any.join("extra.dll"))?;
+        // A name left escaped on disk is not the file NuGet extracts.
+        fs::rename(any.join("C++.dll"), any.join("C%2B%2B.dll"))?;
+        assert!(verify_extracted_tool(&package, &extracted).is_err());
+        fs::rename(any.join("C%2B%2B.dll"), any.join("C++.dll"))?;
+        verify_extracted_tool(&package, &extracted)?;
+        fs::write(any.join("en US/strings.txt"), b"changed")?;
+        assert!(verify_extracted_tool(&package, &extracted).is_err());
+        fs::write(any.join("en US/strings.txt"), b"space")?;
         fs::remove_file(any.join("DotnetToolSettings.xml"))?;
         assert!(verify_extracted_tool(&package, &extracted).is_err());
         fs::remove_dir_all(&directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn package_entry_names_unescape_as_nuget_extracts_them() -> Result<()> {
+        assert_eq!(
+            unescape_entry_name("tools/a%20b/C%2B%2B.dll")?,
+            "tools/a b/C++.dll"
+        );
+        assert_eq!(unescape_entry_name("tools/%e6%b5%8b.txt")?, "tools/测.txt");
+        // A percent sign without two hex digits stays as it is.
+        assert_eq!(unescape_entry_name("tools/100%.txt")?, "tools/100%.txt");
+        assert_eq!(unescape_entry_name("tools/%zz%4")?, "tools/%zz%4");
+        assert!(unescape_entry_name("tools/%ff.txt").is_err());
         Ok(())
     }
 
