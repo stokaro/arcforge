@@ -2202,6 +2202,17 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         find_row(collapsed, "Documents").1.is_expanded(),
         Some(false)
     );
+
+    workspace.query = "guide".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let (_, node) = find_row(tree(&mut workspace, None), "Documents");
+    assert_eq!(
+        node.is_expanded(),
+        Some(true),
+        "a search holds its folders open"
+    );
+    assert!(!node.supports_action(Action::Collapse));
 }
 
 #[test]

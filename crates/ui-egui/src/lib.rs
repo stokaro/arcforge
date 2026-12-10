@@ -8844,8 +8844,9 @@ impl ArchiveWorkspace {
                                             } else {
                                                 "Collapsed"
                                             });
+                                            // A search holds every folder open.
+                                            node.set_expanded(expanded);
                                             if can_disclose {
-                                                node.set_expanded(expanded);
                                                 node.add_action(action);
                                             }
                                         });
