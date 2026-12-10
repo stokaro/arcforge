@@ -319,7 +319,9 @@ def run(application, output, source):
                              if node.name and "does not support saving" in node.name), None)
 
             steps["recovered_zip_saving_reason"] = wait("the recovered ZIP Info saving reason", saving_reason)
-            screen.wait("12-recovered-entries", ("recovered", "unavailable"), capture=True)
+            # Recognition splits the small gray "Unavailable"; the saving
+            # reason above is checked through accessibility instead.
+            screen.wait("12-recovered-entries", ("recovered", "archive metadata", "save copy"), capture=True)
             steps["recovered_zip_entries"] = [GUIDE, NOTES]
             assert incomplete.read_bytes() == incomplete_bytes and fixture.read_bytes() == source_bytes
             assert all((output / name).read_bytes() == data for name, data in volumes.items())
