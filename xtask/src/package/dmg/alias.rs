@@ -7,7 +7,9 @@
 //! and creation date with the file's path, falling back to the catalog
 //! IDs. All numbers are big-endian; dates count seconds from 1904.
 
-/// Seconds from 1904-01-01, the Mac epoch, to 1970-01-01.
+/// Seconds from 1904-01-01, the Mac epoch, to 1970-01-01. Only a mounted
+/// volume's dates need it, which Windows never reads.
+#[cfg(unix)]
 pub(crate) const MAC_EPOCH_OFFSET: u64 = 2_082_844_800;
 
 /// What the record says about a file on a mounted HFS+ volume.

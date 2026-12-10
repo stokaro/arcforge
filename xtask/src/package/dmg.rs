@@ -594,9 +594,10 @@ mod tests {
             fs::write(app.join(path), content)?;
             fs::set_permissions(app.join(path), fs::Permissions::from_mode(mode))?;
         }
-        assert_eq!(tree_digest(&app)?, PARITY_DIGEST);
+        assert_eq!(
+            tree_digest(&app)?,
+            "7e86f278328055daa7267b59458863fd36d2c026b8b7e01794da7df090813a12"
+        );
         Ok(())
     }
-
-    const PARITY_DIGEST: &str = "7e86f278328055daa7267b59458863fd36d2c026b8b7e01794da7df090813a12";
 }
