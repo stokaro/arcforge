@@ -29,11 +29,17 @@ $destination = (New-Item -ItemType Directory -Path (Join-Path $work 'Extracted')
 $files = [ordered]@{ 'Guide.txt' = $guide; 'Notes.txt' = $notes }
 New-FixtureZip $fixture $files
 $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
+# The Files pane lists the runner's own Documents folder. The replay walks a
+# folder there with one subfolder and one archive, and removes it at the end.
+$filesFolder = (New-Item -ItemType Directory -Path (
+    Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ArcForge replay')).FullName
+$null = New-Item -ItemType Directory -Path (Join-Path $filesFolder 'Inner')
+New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n" })
 
 $report = [ordered]@{
     status = 'failed'
     stage = 'launch'
-    input = 'SendInput keyboard events only'
+    input = 'SendInput keyboard events, and UI Automation SetFocus on one archive row and one menu heading'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
@@ -53,6 +59,42 @@ function Save-Frame([IntPtr]$Window, [string]$Name) {
 }
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+# A heading of the menu bar once it has the focus.
+function Wait-Heading([string]$Name) {
+    Wait-For "the menu heading $Name focused" {
+        $item = Describe-Element (Get-Focused $app.Id)
+        if ($item -and $item.control_type -eq 'Button' -and $item.name -ceq $Name) { $item }
+    }
+}
+
+# The focused Files item once it has this name and, if given, this state.
+function Wait-FilesItem([string]$Name, [string]$State = '') {
+    Wait-For "$Name focused in the Files tree $State" {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item -and (Test-RowName $item.name $Name) -and (-not $State -or $item.expand_state -ceq $State)) { $item }
+    }
+}
+
+# Press Down in the Files tree until the item has the focus.
+function Move-FilesTo([string]$Name) {
+    $passed = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt 40; $i++) {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item) {
+            $passed.Add($item.name)
+            if (Test-RowName $item.name $Name) { return }
+        }
+        Press 'Down'
+        Start-Sleep -Milliseconds 150
+    }
+    throw "Could not reach $Name in the Files tree with Down. Items: $($passed -join ' > ')"
+}
+
+# Archive row names from top to bottom.
+function Get-RowOrder {
+    @(Get-Rows $workspace | Sort-Object { $_.Current.BoundingRectangle.Y } | ForEach-Object { $_.Current.Name })
+}
 
 function Title-Is([string]$Expected) {
     $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
@@ -306,16 +348,175 @@ try {
     Add-Step 'extract' @('Tab until Extract', 'Enter', 'Tab until Done', 'Enter') ([ordered]@{
         confirmation_focus_trail = $trail; written = $written; report_focus_trail = $reportTrail })
 
+    # The column headers are not Tab stops (#703), so the keyboard sorts
+    # from View > Sort by in the native menu.
+    $report.stage = 'sort by size from the View menu'
+    $sort = [ordered]@{ rows_before = @(Get-RowOrder) }
+    try {
+        Press 'Alt+V'
+        $null = Wait-For 'the native View menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Sort by') }
+        $sort.view_menu = [ArcForgeDesktop]::Popups($app.Id)
+        Move-MenuTo $app.Id 'Sort by'
+        Press 'Right'
+        $null = Wait-For 'the Sort by submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Archive order') }
+        Move-MenuTo $app.Id 'Size'
+        $sort.popups = [ArcForgeDesktop]::Popups($app.Id)
+        Save-Frame $workspace '11-sort-by-size-menu'
+        Press 'Enter'
+        # Notes renamed.txt (26 bytes) comes before Guide.txt (36 bytes).
+        $null = Wait-For 'the rows in size order' {
+            $names = @(Get-RowOrder)
+            $names.Count -eq 2 -and (Test-RowName $names[0] 'Notes renamed.txt') -and (Test-RowName $names[1] 'Guide.txt')
+        } 8
+        $sort.rows_after = @(Get-RowOrder)
+        $sort.reordered = $true
+        Save-Frame $workspace '11-sorted-by-size'
+    } catch {
+        $sort.error = $_.Exception.GetBaseException().Message
+        $sort.rows_after = @(Get-RowOrder)
+        $sort.popups_on_error = [ArcForgeDesktop]::Popups($app.Id)
+        for ($i = 0; $i -lt 3 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
+            Press 'Escape'
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    Add-Step 'sort by size' @('Alt+V', 'Down until Sort by', 'Right', 'Down until Size', 'Enter') $sort
+    if ($sort.Contains('error')) { throw "View > Sort by > Size failed: $($sort.error)" }
+
+    # Columns is the view, Visible columns its neighbor with the list's
+    # columns (#708). Inspector tab opens a page without Tab (#705).
+    $report.stage = 'inspector tab from the View menu'
+    Press 'Alt+V'
+    $null = Wait-For 'the native View menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Sort by') }
+    $labels = [ArcForgeDesktop]::PopupLabels($app.Id)
+    foreach ($label in 'Columns', 'Visible columns', 'Inspector tab') {
+        $count = @($labels | Where-Object { $_ -ceq $label }).Count
+        if ($count -ne 1) { throw "The View menu has $count items titled $label. Items: $($labels -join ', ')" }
+    }
+    Move-MenuTo $app.Id 'Inspector tab'
+    Press 'Right'
+    $null = Wait-For 'the Inspector tab submenu' {
+        -not @('File', 'Info', 'Hex' | Where-Object { -not [ArcForgeDesktop]::PopupContains($app.Id, $_) }).Count
+    }
+    Move-MenuTo $app.Id 'Info'
+    $menus = [ArcForgeDesktop]::Popups($app.Id)
+    Save-Frame $workspace '12-inspector-tab-menu'
+    Press 'Enter'
+    $null = Wait-For 'the Inspector Info tab' {
+        $tab = Find-Typed $workspace 'Info' ([System.Windows.Automation.ControlType]::TabItem)
+        $tab -and (Describe-Element $tab).selected
+    }
+    Add-Step 'inspector tab' @('Alt+V', 'Down until Inspector tab', 'Right', 'Down until Info', 'Enter') ([ordered]@{
+        view_menu = $labels; popups = $menus; info_selected = $true })
+
+    # A UI Automation client can focus an archive row, which selects it (#712).
+    $report.stage = 'focus a row through UI Automation'
+    if (Test-Selected $workspace 'Guide.txt') { throw 'Guide.txt is selected before the focus request.' }
+    (Find-Row $workspace 'Guide.txt').SetFocus()
+    $row = Wait-For 'Guide.txt focused and selected' {
+        $item = Describe-Element (Get-Focused $app.Id)
+        if ($item -and (Test-RowName $item.name 'Guide.txt') -and $item.selected) { $item }
+    }
+    Add-Step 'focus a row' @('UI Automation SetFocus on Guide.txt') ([ordered]@{ focused = $row })
+
+    # The menu headings are not Tab stops (#710), but F10 and a UI Automation
+    # client still focus them, and the arrow keys move between them.
+    $report.stage = 'menu bar with F10'
+    $headings = [Collections.Generic.List[object]]::new()
+    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('Left', 'File'), @('Left', 'Help'))) {
+        Press $move[0]
+        $headings.Add((Wait-Heading $move[1]))
+    }
+    (Find-Typed $workspace 'Go' ([System.Windows.Automation.ControlType]::Button)).SetFocus()
+    $headings.Add((Wait-Heading 'Go'))
+    Add-Step 'menu bar' @('F10', 'Right', 'Left', 'Left', 'UI Automation SetFocus on Go') ([ordered]@{ focused = $headings })
+
+    # The Files pane is one Tab stop, a tree as in File Explorer (#707).
+    $report.stage = 'walk the Files tree'
+    $tree = [ordered]@{}
+    $reached = Move-FocusToList $app.Id 'files' -Maximum 40
+    $tree.trail = $reached.trail
+    $tree.stop = Wait-FilesItem 'Downloads'
+    if ($tree.stop.control_type -ne 'TreeItem' -or -not $tree.stop.selected) { throw 'Tab did not enter the Files tree at the selected folder.' }
+    Press 'Home'
+    $tree.home = Wait-FilesItem 'Desktop'
+    Press 'End'
+    $tree.end = Wait-For 'the last Files item' {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item -and $item.position_in_set -eq $item.size_of_set) { $item }
+    }
+    if ($tree.home.position_in_set -ne 1 -or $tree.home.level -ne 1) { throw 'Home did not reach the first Files item at level 1.' }
+    Press 'Home'
+    $null = Wait-FilesItem 'Desktop'
+    # Moving selects a folder and opens nothing.
+    Press 'Down'
+    $tree.moved = Wait-FilesItem 'Documents' 'Collapsed'
+    if (-not $tree.moved.selected -or $tree.moved.size_of_set -ne $tree.home.size_of_set) {
+        throw 'Moving to Documents did not only select it.'
+    }
+    Press 'Right'
+    $tree.opened = Wait-For 'Documents open with its folders' {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item -and (Test-RowName $item.name 'Documents') -and $item.expand_state -ceq 'Expanded' -and
+            $item.size_of_set -gt $tree.moved.size_of_set) { $item }
+    }
+    Press 'Right'
+    $tree.child = Wait-For 'the first item in Documents' {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item -and $item.level -eq 2) { $item }
+    }
+    Move-FilesTo 'ArcForge replay'
+    $closed = Wait-FilesItem 'ArcForge replay' 'Collapsed'
+    Press 'Enter'
+    $tree.entered = Wait-For 'ArcForge replay open with its items' {
+        $item = Get-FocusedFilesItem $app.Id
+        if ($item -and (Test-RowName $item.name 'ArcForge replay') -and $item.expand_state -ceq 'Expanded' -and
+            $item.size_of_set -eq $closed.size_of_set + 2) { $item }
+    }
+    Move-FilesTo 'Files pane.zip'
+    $tree.archive = Wait-FilesItem 'Files pane.zip'
+    if ($tree.archive.control_type -ne 'TreeItem' -or $tree.archive.level -ne 3) { throw 'The archive is not a tree item at level 3.' }
+    Save-Frame $workspace '13-files-tree'
+    Press 'Shift+F10'
+    $null = Wait-For 'the menu of the archive item' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
+    $tree.item_menu = [ArcForgeDesktop]::Popups($app.Id)
+    Save-Frame $workspace '13-files-item-menu'
+    Press 'Escape'
+    $null = Wait-For 'the item menu closed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
+    $null = Wait-FilesItem 'Files pane.zip'
+    Press 'Left'
+    $tree.parent = Wait-FilesItem 'ArcForge replay' 'Expanded'
+    Press 'Left'
+    $tree.closed = Wait-FilesItem 'ArcForge replay' 'Collapsed'
+    Press 'Left'
+    $tree.root = Wait-FilesItem 'Documents' 'Expanded'
+    if ([ArcForgeDesktop]::Title($workspace) -cne $copyTitle) { throw 'Moving in the Files tree changed the open archive.' }
+    Move-FilesTo 'ArcForge replay'
+    Press 'Right'
+    $null = Wait-FilesItem 'ArcForge replay' 'Expanded'
+    $null = Wait-For 'the items of ArcForge replay' {
+        (Get-FocusedFilesItem $app.Id).size_of_set -eq $closed.size_of_set + 2
+    }
+    Move-FilesTo 'Files pane.zip'
+    Press 'Enter'
+    $null = Wait-For 'the archive opened from the Files tree' {
+        (Title-Is 'Files pane.zip - ArcForge') -and (Find-Row $workspace 'From Files.txt')
+    }
+    Save-Frame $workspace '13-files-opened'
+    Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
+        'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
+        'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter') $tree
+
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'
     $null = Wait-For 'the empty workspace' {
-        (Title-Is 'ArcForge') -and -not (Find-Row $workspace 'Guide.txt')
+        (Title-Is 'ArcForge') -and -not (Find-Row $workspace 'From Files.txt')
     }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     if ((Get-FileHash -LiteralPath $copy).Hash -cne $copyHash) { throw 'The saved copy changed after Save As.' }
     Add-Step 'close' @('Ctrl+W') ([ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
         focused = Describe-Element (Get-Focused $app.Id); source_unchanged = $true; copy_unchanged = $true })
-    Save-Frame $workspace '12-closed'
+    Save-Frame $workspace '14-closed'
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
@@ -332,4 +533,5 @@ try {
 } finally {
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+    if ($filesFolder) { Remove-Item -LiteralPath $filesFolder -Recurse -Force -ErrorAction SilentlyContinue }
 }

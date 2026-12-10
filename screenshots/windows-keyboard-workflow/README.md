@@ -1,20 +1,20 @@
 # Keyboard-only archive workflow on Windows
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/48595964540)
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/48602991915)
 drove the whole archive workflow with `SendInput` keyboard events on
 Windows Server 2025 Datacenter 24H2 build 26100.33828 x64 (runner image
 `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build 26200.9974 ARM64
-(`win11-vs2026-arm64` 20261127.230.1; its registry `ProductName` still
+(`win11-vs2026-arm64` 20261207.238.1; its registry `ProductName` still
 reads "Windows 10 Enterprise"). Both used a 1024 × 768 screen at 96 DPI in
 light appearance, on a temporary interactive Win32 desktop that the runner
 restored on exit. UI Automation, Win32 window queries and the files on disk
 observed every step; the replay never invoked a control.
 
 The application is a debug build (`cargo build --locked -p arcforge`) of
-`p1/accessibility` at `9321e5856c5dc9524c4292d94ab803bed8b05b51`. The job
+`p1/accessibility` at `ac84fd7c8406803bae1dffbc83180e2428fea59d`. The job
 checked that the product sources (`crates`, `apps`, `vendor`, the Cargo
 manifest and lock, the toolchain file) match that commit before building.
-The probe branch commit `7d0daf9a` ran the
+The probe branch commit `94a7e830` ran the
 [replay script](../../scripts/check_windows_keyboard_workflow.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow`, with the
 CI-only Mesa llvmpipe OpenGL driver.
@@ -52,7 +52,12 @@ The script writes `Desktop smoke.zip` with stored `Guide.txt` and
    native **Extract archive entries** TaskDialog; Enter on **Extract**
    writes both files with the saved bytes, and Enter on **Done** closes the
    report.
-8. Ctrl+W closes the archive. Both ZIPs keep their hashes.
+8. Alt+V, Down to **Sort by**, Right and Down to **Size**, then Enter sort
+   the list from the native menu. The column headers are no longer Tab stops
+   (#703), so this is the keyboard's way to sort. The order changes from
+   `Guide.txt` (36 bytes), `Notes renamed.txt` (26 bytes) to the smaller
+   file first. The replay records this step but does not require it.
+9. Ctrl+W closes the archive. Both ZIPs keep their hashes.
 
 ## Frames
 
@@ -74,16 +79,22 @@ menu frame is 922 × 696 because the submenu extends below the window.
 | Native Extract archive dialog, Continue… focused | [09](windows-11-arm64/09-extraction-options.png) | [09](windows-server-2025-x64/09-extraction-options.png) |
 | Native confirmation | [10](windows-11-arm64/10-extract-confirmation.png) | [10](windows-server-2025-x64/10-extract-confirmation.png) |
 | Native extraction report | [11](windows-11-arm64/11-extraction-complete.png) | [11](windows-server-2025-x64/11-extraction-complete.png) |
+| Native View → Sort by submenu, Size highlighted | [11](windows-11-arm64/11-sort-by-size-menu.png) | [11](windows-server-2025-x64/11-sort-by-size-menu.png) |
+| Rows sorted by size | [11](windows-11-arm64/11-sorted-by-size.png) | [11](windows-server-2025-x64/11-sorted-by-size.png) |
 | Closed with Ctrl+W | [12](windows-11-arm64/12-closed.png) | [12](windows-server-2025-x64/12-closed.png) |
 
 The [ARM64 report](windows-11-arm64/replay.json) and
 [x64 report](windows-server-2025-x64/replay.json) record each step's keys,
 the focused element, titles, typed values and focus trails. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16429172679)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16430101283)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16432373526)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16433435942)
 for the original files and desktop logs.
 
-Every step passed on both architectures. An earlier replay of `ae347448`
+Every step passed on both architectures. The View menu in this snapshot has
+two items titled **Columns**, the view and the submenu that shows and hides
+columns (#708).
+
+An earlier replay of `ae347448`
 ([run 48560167851](https://github.com/stokaro/arcforge/actions/runs/48560167851))
 found that arrow keys left UI Automation focus on the window, that the
 drawn Extract window opened without keyboard focus (52 Tab presses to

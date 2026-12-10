@@ -14,7 +14,7 @@ pub(super) enum Pane {
 impl Pane {
     const ORDER: [Self; 3] = [Self::Files, Self::Archive, Self::Inspector];
 
-    fn id(self) -> Id {
+    pub(super) fn id(self) -> Id {
         Id::unique(("workspace pane", self as u8))
     }
 
@@ -69,6 +69,27 @@ impl ArchiveWorkspace {
         }) && let Some(pane) = Pane::at(context, position)
         {
             self.last_workspace_pane = Some(pane);
+        }
+    }
+
+    /// The list has the keyboard also while no widget has the focus, as after
+    /// a click on a row. Tab and Shift-Tab then leave from the list. Without
+    /// this, egui starts from the ends of the window, and the first Shift-Tab
+    /// only reaches the list.
+    pub(super) fn start_tab_from_archive(&self, context: &Context) {
+        if context.input(|input| input.key_pressed(egui::Key::Tab))
+            && self.document.is_some()
+            && self.archive_focus_holder(context) == Some(egui::accesskit_root_id())
+            && self.workspace_idle()
+            && self.files_search_available()
+            && self.inline_rename.is_none()
+            && !self.inline_filename_review()
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(context)
+            && !self.settings_block_workspace(context)
+            && !self.preview_window_focused(context)
+        {
+            context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
         }
     }
 
@@ -156,12 +177,20 @@ impl ArchiveWorkspace {
 
     pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
         let rect = ui.max_rect().intersect(ui.clip_rect());
+        self.register_workspace_pane_in(ui, pane, rect);
+    }
+
+    /// Registers a pane over `rect`. Its place in the Tab order is where
+    /// this is called.
+    pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
-        // The archive list is a Tab stop of its own, as a native list or
-        // outline view is; its rows are not (#703).
+        // The archive list and the Files tree are Tab stops of their own, as
+        // native list, outline and tree views are; their rows are not (#703,
+        // #707).
         let focusable = request
             || ui.memory(|memory| memory.has_focus(pane.id()))
-            || (pane == Pane::Archive && self.document.is_some());
+            || (pane == Pane::Archive && self.document.is_some())
+            || (pane == Pane::Files && self.favorites_rows.iter().any(|row| row.is_item()));
         let sense = if focusable {
             Sense::focusable_noninteractive()
         } else {
@@ -175,7 +204,7 @@ impl ArchiveWorkspace {
         if request {
             response.request_focus();
         }
-        if response.has_focus() && pane == Pane::Archive {
+        if response.has_focus() && pane != Pane::Inspector {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     pane.id(),

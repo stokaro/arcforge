@@ -994,6 +994,12 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::LeaveSearch { files } => {
+                            shell.focus_workspace_view();
+                            workspace.set_native_text_editing(shell.is_editing_text());
+                            workspace.set_native_files_search_focused(shell.files_search_focused());
+                            workspace.leave_native_search(files, context);
+                        }
                         arcforge_platform_macos::Command::SwipeHistory { back } => {
                             workspace.navigate_with_pointer_history(back, context);
                         }
@@ -2113,6 +2119,7 @@ fn workspace_command(
         | Native::CancelExtractionProgress(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
+        | Native::LeaveSearch { .. }
         | Native::ConfirmedSettingsReset => return None,
         Native::NewArchive => Workspace::NewArchive,
         Native::PortableCleanup => Workspace::PortableCleanup,

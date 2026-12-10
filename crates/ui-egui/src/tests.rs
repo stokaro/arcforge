@@ -6851,6 +6851,89 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
 }
 
 #[test]
+fn tab_passes_over_the_drawn_menu_bar_and_a_focus_request_reaches_it() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use egui::{Event, Key, Modifiers};
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_native_context_menus(true);
+    for caption in [true, false] {
+        let mut render = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 420.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                if caption {
+                    workspace.show_windows_title_bar(ui, 32.0, 144.0);
+                } else {
+                    workspace.show_desktop_menu_bar(ui);
+                }
+                let _ = ui.button("After the menu bar");
+            });
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        let tab = |modifiers| {
+            vec![Event::Key {
+                key: Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        let focused = |update: &egui::accesskit::TreeUpdate| {
+            update
+                .nodes
+                .iter()
+                .find(|(id, _)| *id == update.focus)
+                .and_then(|(_, node)| node.label().map(str::to_owned))
+        };
+        render(Vec::new());
+        for modifiers in [Modifiers::NONE, Modifiers::NONE, Modifiers::SHIFT] {
+            render(tab(modifiers));
+            let update = render(Vec::new());
+            assert_eq!(
+                focused(&update).as_deref(),
+                Some("After the menu bar"),
+                "caption: {caption}"
+            );
+        }
+        let update = render(Vec::new());
+        let (edit, node) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Edit"))
+            .expect("the Edit heading");
+        assert!(node.supports_action(Action::Focus));
+        assert!(node.supports_action(Action::Click));
+        render(vec![Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: *edit,
+            data: None,
+        })]);
+        let update = render(Vec::new());
+        assert_eq!(focused(&update).as_deref(), Some("Edit"));
+        // Tab leaves the heading for the control after the bar.
+        render(tab(Modifiers::NONE));
+        assert_eq!(
+            focused(&render(Vec::new())).as_deref(),
+            Some("After the menu bar")
+        );
+        context.memory_mut(|memory| memory.stop_text_input());
+    }
+}
+
+#[test]
 fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
     use egui::{Event, Key, Modifiers};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -7173,13 +7256,13 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
 
     let columns = workspace.column_mask;
     assert!(
-        !checked(&workspace.desktop_menus(), "Columns")
+        !checked(&workspace.desktop_menus(), "Visible columns")
             .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
     );
     workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Packed), &context);
     assert_eq!(workspace.column_mask, columns ^ Column::Packed.bit());
     assert!(
-        checked(&workspace.desktop_menus(), "Columns")
+        checked(&workspace.desktop_menus(), "Visible columns")
             .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
     );
     workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Name), &context);
@@ -7198,7 +7281,11 @@ fn the_view_menu_opens_each_inspector_page() {
             entries
                 .iter()
                 .find_map(|entry| match entry {
-                    MenuEntry::Submenu { title, entries, .. } if title == name => Some(entries),
+                    MenuEntry::Submenu { title, entries, .. }
+                        if title.eq_ignore_ascii_case(name) =>
+                    {
+                        Some(entries)
+                    }
                     _ => None,
                 })
                 .unwrap_or_else(|| panic!("{name} submenu"))
@@ -8377,6 +8464,8 @@ fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
 #[cfg(target_os = "macos")]
 #[test]
 fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
+    use egui::Event;
+
     let context = egui::Context::default();
     configure_style(&context);
     let mut workspace = ArchiveWorkspace::default();
@@ -8407,6 +8496,42 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
 
     workspace.dispatch_command(WorkspaceCommand::FilesSearchQuery(String::new()), &context);
     assert!(workspace.favorites_query.is_empty());
+
+    // Tab reaches the AppKit field from the workspace, and Tab, Shift-Tab and
+    // Escape lead back into it (#711).
+    let tab = Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let reached = (0..20).any(|_| {
+        native_workspace_frame(&context, &mut workspace, size, 3, vec![tab.clone()]);
+        native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        workspace.files_search_focus_pending
+    });
+    assert!(reached, "Tab asks for the native search field");
+    workspace.try_focus_native_files_search(&context, || true);
+    assert_eq!(context.memory(|memory| memory.focused()), None);
+    let archive = PathBuf::from("archive.zip");
+    workspace.favorites_rows = vec![files_row(
+        &archive,
+        "archive.zip",
+        0,
+        FavoritesRowKind::Archive,
+    )];
+    let files = super::pane_focus::Pane::Files.id();
+    let list = super::pane_focus::Pane::Archive.id();
+    for (forward_from_files, pane) in [(true, files), (false, list)] {
+        // The host reports the field's focus before it moves the keyboard.
+        workspace.set_native_text_editing(false);
+        workspace.set_native_files_search_focused(false);
+        workspace.leave_native_search(forward_from_files, &context);
+        native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        assert_eq!(context.memory(|memory| memory.focused()), Some(pane));
+    }
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
     native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
     native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
@@ -10663,6 +10788,46 @@ mod new_folder {
     }
 }
 
+/// Files lists the place it selects at start, unless the macOS rule keeps
+/// a protected place closed until the user opens it (#671).
+#[test]
+fn files_lists_its_start_place_unless_macos_protects_it() {
+    for macos in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let downloads = home.path().join("Downloads");
+        fs::create_dir(&downloads).unwrap();
+        let place = filesystem::Place {
+            path: downloads.clone(),
+            label: "Downloads".into(),
+            custom: false,
+            status: filesystem::PlaceStatus::Available,
+        };
+        let browser = FilesystemBrowser::with_places(egui::Context::default(), vec![place]);
+        let mut workspace = ArchiveWorkspace {
+            filesystem: Some(browser.unwrap()),
+            filesystem_initialized: true,
+            ..Default::default()
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !workspace.filesystem_startup_expanded {
+            assert!(std::time::Instant::now() < deadline, "Files did not start");
+            workspace.poll_filesystem_favorites_with(|places| {
+                filesystem::startup_place_for(places, Some(home.path()), macos)
+            });
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let browser = workspace.filesystem.as_ref().unwrap();
+        let listed = browser.pending(&downloads) || browser.listing(&downloads).is_some();
+        assert_eq!(workspace.selected_place.as_ref(), Some(&downloads));
+        assert_eq!(
+            workspace.expanded_places.contains(&downloads),
+            !macos,
+            "macOS: {macos}"
+        );
+        assert_eq!(listed, !macos, "macOS: {macos}");
+    }
+}
+
 mod add_inputs;
 mod appearance;
 mod apple_double;
@@ -12629,6 +12794,25 @@ fn the_flat_archive_list_reports_row_positions_and_selection() {
         .expect("a named archive list");
     assert_eq!(list.size_of_set(), Some(2));
     assert!(list.is_multiselectable());
+    // One element takes the focus and holds the rows, so a client that looks
+    // the list up by name finds both.
+    let named = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some("Archive contents"))
+        .collect::<Vec<_>>();
+    let [(list_id, _)] = named[..] else {
+        panic!("one element has the list's name: {named:?}");
+    };
+    assert_eq!(
+        *list_id,
+        super::pane_focus::Pane::Archive.id().accesskit_id()
+    );
+    for (id, node) in &update.nodes {
+        if node.role() == row_role {
+            assert!(holds(&update, *list_id, *id), "{:?}", node.label());
+        }
+    }
     let row = |label: &str| {
         update
             .nodes
@@ -12648,52 +12832,109 @@ fn the_flat_archive_list_reports_row_positions_and_selection() {
     }
 }
 
+/// #712: rows are not Tab stops, but a client may focus one. The list then
+/// has the focus and the row is the one it follows.
 #[test]
-fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
-    use egui::accesskit::Role;
+fn an_accessibility_focus_request_moves_the_list_to_the_row() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
 
     let fixture = Fixture::new(b"unused.txt");
     fs::write(
         &fixture.path,
-        stored_zip_entries(&[
-            (b"Docs/Guide.txt", b"guide"),
-            (b"first.txt", b"one"),
-            (b"second.txt", b"two"),
-        ]),
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
     )
     .unwrap();
-    let context = egui::Context::default();
-    configure_style(&context);
-    context.enable_accesskit();
-    let mut workspace = opened_workspace(&fixture, &context);
-    workspace.set_view(ViewMode::Outline, &context);
-    finish_job(&mut workspace);
-    workspace.show_inspector = true;
-    let size = egui::vec2(1100.0, 700.0);
+    for mode in [ViewMode::List, ViewMode::Outline, ViewMode::Icons] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.enable_accesskit();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+        let size = egui::vec2(1100.0, 700.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+        let output = native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+        let update = output.platform_output.accesskit_update.unwrap();
+        let (second, node) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.label() == Some("second.txt") && node.is_selected() == Some(false)
+            })
+            .unwrap_or_else(|| panic!("the second item in {mode:?}"));
+        assert!(node.supports_action(Action::Focus), "{mode:?}");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            3,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: *second,
+                data: None,
+            })],
+        );
+        let output = native_workspace_frame(&context, &mut workspace, size, 4, Vec::new());
+        let update = output.platform_output.accesskit_update.unwrap();
+        let list = super::pane_focus::Pane::Archive.id().accesskit_id();
+        assert_eq!(update.focus, list, "{mode:?}");
+        let (_, list) = update.nodes.iter().find(|(id, _)| *id == list).unwrap();
+        assert_eq!(list.active_descendant(), Some(*second), "{mode:?}");
+        assert!(workspace.row_selected(&RowKey::Entry(1)), "{mode:?}");
+        assert_eq!(workspace.selection_count(), 1, "{mode:?}");
+    }
+}
+
+/// Whether an accessibility node is inside another.
+fn holds(
+    update: &egui::accesskit::TreeUpdate,
+    container: egui::accesskit::NodeId,
+    id: egui::accesskit::NodeId,
+) -> bool {
+    update
+        .nodes
+        .iter()
+        .find(|(node, _)| *node == container)
+        .is_some_and(|(_, node)| {
+            node.children()
+                .iter()
+                .any(|child| *child == id || holds(update, *child, id))
+        })
+}
+
+/// Each Tab stop over 30 presses of Tab: the focused node's role and name,
+/// and the role and name of the node a screen reader follows inside it.
+type TabStop = (
+    egui::accesskit::Role,
+    String,
+    Option<(egui::accesskit::Role, String)>,
+);
+
+fn tab_stops(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    modifiers: egui::Modifiers,
+) -> Vec<TabStop> {
     let tab = egui::Event::Key {
         key: egui::Key::Tab,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers: egui::Modifiers::NONE,
+        modifiers,
     };
-    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
-    let first = workspace
-        .rows
-        .iter()
-        .position(|row| row.entry.is_some() && row.depth == 0)
-        .expect("a file row");
-    workspace.select_row(first, egui::Modifiers::NONE);
-    // Each Tab stop: the focused node's role and name, and the role and
-    // name of the node a screen reader follows inside it.
     let mut stops = Vec::new();
+    // Time goes on from the earlier frames.
+    let start = if modifiers.shift { 2 } else { 62 };
     for frame in 0..60 {
         let events = if frame % 2 == 0 {
             vec![tab.clone()]
         } else {
             Vec::new()
         };
-        let output = native_workspace_frame(&context, &mut workspace, size, 2 + frame, events);
+        let output = native_workspace_frame(context, workspace, size, start + frame, events);
         if frame % 2 == 0 {
             continue;
         }
@@ -12718,7 +12959,50 @@ fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
             inside,
         ));
     }
-    let (_, row_role) = super::archive_list_roles(true);
+    stops
+}
+
+#[test]
+fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Docs/Guide.txt", b"guide"),
+            (b"first.txt", b"one"),
+            (b"second.txt", b"two"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = true;
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let first = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry.is_some() && row.depth == 0)
+        .expect("a file row");
+    workspace.select_row(first, egui::Modifiers::NONE);
+    // A click on a row leaves no widget focused, and the first Shift-Tab
+    // already goes to the stop before the list.
+    assert_eq!(context.memory(|memory| memory.focused()), None);
+    let back = tab_stops(&context, &mut workspace, size, egui::Modifiers::SHIFT);
+    assert_eq!(back[0].1, "fixture.zip", "{back:?}");
+    context.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    let stops = tab_stops(&context, &mut workspace, size, egui::Modifiers::NONE);
+    let (list_role, row_role) = super::archive_list_roles(true);
     assert!(
         !stops.iter().any(|(role, _, _)| matches!(
             role,
@@ -12734,7 +13018,7 @@ fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
     );
     let list = stops
         .iter()
-        .filter(|(role, name, _)| *role == Role::Pane && name == "Archive contents")
+        .filter(|(role, name, _)| *role == list_role && name == "Archive contents")
         .collect::<Vec<_>>();
     assert!(!list.is_empty(), "the list is a Tab stop: {stops:?}");
     assert!(
@@ -12750,9 +13034,251 @@ fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
         .position(|(role, name, _)| *role == Role::Button && name == "fixture.zip")
         .expect("the location bar");
     assert_eq!(stops[location + 1].1, "Archive contents", "{stops:?}");
+    // Shift-Tab visits the same stops in the other order, each once.
+    let list = back
+        .iter()
+        .position(|(_, name, _)| name == "Archive contents")
+        .expect("the list, going back");
+    assert_eq!(back[list + 1].1, "fixture.zip", "{back:?}");
     assert!(
         location == 0 || stops[location - 1].1 != "fixture.zip",
         "{stops:?}"
+    );
+}
+
+/// A Files row for the tests of the Files tree.
+fn files_row(path: &Path, label: &str, depth: usize, kind: FavoritesRowKind) -> FavoritesRow {
+    FavoritesRow {
+        root_id: egui::Id::NULL,
+        path: path.to_owned(),
+        label: label.into(),
+        depth,
+        kind,
+        status: None,
+    }
+}
+
+#[test]
+fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let home = fixture.path.parent().unwrap();
+    let folder = |expanded| FavoritesRowKind::Directory {
+        expanded,
+        count: None,
+    };
+    workspace.favorites_rows = vec![
+        files_row(&home.join("Desktop"), "Desktop", 0, folder(false)),
+        files_row(&home.join("Downloads"), "Downloads", 0, folder(true)),
+        files_row(
+            &home.join("Downloads"),
+            "No archives",
+            1,
+            FavoritesRowKind::Notice,
+        ),
+        files_row(home, "Home", 0, folder(true)),
+        files_row(
+            &fixture.path,
+            "Field Notes.zip",
+            1,
+            FavoritesRowKind::Archive,
+        ),
+    ];
+    workspace.selected_place = Some(home.join("Downloads"));
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let stops = tab_stops(&context, &mut workspace, size, egui::Modifiers::NONE);
+    assert!(
+        !stops.iter().any(
+            |(role, name, _)| matches!(role, Role::TreeItem | Role::Label) || name == "No archives"
+        ),
+        "Files items and notices are not Tab stops: {stops:?}"
+    );
+    let files = stops
+        .iter()
+        .filter(|(role, name, _)| *role == Role::Tree && name == "Files")
+        .collect::<Vec<_>>();
+    assert!(!files.is_empty(), "the Files tree is a Tab stop: {stops:?}");
+    assert!(
+        files.iter().all(
+            |(_, _, inside)| inside.as_ref() == Some(&(Role::TreeItem, "Downloads".to_owned()))
+        ),
+        "a reader follows the selected folder inside the tree: {files:?}"
+    );
+    // The tree comes after the Files footer and before the next pane.
+    let tree = stops
+        .iter()
+        .position(|(role, name, _)| *role == Role::Tree && name == "Files")
+        .unwrap();
+    assert!(
+        stops[..tree]
+            .iter()
+            .rev()
+            .take_while(|(role, name, _)| !(*role == Role::Tree && name == "Files"))
+            .any(|(_, name, _)| {
+                let name = name.to_lowercase();
+                name.contains("pin folder") || name.contains("search files")
+            }),
+        "{stops:?}"
+    );
+
+    let output = native_workspace_frame(&context, &mut workspace, size, 130, Vec::new());
+    let update = output.platform_output.accesskit_update.unwrap();
+    let (tree_id, tree) = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Tree && node.label() == Some("Files"))
+        .expect("the Files tree");
+    assert_eq!(tree.size_of_set(), Some(4), "notices are not counted");
+    let item = |name: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(name))
+            .map(|(_, node)| node)
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    let downloads = item("Downloads");
+    assert_eq!(downloads.role(), Role::TreeItem);
+    assert_eq!(downloads.level(), Some(0));
+    assert_eq!(downloads.position_in_set(), Some(1));
+    assert_eq!(downloads.is_expanded(), Some(true));
+    let archive = item("Field Notes.zip");
+    assert_eq!(archive.level(), Some(1));
+    assert_eq!(archive.position_in_set(), Some(3));
+    assert_eq!(archive.is_expanded(), None, "an archive is a leaf");
+    if !cfg!(target_os = "macos") {
+        assert_eq!(downloads.is_selected(), Some(true));
+        assert_eq!(item("Desktop").is_selected(), Some(false));
+        assert_eq!(archive.is_selected(), Some(true), "the open archive");
+    }
+    // AppKit reads a label's text as its value.
+    let notice = update
+        .nodes
+        .iter()
+        .map(|(_, node)| node)
+        .find(|node| [node.label(), node.value()].contains(&Some("No archives")))
+        .expect("the notice");
+    assert_eq!(notice.role(), Role::Label);
+    assert!(!notice.supports_action(egui::accesskit::Action::Click));
+    let named = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| {
+            matches!(node.role(), Role::Tree | Role::Pane) && node.label() == Some("Files")
+        })
+        .count();
+    assert_eq!(named, 1, "one element takes the focus and holds the items");
+    for name in ["Desktop", "Downloads", "Home", "Field Notes.zip"] {
+        let (id, _) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::TreeItem && node.label() == Some(name))
+            .unwrap();
+        assert!(holds(&update, *tree_id, *id), "{name}");
+    }
+}
+
+#[test]
+fn the_files_tree_moves_with_the_keyboard_and_lists_a_folder_only_when_opened() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    let home = fixture.path.parent().unwrap();
+    let (first, second) = (home.join("First"), home.join("Second"));
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    let places = [(&first, "First"), (&second, "Second")].map(|(path, label)| FavoritePlace {
+        path: path.clone(),
+        label: label.into(),
+    });
+    workspace
+        .filesystem
+        .as_mut()
+        .unwrap()
+        .set_custom_places(&places)
+        .unwrap();
+    let size = egui::vec2(1100.0, 700.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while workspace.favorites_rows.len() < 2
+        || workspace.filesystem.as_ref().unwrap().roots_pending()
+    {
+        native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+        assert!(std::time::Instant::now() < deadline, "the places appear");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    context.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Files.id()));
+    native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    let key = |key| {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+    let active = |output: egui::FullOutput| {
+        let update = output.platform_output.accesskit_update.unwrap();
+        let pane = super::pane_focus::Pane::Files.id().accesskit_id();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node.clone())
+        };
+        assert_eq!(update.focus, pane, "the tree keeps the focus");
+        node(node(pane)?.active_descendant()?)?
+            .label()
+            .map(str::to_owned)
+    };
+
+    native_workspace_frame(&context, &mut workspace, size, 3, key(egui::Key::ArrowDown));
+    let output = native_workspace_frame(&context, &mut workspace, size, 4, Vec::new());
+    assert_eq!(active(output).as_deref(), Some("Second"));
+    assert_eq!(workspace.selected_place.as_ref(), Some(&second));
+    let browser = workspace.filesystem.as_ref().unwrap();
+    assert!(
+        browser.listing(&second).is_none() && !browser.pending(&second),
+        "moving onto a folder lists nothing (#671)"
+    );
+
+    for (time, pressed, expected) in [
+        (5, egui::Key::ArrowUp, "First"),
+        (7, egui::Key::End, "Second"),
+        (9, egui::Key::Home, "First"),
+        (11, egui::Key::ArrowLeft, "First"),
+    ] {
+        native_workspace_frame(&context, &mut workspace, size, time, key(pressed));
+        let output = native_workspace_frame(&context, &mut workspace, size, time + 1, Vec::new());
+        assert_eq!(active(output).as_deref(), Some(expected), "{pressed:?}");
+    }
+    assert_eq!(workspace.selected_place.as_ref(), Some(&first));
+    assert!(workspace.expanded_places.is_empty());
+
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        13,
+        key(egui::Key::ArrowRight),
+    );
+    assert!(
+        workspace.expanded_places.contains(&first),
+        "Right opens the folder, which lists it"
     );
 }
 

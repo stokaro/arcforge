@@ -1,14 +1,14 @@
 # UI Automation tree on Windows
 
-The [native audit](https://github.com/stokaro/arcforge/actions/runs/48595964540)
+The [native audit](https://github.com/stokaro/arcforge/actions/runs/48602991915)
 recorded what UI Automation clients such as Narrator reach in each ArcForge
 window. It ran on Windows Server 2025 Datacenter 24H2 build 26100.33828 x64
 (runner image `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build
-26200.9974 ARM64 (`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768
+26200.9974 ARM64 (`win11-vs2026-arm64` 20261207.238.1), with a 1024 × 768
 screen at 96 DPI in light appearance, on a temporary interactive Win32
 desktop. The application is a debug build of `p1/accessibility` at
-`9321e5856c5dc9524c4292d94ab803bed8b05b51`, whose product sources the job
-checked before building. The probe branch commit `7d0daf9a` ran
+`ac84fd7c8406803bae1dffbc83180e2428fea59d`, whose product sources the job
+checked before building. The probe branch commit `94a7e830` ran
 [the audit](../../scripts/check_windows_accessibility_tree.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check AccessibilityTree`.
 
@@ -47,8 +47,10 @@ expose. The summary's `checksum_control` records the Inspector's checksum
 control; #665 is listed in `known_issues` unless it is a collapsed
 `ComboBox` named "Checksum algorithm" with the value "CRC32". After the
 List view scene, `round_trip` records that the File tab shows the file
-and that Tab reaches the Info tab's checksum control (#701); the audit
-fails otherwise.
+and that Tab reaches the Info tab's checksum control (#701). Its `tab_cycle`
+lists every Tab stop from the Info tab around the window. The audit fails
+when the archive list is not one stop right after the location bar's archive
+name, or when a column header or a disclosure button is a stop (#703).
 
 ## Scenes
 
@@ -69,16 +71,46 @@ fails otherwise.
 The counts match on both architectures except the folder picker. The
 [ARM64 summary](windows-11-arm64/accessibility.json) and
 [x64 summary](windows-server-2025-x64/accessibility.json) list every finding.
-See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16429172679)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16430101283)
+See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16432373526)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16433435942)
 for the original files and desktop logs.
 
 ## Findings
 
-No ArcForge finding remains on either architecture. The Hex view's
-horizontal scroll bar, the last finding on `cfad2ae9`, is now named
-"Horizontal scroll bar". It exposes only Invoke, so a UI Automation client
-cannot read or set its position through RangeValue.
+The audit does not fail on findings. ArcForge has four in each Outline scene
+and one in the List view, the same on both architectures, all "not keyboard
+focusable" and all new since `9321e585`
+([run 48595964540](https://github.com/stokaro/arcforge/actions/runs/48595964540)),
+which had none. They come from #703:
+
+- The rows `Docs` and `Guide.txt` report `IsKeyboardFocusable` false, although
+  the selected row holds keyboard focus (#712). The List view rows report
+  false too; the audit does not check list items for this.
+- The disclosure button "Expand Docs" and the archive name in the path bar
+  below the list take clicks only, as #703 intends: Right and Left disclose a
+  folder, which the audit does not press, and the location bar above the list
+  has the same archive name.
+
+The Tab cycle from the Info tab is:
+
+> Info > Hex > Checksum algorithm > Read the complete preview and verify
+> CRC32 > Copy CRC32 > Resize panel > Accessibility audit.zip > Guide.txt >
+> File > Edit > View > Go > Help > Files > Open > Add files > Extract >
+> Delete selected > View > Search archive > Inspector > Close search >
+> Search archive > Search Files > Refresh folder > Pin Folder to Sidebar >
+> Desktop > Documents > Downloads > No archives > Resize panel > File
+
+The archive list is the single stop `Guide.txt`, its selected row. The menu
+headings File to Help (#710) and the Files pane's items, Desktop to No
+archives (#707), are still stops of their own.
+
+In this snapshot two elements are named "Archive contents": a focusable
+`Pane` without children, which is the list's Tab stop, and beside it the
+`Tree` or `List` that holds the rows. A client that looks the list up by name
+alone can get the empty pane.
+
+Settings no longer has gray boxes behind the fallback label and the Recovery
+check box (#700).
 
 The remaining `Windows` findings are the title bar's Minimize, Maximize and
 Close buttons, each Win32 combo box's Drop Down Button, and the folder

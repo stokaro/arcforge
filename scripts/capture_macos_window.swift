@@ -230,25 +230,12 @@ func windowBounds(_ window: [String: Any]) -> CGRect? {
 /// Post one precise scroll phase on the disposable hosted desktop. Confirm
 /// the exact ArcForge window, foreground process, and hit-tested accessibility
 /// owner before using the system event tap.
-func postOutlineScroll() {
-    let arguments = CommandLine.arguments
-    let environment = ProcessInfo.processInfo.environment
-    guard environment["GITHUB_ACTIONS"] == "true",
-          environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-          CGPreflightPostEventAccess() else {
-        output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
-        return
-    }
-    guard arguments.count == 8,
-          let pid = Int32(arguments[2]), pid > 0,
-          let windowID = UInt32(arguments[3]), windowID != kCGNullWindowID,
-          let x = Double(arguments[4]), x.isFinite,
-          let y = Double(arguments[5]), y.isFinite,
-          let delta = Int32(arguments[7]), (-16_000...16_000).contains(delta) else {
-        output(["status": "invalid", "reason": "expected PID, window ID, screen x and y, phase and pixel delta"])
-        return
-    }
-    let phase = arguments[6]
+/// Post one precise trackpad scroll event to ArcForge's outline. The
+/// accessibility hit test asks the app for the element at the point, which
+/// can take long enough to break up a gesture, so a session runs it for a
+/// gesture's first event and checks the window list for the rest.
+func postScroll(pid: Int32, windowID: UInt32, point: CGPoint, phase: String, delta: Int32,
+                hitTest: Bool) -> [String: Any] {
     let touch: UInt32
     let momentum: UInt32
     switch phase {
@@ -259,10 +246,11 @@ func postOutlineScroll() {
     case "momentum-changed": (touch, momentum) = (0, 2) // kCGMomentumScrollPhaseContinue
     case "momentum-ended": (touch, momentum) = (0, CGMomentumScrollPhase.end.rawValue)
     default:
-        output(["status": "invalid", "reason": "unknown scroll phase"])
-        return
+        return ["status": "invalid", "reason": "unknown scroll phase"]
     }
-    let point = CGPoint(x: x, y: y)
+    guard (-16_000...16_000).contains(delta) else {
+        return ["status": "invalid", "reason": "the pixel delta is out of range"]
+    }
     let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
@@ -273,42 +261,350 @@ func postOutlineScroll() {
     }
     let topOwnedID = (ownedWindowsAtPoint.first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
     guard topOwnedID == windowID else {
-        output(["status": "blocked",
+        return ["status": "blocked",
                 "reason": "the expected window is not the top ArcForge window at the outline point",
                 "expected_window_id": windowID,
                 "top_owned_window_id": topOwnedID.map { $0 as Any } ?? NSNull(),
-                "owned_windows_at_point": ownedWindowsAtPoint.count])
-        return
+                "owned_windows_at_point": ownedWindowsAtPoint.count]
     }
-    let system = AXUIElementCreateSystemWide()
-    var target: AXUIElement?
-    let hit = AXUIElementCopyElementAtPosition(system, Float(x), Float(y), &target)
-    var hitPID: pid_t = 0
-    guard hit == .success, let target,
-          AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        output(["status": "blocked",
-                "reason": "the desktop hit test did not confirm active ArcForge at the outline point",
-                "hit_test_status": hit.rawValue,
-                "hit_process_matches": hitPID == pid,
-                "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
-        return
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        return ["status": "blocked", "reason": "ArcForge is not the active application",
+                "active_process_matches": false]
+    }
+    if hitTest {
+        let system = AXUIElementCreateSystemWide()
+        var target: AXUIElement?
+        let hit = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &target)
+        var hitPID: pid_t = 0
+        guard hit == .success, let target,
+              AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid else {
+            return ["status": "blocked",
+                    "reason": "the desktop hit test did not confirm ArcForge at the outline point",
+                    "hit_test_status": hit.rawValue,
+                    "hit_process_matches": hitPID == pid]
+        }
     }
     guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                               wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else {
-        output(["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"])
-        return
+        return ["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"]
     }
     event.location = point
     event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(touch))
     event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum))
     event.post(tap: .cghidEventTap)
-    output(["status": "posted", "process_id": pid, "window_id": windowID,
-            "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
+    return ["status": "posted", "process_id": pid, "window_id": windowID,
+            "phase": phase, "pixel_delta": delta,
+            "hit_test": hitTest ? "accessibility" : "window list",
+            "posted_uptime_seconds": ProcessInfo.processInfo.systemUptime]
 }
 
-if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
-    postOutlineScroll()
+/// A value for JSON, or null.
+func orNull<T>(_ value: T?) -> Any {
+    return value.map { $0 as Any } ?? NSNull()
+}
+
+func ownedWindowDescription(_ window: [String: Any]) -> [String: Any] {
+    var description: [String: Any] = [
+        "id": (window[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0,
+        "pid": (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0,
+        "owner": window[kCGWindowOwnerName as String] as? String ?? "",
+        "layer": (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
+        "alpha": (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0,
+    ]
+    if let bounds = windowBounds(window) {
+        description["bounds"] = [bounds.origin.x, bounds.origin.y, bounds.width, bounds.height].map { Double($0) }
+    }
+    return description
+}
+
+func onScreenWindows() -> [[String: Any]] {
+    return CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+}
+
+func accessibilityString(_ element: AXUIElement, _ attribute: String) -> String? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+    return value as? String
+}
+
+func accessibilityFrame(_ element: AXUIElement) -> [Double]? {
+    var position: CFTypeRef?
+    var size: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+          let position, let size,
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+        return nil
+    }
+    var origin = CGPoint.zero
+    var extent = CGSize.zero
+    // SAFETY of the casts: both type IDs were checked to be AXValue above.
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+    return [origin.x, origin.y, extent.width, extent.height].map { Double($0) }
+}
+
+func onHostedRunner() -> Bool {
+    let environment = ProcessInfo.processInfo.environment
+    return environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+}
+
+/// Press the left mouse button once at a screen point on the disposable
+/// hosted desktop, after confirming that the expected window is on screen
+/// there and that the accessibility hit test at the point finds a button
+/// with the expected title. Window stacking alone does not tell: the Dock
+/// keeps a transparent full-screen window above Quick Look's panel. Records
+/// the windows at the point, the hit test and the application in front,
+/// before the click.
+func postClick() {
+    let arguments = CommandLine.arguments
+    guard hostedEventPosting() else {
+        output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
+        return
+    }
+    guard arguments.count == 6,
+          let x = Double(arguments[2]), x.isFinite,
+          let y = Double(arguments[3]), y.isFinite,
+          let windowID = Int(arguments[4]), windowID > 0 else {
+        output(["status": "invalid", "reason": "expected screen x and y, the window ID and the button title"])
+        return
+    }
+    let title = arguments[5]
+    let point = CGPoint(x: x, y: y)
+    let atPoint = onScreenWindows().filter { windowBounds($0)?.contains(point) == true }
+    let windows = atPoint.map(ownedWindowDescription)
+    guard atPoint.contains(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == windowID }) else {
+        output(["status": "blocked", "reason": "the expected window is not on screen at the point",
+                "expected_window_id": windowID, "windows_at_point": windows])
+        return
+    }
+    var hit: [String: Any] = [:]
+    var element: AXUIElement?
+    let status = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &element)
+    hit["status"] = Int(status.rawValue)
+    var button: AXUIElement?
+    if status == .success, var current = element {
+        hit["role"] = orNull(accessibilityString(current, kAXRoleAttribute))
+        hit["title"] = orNull(accessibilityString(current, kAXTitleAttribute))
+        hit["frame"] = orNull(accessibilityFrame(current))
+        var pid: pid_t = 0
+        if AXUIElementGetPid(current, &pid) == .success { hit["pid"] = Int(pid) }
+        // The element at the point, or one of its nearest ancestors, such
+        // as a button around its label.
+        for level in 0..<4 {
+            if accessibilityString(current, kAXRoleAttribute) == kAXButtonRole,
+               accessibilityString(current, kAXTitleAttribute) == title
+                || accessibilityString(current, kAXDescriptionAttribute) == title {
+                button = current
+                hit["button_level"] = level
+                hit["button_frame"] = orNull(accessibilityFrame(current))
+                break
+            }
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success,
+                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            // SAFETY of the cast: the type ID was checked above.
+            current = parent as! AXUIElement
+        }
+    }
+    guard button != nil else {
+        output(["status": "blocked", "reason": "the accessibility hit test at the point found no button with the title",
+                "windows_at_point": windows, "hit_test": hit])
+        return
+    }
+    let front = NSWorkspace.shared.frontmostApplication
+    let frontDescription: [String: Any] = [
+        "pid": front.map { Int($0.processIdentifier) } ?? 0,
+        "bundle_id": front?.bundleIdentifier ?? "",
+    ]
+    let source = CGEventSource(stateID: .hidSystemState)
+    for (type, pause) in [(CGEventType.mouseMoved, 0.2), (.leftMouseDown, 0.08), (.leftMouseUp, 0.0)] {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                  mouseCursorPosition: point, mouseButton: .left) else {
+            output(["status": "unavailable", "reason": "Core Graphics did not create the mouse event"])
+            return
+        }
+        if type != .mouseMoved {
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+        }
+        event.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: pause)
+    }
+    output(["status": "clicked", "point": [x, y], "windows_at_point": windows, "hit_test": hit,
+            "front_before_click": frontDescription])
+}
+
+/// Buttons with a title in a process's accessibility tree, with their
+/// frames in screen points, on the hosted desktop only.
+func findButtons() {
+    let arguments = CommandLine.arguments
+    guard onHostedRunner() else {
+        output(["status": "blocked", "reason": "accessibility queries run on hosted CI runners only"])
+        return
+    }
+    guard arguments.count == 4, let pid = Int32(arguments[3]), pid > 0 else {
+        output(["status": "invalid", "reason": "expected the button title and a process ID"])
+        return
+    }
+    let title = arguments[2]
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 2)
+    var found: [[String: Any]] = []
+    var visited = 0
+    func walk(_ element: AXUIElement, depth: Int) {
+        guard depth < 40, visited < 5000 else { return }
+        visited += 1
+        if accessibilityString(element, kAXRoleAttribute) == kAXButtonRole,
+           accessibilityString(element, kAXTitleAttribute) == title
+            || accessibilityString(element, kAXDescriptionAttribute) == title {
+            found.append(["frame": orNull(accessibilityFrame(element)), "depth": depth])
+        }
+        var children: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+              let children = children as? [AXUIElement] else { return }
+        for child in children {
+            walk(child, depth: depth + 1)
+        }
+    }
+    walk(application, depth: 0)
+    output(["status": "observed", "trusted": AXIsProcessTrusted(), "visited": visited, "buttons": found])
+}
+
+/// The text Vision recognizes in a captured PNG with where it is: each
+/// line and each of its words, as rectangles relative to the image with
+/// the origin at the top left. Unlike --recognize-text it reads text down
+/// to a small fraction of the image height, such as a small control's
+/// label in a panel capture, and doubles a small image first.
+func findText(_ path: String) {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let original = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        output(["status": "unavailable", "reason": "the image could not be read"])
+        return
+    }
+    var image = original
+    let factor = original.height < 1200 ? 2 : 1
+    if factor > 1, let context = CGContext(
+        data: nil, width: original.width * factor, height: original.height * factor,
+        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) {
+        context.interpolationQuality = .high
+        context.draw(original, in: CGRect(x: 0, y: 0, width: original.width * factor, height: original.height * factor))
+        image = context.makeImage() ?? original
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    // The default ignores text under 1/32 of the image height.
+    request.minimumTextHeight = 0.005
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch {
+        output(["status": "unavailable", "reason": "\(error)"])
+        return
+    }
+    func box(_ rect: CGRect) -> [Double] {
+        return [rect.minX, 1 - rect.maxY, rect.width, rect.height].map { Double($0) }
+    }
+    var observations: [[String: Any]] = []
+    for observation in request.results ?? [] {
+        guard let candidate = observation.topCandidates(1).first else { continue }
+        let text = candidate.string
+        var words: [[String: Any]] = []
+        var start: String.Index?
+        var index = text.startIndex
+        while true {
+            let atEnd = index == text.endIndex
+            if atEnd || text[index].isWhitespace {
+                if let first = start, let quad = try? candidate.boundingBox(for: first..<index) {
+                    words.append(["text": String(text[first..<index]), "box": box(quad.boundingBox)])
+                }
+                start = nil
+            } else if start == nil {
+                start = index
+            }
+            if atEnd { break }
+            index = text.index(after: index)
+        }
+        observations.append([
+            "text": text, "confidence": Double(candidate.confidence),
+            "box": box(observation.boundingBox), "words": words,
+        ])
+    }
+    output(["status": "observed", "image": ["width": original.width, "height": original.height],
+            "scaled": factor, "observations": observations])
+}
+
+func hostedEventPosting() -> Bool {
+    return onHostedRunner() && CGPreflightPostEventAccess()
+}
+
+func outputLine(_ value: [String: Any]) {
+    let bytes = try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+    FileHandle.standardOutput.write(bytes)
+    FileHandle.standardOutput.write(Data([10]))
+}
+
+/// Post the scroll events that standard input names, one "PHASE DELTA" line
+/// each, and answer each with one JSON line. One process for the whole
+/// sequence keeps the events of a gesture as close together as the check
+/// allows.
+func runOutlineScrollSession() {
+    let arguments = CommandLine.arguments
+    guard hostedEventPosting() else {
+        outputLine(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
+        return
+    }
+    guard arguments.count == 6,
+          let pid = Int32(arguments[2]), pid > 0,
+          let windowID = UInt32(arguments[3]), windowID != kCGNullWindowID,
+          let x = Double(arguments[4]), x.isFinite,
+          let y = Double(arguments[5]), y.isFinite else {
+        outputLine(["status": "invalid", "reason": "expected PID, window ID, and screen x and y"])
+        return
+    }
+    outputLine(["status": "ready"])
+    var first = true
+    while let line = readLine() {
+        let fields = line.split(separator: " ")
+        guard fields.count == 2, let delta = Int32(fields[1]) else {
+            outputLine(["status": "invalid", "reason": "expected PHASE DELTA"])
+            return
+        }
+        let phase = String(fields[0])
+        outputLine(postScroll(pid: pid, windowID: windowID, point: CGPoint(x: x, y: y),
+                              phase: phase, delta: delta,
+                              hitTest: first || phase == "touch-began"))
+        first = false
+    }
+}
+
+if CommandLine.arguments.dropFirst().first == "--outline-scroll-session" {
+    runOutlineScrollSession()
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "--click" {
+    postClick()
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "--find-button" {
+    findButtons()
+    exit(0)
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--find-text" {
+    findText(CommandLine.arguments[2])
+    exit(0)
+}
+
+/// The on-screen windows from front to back with their owner, layer and
+/// bounds, without titles, which need screen-recording permission.
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--windows" {
+    output(["status": "observed", "windows": onScreenWindows().map(ownedWindowDescription)])
     exit(0)
 }
 

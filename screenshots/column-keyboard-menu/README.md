@@ -9,8 +9,8 @@ resting over the popup leaves its keyboard highlight in place.
 These captures predate [#703](https://github.com/stokaro/arcforge/issues/703).
 The archive list is now one Tab stop, so Tab no longer reaches the
 headings. A screen reader can still focus a heading and open this menu.
-From the keyboard, **View > Columns** and **View > Sort By** offer the same
-choices.
+From the keyboard, **View > Visible Columns** (**View > Columns** on macOS)
+and **View > Sort by** offer the same choices.
 
 | Scene | Openbox X11 | GNOME Wayland | Windows 11 |
 | --- | --- | --- | --- |

@@ -3,7 +3,9 @@
 # records every element of the window's control view: its control type,
 # name, patterns, keyboard focusability and enabled state. Interactive
 # elements without a name or without an action pattern are findings; the
-# audit reports them and does not stop on them.
+# audit reports them and does not stop on them. Broken promises about the
+# archive list, the Files tree and the Tab order are problems: the audit
+# records every scene first and then fails.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -36,12 +38,65 @@ $report = [ordered]@{
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     known_issues = [ordered]@{}
+    problems = [Collections.Generic.List[string]]::new()
     scenes = [Collections.Generic.List[object]]::new()
 }
 $app = $null
 $workspace = [IntPtr]::Zero
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+# The direct children of the walked element at $Index.
+function Get-Children([object[]]$Elements, [int]$Index) {
+    for ($j = $Index + 1; $j -lt $Elements.Count -and $Elements[$j].depth -gt $Elements[$Index].depth; $j++) {
+        if ($Elements[$j].depth -eq $Elements[$Index].depth + 1) { $Elements[$j] }
+    }
+}
+
+# The Files tree of the main window (#707): its folders are tree items with a
+# place in the tree, a disclosure state and a selection, and "No archives",
+# the text under the open and empty Downloads folder, is not an item.
+function Get-FilesTree([string]$Scene, [object[]]$Elements, [IntPtr]$Window) {
+    $named = @(for ($i = 0; $i -lt $Elements.Count; $i++) {
+        $node = $Elements[$i]
+        if ($node.framework_id -eq 'AccessKit' -and $node.name -ceq 'Files' -and $node.control_type -in @('Tree', 'Pane', 'List')) { $i }
+    })
+    if ($named.Count -ne 1 -or $Elements[$named[0]].control_type -ne 'Tree') {
+        $report.problems.Add("${Scene}: expected one Files tree, found: $(@($named | ForEach-Object { $Elements[$_].control_type }) -join ', ').")
+        return $null
+    }
+    $children = @(Get-Children $Elements $named[0])
+    $sets = @(Get-FilesItems $Window | ForEach-Object { Get-RowSet $_ })
+    $items = @($children | Where-Object { $_.control_type -eq 'TreeItem' })
+    $position = 0
+    foreach ($item in $items) {
+        $position++
+        $set = $sets | Where-Object { $_.row -ceq $item.name } | Select-Object -First 1
+        $state = $item.PSObject.Properties['expand_state']
+        if (-not $set -or $set.control_type -ne 'TreeItem' -or $set.position_in_set -ne $position -or
+            $set.size_of_set -ne $items.Count -or $set.level -lt 1) {
+            $report.problems.Add("${Scene}: Files item $($item.name) is not $position of $($items.Count) with a level: $($set | ConvertTo-Json -Compress).")
+        }
+        if (@($item.patterns) -notcontains 'SelectionItem' -or @($item.patterns) -notcontains 'ExpandCollapse' -or
+            -not $state -or $state.Value -notin @('Collapsed', 'Expanded')) {
+            $report.problems.Add("${Scene}: Files folder $($item.name) lacks a selection or a disclosure state.")
+        }
+        if (-not $item.keyboard_focusable) { $report.problems.Add("${Scene}: Files item $($item.name) is not keyboard focusable.") }
+    }
+    if (-not $items.Count) { $report.problems.Add("${Scene}: the Files tree has no items.") }
+    $selected = @($items | Where-Object { $_.PSObject.Properties['selected'] -and $_.selected })
+    if ($selected.Count -ne 1) { $report.problems.Add("${Scene}: $($selected.Count) Files items are selected.") }
+    $notice = @($Elements | Where-Object { $_.framework_id -eq 'AccessKit' -and $_.name -ceq 'No archives' })
+    if ($notice.Count -ne 1 -or $notice[0].control_type -ne 'Text' -or @($notice[0].patterns) -contains 'Invoke' -or
+        $notice[0].keyboard_focusable) {
+        $report.problems.Add("${Scene}: the notice No archives is not one plain text: $($notice | ForEach-Object { "$($_.control_type) [$(@($_.patterns) -join ' ')]" }).")
+    }
+    [ordered]@{ control_type = 'Tree'; patterns = $Elements[$named[0]].patterns; items = $sets
+        children = @($children | ForEach-Object {
+            $state = $_.PSObject.Properties['expand_state']; $chosen = $_.PSObject.Properties['selected']
+            [ordered]@{ control_type = $_.control_type; name = $_.name; patterns = $_.patterns; keyboard_focusable = $_.keyboard_focusable
+                selected = if ($chosen) { $chosen.Value }; expand_state = if ($state) { $state.Value } } }) }
+}
 
 # The walker runs in Windows PowerShell 5.1; see windows_uia_tree.ps1.
 $windowsPowerShell = Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -66,20 +121,32 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     # The archive rows' container and its direct children (#688): the rows,
     # and whatever else shares their sibling set.
     $contents = $null
-    for ($i = 0; $i -lt $elements.Count -and -not $contents; $i++) {
-        $node = $elements[$i]
-        if ($node.framework_id -ne 'AccessKit' -or $node.name -cne 'Archive contents') { continue }
-        $children = [Collections.Generic.List[object]]::new()
-        for ($j = $i + 1; $j -lt $elements.Count -and $elements[$j].depth -gt $node.depth; $j++) {
-            $child = $elements[$j]
-            if ($child.depth -eq $node.depth + 1) {
-                $children.Add([ordered]@{ control_type = $child.control_type; name = $child.name; patterns = $child.patterns })
-            }
-        }
-        # PositionInSet, SizeOfSet and Level of each visible row (#698).
-        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns; children = $children
-            rows = @(Get-Rows $Window | ForEach-Object { Get-RowSet $_ }) }
+    $files = $null
+    $named = @(for ($i = 0; $i -lt $elements.Count; $i++) {
+        if ($elements[$i].framework_id -eq 'AccessKit' -and $elements[$i].name -ceq 'Archive contents') { $i }
+    })
+    # The element that takes the focus also holds the rows, so the main
+    # window has exactly one of that name (#703).
+    if ($Window -eq $workspace -and $named.Count -ne 1) {
+        $types = @($named | ForEach-Object { $elements[$_].control_type })
+        $report.problems.Add("${Scene}: $($named.Count) elements are named 'Archive contents': $($types -join ', ').")
     }
+    if ($named.Count -eq 1) {
+        $node = $elements[$named[0]]
+        $children = @(Get-Children $elements $named[0] | ForEach-Object {
+            [ordered]@{ control_type = $_.control_type; name = $_.name; patterns = $_.patterns; keyboard_focusable = $_.keyboard_focusable }
+        })
+        # PositionInSet, SizeOfSet and Level of each visible row (#698).
+        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns
+            keyboard_focusable = $node.keyboard_focusable; children = $children
+            rows = @(Get-Rows $Window | ForEach-Object { Get-RowSet $_ }) }
+        $blocked = @($children | Where-Object { $_.control_type -in @('TreeItem', 'ListItem') -and -not $_.keyboard_focusable })
+        # The rows are not Tab stops, but a client can focus them (#712).
+        if ($blocked.Count) {
+            $report.problems.Add("${Scene}: archive rows are not keyboard focusable: $(@($blocked | ForEach-Object { $_.name }) -join ', ').")
+        }
+    }
+    if ($Window -eq $workspace) { $files = Get-FilesTree $Scene $elements $Window }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
@@ -98,6 +165,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
         interactive_by_type = $types; text_with_invoke = $invokableText.Count
         arcforge_findings = @($findings | Where-Object { $_.owner -eq 'ArcForge' }).Count; findings = $findings
         archive_contents = $contents
+        files_tree = $files
         focused = Describe-Element (Get-Focused $app.Id)
     })
 }
@@ -187,12 +255,17 @@ try {
     $trip.info_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
     Press 'Space'
     Start-Sleep -Milliseconds 600
+    # One Tab cycle from the Info tab: the archive list and the Files tree are
+    # one stop each, and the menu headings are none (#703, #707, #710).
+    $trip.tab_cycle = @(Get-TabCycle $app.Id 80)
+    $trip.tab_problems = @(Test-TabCycle $trip.tab_cycle 'Accessibility audit.zip')
     $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
     $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
     $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
     $report.round_trip = $trip
+    foreach ($problem in $trip.tab_problems) { $report.problems.Add("Tab cycle: $problem") }
     if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
@@ -266,7 +339,8 @@ try {
     $report.stage = 'unsaved changes alert'
     # Delete acts in the pane that last had keyboard focus. The Inspector
     # tabs had it, so Tab to the archive row first.
-    $rowTrail = Move-FocusTo $app.Id @('Guide.txt') -Maximum 120
+    # The list is one Tab stop whose focus is the selected row (#703).
+    $rowTrail = (Select-ArchiveRow $app.Id 'Guide.txt' -Maximum 120).trail
     if (-not (Test-Selected $workspace 'Guide.txt')) { throw 'Guide.txt is not selected before Delete.' }
     Press 'Delete'
     $null = Wait-Workspace "*$title"
@@ -303,6 +377,7 @@ try {
             $control.expand_state -ceq 'Collapsed')) {
         $report.known_issues['665'] = 'The Inspector checksum pop-up button does not report its purpose as its name, the algorithm as its value and a collapsed state.'
     }
+    if ($report.problems.Count) { throw "The audit found $($report.problems.Count) problems: $($report.problems -join ' ')" }
     $report.status = 'audited'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message

@@ -1699,7 +1699,7 @@
       "patterns": [
         "Invoke"
       ],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
@@ -1710,7 +1710,9 @@
         20
       ],
       "interactive": true,
-      "findings": []
+      "findings": [
+        "not keyboard focusable"
+      ]
     },
     {
       "depth": 2,
@@ -1886,6 +1888,29 @@
     {
       "depth": 2,
       "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "region",
+      "name": "Archive contents",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        222,
+        143,
+        489,
+        497
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
       "control_type": "Tree",
       "localized_control_type": "tree",
       "name": "Archive contents",
@@ -2040,7 +2065,7 @@
       "patterns": [
         "Invoke"
       ],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
@@ -2051,7 +2076,9 @@
         24
       ],
       "interactive": true,
-      "findings": []
+      "findings": [
+        "not keyboard focusable"
+      ]
     },
     {
       "depth": 3,
@@ -2066,7 +2093,7 @@
         "SelectionItem",
         "ExpandCollapse"
       ],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
@@ -2077,7 +2104,9 @@
         24
       ],
       "interactive": true,
-      "findings": [],
+      "findings": [
+        "not keyboard focusable"
+      ],
       "selected": false,
       "expand_state": "Collapsed"
     },
@@ -2135,7 +2164,7 @@
         "SelectionItem",
         "ExpandCollapse"
       ],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
@@ -2146,7 +2175,9 @@
         24
       ],
       "interactive": true,
-      "findings": [],
+      "findings": [
+        "not keyboard focusable"
+      ],
       "selected": true,
       "expand_state": "LeafNode"
     }

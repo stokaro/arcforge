@@ -1,14 +1,14 @@
 # Narrator reading an archive row and Settings on Windows
 
-The [native check](https://github.com/stokaro/arcforge/actions/runs/48595964540)
+The [native check](https://github.com/stokaro/arcforge/actions/runs/48602991915)
 ran Narrator on Windows Server 2025 Datacenter 24H2 build 26100.33828 x64
 (Narrator 10.0.26100.33296, runner image `win25-vs2026` 20261129.326.1) and
 Windows 11 25H2 build 26200.9974 ARM64 (Narrator 10.0.26100.8972,
-`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768 screen at 96 DPI
+`win11-vs2026-arm64` 20261207.238.1), with a 1024 × 768 screen at 96 DPI
 in light appearance, on a temporary interactive Win32 desktop. The
 application is a debug build of `p1/accessibility` at
-`9321e5856c5dc9524c4292d94ab803bed8b05b51`, whose product sources the job
-checked before building. The probe branch commit `7d0daf9a` ran
+`ac84fd7c8406803bae1dffbc83180e2428fea59d`, whose product sources the job
+checked before building. The probe branch commit `94a7e830` ran
 [the check](../../scripts/check_windows_narrator_reading.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check NarratorReading`.
 
@@ -26,14 +26,15 @@ Keyboard input then:
    focus; Narrator+Tab repeats the current item.
 3. Tab reaches the Inspector **Info** tab, Space chooses it, Tab moves to
    the checksum pop-up button, and Narrator+Tab repeats it.
-4. Tab returns to the row, Ctrl+1 switches to the List view, Narrator+Tab
+4. Tab goes once around the window, back to the checksum pop-up button.
+5. Tab enters the archive list at the selected row, Ctrl+1 switches to the List view, Narrator+Tab
    repeats the row, and Ctrl+2 returns to the Outline.
-5. Tab returns to the row and Narrator+Tab repeats it. Tab reaches the
+6. The row still has focus and Narrator+Tab repeats it. Tab reaches the
    checksum pop-up button again, Shift+Tab the **File** tab, and Space
    chooses it.
-6. Ctrl+Comma opens **ArcForge Settings**, Tab focuses its first control,
+7. Ctrl+Comma opens **ArcForge Settings**, Tab focuses its first control,
    and Narrator+Tab repeats it.
-7. Narrator+Alt+X opens Speech recap. UI Automation reads its text back as
+8. Narrator+Alt+X opens Speech recap. UI Automation reads its text back as
    the record of what Narrator spoke.
 
 UI Automation's PositionInSet, SizeOfSet and Level are read through
@@ -48,6 +49,10 @@ The check passed on both architectures, with the same speech. It requires:
   SizeOfSet (#688, #698);
 - a checksum utterance with "Checksum algorithm", "CRC32" and "collapsed"
   (#665);
+- the archive list as one Tab stop right after the location bar's archive
+  name, with no column header, row or disclosure button as a further stop,
+  and the selected row read with its position as Tab enters the list (#681,
+  #703);
 - after the Ctrl+1 and Ctrl+2 round trip, the row again with its position
   and "selected", the checksum pop-up button on the Info tab and reachable
   with Tab, and the file on the File tab without "Select an item" (#701).
@@ -60,6 +65,9 @@ Speech recap holds, in order (Tab stops between the steps omitted):
   proof.txt, 1 of 2 level 1, selected" for Narrator+Tab;
 - "Inspector tab, File tab item, 1 of 3, selected", "Info tab item, 2 of
   3", then "Checksum algorithm, CRC32, combo box, collapsed", twice;
+- around the window, "Resize panel, separator", "Narrator reading.zip,
+  button", "Archive contents tree, Workspace speech proof.txt, 1 of 2 level
+  1, selected", then "File, button";
 - after Ctrl+1, "Workspace speech proof.txt disabled." while the view
   changes, then "Workspace speech proof.txt, 1 of 2, selected" in the List
   view;
@@ -75,8 +83,21 @@ PositionInSet 1, SizeOfSet 2 and Level 1, the List view row as a
 `ListItem` with 1, 2 and Level 0, and the checksum control as a
 `ComboBox` named "Checksum algorithm" with the value "CRC32" and the state
 Collapsed. The "disabled" announcements come from the rows being disabled
-while the view changes; #701 keeps them. Narrator also reads the five
-column headers and every row as separate Tab stops (#703). On both
+while the view changes; #701 keeps them. At the list's Tab stop the focused
+element is the selected `TreeItem`, not the "Archive contents" pane.
+
+The Tab cycle from the checksum pop-up button is:
+
+> Checksum algorithm > Read the complete preview and verify CRC32 > Copy
+> CRC32 > Resize panel > Narrator reading.zip > Workspace speech proof.txt >
+> File > Edit > View > Go > Help > Files > Open > Add files > Extract >
+> Delete selected > View > Search archive > Inspector > Search Files >
+> Refresh folder > Pin Folder to Sidebar > Desktop > Documents > Downloads >
+> No archives > Resize panel > File > Info > Hex
+
+Narrator reads the Files pane's items as "Desktop, 1 of 4, off", "Downloads,
+3 of 4, on" and "No archives, 4 of 4, off", each a Tab stop (#707), and the
+menu headings as buttons (#710). On both
 architectures the recap ends with a lone "Vertical", spoken while Speech
 recap opened; the run does not show where it came from.
 
@@ -94,11 +115,13 @@ Speech recap 642 × 491, all with native chrome. The
 [ARM64 report](windows-11-arm64/narrator.json) and
 [x64 report](windows-server-2025-x64/narrator.json) hold the full recap
 text, the focused elements and the dismissed Narrator window. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16429172679)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48595964540/artifacts/16430101283)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16432373526)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16433435942)
 for the original files.
 
-On `8b1c658c` ([run 48587259166](https://github.com/stokaro/arcforge/actions/runs/48587259166))
+On `9321e585` ([run 48595964540](https://github.com/stokaro/arcforge/actions/runs/48595964540))
+Tab stopped on the archive name twice, the five column headers and both rows
+(#703). On `8b1c658c` ([run 48587259166](https://github.com/stokaro/arcforge/actions/runs/48587259166))
 the first of the two rows read "6 of 7", because the column headers counted
 as its siblings (#698). On `cfad2ae9`
 ([run 48567708641](https://github.com/stokaro/arcforge/actions/runs/48567708641))
