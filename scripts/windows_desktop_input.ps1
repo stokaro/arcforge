@@ -281,6 +281,21 @@ public static class ArcForgeDesktop
         return lines.ToArray();
     }
 
+    // The item titles of the open native popups, without access keys.
+    public static string[] PopupLabels(int pid)
+    {
+        var labels = new List<string>();
+        ForPopups(pid, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                string text = PopupLabel(menu, position);
+                if (text.Length != 0) labels.Add(text);
+            }
+            return true;
+        });
+        return labels.ToArray();
+    }
+
     public static bool PopupHighlighted(int pid, string label)
     {
         bool found = false;
@@ -464,10 +479,23 @@ function Get-RowSet($Row) {
     $set
 }
 
-# The "Archive contents" container's control type: Tree in the Outline, List
-# in the List view (#688).
+# The "Archive contents" element, which takes the focus and holds the rows:
+# a Tree in the Outline, a List in the List view, a Pane in Icons and
+# Columns (#688, #703). A second element of that name would hide the rows
+# from a client that asks by name, so it is an error.
+function Find-ArchiveContents([IntPtr]$Window) {
+    $named = (Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Archive contents'))
+    if ($named.Count -gt 1) {
+        $types = @($named | ForEach-Object { $_.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' })
+        throw "$($named.Count) elements are named 'Archive contents': $($types -join ', ')."
+    }
+    if ($named.Count) { $named[0] }
+}
+
 function Get-ContentsType([IntPtr]$Window) {
-    $list = Find-Named $Window 'Archive contents'
+    $list = Find-ArchiveContents $Window
     if ($list) { $list.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' }
 }
 
@@ -555,6 +583,14 @@ function Find-Named([IntPtr]$Window, [string]$Name) {
     (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+function Find-Typed([IntPtr]$Window, [string]$Name, [System.Windows.Automation.ControlType]$Type) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.AndCondition]::new(
+            [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $Name),
+            [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $Type)))
+}
+
 # Names of the on-screen elements whose name contains $Text.
 function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
     @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
@@ -568,8 +604,7 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
 # as in "Notes renamed.txt, renamed".
 function Get-Rows([IntPtr]$Window) {
     $automation = [System.Windows.Automation.AutomationElement]
-    $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
-    $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+    $list = Find-ArchiveContents $Window
     if (-not $list) { return @() }
     # The column headers are data items in the same container, so data
     # items count as rows only when there are no list or tree items, as in
@@ -636,6 +671,163 @@ function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [in
         }
     }
     throw "Could not reach $($Names -join ' or ') with $Chord. Focus trail: $($trail -join ' > ')"
+}
+
+# The list an element is or belongs to: 'archive' for "Archive contents",
+# 'files' for the Files pane's tree (#707), otherwise ''.
+function Get-ListContainer($Element) {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $node = $Element
+    for ($depth = 0; $node -and $depth -lt 12; $depth++) {
+        $name = $node.Current.Name
+        if ($name -ceq 'Archive contents') { return 'archive' }
+        if ($name -ceq 'Files' -and $node.Current.ControlType -in @([System.Windows.Automation.ControlType]::Tree,
+                [System.Windows.Automation.ControlType]::Pane)) { return 'files' }
+        $node = $walker.GetParent($node)
+    }
+    ''
+}
+
+# Press Tab until the focus is in the given list. Returns the focus trail and
+# the element at the stop.
+function Move-FocusToList([int]$AppId, [ValidateSet('archive', 'files')][string]$List, [int]$Maximum = 80,
+    [scriptblock]$BeforeKey = $null) {
+    $result = [ordered]@{ trail = [Collections.Generic.List[string]]::new(); stop = $null; stop_set = $null }
+    for ($i = 0; ; $i++) {
+        $focused = Get-Focused $AppId
+        $result.trail.Add($(if ($focused) { $focused.Current.Name } else { '' }))
+        if ($focused -and (Get-ListContainer $focused) -eq $List) {
+            $result.stop = Describe-Element $focused
+            $result.stop_set = Get-FocusedSet
+            return $result
+        }
+        if ($i -ge $Maximum) { throw "Could not reach the $List list with Tab. Focus trail: $($result.trail -join ' > ')" }
+        if ($BeforeKey) { & $BeforeKey }
+        Send-Chord $AppId 'Tab'
+        Start-Sleep -Milliseconds 150
+    }
+}
+
+# Tab to the archive list, one stop since #703, then move to the row with
+# the arrow keys: Up to the top first, then Down. UI Automation focus at the
+# stop is the selected row (the list's active descendant), or the list itself
+# when nothing is selected.
+function Select-ArchiveRow([int]$AppId, [string]$Row, [int]$Maximum = 80, [scriptblock]$BeforeKey = $null,
+    [int]$Settle = 0) {
+    $result = Move-FocusToList $AppId 'archive' -Maximum $Maximum -BeforeKey $BeforeKey
+    if ($Settle) { Start-Sleep -Milliseconds $Settle }
+    foreach ($chord in @('Up', 'Down')) {
+        $previous = $null
+        for ($i = 0; $i -lt 40; $i++) {
+            $focused = Get-Focused $AppId
+            $name = if ($focused) { $focused.Current.Name } else { '' }
+            if (Test-RowName $name $Row) { return $result }
+            if ($i -gt 0 -and $name -ceq $previous) { break }
+            $previous = $name
+            if ($BeforeKey) { & $BeforeKey }
+            Send-Chord $AppId $chord
+            Start-Sleep -Milliseconds 250
+            $result.trail.Add($chord)
+        }
+    }
+    throw "Could not reach the archive row $Row with the arrow keys. Focus trail: $($result.trail -join ' > ')"
+}
+
+# The expanded state, or $null without the ExpandCollapse pattern.
+function Get-ExpandState($Element) {
+    $pattern = $null
+    if ($Element -and $Element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        [string]$pattern.Current.ExpandCollapseState
+    }
+}
+
+# The on-screen folders and archives of the Files tree, from top to bottom.
+function Get-FilesItems([IntPtr]$Window) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $types = [System.Windows.Automation.ControlType]
+    $tree = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.AndCondition]::new(
+            [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Files'),
+            [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $types::Tree)))
+    if (-not $tree) { return @() }
+    @($tree.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $types::TreeItem)) |
+        Where-Object { -not $_.Current.IsOffscreen } | Sort-Object { $_.Current.BoundingRectangle.Y })
+}
+
+# The focused item of the Files tree with its place and state, if any.
+function Get-FocusedFilesItem([int]$AppId) {
+    $focused = Get-Focused $AppId
+    if (-not $focused -or (Get-ListContainer $focused) -ne 'files') { return $null }
+    $item = Describe-Element $focused
+    $set = Get-FocusedSet
+    foreach ($key in 'position_in_set', 'size_of_set', 'level') { $item[$key] = if ($set) { $set[$key] } }
+    $item.expand_state = Get-ExpandState $focused
+    $item
+}
+
+# Tab once around the window from the focused element, until that element
+# has focus again or $Maximum keys, and record each stop's name, control
+# type and list. Start from an element whose name and type are unique.
+function Get-TabCycle([int]$AppId, [int]$Maximum = 80, [scriptblock]$BeforeKey = $null) {
+    $stops = [Collections.Generic.List[object]]::new()
+    $first = $null
+    for ($i = 0; $i -le $Maximum; $i++) {
+        $focused = Get-Focused $AppId
+        $stop = [ordered]@{ name = ''; control_type = ''; list = '' }
+        if ($focused) {
+            $stop.name = $focused.Current.Name
+            $stop.control_type = $focused.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+            $stop.list = Get-ListContainer $focused
+        }
+        $key = "$($stop.control_type)|$($stop.name)"
+        if ($i -eq 0) { $first = $key } elseif ($key -ceq $first) { return $stops.ToArray() }
+        $stops.Add($stop)
+        if ($i -lt $Maximum) {
+            if ($BeforeKey) { & $BeforeKey }
+            Send-Chord $AppId 'Tab'
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    throw "Tab did not return to $first within $Maximum keys."
+}
+
+# Problems in a Tab cycle of the main window:
+# - the archive list is one stop right after the location bar's archive
+#   name, itself one stop, without column headers or disclosure buttons (#703);
+# - the Files tree is one stop, a tree item, right after Pin Folder to
+#   Sidebar (#707);
+# - the headings of the menu bar are not stops (#710). The toolbar has its
+#   own View button, so one View button is expected.
+function Test-TabCycle([object[]]$Stops, [string]$ArchiveName) {
+    $problems = [Collections.Generic.List[string]]::new()
+    $at = { param($test) @(for ($i = 0; $i -lt $Stops.Count; $i++) { if (& $test $Stops[$i]) { $i } }) }
+    $list = @(& $at { param($stop) $stop.list -eq 'archive' })
+    $archive = @(& $at { param($stop) $stop.name -ceq $ArchiveName })
+    $files = @(& $at { param($stop) $stop.list -eq 'files' })
+    if ($list.Count -ne 1) { $problems.Add("The archive list is $($list.Count) Tab stops.") }
+    if ($archive.Count -ne 1) { $problems.Add("$ArchiveName is $($archive.Count) Tab stops.") }
+    if ($list.Count -ge 1 -and $archive.Count -ge 1 -and $list[0] -ne $archive[0] + 1) {
+        $problems.Add("The archive list does not follow $ArchiveName in the Tab order.")
+    }
+    if ($files.Count -ne 1) { $problems.Add("The Files tree is $($files.Count) Tab stops.") }
+    if ($files.Count -ge 1) {
+        $stop = $Stops[$files[0]]
+        $before = $Stops[($files[0] + $Stops.Count - 1) % $Stops.Count]
+        if ($stop.control_type -ne 'TreeItem') { $problems.Add("The Files stop $($stop.name) is a $($stop.control_type), not a TreeItem.") }
+        if ($before.name -cne 'Pin Folder to Sidebar') { $problems.Add("The Files tree follows $($before.name) in the Tab order.") }
+    }
+    foreach ($stop in $Stops) {
+        if ($stop.control_type -eq 'DataItem') { $problems.Add("The column header or data item $($stop.name) is a Tab stop.") }
+        if ($stop.name -match '^(Expand|Collapse) ') { $problems.Add("The disclosure button $($stop.name) is a Tab stop.") }
+        if ($stop.name -ceq 'No archives') { $problems.Add('The notice No archives is a Tab stop.') }
+        if ($stop.control_type -eq 'Button' -and $stop.name -cin @('File', 'Edit', 'Go', 'Help', 'Menu')) {
+            $problems.Add("The menu heading $($stop.name) is a Tab stop.")
+        }
+    }
+    $views = @(& $at { param($stop) $stop.control_type -eq 'Button' -and $stop.name -ceq 'View' })
+    if ($views.Count -gt 1) { $problems.Add('The menu heading View is a Tab stop.') }
+    $problems.ToArray()
 }
 
 # Open popup items with the arrow keys until the label is highlighted.
