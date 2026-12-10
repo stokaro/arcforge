@@ -517,6 +517,27 @@ func rowFocusRequest() throws -> [String: Any] {
     return entry
 }
 
+/// After a click on a row the keyboard is in the list: one Shift-Tab goes
+/// back to the archive name and one Tab returns to the row (#703).
+func tabAfterClick() throws -> [String: Any] {
+    guard let (name, row) = rows().last, let frame = bounds(row) else { throw Failure("No row to click") }
+    click(CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY))
+    _ = try awaitState("The click did not select \(name)") { text(row, "AXSelected") == "true" ? true : nil }
+    var entry: [String: Any] = ["row": name, "focus_after_click": describe(element(appElement, "AXFocusedUIElement"))]
+    try key(48, .maskShift)
+    pause(0.4)
+    let back = element(appElement, "AXFocusedUIElement")
+    entry["after_shift_tab"] = describe(back)
+    try key(48)
+    pause(0.4)
+    let forward = element(appElement, "AXFocusedUIElement")
+    entry["after_tab"] = describe(forward)
+    try require(back.map { text($0, "AXRole") == "AXButton" && label($0) == fixture.lastPathComponent } == true,
+                "One Shift-Tab after a click on a row did not reach the archive name: \(entry)")
+    try require(forward.flatMap(label) == name, "One Tab did not return to the clicked row: \(entry)")
+    return entry
+}
+
 func stableFrame(_ check: (CGRect) -> Bool) throws -> CGRect {
     var last: CGRect?
     return try awaitState("The window frame did not settle", timeout: 15) { () -> CGRect? in
@@ -618,6 +639,7 @@ do {
     pause(1)
     capture("07-toolbar-shown")
     _ = record("toolbar shown again", baseline: ordinary)
+    do { report["tab_after_click"] = try tabAfterClick() } catch { failures.append(String(describing: error)) }
     do { report["row_focus_request"] = try rowFocusRequest() } catch { failures.append(String(describing: error)) }
     report["status"] = failures.isEmpty ? "passed" : "failed"
 } catch {

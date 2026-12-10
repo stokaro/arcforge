@@ -1079,6 +1079,8 @@ do {
     }
 
     try step("Escape and Tab leave the search fields", recover: {}) {
+        try require(report["down_works_right_after_search_escape"] as? Bool == true,
+                    "Down did not move the archive selection right after Escape in the search field")
         func lands(_ code: CGKeyCode, _ flags: CGEventFlags, _ name: String, on expected: String) throws -> [String: Any] {
             let from = focusPlace()
             try key(code, flags, name: name)
