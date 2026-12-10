@@ -4,16 +4,32 @@
 //   handlers TYPE...    the default app and every app that opens each type
 //   files PATH...       the content type, default app and apps for each file
 //   window PID TITLE    the on-screen window of PID with that title, if any
-//   windows PID...      every on-screen window of those processes, at any
-//                       layer, as alerts are above ordinary windows
+//   windows [PID...]    every on-screen window of those processes, or of
+//                       every process, at any layer, as alerts are above
+//                       ordinary windows
 //   trash PATH          move PATH to the Trash, as Finder's Move to Trash does
+//   ui PID              the text of every Accessibility element of PID's
+//                       windows: role, title, description, value
+//   show PID TITLE      scroll the first button of PID titled TITLE into view
+//   press PID TITLE     press that button, scrolled into view first
+//   credentials PID     fill in PID's password prompt: $ARCFORGE_PROMPT_USER
+//                       in its name field, unless it already holds it, and
+//                       $ARCFORGE_PROMPT_PASSWORD in its password field
+//   verify-password USER
+//                       check $ARCFORGE_PROMPT_PASSWORD for the local USER
+//                       through Open Directory
+//   drag X1 Y1 X2 Y2    drag with the mouse from one screen point to
+//                       another, as a user drags an icon
 //
-// It changes nothing but the Trash command's path. Build with
+// It changes nothing but the Trash command's path and what the
+// Accessibility commands press or type. Build with
 // `xcrun swiftc scripts/macos_install_probe.swift -o probe`.
 
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
+import OpenDirectory
 import UniformTypeIdentifiers
 
 func emit(_ value: [String: Any]) {
@@ -27,9 +43,137 @@ func fail(_ reason: String) -> Never {
     exit(2)
 }
 
+func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+func text(_ element: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(element, name) as? String, !value.isEmpty else {
+        return nil
+    }
+    return value
+}
+
+func windows(of pid: pid_t) -> [AXUIElement] {
+    (attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? []
+}
+
+/// Every element under the application's windows, depth first, with a
+/// bound so a huge tree cannot hang the check.
+func elements(of pid: pid_t, limit: Int = 6000) -> [(AXUIElement, Int)] {
+    elements(under: windows(of: pid), limit: limit)
+}
+
+func elements(under roots: [AXUIElement], limit: Int = 6000) -> [(AXUIElement, Int)] {
+    var found: [(AXUIElement, Int)] = []
+    var stack: [(AXUIElement, Int)] = roots.reversed().map { ($0, 0) }
+    while let (element, depth) = stack.popLast(), found.count < limit {
+        found.append((element, depth))
+        if depth < 60, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            stack.append(contentsOf: children.reversed().map { ($0, depth + 1) })
+        }
+    }
+    return found
+}
+
+func describe(_ element: AXUIElement, _ depth: Int) -> [String: Any]? {
+    var entry: [String: Any] = ["depth": depth, "role": text(element, kAXRoleAttribute) ?? ""]
+    for (key, name) in [
+        ("subrole", kAXSubroleAttribute), ("title", kAXTitleAttribute),
+        ("description", kAXDescriptionAttribute), ("value", kAXValueAttribute),
+        ("identifier", kAXIdentifierAttribute),
+    ] {
+        if let value = text(element, name) {
+            entry[key] = value
+        }
+    }
+    if let bounds = frame(element) {
+        entry["frame"] = ["x": bounds.minX, "y": bounds.minY, "width": bounds.width, "height": bounds.height]
+    }
+    let role = entry["role"] as? String ?? ""
+    let interesting = entry.keys.contains { ["title", "description", "value"].contains($0) }
+        || ["AXWindow", "AXSheet", "AXButton", "AXSecureTextField", "AXTextField"].contains(role)
+    return interesting ? entry : nil
+}
+
+func frame(_ element: AXUIElement) -> CGRect? {
+    guard let position = attribute(element, kAXPositionAttribute),
+          let size = attribute(element, kAXSizeAttribute),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else {
+        return nil
+    }
+    var point = CGPoint.zero
+    var extent = CGSize.zero
+    AXValueGetValue(position as! AXValue, .cgPoint, &point)
+    AXValueGetValue(size as! AXValue, .cgSize, &extent)
+    return CGRect(origin: point, size: extent)
+}
+
+/// Scroll the element into the middle of its scroll area. System Settings
+/// accepts AXScrollToVisible without scrolling, so the area's vertical
+/// scroll bar is moved until the element is inside the area's frame.
+func scrollIntoView(_ element: AXUIElement) -> Bool {
+    AXUIElementPerformAction(element, "AXScrollToVisible" as CFString)
+    var ancestor = attribute(element, kAXParentAttribute)
+    var hops = 0
+    while let current = ancestor, CFGetTypeID(current) == AXUIElementGetTypeID() {
+        if text(current as! AXUIElement, kAXRoleAttribute) == "AXScrollArea" {
+            break
+        }
+        hops += 1
+        if hops > 100 {
+            ancestor = nil
+            break
+        }
+        ancestor = attribute(current as! AXUIElement, kAXParentAttribute)
+    }
+    guard let found = ancestor, CFGetTypeID(found) == AXUIElementGetTypeID() else {
+        return true
+    }
+    let area = found as! AXUIElement
+    guard let areaFrame = frame(area),
+          let barValue = attribute(area, kAXVerticalScrollBarAttribute),
+          CFGetTypeID(barValue) == AXUIElementGetTypeID()
+    else {
+        return frame(element).map { _ in true } ?? false
+    }
+    let bar = barValue as! AXUIElement
+    for _ in 0..<60 {
+        guard let target = frame(element) else {
+            return false
+        }
+        let inside = target.minY >= areaFrame.minY && target.maxY <= areaFrame.maxY
+        let off = target.midY - areaFrame.midY
+        if inside && abs(off) < areaFrame.height / 4 {
+            return true
+        }
+        let current = (attribute(bar, kAXValueAttribute) as? NSNumber)?.doubleValue ?? 0
+        let step = off > 0 ? 0.02 : -0.02
+        let next = min(max(current + step, 0), 1)
+        if next == current {
+            return inside
+        }
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, next as CFNumber)
+        usleep(50_000)
+    }
+    return frame(element).map { $0.minY >= areaFrame.minY && $0.maxY <= areaFrame.maxY } ?? false
+}
+
+func buttonTitle(_ element: AXUIElement) -> String? {
+    text(element, kAXTitleAttribute) ?? text(element, kAXDescriptionAttribute)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
+// A busy app answers each Accessibility message within two seconds or not
+// at all, so one slow app cannot stall a whole tree walk.
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2.0)
 guard let command = arguments.first else {
-    fail("expected handlers, files, window, windows or trash")
+    fail("expected handlers, files, window, windows, trash, ui, show, press, credentials, verify-password or drag")
 }
 let workspace = NSWorkspace.shared
 
@@ -83,7 +227,7 @@ case "window":
     ])
 case "windows":
     let pids = arguments.dropFirst().compactMap { Int32($0) }
-    guard !pids.isEmpty, pids.count == arguments.count - 1 else {
+    guard pids.count == arguments.count - 1 else {
         fail("windows takes process IDs")
     }
     let windows = CGWindowListCopyWindowInfo(
@@ -91,13 +235,14 @@ case "windows":
     ) as? [[String: Any]] ?? []
     let owned = windows.filter {
         guard let pid = ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return false }
-        return pids.contains(pid)
+        return pids.isEmpty || pids.contains(pid)
     }
     emit([
         "status": "observed",
         "windows": owned.map { window -> [String: Any] in
             [
                 "pid": (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
+                "owner": window[kCGWindowOwnerName as String] as? String as Any? ?? NSNull(),
                 "window_id": (window[kCGWindowNumber as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
                 "layer": (window[kCGWindowLayer as String] as? NSNumber)?.intValue as Any? ?? NSNull(),
                 "name": window[kCGWindowName as String] as? String as Any? ?? NSNull(),
@@ -116,6 +261,129 @@ case "trash":
     } catch {
         fail("\(error)")
     }
+case "ui":
+    guard arguments.count == 2, let pid = Int32(arguments[1]) else {
+        fail("ui takes a process ID")
+    }
+    emit([
+        "status": "observed",
+        "trusted": AXIsProcessTrusted(),
+        "elements": elements(of: pid).compactMap { describe($0.0, $0.1) },
+    ])
+case "show", "press":
+    guard arguments.count == 3, let pid = Int32(arguments[1]) else {
+        fail("\(command) takes a process ID and a title")
+    }
+    let buttons = elements(of: pid).map(\.0).filter { text($0, kAXRoleAttribute) == "AXButton" }
+    guard let button = buttons.first(where: { buttonTitle($0) == arguments[2] }) else {
+        emit([
+            "status": "absent",
+            "trusted": AXIsProcessTrusted(),
+            "buttons": buttons.compactMap(buttonTitle),
+        ])
+        exit(1)
+    }
+    let shown = scrollIntoView(button)
+    if command == "show" {
+        emit(["status": shown ? "shown" : "hidden", "frame": frame(button).map { ["x": $0.minX, "y": $0.minY, "width": $0.width, "height": $0.height] } as Any? ?? NSNull()])
+    } else {
+        let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        emit(["status": pressed == .success ? "pressed" : "refused", "error": pressed.rawValue])
+    }
+case "credentials":
+    guard arguments.count == 2, let pid = Int32(arguments[1]) else {
+        fail("credentials takes a process ID")
+    }
+    let environment = ProcessInfo.processInfo.environment
+    guard let user = environment["ARCFORGE_PROMPT_USER"], !user.isEmpty,
+          let secret = environment["ARCFORGE_PROMPT_PASSWORD"], !secret.isEmpty
+    else {
+        fail("ARCFORGE_PROMPT_USER and ARCFORGE_PROMPT_PASSWORD must be set")
+    }
+    // Only the window that holds the password field: never a field of
+    // another window of the same process, such as a search field.
+    func isSecure(_ element: AXUIElement) -> Bool {
+        text(element, kAXRoleAttribute) == "AXSecureTextField" || text(element, kAXSubroleAttribute) == "AXSecureTextField"
+    }
+    var fields: (AXUIElement, AXUIElement)?
+    for window in windows(of: pid) {
+        let all = elements(under: [window]).map(\.0)
+        if let secure = all.first(where: isSecure),
+           let plain = all.first(where: { text($0, kAXRoleAttribute) == "AXTextField" && !isSecure($0) }) {
+            fields = (plain, secure)
+            break
+        }
+    }
+    guard let (userField, passwordField) = fields else {
+        emit(["status": "absent", "trusted": AXIsProcessTrusted()])
+        exit(1)
+    }
+    // macOS fills in the account's name; set it only if it differs.
+    let filledIn = text(userField, kAXValueAttribute) == user
+    var named = AXError.success
+    if !filledIn {
+        AXUIElementSetAttributeValue(userField, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        named = AXUIElementSetAttributeValue(userField, kAXValueAttribute as CFString, user as CFString)
+    }
+    AXUIElementSetAttributeValue(passwordField, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    let typed = AXUIElementSetAttributeValue(passwordField, kAXValueAttribute as CFString, secret as CFString)
+    // The name reads back; the password field never gives its value.
+    let readBack = text(userField, kAXValueAttribute) ?? ""
+    emit([
+        "status": named == .success && typed == .success && readBack == user ? "filled" : "refused",
+        "user_error": named.rawValue,
+        "user_filled_in_by_macos": filledIn,
+        "user_read_back": readBack == user,
+        "password_error": typed.rawValue,
+    ])
+
+case "verify-password":
+    guard arguments.count == 2 else {
+        fail("verify-password takes a user name")
+    }
+    guard let secret = ProcessInfo.processInfo.environment["ARCFORGE_PROMPT_PASSWORD"], !secret.isEmpty else {
+        fail("ARCFORGE_PROMPT_PASSWORD must be set")
+    }
+    do {
+        let node = try ODNode(session: ODSession.default(), type: ODNodeType(kODNodeTypeLocalNodes))
+        let record = try node.record(withRecordType: kODRecordTypeUsers, name: arguments[1], attributes: nil)
+        try record.verifyPassword(secret)
+        emit(["status": "verified"])
+    } catch {
+        // The error names the reason, never the password.
+        emit(["status": "rejected", "code": (error as NSError).code])
+        exit(1)
+    }
+
+case "drag":
+    let values = arguments.dropFirst().compactMap { Double($0) }
+    guard values.count == 4, arguments.count == 5 else {
+        fail("drag takes two screen points")
+    }
+    let start = CGPoint(x: values[0], y: values[1])
+    let end = CGPoint(x: values[2], y: values[3])
+    let source = CGEventSource(stateID: .hidSystemState)
+    func post(_ type: CGEventType, _ point: CGPoint) {
+        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+    }
+    post(.mouseMoved, start)
+    usleep(300_000)
+    post(.leftMouseDown, start)
+    usleep(300_000)
+    // Small steps first, so Finder starts a drag rather than a click.
+    let steps = 40
+    for step in 1...steps {
+        let fraction = Double(step) / Double(steps)
+        post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * fraction,
+                                        y: start.y + (end.y - start.y) * fraction))
+        usleep(25_000)
+    }
+    usleep(500_000)
+    post(.leftMouseDragged, end)
+    usleep(300_000)
+    post(.leftMouseUp, end)
+    emit(["status": "dragged", "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess()])
 default:
     fail("unknown command \(command)")
 }
