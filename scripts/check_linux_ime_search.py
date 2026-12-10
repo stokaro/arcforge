@@ -90,7 +90,14 @@ def run(application, output, source):
               "platform": platform.platform(), "input": "XTEST keyboard events only",
               "status": "failed", "steps": [], "frames": [], "checks": {}}
     checks = report["checks"]
+    # Contract misses (#675) are recorded and fail the run at the end, so
+    # that one miss still leaves the later frames as evidence.
+    findings = report["findings"] = []
     title = f"{ARCHIVE} — ArcForge"
+
+    def expect(condition, finding):
+        if not condition:
+            findings.append(finding)
 
     def press(*chords):
         report["steps"].append({"keys": chords})
@@ -214,18 +221,29 @@ def run(application, output, source):
             # Mozc keeps a final n pending; nn completes ん.
             type_keys("n", "i", "h", "o", "n", "n")
             wait("the Hiragana composition にほん", lambda: search_text() == "にほん")
+            # The reading is not a query yet: no row may disappear for it.
+            time.sleep(0.6)
             checks["rows_during_composition"] = sorted(rows())
+            expect(rows() >= set(NAMES),
+                   f"the uncommitted reading filtered the rows: {sorted(rows())}")
             unchanged_state("Hiragana composition")
             frame("02-composition")
             seen, popups = select_candidate("日本")
             checks["candidate_preedit_values"] = seen
             if popups is not None:
                 checks["candidate_windows"] = len(popups)
+            time.sleep(0.4)
             checks["rows_during_conversion"] = sorted(rows())
+            expect(rows() >= set(NAMES),
+                   f"the uncommitted candidate filtered the rows: {sorted(rows())}")
             unchanged_state("candidate selection")
             frame("03-candidates")
+            # Return confirms the candidate; the field keeps focus.
             press("Return")
-            wait("the committed query 日本", lambda: search_text() == "日本")
+            wait("the committed query 日本 in the focused field", lambda: search_text() == "日本")
+            time.sleep(0.4)
+            checks["focused_after_commit"] = search_text() == "日本"
+            expect(checks["focused_after_commit"], "the Return that confirmed the candidate left the search field")
             filtered = wait("only the Japanese row", lambda: (
                 rows() if JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER} else None
             ))
@@ -238,6 +256,10 @@ def run(application, output, source):
             # Escape while composing cancels only the composition.
             type_keys("k", "a", "n", "a")
             wait("a second composition after the committed text", lambda: search_text() == "日本かな")
+            time.sleep(0.6)
+            checks["rows_during_second_composition"] = sorted(rows())
+            expect(JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER},
+                   f"the second reading changed the filtered rows: {sorted(rows())}")
             press("Escape")
             wait("the composition canceled and the query kept in the focused field",
                  lambda: search_text() == "日本")
@@ -260,7 +282,9 @@ def run(application, output, source):
                     "preedit_events": len(re.findall(r"zwp_text_input_v3[@#]\d+\.preedit_string\(", text)),
                     "commit_strings": re.findall(r'zwp_text_input_v3[@#]\d+\.commit_string\("([^"]*)"\)', text),
                 }
-            report.update(status="passed", source_unchanged=True, pointer_events=0)
+            report.update(source_unchanged=True, pointer_events=0)
+            assert not findings, f"input method search contract: {findings}"
+            report["status"] = "passed"
         except Exception as error:
             report["reason"] = f"{type(error).__name__}: {error}"
             report["last_search_text"] = search_text()

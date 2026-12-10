@@ -112,6 +112,17 @@ EOF
     openbox --sm-disable > "$output/openbox.log" 2>&1 &
     processes+=("$!")
     timeout 20 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; do sleep .1; done'
+    # Openbox leaves the root window black, and Tesseract misreads a light
+    # window on a black screen. Give the desktop a light gray instead.
+    /usr/bin/python3 -B -c '
+from Xlib import display
+connection = display.Display()
+screen = connection.screen()
+pixel = screen.default_colormap.alloc_color(0xD800, 0xDC00, 0xE200).pixel
+screen.root.change_attributes(background_pixel=pixel)
+screen.root.clear_area()
+connection.sync()
+'
     # Openbox focuses new windows itself; keep the pointer off them.
     xdotool mousemove 1590 990
     /usr/libexec/xdg-desktop-portal-gtk > "$output/portal-gtk.log" 2>&1 &
