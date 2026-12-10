@@ -46,6 +46,19 @@ fn capture_timeout(elapsed: Duration, scene_elapsed: Duration) -> Option<(&'stat
 
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
+/// The fixture `xtask gui-capture` writes beside the scene folder, which
+/// scene 01 opens.
+const DEMO_ARCHIVE: &str = "workspace-demo.zip";
+
+/// Only the separate macOS outline scroll launch opens its archive when
+/// the window starts; the scene sequence starts with nothing open.
+fn opens_archive_at_start() -> bool {
+    #[cfg(target_os = "macos")]
+    return outline_scroll::requested();
+    #[cfg(not(target_os = "macos"))]
+    return false;
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Options {
     pub directory: PathBuf,
@@ -140,13 +153,30 @@ pub(crate) fn run(options: Options) -> ExitCode {
                     });
                 }
             });
+            // Scene 00 records the window before anything is opened, and
+            // scene 01 opens the archive from it. The separate outline
+            // scroll launch starts with its long archive open.
+            let startup_archive = if opens_archive_at_start() {
+                Some(options.archive)
+            } else if options
+                .directory
+                .parent()
+                .map(|folder| folder.join(DEMO_ARCHIVE))
+                == Some(options.archive)
+            {
+                None
+            } else {
+                return Err(
+                    format!("the capture opens {DEMO_ARCHIVE} beside its scene folder").into(),
+                );
+            };
             let capture = Session::new(
                 options.directory,
                 context.egui_ctx.clone(),
                 app_outcome,
                 current_scene,
             )?;
-            let mut workspace = super::desktop_workspace(Some(options.archive));
+            let mut workspace = super::desktop_workspace(startup_archive);
             crate::platform::install_alerts(&mut workspace);
             // A store in memory with the platform's wording: the scenes show
             // the choice to remember and never touch the runner's keychain.
@@ -271,6 +301,10 @@ pub(crate) struct Session {
     alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    /// Scene 30 asks for focus once: the panels of the earlier scenes leave
+    /// the app inactive on hosted macOS.
+    #[cfg(target_os = "macos")]
+    source_changed_focus_requested: bool,
     #[cfg(target_os = "macos")]
     extraction_replay: ExtractionReplay,
     saved_copy: PathBuf,
@@ -352,6 +386,8 @@ impl Session {
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
             #[cfg(target_os = "macos")]
+            source_changed_focus_requested: false,
+            #[cfg(target_os = "macos")]
             extraction_replay: ExtractionReplay::default(),
             saved_copy,
             entry_menu_click_sent: false,
@@ -428,10 +464,22 @@ impl Session {
         context: &egui::Context,
         shell: &NativeShell,
     ) -> bool {
+        #[cfg(target_os = "macos")]
+        if scene == Scene::SourceChanged
+            && !self.source_changed_focus_requested
+            && context.input(|input| input.viewport().focused != Some(true))
+        {
+            // The matched source conflict frame shows the active window, as
+            // the user sees it after switching back from the other app.
+            self.source_changed_focus_requested = true;
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         if cfg!(target_os = "macos")
             && matches!(
                 scene,
-                Scene::Text
+                Scene::FreshStart
+                    | Scene::Text
+                    | Scene::SourceChanged
                     | Scene::CompactToolbar
                     | Scene::ZoomedWorkspace
                     | Scene::RestoredWorkspace
@@ -1629,6 +1677,19 @@ fn scene_metadata(
             value["extraction_nothing_written"] = json!(true);
             value["workspace_status"] = json!(progress.status);
         }
+        ReadyScene::FreshStart(fresh) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["inspector_visible"] = json!(fresh.inspector_visible);
+            value["workspace_status"] = json!(fresh.status);
+            value["fresh_start"] = json!({
+                "recent_archives": fresh.recent_archives,
+                "startup_actions_enabled": fresh.startup_actions_enabled,
+                "startup_actions": fresh.startup_actions,
+                "native_startup_actions_in_view": fresh.native_startup_actions_in_view,
+                "files_places": fresh.files_places,
+            });
+        }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
@@ -2751,6 +2812,93 @@ mod tests {
             .shapes
             .iter()
             .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
+    }
+
+    // macOS requires the AppKit shell, which a test has no window for.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn scene_01_opens_the_archive_from_the_fresh_start_window() {
+        // A real Session and workspace without a renderer: the fresh start
+        // must be ready with nothing open, and scene 01 must then open the
+        // file beside the scene folder. This ZIP lacks Guide.txt, so scene 01
+        // stops with that error once the file has opened.
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-capture-fresh-start-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let hexadecimal: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
+            .split_whitespace()
+            .collect();
+        let bytes: Vec<_> = (0..hexadecimal.len())
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&hexadecimal[offset..offset + 2], 16).unwrap())
+            .collect();
+        let fixture = directory.join(DEMO_ARCHIVE);
+        fs::write(&fixture, &bytes).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(None);
+        let outcome = Outcome::default();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
+        assert_eq!(Scene::ALL[session.scene_index], Scene::FreshStart);
+        let shell = NativeShell::default();
+        let mut fresh = None;
+        for frame in 0..600 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.enable_filesystem_favorites(ui.ctx());
+                workspace.show(ui);
+                session.after_frame(&mut workspace, ui.ctx(), &shell);
+            });
+            output.textures_delta.clear();
+            match &session.phase {
+                Phase::AwaitingPaint(ReadyScene::FreshStart(ready)) => {
+                    fresh = Some(ready.clone());
+                    session.event_sender.send(Event::Painted).unwrap();
+                }
+                Phase::AwaitingPaint(_) => session.event_sender.send(Event::Painted).unwrap(),
+                Phase::Saving => session.event_sender.send(Event::Saved).unwrap(),
+                _ if session.finished() => break,
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        drop(session);
+        drop(workspace);
+        drop(context);
+        let result = outcome.lock().unwrap().take();
+        assert_eq!(fs::read(&fixture).unwrap(), bytes);
+        fs::remove_dir_all(directory).unwrap();
+        let fresh =
+            fresh.unwrap_or_else(|| panic!("the fresh start never became ready: {result:?}"));
+        assert_eq!(fresh.recent_archives, 0);
+        assert!(fresh.startup_actions_enabled);
+        assert_eq!(fresh.startup_actions, "drawn");
+        assert!(fresh.files_places > 0);
+        assert!(fresh.inspector_visible);
+        let error = result
+            .expect("scene 01 ended the run")
+            .expect_err("the substitute ZIP has no Guide.txt");
+        assert!(
+            error.contains("capture fixture lacks Documents/Guide.txt"),
+            "{error}"
+        );
     }
 
     #[test]

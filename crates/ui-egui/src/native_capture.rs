@@ -68,6 +68,10 @@ const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
+    /// The window as a new process shows it, before any archive was
+    /// opened: Files, the drop target with its two actions and the empty
+    /// Inspector. Scene 01 then opens the demo archive from this window.
+    FreshStart,
     Text,
     CompactToolbar,
     ZoomedWorkspace,
@@ -309,6 +313,7 @@ pub enum Scene {
 
 impl Scene {
     pub const ALL: &'static [Self] = &[
+        Self::FreshStart,
         Self::Text,
         Self::CompactToolbar,
         Self::ZoomedWorkspace,
@@ -437,6 +442,7 @@ impl Scene {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::FreshStart => "00-fresh-start",
             Self::Text => "01-text-preview",
             Self::CompactToolbar => "61-compact-toolbar",
             Self::ZoomedWorkspace => "62-zoomed-workspace",
@@ -689,6 +695,7 @@ pub enum ReadyScene {
         picker_pending: bool,
         picker_title: String,
     },
+    FreshStart(ReadyFreshStart),
     Empty,
     OpenFailure(ReadyOpenFailure),
     SplitZip(ReadySplitZip),
@@ -1044,6 +1051,25 @@ pub struct ReadyNewFolder {
     pub dirty: bool,
     pub status: String,
     pub error: Option<String>,
+}
+
+/// Scene 00: the window of a new process before any archive was opened.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFreshStart {
+    /// Opening an archive adds it here and the list is kept only in
+    /// memory, so an empty list means none was opened in this process.
+    pub recent_archives: usize,
+    /// Open archive… and New Archive… accept a click.
+    pub startup_actions_enabled: bool,
+    /// The AppKit buttons on macOS, ArcForge's buttons elsewhere.
+    pub startup_actions: &'static str,
+    /// On macOS, where each AppKit button was placed this frame; both are
+    /// required to be in view.
+    pub native_startup_actions_in_view: usize,
+    /// The places Files lists, after its first scan settled.
+    pub files_places: usize,
+    pub inspector_visible: bool,
+    pub status: String,
 }
 
 /// A recovered listing in the inspector's Info tab.
@@ -1763,6 +1789,48 @@ impl ArchiveWorkspace {
         Ok(!self.hold_window_close())
     }
 
+    /// Scene 00 needs the window as it starts: nothing opened, opening or
+    /// selected, Files scanned, and both startup actions drawn and enabled.
+    fn prepare_fresh_start_capture(&self) -> Result<Option<ReadyScene>, String> {
+        if self.document.is_some()
+            || self.initial_path.is_some()
+            || !self.recent_archives.is_empty()
+        {
+            return Err("the fresh start scene began with an archive".into());
+        }
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() || self.temporary.on_screen() {
+            return Ok(None);
+        }
+        if self.selected.is_some() || self.preview.is_some() || self.native_picker_pending() {
+            return Err("the fresh start retained a selection, preview, or active picker".into());
+        }
+        let native = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let native_in_view = self
+            .native_startup_controls
+            .iter()
+            .filter(|control| control.is_some())
+            .count();
+        if native && native_in_view != 2 {
+            return Ok(None);
+        }
+        let files_places = self
+            .filesystem
+            .as_ref()
+            .map_or(0, |browser| browser.roots().len());
+        Ok(Some(ReadyScene::FreshStart(ReadyFreshStart {
+            recent_archives: self.recent_archives.len(),
+            startup_actions_enabled: self.workspace_idle(),
+            startup_actions: if native { "appkit" } else { "drawn" },
+            native_startup_actions_in_view: native_in_view,
+            files_places,
+            inspector_visible: self.show_inspector,
+            status: self.status.clone(),
+        })))
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -1794,6 +1862,20 @@ impl ArchiveWorkspace {
             self.release_nested_hold();
         }
         match scene {
+            Scene::FreshStart => return self.prepare_fresh_start_capture(),
+            // Scene 01 opens the demo archive from scene 00's window, as a
+            // dropped file or a path from the system does.
+            Scene::Text
+                if self.document.is_none()
+                    && self.current.is_none()
+                    && self.initial_path.is_none() =>
+            {
+                if let Some(error) = &self.error {
+                    return Err(error.clone());
+                }
+                self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
+                return Ok(None);
+            }
             Scene::NestedOpenProgress | Scene::NestedArchive | Scene::NestedReturn => {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
@@ -1914,6 +1996,11 @@ impl ArchiveWorkspace {
                 );
             }
             Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                if let Some(width) = self.capture_wide_inspector.take() {
+                    let width_id = crate::side_pane::capture_width_id();
+                    context.data_mut(|data| data.insert_temp(width_id, width));
+                    return Ok(None);
+                }
                 let folder = if scene == Scene::SplitZipMissing {
                     storage::SPLIT_MISSING
                 } else {

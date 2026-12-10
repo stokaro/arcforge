@@ -17,9 +17,14 @@ pub(super) struct Probe {
     awaiting_paint: Option<(Value, Arc<AtomicBool>)>,
 }
 
+/// `xtask gui-capture` starts this separate launch with its long archive.
+pub(super) fn requested() -> bool {
+    std::env::var("ARCFORGE_CAPTURE_OUTLINE_SCROLL").as_deref() == Ok("1")
+}
+
 impl Probe {
     pub(super) fn from_environment(directory: PathBuf) -> Option<Self> {
-        (std::env::var("ARCFORGE_CAPTURE_OUTLINE_SCROLL").as_deref() == Ok("1")).then_some(Self {
+        requested().then_some(Self {
             directory,
             index: 0,
             pending: None,

@@ -6005,7 +6005,7 @@ impl ArchiveWorkspace {
             } else if ui
                 .add_enabled(
                     self.workspace_idle(),
-                    egui::Button::new("Open archive…").min_size(open_size),
+                    egui::Button::new(STARTUP_ACTIONS[0]).min_size(open_size),
                 )
                 .clicked()
             {
@@ -6013,7 +6013,10 @@ impl ArchiveWorkspace {
             }
             if !self.native_toolbar_attached
                 && ui
-                    .add_enabled(self.workspace_idle(), egui::Button::new("New Archive…"))
+                    .add_enabled(
+                        self.workspace_idle(),
+                        egui::Button::new(STARTUP_ACTIONS[1]).min_size(open_size),
+                    )
                     .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::NewArchive, ui.ctx());
@@ -10837,6 +10840,16 @@ pub fn pane_animation_time() -> f32 {
     0.25
 }
 
+/// The drawn Open and New Archive buttons of the empty workspace, in the
+/// platform's capitalization: sentence case on Windows, title case as in
+/// GNOME and KDE buttons and on the AppKit buttons macOS shows in their
+/// place.
+pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
+    ["Open archive…", "New archive…"]
+} else {
+    ["Open Archive…", "New Archive…"]
+};
+
 /// The disclosure triangle's column in outline and sidebar rows.
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
@@ -12327,7 +12340,13 @@ struct InspectorCardLayout {
     width: f32,
     inset: f32,
     stacked_rows: Option<Vec<f32>>,
-    inline_extra_heights: Vec<f32>,
+    inline_rows: Vec<InspectorInlineRow>,
+}
+
+#[derive(Default)]
+struct InspectorInlineRow {
+    extra_height: f32,
+    list_heights: Vec<f32>,
 }
 
 impl InspectorCardLayout {
@@ -12351,38 +12370,55 @@ impl InspectorCardLayout {
         if !stacked {
             let line_height = ui.fonts_mut(|fonts| fonts.row_height(&body));
             let content_width = width - 2.0 * PROPERTY_CARD_INSET;
-            let inline_extra_heights = rows
+            let wrap = |text: &str, width: f32| {
+                ui.painter().layout(
+                    text.into(),
+                    body.clone(),
+                    egui::Color32::WHITE,
+                    width.max(1.0),
+                )
+            };
+            let inline_rows = rows
                 .iter()
                 .map(|(name, value)| {
-                    let breaks = value.matches('\n').count();
-                    if breaks > 0 {
-                        return breaks as f32 * line_height;
+                    let value_width = content_width - text_width(name.as_ref(), &body) - gap;
+                    if value.contains('\n') {
+                        // Only the first item shares its band with the property name.
+                        let list_heights: Vec<_> = value
+                            .split('\n')
+                            .enumerate()
+                            .map(|(index, item)| {
+                                let width = if index == 0 {
+                                    value_width
+                                } else {
+                                    content_width
+                                };
+                                wrap(item, width).size().y
+                            })
+                            .collect();
+                        return InspectorInlineRow {
+                            extra_height: (list_heights.iter().sum::<f32>() - line_height).max(0.0),
+                            list_heights,
+                        };
                     }
-                    // Keep the exact sizes readable in the inline layout.
-                    // Metadata such as paths can still elide on one line.
-                    if matches!(name.as_ref(), "Size" | "Compressed") {
-                        let value_width = content_width - text_width(name.as_ref(), &body) - gap;
-                        let wrapped = ui.painter().layout(
-                            value.clone(),
-                            body.clone(),
-                            egui::Color32::WHITE,
-                            value_width,
-                        );
+                    // Exact sizes wrap. Other metadata can elide on one line.
+                    if matches!(name.as_ref(), "Size" | "Compressed" | "Size of all volumes") {
+                        let wrapped = wrap(value, value_width);
                         if wrapped.rows.len() > 1 {
-                            (wrapped.size().y - line_height).max(0.0)
-                        } else {
-                            0.0
+                            return InspectorInlineRow {
+                                extra_height: (wrapped.size().y - line_height).max(0.0),
+                                ..Default::default()
+                            };
                         }
-                    } else {
-                        0.0
                     }
+                    InspectorInlineRow::default()
                 })
                 .collect();
             return Self {
                 width,
                 inset: PROPERTY_CARD_INSET,
                 stacked_rows: None,
-                inline_extra_heights,
+                inline_rows,
             };
         }
 
@@ -12419,7 +12455,7 @@ impl InspectorCardLayout {
             width,
             inset,
             stacked_rows: Some(heights),
-            inline_extra_heights: Vec::new(),
+            inline_rows: Vec::new(),
         }
     }
 
@@ -12433,7 +12469,11 @@ impl InspectorCardLayout {
                 row: card_height / rows.max(1) as f32,
             }
         } else {
-            let extra_height = self.inline_extra_heights.iter().sum::<f32>();
+            let extra_height = self
+                .inline_rows
+                .iter()
+                .map(|row| row.extra_height)
+                .sum::<f32>();
             split_file_tab(
                 available,
                 reserve + extra_height,
@@ -12455,11 +12495,9 @@ impl InspectorCardLayout {
         }
         let stacked = self.stacked_rows.is_some();
         let row_heights = self.stacked_rows.as_deref();
-        let line_height = ui
-            .fonts_mut(|fonts| fonts.row_height(&typography::regular(typography::INSPECTOR_BODY)));
         let height_of = |index: usize| {
             row_heights.map_or_else(
-                || row_height + self.inline_extra_heights[index],
+                || row_height + self.inline_rows[index].extra_height,
                 |heights| heights[index],
             )
         };
@@ -12515,16 +12553,13 @@ impl InspectorCardLayout {
                 row_ui.spacing_mut().item_spacing.y = STACKED_PROPERTY_GAP;
                 row_ui.add(label(name.as_ref(), METRICS.small, strong).wrap());
                 row_ui.add(label(value, typography::INSPECTOR_BODY, strong).wrap());
-            } else if value.contains('\n') {
-                // The name beside the first line, the lines right-aligned
-                // under each other and centered in the row together.
-                let lines: Vec<&str> = value.split('\n').collect();
-                let top =
-                    content.top() + (content.height() - lines.len() as f32 * line_height) / 2.0;
-                for (line_index, line) in lines.iter().enumerate() {
+            } else if !self.inline_rows[index].list_heights.is_empty() {
+                let heights = &self.inline_rows[index].list_heights;
+                let mut top = content.center().y - heights.iter().sum::<f32>() / 2.0;
+                for (line_index, (item, height)) in value.split('\n').zip(heights).enumerate() {
                     let band = egui::Rect::from_min_size(
-                        egui::pos2(content.left(), top + line_index as f32 * line_height),
-                        egui::vec2(content.width(), line_height),
+                        egui::pos2(content.left(), top),
+                        egui::vec2(content.width(), *height),
                     );
                     let mut line_ui = row_ui.new_child(
                         egui::UiBuilder::new()
@@ -12537,14 +12572,15 @@ impl InspectorCardLayout {
                         );
                     }
                     line_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(label(line, typography::INSPECTOR_BODY, quiet).truncate());
+                        ui.add(label(item, typography::INSPECTOR_BODY, quiet).wrap());
                     });
+                    top += height;
                 }
             } else {
                 row_ui.add(label(name.as_ref(), typography::INSPECTOR_BODY, strong).truncate());
                 row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let value = label(value, typography::INSPECTOR_BODY, quiet);
-                    if self.inline_extra_heights[index] > 0.0 {
+                    if self.inline_rows[index].extra_height > 0.0 {
                         ui.add(value.wrap());
                     } else {
                         ui.add(value.truncate());

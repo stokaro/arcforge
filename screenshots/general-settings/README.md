@@ -49,6 +49,12 @@ composed frames include the Plasma desktop and native window chrome.
 
 ## Windows General Settings and Task Dialog
 
+These Windows frames predate the native dialogs and show the earlier
+Settings and catalog windows drawn by ArcForge. Windows now uses an
+owned Win32 [Settings dialog](../windows-native-settings/README.md) and
+[Command availability dialog](../command-availability/README.md) (#166).
+The reset confirmation below was already a Task Dialog.
+
 Windows Server 2025 x64 and Windows 11 ARM64 passed in Light at 96 DPI.
 The review captures are original 902 × 661 composed archive windows.
 The 352 × 179 native dialog captures show Cancel focused by default and

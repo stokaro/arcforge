@@ -1,0 +1,50 @@
+{
+  "source_commit": "ab2798c3daf014a0636c0d6768998ea53c538ef2",
+  "source_dirty": false,
+  "target": "aarch64-apple-darwin",
+  "fixture": "tests/fixtures/split-zip-sets.hex",
+  "scene": "95-split-zip-info",
+  "job": 147720990758,
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48134995029/artifacts/16200399065",
+  "os_version": "26.7.2",
+  "build": "instrumented native-capture debug binary",
+  "theme": "light",
+  "app_zoom": 1.0,
+  "display_scale": 1.0,
+  "pane_widths_points": [
+    230.40625,
+    749.59375,
+    300.0
+  ],
+  "frame_pixels": [
+    1280,
+    800
+  ],
+  "original_frame": "95-split-zip-info-native-window.png",
+  "file": "macos-26-arm64.png",
+  "sha256": "469158ba408faefb002211406c2b0013737df504eb045ac8d5c635f9a513bec5",
+  "original_metadata": "client/95-split-zip-info.json",
+  "original_metadata_sha256": "69baceb5307d5c8a7801dc57f06829e039517c03f107ca73c508f09a80d11ed5",
+  "capture_api": "/usr/sbin/screencapture -x -o -l",
+  "native_window_chrome": true,
+  "info_rows": [
+    [
+      "Volume files",
+      "1. Field.z01, 64 KiB (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 1 KiB (1,046 bytes)"
+    ],
+    [
+      "Size of all volumes",
+      "129 KiB (132,094 bytes)"
+    ],
+    [
+      "Opened from",
+      "volume 1 (Field.z01)"
+    ]
+  ],
+  "read_only_reasons": [
+    "This ZIP archive is split into 3 volumes. ArcForge reads a split archive but does not change it; extract its files to work with them."
+  ],
+  "capture_status": "captured",
+  "job_status": "failed",
+  "job_error": "the native outline did not report scroll frame 10"
+}

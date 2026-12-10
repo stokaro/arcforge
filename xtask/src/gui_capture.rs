@@ -24,6 +24,9 @@ mod storage;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
+    // The window before anything is opened; scene 01 opens the fixture
+    // from it.
+    ("00-fresh-start", None),
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
@@ -2502,6 +2505,8 @@ fn validate_scene(
         {
             return Err(format!("invalid archive preview provenance for {scene}").into());
         }
+    } else if scene == "00-fresh-start" {
+        validate_fresh_start(value)?;
     } else if matches!(scene, "17-filename-conflict" | "18-filename-selected") {
         validate_filename_state(value, scene)?;
     } else if scene.contains("filename-") && scene != "16-cp850-fallback" {
@@ -2671,6 +2676,33 @@ fn validate_scene(
             || value["opened_copy_bytes"] != value["preview_bytes"])
     {
         return Err("file-open scene lacks a verified copy and a successful system handoff".into());
+    }
+    Ok(())
+}
+
+/// Scene 00: a new process shows Files, the drop target and both startup
+/// actions, enabled, before any archive was opened in it.
+fn validate_fresh_start(value: &Value) -> Result<()> {
+    let fresh = &value["fresh_start"];
+    let presentation = if cfg!(target_os = "macos") {
+        "appkit"
+    } else {
+        "drawn"
+    };
+    if value["archive_open"] != false
+        || value["native_picker_pending"] != false
+        || !value["snapshot_id"].is_null()
+        || !value["selected_entry_name"].is_null()
+        || value["inspector_visible"] != true
+        || fresh["recent_archives"] != 0
+        || fresh["startup_actions_enabled"] != true
+        || fresh["startup_actions"] != presentation
+        || fresh["native_startup_actions_in_view"] != if cfg!(target_os = "macos") { 2 } else { 0 }
+        || fresh["files_places"]
+            .as_u64()
+            .is_none_or(|places| places == 0)
+    {
+        return Err(format!("the fresh start is not an empty, ready window: {fresh}").into());
     }
     Ok(())
 }
@@ -9707,6 +9739,56 @@ mod tests {
             invalid[key] = value;
             assert!(validate_scene(&invalid, "03-empty-window", None, [1280, 800]).is_err());
         }
+    }
+
+    #[test]
+    fn fresh_start_requires_a_window_that_never_opened_an_archive() {
+        let mut fresh = scene();
+        fresh["scene"] = json!("00-fresh-start");
+        fresh["archive_open"] = json!(false);
+        fresh["native_picker_pending"] = json!(false);
+        fresh["inspector_visible"] = json!(true);
+        fresh.as_object_mut().unwrap().remove("snapshot_id");
+        fresh.as_object_mut().unwrap().remove("selected_entry_name");
+        let macos = cfg!(target_os = "macos");
+        fresh["fresh_start"] = json!({
+            "recent_archives": 0,
+            "startup_actions_enabled": true,
+            "startup_actions": if macos { "appkit" } else { "drawn" },
+            "native_startup_actions_in_view": if macos { 2 } else { 0 },
+            "files_places": 3,
+        });
+        assert!(validate_scene(&fresh, "00-fresh-start", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("archive_open", json!(true)),
+            ("snapshot_id", json!("a-document")),
+            ("inspector_visible", json!(false)),
+        ] {
+            let mut invalid = fresh.clone();
+            invalid[key] = value;
+            assert!(validate_scene(&invalid, "00-fresh-start", None, [1280, 800]).is_err());
+        }
+        for (key, value) in [
+            ("recent_archives", json!(1)),
+            ("startup_actions_enabled", json!(false)),
+            (
+                "startup_actions",
+                json!(if macos { "drawn" } else { "appkit" }),
+            ),
+            ("native_startup_actions_in_view", json!(1)),
+            ("files_places", json!(0)),
+        ] {
+            let mut invalid = fresh.clone();
+            invalid["fresh_start"][key] = value;
+            assert!(
+                validate_scene(&invalid, "00-fresh-start", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+        // The after-close record lacks what only a fresh window shows.
+        let mut closed = fresh.clone();
+        closed.as_object_mut().unwrap().remove("fresh_start");
+        assert!(validate_scene(&closed, "00-fresh-start", None, [1280, 800]).is_err());
     }
 
     #[test]

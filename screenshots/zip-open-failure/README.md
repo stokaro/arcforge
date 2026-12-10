@@ -47,6 +47,19 @@ GNOME guidelines place the affirmative action. The technical reason is under
 the collapsed Details expander (#205). The harness closed it with
 `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
 
+## macOS recovery workspace
+
+On macOS 26.7.2 ARM64, scene 65 runs the same ZIP scan as Scan for
+Entries after dismissing the open error. The Info tab shows the
+`zip-scan` provider, the reason Save copy is unavailable, and 14
+recovered entries. The status identifies the document as read-only.
+The original 1280 × 800 frame includes the AppKit toolbar and caption
+at 1× in Light appearance. The completed run on `94f0a7b5` retained
+the application binary bytes.
+
+[Recovery workspace](macos-26-aarch64-apple-darwin/02-scanned-archive-info.png) ·
+[Capture provenance](macos-26-aarch64-apple-darwin/recovery-provenance.json)
+
 ## Plasma Wayland open failure and recovery
 
 The [main Linux ARM64 bundle](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752806968)

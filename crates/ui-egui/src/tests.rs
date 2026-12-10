@@ -6111,6 +6111,66 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 }
 
 #[test]
+fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
+    let rows = [
+        (
+            "Volume files",
+            [
+                format!("1. Field.z01, {}", detailed_size(65_536)),
+                format!("2. Field.z02, {}", detailed_size(65_512)),
+                format!("3. Field.zip, {}", detailed_size(1_046)),
+            ]
+            .join("\n"),
+        ),
+        ("Size of all volumes", detailed_size(132_094)),
+        ("Opened from", "volume 1 (Field.z01)".into()),
+    ];
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(270.0, 420.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            macos_inspector_card(ui, &rows);
+        },
+    );
+    output.textures_delta.clear();
+
+    let painted = |expected: &str| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == expected => {
+                Some((text, shape.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    for (name, value) in [&rows[1], &rows[0]] {
+        let (heading, _) = painted(name).unwrap();
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for (index, item) in value.split('\n').enumerate() {
+            let (text, clip) = painted(item).expect("each listed value has its own label");
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            assert!(
+                !text.galley.elided,
+                "{name} lost part of {}",
+                text.galley.job.text
+            );
+            if index == 0 {
+                assert!(rect.left() > heading.pos.x + heading.galley.size().x);
+            }
+            assert!(rect.top() >= previous_bottom - 1.0);
+            previous_bottom = rect.bottom();
+            assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
+        }
+    }
+}
+
+#[test]
 fn inspector_property_card_keeps_exact_byte_counts_visible() {
     let rows = [
         (
@@ -8969,8 +9029,8 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     let mut workspace = ArchiveWorkspace::default();
     let empty = frame(&mut workspace);
     assert!(empty.contains("Drop an archive here to open"));
-    assert!(empty.contains("Open archive…"));
-    assert!(empty.contains("New Archive…"));
+    assert!(empty.contains(crate::STARTUP_ACTIONS[0]));
+    assert!(empty.contains(crate::STARTUP_ACTIONS[1]));
     assert_eq!(workspace.native_startup_controls(), [None; 2]);
     assert!(empty.contains("Previews and file details appear here."));
     assert!(!workspace.toolbar_state().inspector_has_archive);
@@ -9021,6 +9081,49 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
 }
 
 #[test]
+fn drawn_startup_actions_match_in_size_and_capitalization() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(640.0, 480.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.empty_workspace(ui),
+    );
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.unwrap();
+    let size = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+            })
+            .and_then(|(_, node)| node.bounds())
+            .map(|bounds| (bounds.width(), bounds.height()))
+            .unwrap_or_else(|| panic!("{label} is a drawn button"))
+    };
+    let [open, create] = crate::STARTUP_ACTIONS;
+    assert_eq!(size(open), size(create));
+    // Windows writes both in sentence case; GNOME, KDE and macOS in title case.
+    let title_case = !cfg!(windows);
+    for label in crate::STARTUP_ACTIONS {
+        let second = label.split(' ').nth(1).unwrap();
+        assert_eq!(
+            second.starts_with(char::is_uppercase),
+            title_case,
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
     let context = egui::Context::default();
     configure_style(&context);
@@ -9038,8 +9141,8 @@ fn short_portable_startup_keeps_the_drop_hint_and_archive_actions_visible() {
     output.textures_delta.clear();
     for label in [
         "Drop an archive here to open",
-        "Open archive…",
-        "New Archive…",
+        crate::STARTUP_ACTIONS[0],
+        crate::STARTUP_ACTIONS[1],
     ] {
         let (text, clip) = painted_text_rect(&output, label)
             .unwrap_or_else(|| panic!("{label} must be painted at compact startup"));
@@ -9067,8 +9170,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     assert!(create.top() > open.bottom());
     assert!((open.center().x - label.center().x).abs() <= 1.0);
     assert!((create.center().x - label.center().x).abs() <= 1.0);
-    assert!(painted_text_rect(&empty, "Open archive…").is_none());
-    assert!(painted_text_rect(&empty, "New Archive…").is_none());
+    assert!(painted_text_rect(&empty, crate::STARTUP_ACTIONS[0]).is_none());
+    assert!(painted_text_rect(&empty, crate::STARTUP_ACTIONS[1]).is_none());
 
     // 900 × 440 window at 2× UI zoom.
     workspace.set_native_titlebar_inset(32.0);

@@ -1,0 +1,52 @@
+{
+  "source_commit": "9b4ff3e99177f84551cdb3ca7dc167c9c263c205",
+  "source_dirty": false,
+  "target": "aarch64-apple-darwin",
+  "os_version": "26.7.2",
+  "job": 147751606817,
+  "job_status": "success",
+  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48143626493/artifacts/16207619624",
+  "scenes": [
+    {
+      "scene": "95-split-zip-info",
+      "inspector_width_points": 300.0,
+      "appearance": "light",
+      "display_scale": 1.0,
+      "metadata": "client/95-split-zip-info.json",
+      "metadata_sha256": "70893d3d2d37bb22c18f39c90d77b678ab9219c3396e276a238ee23bd61a4815",
+      "native_frame": "95-split-zip-info-native-window.png",
+      "native_frame_sha256": "469158ba408faefb002211406c2b0013737df504eb045ac8d5c635f9a513bec5"
+    },
+    {
+      "scene": "101-macos-metadata-item",
+      "inspector_width_points": 422.40625,
+      "appearance": "light",
+      "display_scale": 1.0,
+      "metadata": "client/101-macos-metadata-item.json",
+      "metadata_sha256": "62b7fb7f8af49d9dea8ad96035d9f72461aace0bd28e96fb54b3107a13a35e9e",
+      "native_frame": "101-macos-metadata-item-native-window.png",
+      "native_frame_sha256": "e273166ce3e88e8d4581077ebeda6c3180289f3d757c8d550198a9055d1f905b"
+    },
+    {
+      "scene": "102-macos-metadata-narrow-dark",
+      "inspector_width_points": 280.0,
+      "appearance": "dark",
+      "display_scale": 1.0,
+      "metadata": "client/102-macos-metadata-narrow-dark.json",
+      "metadata_sha256": "e15b36abc72364b25c79ef7b71e2395f30a05449149029bda64d7082e607591b",
+      "native_frame": "102-macos-metadata-narrow-dark-native-window.png",
+      "native_frame_sha256": "524374b1e37e9381fa98b98ef3bea089b4269517ff48f15dad6b1b27f0c17f9d"
+    },
+    {
+      "scene": "103-appledouble-file",
+      "inspector_width_points": 422.40625,
+      "appearance": "light",
+      "display_scale": 1.0,
+      "metadata": "client/103-appledouble-file.json",
+      "metadata_sha256": "13bf8e555d3fed9cde0f123d434bcb244fcf9e586c7268f09b261bba34e3fed9",
+      "native_frame": "103-appledouble-file-native-window.png",
+      "native_frame_sha256": "1e33e92547d8ea268aeeaf8664a4349bd1943c0f1ac5ebc92fa8cb67e59f4237"
+    }
+  ],
+  "outline_scroll_presented_events": 19
+}
