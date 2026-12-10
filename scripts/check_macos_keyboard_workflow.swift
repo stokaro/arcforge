@@ -1,0 +1,721 @@
+// Replay the primary archive workflow on macOS with the keyboard only (#41).
+//
+// Open, browse, search, rename, Save As, Extract and Close, with Quartz
+// keyboard events and no pointer input. Accessibility is used to observe the
+// state after each step, never to press or focus anything. At the states a
+// screen reader must handle (the workspace with the Inspector, Settings, the
+// unsaved-changes alert, the extraction options, review and report) the
+// separate check_macos_accessibility_tree tool records the AX tree.
+//
+// Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
+// Run it only on a disposable hosted runner: it drives the real desktop.
+
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func text(_ node: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(node, name) else { return nil }
+    if CFGetTypeID(value) == CFStringGetTypeID() {
+        let string = value as! String
+        return string.isEmpty ? nil : string
+    }
+    if CFGetTypeID(value) == CFNumberGetTypeID() { return (value as! NSNumber).stringValue }
+    if CFGetTypeID(value) == CFBooleanGetTypeID() { return CFBooleanGetValue((value as! CFBoolean)) ? "true" : "false" }
+    return nil
+}
+
+func element(_ node: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(node, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func children(_ node: AXUIElement, _ name: String = "AXChildren") -> [AXUIElement] {
+    attribute(node, name) as? [AXUIElement] ?? []
+}
+
+func descendants(_ root: AXUIElement, limit: Int = 4000) -> [AXUIElement] {
+    var nodes = [root]
+    var index = 0
+    while index < nodes.count && nodes.count < limit {
+        let role = text(nodes[index], "AXRole")
+        if role != "AXMenuBar" {
+            nodes += children(nodes[index])
+        }
+        index += 1
+    }
+    return nodes
+}
+
+func label(_ node: AXUIElement) -> String? {
+    if let title = text(node, "AXTitle") { return title }
+    if let description = text(node, "AXDescription") { return description }
+    if let titled = element(node, "AXTitleUIElement"), let title = text(titled, "AXValue") ?? text(titled, "AXTitle") {
+        return title
+    }
+    let role = text(node, "AXRole")
+    if role == "AXStaticText" || role == "AXRow", let value = text(node, "AXValue"),
+       !["true", "false", "0", "1"].contains(value) {
+        return value
+    }
+    if role == "AXRow" {
+        for child in descendants(node, limit: 40).dropFirst() {
+            if let name = text(child, "AXTitle") ?? text(child, "AXDescription")
+                ?? (text(child, "AXRole") == "AXStaticText" ? text(child, "AXValue") : nil) {
+                return name
+            }
+        }
+    }
+    return nil
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func describe(_ node: AXUIElement?) -> [String: Any] {
+    guard let node else { return ["role": "none"] }
+    var entry: [String: Any] = ["role": text(node, "AXRole") ?? "unknown"]
+    if let subrole = text(node, "AXSubrole") { entry["subrole"] = subrole }
+    if let name = label(node) { entry["label"] = String(name.prefix(120)) }
+    if let value = text(node, "AXValue") { entry["value"] = String(value.prefix(120)) }
+    return entry
+}
+
+// US ANSI virtual key codes for the ASCII the replay types.
+let keyCodes: [Character: (CGKeyCode, Bool)] = {
+    var map: [Character: (CGKeyCode, Bool)] = [:]
+    let letters: [(Character, CGKeyCode)] = [
+        ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8),
+        ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17),
+        ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46),
+    ]
+    for (character, code) in letters {
+        map[character] = (code, false)
+        map[Character(character.uppercased())] = (code, true)
+    }
+    let digits: [(Character, CGKeyCode)] = [
+        ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("6", 22), ("5", 23), ("9", 25), ("7", 26), ("8", 28), ("0", 29),
+    ]
+    for (character, code) in digits { map[character] = (code, false) }
+    for (character, code, shift) in [
+        (Character(" "), CGKeyCode(49), false), (".", 47, false), ("-", 27, false), ("_", 27, true),
+        ("/", 44, false), (",", 43, false),
+    ] as [(Character, CGKeyCode, Bool)] {
+        map[character] = (code, shift)
+    }
+    return map
+}()
+
+enum Key {
+    static let returnKey: CGKeyCode = 36
+    static let tab: CGKeyCode = 48
+    static let space: CGKeyCode = 49
+    static let backspace: CGKeyCode = 51
+    static let escape: CGKeyCode = 53
+    static let left: CGKeyCode = 123
+    static let right: CGKeyCode = 124
+    static let down: CGKeyCode = 125
+    static let up: CGKeyCode = 126
+    static let comma: CGKeyCode = 43
+    static let f: CGKeyCode = 3
+    static let g: CGKeyCode = 5
+    static let o: CGKeyCode = 31
+    static let r: CGKeyCode = 15
+    static let s: CGKeyCode = 1
+    static let v: CGKeyCode = 9
+    static let w: CGKeyCode = 13
+}
+
+let environment = ProcessInfo.processInfo.environment
+try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "Run this replay only on a disposable hosted runner")
+try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+            "Accessibility, input or screen capture permission is unavailable")
+try require(CommandLine.arguments.count == 4, "Pass ArcForge, the AX audit tool and an output directory")
+
+let auditTool = CommandLine.arguments[2]
+let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
+let archiveName = "Desktop smoke.zip"
+let savedName = "Desktop smoke edited.zip"
+let guide = "Guide.txt"
+let notes = "Notes.txt"
+let renamed = "Notes renamed.txt"
+let contents: [String: String] = [
+    guide: "ArcForge native desktop smoke test.\n",
+    notes: "Rename this staged entry.\n",
+]
+let fixtures = output.appendingPathComponent("Archive fixtures", isDirectory: true)
+let original = fixtures.appendingPathComponent(archiveName)
+let saved = fixtures.appendingPathComponent(savedName)
+let destination = fixtures.appendingPathComponent("Extracted", isDirectory: true)
+let preferences = output.appendingPathComponent("settings", isDirectory: true)
+let display = CGDisplayBounds(CGMainDisplayID())
+let application = Process()
+
+var report: [String: Any] = [
+    "status": "failed",
+    "source_commit": environment["REPLAY_SOURCE"] ?? "unknown",
+    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    "display_points": [display.width, display.height],
+    "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
+    "input": "Quartz keyboard events posted to the HID event tap; no pointer events and no AX actions",
+]
+var steps: [[String: Any]] = []
+var frames: [String] = []
+var audits: [[String: Any]] = []
+var failures: [String] = []
+
+func python(_ source: String, _ arguments: [String]) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    process.arguments = ["-I", "-c", source] + arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try process.run()
+    process.waitUntilExit()
+    let result = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    try require(process.terminationStatus == 0, "Python check failed: \(result)")
+    return result.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Entry names and the SHA-256 of each payload, read by Python's zipfile.
+func zipEntries(_ archive: URL) throws -> [String: String] {
+    let listing = try python("""
+    import hashlib, json, sys, zipfile
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        assert archive.testzip() is None
+        print(json.dumps({info.filename: hashlib.sha256(archive.read(info)).hexdigest() for info in archive.infolist()}))
+    """, [archive.path])
+    return try JSONSerialization.jsonObject(with: Data(listing.utf8)) as? [String: String] ?? [:]
+}
+
+func sha256(_ text: String) throws -> String {
+    try python("import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())", [text])
+}
+
+func makeFixture() throws {
+    try FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        archive.writestr(zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0)), sys.argv[3])
+        archive.writestr(zipfile.ZipInfo(sys.argv[4], (2026, 1, 15, 10, 30, 0)), sys.argv[5])
+    """, [original.path, guide, contents[guide]!, notes, contents[notes]!])
+}
+
+func foreground() -> Bool {
+    application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+}
+
+func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil) throws {
+    try require(foreground(), "ArcForge lost foreground focus before keyboard input")
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+            throw Failure("Could not construct a Quartz keyboard event")
+        }
+        event.flags = flags
+        if let unicode {
+            let units = Array(unicode.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
+}
+
+var keyLog: [String] = []
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = [], name: String) throws {
+    keyLog.append(name)
+    try post(code, flags)
+    pause(0.2)
+}
+
+func type(_ value: String, name: String) throws {
+    keyLog.append("type \(name)")
+    for character in value {
+        guard let (code, shift) = keyCodes[character] else { throw Failure("No key code for \(character)") }
+        try post(code, shift ? .maskShift : [], unicode: String(character))
+        pause(0.04)
+    }
+    pause(0.2)
+}
+
+/// Enter a path in a file panel's Go to Folder field: the driver puts the
+/// path on the pasteboard and pastes it with Command-V.
+func paste(_ path: String, name: String) throws {
+    NSPasteboard.general.clearContents()
+    try require(NSPasteboard.general.setString(path, forType: .string), "Could not set the path pasteboard")
+    try key(Key.v, .maskCommand, name: "Command-V \(name)")
+}
+
+func awaitState<T>(_ description: String, timeout: TimeInterval = 12, _ state: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if let result = state() { return result }
+        pause(0.15)
+    }
+    throw Failure(description)
+}
+
+defer { NSPasteboard.general.clearContents() }
+
+var appElement: AXUIElement!
+var stage = "launch"
+
+func mainWindow() -> AXUIElement? {
+    if let window = element(appElement, "AXMainWindow") { return window }
+    return children(appElement, "AXWindows").first { text($0, "AXSubrole") == "AXStandardWindow" }
+}
+
+func windowTitle() -> String { mainWindow().flatMap { text($0, "AXTitle") } ?? "" }
+
+func focused() -> AXUIElement? { element(appElement, "AXFocusedUIElement") }
+
+func focusedWindowIsMain() -> Bool {
+    guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return false }
+    return foreground() && CFEqual(window, main)
+}
+
+func sheets() -> [AXUIElement] {
+    guard let window = mainWindow() else { return [] }
+    let attached = children(window, "AXSheets")
+    if !attached.isEmpty { return attached }
+    return children(window).filter { text($0, "AXRole") == "AXSheet" }
+}
+
+func buttons(_ root: AXUIElement) -> [String] {
+    descendants(root, limit: 1500).filter { text($0, "AXRole") == "AXButton" }.compactMap(label)
+}
+
+func sheet(withButton names: Set<String>) -> AXUIElement? {
+    sheets().first { !Set(buttons($0)).isDisjoint(with: names) }
+}
+
+/// The names of the archive rows the outline exposes, with their AX state.
+func rows() -> [String: [String: Any]] {
+    guard let window = mainWindow() else { return [:] }
+    var found: [String: [String: Any]] = [:]
+    for node in descendants(window) where text(node, "AXRole") == "AXRow" {
+        guard let name = label(node) else { continue }
+        found[name] = describe(node).merging([
+            "selected": text(node, "AXSelected") ?? "unknown",
+            "value": text(node, "AXValue") ?? "none",
+        ]) { _, new in new }
+    }
+    return found
+}
+
+func rowNamed(_ name: String, in found: [String: [String: Any]]) -> [String: Any]? {
+    found.first { $0.key == name || $0.key.hasPrefix(name + ", ") }?.value
+}
+
+func shown(_ name: String) -> Bool { rowNamed(name, in: rows()) != nil }
+
+func isSelected(_ name: String) -> Bool {
+    guard let row = rowNamed(name, in: rows()) else { return false }
+    return row["selected"] as? String == "true" || row["value"] as? String == "1"
+}
+
+func focusIsTextField() -> Bool {
+    ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(describe(focused())["role"] as? String ?? "")
+}
+
+func capture(_ name: String, frame: CGRect? = nil) {
+    let area = (frame ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
+    guard !area.isNull, area.width > 0 else { return }
+    let rect = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", "-t", "png", "-R" + rect, output.appendingPathComponent(name + ".png").path]
+    if (try? command.run()) != nil {
+        command.waitUntilExit()
+        if command.terminationStatus == 0 { frames.append(name) }
+    }
+}
+
+func audit(_ state: String) {
+    let file = output.appendingPathComponent("ax-\(state).json")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: auditTool)
+    command.arguments = [String(application.processIdentifier), state, file.path]
+    let pipe = Pipe()
+    command.standardOutput = pipe
+    command.standardError = pipe
+    var entry: [String: Any] = ["state": state, "file": file.lastPathComponent]
+    if (try? command.run()) != nil {
+        command.waitUntilExit()
+        entry["status"] = command.terminationStatus
+        entry["summary"] = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+        entry["status"] = "not started"
+    }
+    audits.append(entry)
+}
+
+/// Run one step. A failed step is recorded with the observed state; the
+/// replay stops unless the step is marked as recoverable.
+func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws -> [String: Any]) throws {
+    stage = name
+    keyLog = []
+    let started = Date()
+    var entry: [String: Any] = ["name": name]
+    do {
+        let detail = try body()
+        entry["ok"] = true
+        entry["detail"] = detail
+    } catch {
+        entry["ok"] = false
+        entry["error"] = String(describing: error)
+        failures.append("\(name): \(error)")
+    }
+    entry["keys"] = keyLog
+    entry["seconds"] = (Date().timeIntervalSince(started) * 100).rounded() / 100
+    entry["title"] = windowTitle()
+    entry["focus"] = describe(focused())
+    entry["rows"] = Array(rows().keys).sorted()
+    entry["sheets"] = sheets().map { buttons($0) }
+    steps.append(entry)
+    if entry["ok"] as? Bool == false {
+        capture("failure-\(steps.count)", frame: display)
+        guard let recover else { throw Failure("Stopped at \(name)") }
+        try recover()
+    }
+}
+
+/// Press Tab until the focused control has one of the labels, recording the
+/// focus order. Returns the labels visited.
+func tabTo(_ labels: Set<String>, maximum: Int = 60) throws -> [String] {
+    var visited: [String] = []
+    for _ in 0..<maximum {
+        let current = describe(focused())
+        visited.append("\(current["role"] ?? "?"): \(current["label"] ?? "")")
+        if let name = current["label"] as? String, labels.contains(name) { return visited }
+        try key(Key.tab, name: "Tab")
+    }
+    throw Failure("Tab did not reach \(labels.sorted()); visited \(visited)")
+}
+
+do {
+    try makeFixture()
+    let originalBytes = try Data(contentsOf: original)
+    let originalEntries = try zipEntries(original)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+    let settings = #"{"appearance":"light","window":{"width":1180,"height":760}}"#
+    try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+
+    try step("empty start") {
+        let window = try awaitState("ArcForge did not expose a main window") { mainWindow() }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
+        let frame = try awaitState("The window did not fit the display") {
+            bounds(window).flatMap { display.contains($0.integral) ? $0 : nil }
+        }
+        report["window_points"] = [frame.width, frame.height]
+        _ = try awaitState("The empty workspace did not take keyboard focus") { focusedWindowIsMain() ? true : nil }
+        pause(0.5)
+        capture("01-empty-start")
+        return ["title": windowTitle()]
+    }
+
+    try step("open with Command-O and the AppKit panel") {
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let panel = try awaitState("Command-O did not show the owned Open panel") { sheet(withButton: ["Open"]) }
+        capture("02-open-panel")
+        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
+        pause(0.5)
+        try paste(original.path, name: "archive path")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (go to the file)")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The Open panel did not open the ZIP") {
+            focusedWindowIsMain() && sheets().isEmpty && windowTitle().contains(archiveName)
+                && shown(guide) && shown(notes) ? true : nil
+        }
+        pause(0.4)
+        capture("03-opened")
+        return ["panel_buttons": buttons(panel)]
+    }
+    audit("workspace-opened")
+
+    try step("browse with the arrow keys") {
+        try key(Key.down, name: "Down")
+        let first = try awaitState("Down did not select the first row") {
+            isSelected(guide) || isSelected(notes) ? (isSelected(guide) ? guide : notes) : nil
+        }
+        try key(Key.down, name: "Down")
+        _ = try awaitState("The second Down did not select Notes.txt") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        try key(Key.up, name: "Up")
+        _ = try awaitState("Up did not reselect Guide.txt") { isSelected(guide) && !isSelected(notes) ? true : nil }
+        capture("04-browse")
+        return ["first_selected": first, "rows": rows()]
+    }
+
+    try step("search with Command-F") {
+        try key(Key.f, .maskCommand, name: "Command-F")
+        let field = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? describe(focused()) : nil }
+        try type("notes", name: "notes")
+        _ = try awaitState("The search did not filter the outline to Notes.txt") {
+            shown(notes) && !shown(guide) ? true : nil
+        }
+        capture("05-search")
+        try key(Key.escape, name: "Escape (clear)")
+        _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
+        return ["field": field, "focus_after_escape": describe(focused())]
+    }
+
+    try step("return to the archive rows") {
+        var tried: [String] = []
+        let selectionBefore = (isSelected(guide), isSelected(notes))
+        // Leave the search field the way a keyboard user would try first.
+        for (code, flags, name) in [
+            (Key.escape, CGEventFlags(), "Escape"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
+        ] as [(CGKeyCode, CGEventFlags, String)] {
+            if !focusIsTextField() { break }
+            try key(code, flags, name: name)
+            tried.append(name)
+            pause(0.2)
+        }
+        try require(!focusIsTextField(), "Focus stayed in the search field after \(tried)")
+        try key(Key.down, name: "Down")
+        let moved = try awaitState("Down did not move the archive selection after leaving search") {
+            let now = (isSelected(guide), isSelected(notes))
+            return now != selectionBefore && (now.0 || now.1) ? now : nil
+        }
+        if !moved.1 {
+            try key(Key.down, name: "Down")
+        }
+        _ = try awaitState("Notes.txt was not selected") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        return ["keys_to_leave_search": tried, "focus": describe(focused())]
+    }
+
+    try step("rename with Return") {
+        try key(Key.returnKey, name: "Return (rename)")
+        let editor = try awaitState("Return did not open the inline rename field") {
+            focusIsTextField() && (describe(focused())["value"] as? String)?.hasPrefix("Notes") == true
+                ? describe(focused()) : nil
+        }
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type(renamed, name: renamed)
+        let typed = try awaitState("The rename field did not show the new name") {
+            describe(focused())["value"] as? String == renamed ? renamed : nil
+        }
+        capture("06-rename-field")
+        try key(Key.returnKey, name: "Return (confirm)")
+        _ = try awaitState("The rename was not staged in the outline") {
+            !focusIsTextField() && shown(renamed) && !shown(notes) && shown(guide) ? true : nil
+        }
+        try require(try Data(contentsOf: original) == originalBytes, "Staging the rename changed the source ZIP")
+        pause(0.3)
+        capture("07-rename-staged")
+        return ["editor": editor, "typed": typed, "rows": rows()]
+    }
+    audit("workspace-staged-rename")
+
+    try step("Settings with Command-Comma", recover: {
+        try key(Key.escape, name: "Escape (recover)")
+    }) {
+        try key(Key.comma, .maskCommand, name: "Command-Comma")
+        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
+            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow(),
+                  !CFEqual(window, main) else { return nil }
+            return window
+        }
+        let title = text(settings, "AXTitle") ?? ""
+        pause(0.4)
+        audit("settings")
+        capture("08-settings", frame: bounds(settings))
+        try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
+        _ = try awaitState("Command-W did not close Settings and return to the archive") {
+            focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
+        }
+        return ["settings_title": title, "settings_buttons": buttons(settings)]
+    }
+
+    try step("unsaved-changes alert from Command-W", recover: {
+        try key(Key.escape, name: "Escape (recover)")
+    }) {
+        try key(Key.w, .maskCommand, name: "Command-W")
+        let alert = try awaitState("Command-W with a staged rename did not ask about unsaved changes") {
+            sheets().first
+        }
+        let choices = buttons(alert)
+        pause(0.3)
+        audit("unsaved-changes-alert")
+        capture("09-unsaved-changes-alert")
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Escape did not keep the archive open with its staged rename") {
+            sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
+        }
+        return ["alert_buttons": choices]
+    }
+
+    try step("Save As with Command-Shift-S") {
+        try key(Key.s, [.maskCommand, .maskShift], name: "Command-Shift-S")
+        let panel = try awaitState("Command-Shift-S did not show the owned Save panel") { sheet(withButton: ["Save"]) }
+        pause(0.4)
+        let field = describe(focused())
+        capture("10-save-as-panel")
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type(savedName, name: savedName)
+        try key(Key.returnKey, name: "Return (Save)")
+        _ = try awaitState("Save As did not publish and open the copy", timeout: 20) {
+            FileManager.default.fileExists(atPath: saved.path) && sheets().isEmpty
+                && windowTitle().contains(savedName) && shown(renamed) && shown(guide) ? true : nil
+        }
+        let entries = try zipEntries(saved)
+        try require(entries == [guide: try sha256(contents[guide]!), renamed: try sha256(contents[notes]!)],
+                    "The saved copy has unexpected entries: \(entries)")
+        try require(try Data(contentsOf: original) == originalBytes && (try zipEntries(original)) == originalEntries,
+                    "Save As changed the source ZIP")
+        pause(0.3)
+        capture("11-saved-copy")
+        return ["panel_buttons": buttons(panel), "name_field": field, "saved_entries": entries]
+    }
+
+    var extractionRecovered = false
+    try step("Extract All with Command-R", recover: {
+        extractionRecovered = true
+        for _ in 0..<3 where !sheets().isEmpty || !focusedWindowIsMain() {
+            try key(Key.escape, name: "Escape (recover)")
+        }
+    }) {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        pause(0.4)
+        capture("12-extract-folder-panel")
+        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
+        pause(0.5)
+        try paste(destination.path, name: "destination path")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (go to the folder)")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        let start = try awaitState("The extraction options did not appear") { () -> String? in
+            guard sheets().isEmpty, let window = mainWindow() else { return nil }
+            return buttons(window).first { ["Continue…", "Continue...", "Extract"].contains($0) }
+        }
+        pause(0.4)
+        audit("extraction-options")
+        capture("13-extraction-options")
+        let order = try tabTo(["Continue…", "Continue...", "Extract"])
+        try key(Key.space, name: "Space (\(start))")
+        var review: [String] = []
+        if start != "Extract" {
+            let alert = try awaitState("Continue did not show the extraction review") { sheets().first }
+            review = buttons(alert)
+            pause(0.3)
+            audit("extraction-review")
+            capture("14-extraction-review")
+            try key(Key.returnKey, name: "Return (default button)")
+        }
+        let written = try awaitState("The extraction did not write both files", timeout: 20) { () -> [String: URL]? in
+            guard let enumerator = FileManager.default.enumerator(at: destination, includingPropertiesForKeys: nil)
+            else { return nil }
+            var found: [String: URL] = [:]
+            for case let url as URL in enumerator where [guide, renamed].contains(url.lastPathComponent) {
+                found[url.lastPathComponent] = url
+            }
+            return found.count == 2 ? found : nil
+        }
+        let reportButtons = try awaitState("No extraction report appeared", timeout: 20) { () -> [String]? in
+            if let alert = sheets().first { return buttons(alert) }
+            if let window = mainWindow(), buttons(window).contains("Done") { return ["Done"] }
+            return nil
+        }
+        pause(0.3)
+        audit("extraction-report")
+        capture("15-extraction-report")
+        for (name, url) in written {
+            let expected = name == guide ? contents[guide]! : contents[notes]!
+            try require(try Data(contentsOf: url) == Data(expected.utf8), "\(name) has the wrong bytes")
+        }
+        if sheets().isEmpty {
+            _ = try tabTo(["Done"])
+            try key(Key.space, name: "Space (Done)")
+        } else {
+            try key(Key.returnKey, name: "Return (report default)")
+        }
+        _ = try awaitState("The report did not close back to the archive") {
+            sheets().isEmpty && focusedWindowIsMain() && mainWindow().map { !buttons($0).contains("Done") } == true
+                ? true : nil
+        }
+        let relative = written.mapValues { String($0.path.dropFirst(destination.path.count + 1)) }
+        return ["panel_buttons": buttons(panel), "start": start, "tab_order": order, "review_buttons": review,
+                "report_buttons": reportButtons, "written": relative]
+    }
+
+    try step("close with Command-W") {
+        try key(Key.w, .maskCommand, name: "Command-W")
+        _ = try awaitState("Command-W did not close the saved archive") {
+            sheets().isEmpty && focusedWindowIsMain() && !windowTitle().contains(savedName)
+                && !shown(guide) ? true : nil
+        }
+        try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
+        pause(0.4)
+        capture("16-closed")
+        return ["title": windowTitle(), "extraction_recovered": extractionRecovered]
+    }
+    report["status"] = failures.isEmpty ? "passed" : "failed"
+} catch {
+    failures.append(String(describing: error))
+    capture("failure-final", frame: display)
+}
+report["stage"] = stage
+report["steps"] = steps
+report["frames"] = frames
+report["audits"] = audits
+report["failures"] = failures
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+try data.write(to: output.appendingPathComponent("replay.json"))
+if !failures.isEmpty {
+    fputs(failures.joined(separator: "\n") + "\n", stderr)
+    exit(1)
+}
