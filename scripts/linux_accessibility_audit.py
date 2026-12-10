@@ -14,6 +14,8 @@ INTERACTIVE = {
     "check menu item", "radio menu item", "menu", "text", "entry", "password text", "table row",
     "table cell", "page tab", "list item", "tree item", "link", "slider", "spin button",
 }
+# Containers recorded for their role and name, which need neither.
+STRUCTURE = {"menu bar", "tool bar", "page tab list"}
 # Roles a person operates by activating them; they need at least one action.
 ACTIONABLE = INTERACTIVE - {"text", "entry", "password text", "table cell", "menu"}
 STATES = {
@@ -65,7 +67,7 @@ def audit(scope, root, *, max_depth=24):
             state = node.getState()
         except (RuntimeError, LookupError):
             continue
-        if role in INTERACTIVE:
+        if role in INTERACTIVE or role in STRUCTURE:
             try:
                 description = node.description or ""
             except (RuntimeError, LookupError):
@@ -79,7 +81,7 @@ def audit(scope, root, *, max_depth=24):
                 "ancestors": path[-3:],
             }
             nodes.append(record)
-            if state.contains(pyatspi.STATE_SHOWING):
+            if role in INTERACTIVE and state.contains(pyatspi.STATE_SHOWING):
                 if not name.strip() and not description.strip():
                     findings.append({"problem": "interactive node without a name", **record})
                 if role in ACTIONABLE and not record["actions"]:
@@ -88,4 +90,5 @@ def audit(scope, root, *, max_depth=24):
             label = f"{role}:{name}" if name else role
             for child in reversed(list(_children(node))):
                 stack.append((child, depth + 1, path + [label]))
-    return {"scope": scope, "interactive_nodes": len(nodes), "findings": findings, "nodes": nodes}
+    interactive = sum(1 for node in nodes if node["role"] in INTERACTIVE)
+    return {"scope": scope, "interactive_nodes": interactive, "findings": findings, "nodes": nodes}
