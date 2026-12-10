@@ -35,7 +35,7 @@ $report = [ordered]@{
     stage = 'launch'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
-    known_issues = [ordered]@{ '665' = 'The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role.' }
+    known_issues = [ordered]@{}
     scenes = [Collections.Generic.List[object]]::new()
 }
 $app = $null
@@ -63,6 +63,21 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     $interactive = @($elements | Where-Object { $_.interactive -and -not $_.offscreen })
     $invokableText = @($elements | Where-Object {
         $_.control_type -eq 'Text' -and -not $_.offscreen -and @($_.patterns) -contains 'Invoke' })
+    # The archive rows' container and its direct children (#688): the rows,
+    # and whatever else shares their sibling set.
+    $contents = $null
+    for ($i = 0; $i -lt $elements.Count -and -not $contents; $i++) {
+        $node = $elements[$i]
+        if ($node.framework_id -ne 'AccessKit' -or $node.name -cne 'Archive contents') { continue }
+        $children = [Collections.Generic.List[object]]::new()
+        for ($j = $i + 1; $j -lt $elements.Count -and $elements[$j].depth -gt $node.depth; $j++) {
+            $child = $elements[$j]
+            if ($child.depth -eq $node.depth + 1) {
+                $children.Add([ordered]@{ control_type = $child.control_type; name = $child.name; patterns = $child.patterns })
+            }
+        }
+        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns; children = $children }
+    }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
@@ -80,6 +95,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
         tree = $file; elements = $elements.Count; interactive_on_screen = $interactive.Count
         interactive_by_type = $types; text_with_invoke = $invokableText.Count
         arcforge_findings = @($findings | Where-Object { $_.owner -eq 'ArcForge' }).Count; findings = $findings
+        archive_contents = $contents
         focused = Describe-Element (Get-Focused $app.Id)
     })
 }
@@ -239,6 +255,19 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+    # #665: the Inspector checksum control was a plain button named by its
+    # algorithm. Record what it is now; list the issue only while it holds.
+    $info = Get-Content -LiteralPath (Join-Path $Output '02-inspector-info.json') -Raw -Encoding utf8 | ConvertFrom-Json
+    $checksum = @($info.elements | Where-Object {
+        $_.framework_id -eq 'AccessKit' -and -not $_.offscreen -and
+            ($_.name -ceq 'CRC32' -or $_.name -clike 'Checksum algorithm*')
+    }) | Select-Object -First 1
+    $report.checksum_control = if ($checksum) {
+        [ordered]@{ control_type = $checksum.control_type; name = $checksum.name; patterns = $checksum.patterns }
+    }
+    if ($checksum -and $checksum.control_type -eq 'Button' -and @($checksum.patterns) -notcontains 'ExpandCollapse') {
+        $report.known_issues['665'] = 'The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role.'
+    }
     $report.status = 'audited'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
