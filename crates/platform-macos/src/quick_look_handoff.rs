@@ -16,6 +16,8 @@
 
 use std::path::PathBuf;
 
+use crate::file_url::hex;
+
 /// The URL scheme ArcForge registers (`CFBundleURLTypes`).
 pub(crate) const SCHEME: &str = "com.stokaro.arcforge";
 /// The URL's host: the request kind.
@@ -54,8 +56,12 @@ impl std::fmt::Display for Refusal {
 /// The extension encodes every byte other than an ASCII letter, digit, `-`,
 /// `.`, `_` or `~`, the slashes included, so the encoded path may hold
 /// nothing else: no `/`, `&`, `=`, `+`, `#` or a second parameter. The
-/// decoded bytes are the path as the file system names it, with nothing
-/// normalized.
+/// decoded bytes are exactly what the extension encoded, with nothing
+/// normalized here. The extension encodes Foundation's file system
+/// representation, which spells precomposed names decomposed, so the
+/// desktop canonicalizes the path to the file system's own spelling, as it
+/// does for a bookmark. A name whose decomposed spelling passes 1023 bytes
+/// fails in the extension, even if its precomposed spelling would fit.
 pub(crate) fn request_path(url: &str) -> Result<PathBuf, Refusal> {
     use std::os::unix::ffi::OsStringExt;
 
@@ -92,15 +98,6 @@ pub(crate) fn request_path(url: &str) -> Result<PathBuf, Refusal> {
 /// RFC 3986's unreserved characters, which the extension leaves as they are.
 fn unreserved(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
-}
-
-fn hex(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -191,5 +188,27 @@ mod tests {
             let url = format!("{prefix}{encoded}");
             assert_eq!(request_path(&url), Err(Refusal::Malformed), "{url}");
         }
+    }
+
+    #[test]
+    fn every_byte_but_nul_comes_back_as_encoded() {
+        // Encoded as the extension does: every byte that is not unreserved
+        // as an uppercase escape.
+        let path: Vec<u8> = std::iter::once(b'/').chain(1..=255).collect();
+        let encoded: String = path
+            .iter()
+            .map(|&byte| {
+                if unreserved(byte) {
+                    char::from(byte).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
+            })
+            .collect();
+        let url = format!("{SCHEME}://{HOST}?{PARAMETER}{encoded}");
+        assert_eq!(
+            request_path(&url).expect("path").as_os_str().as_bytes(),
+            &path[..]
+        );
     }
 }

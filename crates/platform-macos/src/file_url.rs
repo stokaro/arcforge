@@ -52,7 +52,8 @@ pub(crate) fn file_url_path(url: &str) -> Option<Vec<u8>> {
     (!bytes.contains(&0)).then_some(bytes)
 }
 
-fn hex(digit: u8) -> Option<u8> {
+/// The value of one hexadecimal digit of a percent escape, either case.
+pub(crate) fn hex(digit: u8) -> Option<u8> {
     match digit {
         b'0'..=b'9' => Some(digit - b'0'),
         b'a'..=b'f' => Some(digit - b'a' + 10),

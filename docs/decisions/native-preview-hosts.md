@@ -177,8 +177,11 @@ the reason. The sender check is the protection: ArcForge reads nothing
 from the extension's container. An earlier version wrote the path to a
 one-time request file there. Since macOS 14, App Data protection can ask
 the user before one app reads another app's container unless both have
-the same Team ID, and ad hoc builds have none; since ArcForge checks the
-sender before it acts, the file added no protection, so it was removed.
+the same Team ID, and ad hoc builds have none. The file was a second gate,
+since forging a request also needed write access to the extension's
+container, but the sender check alone is enough: macOS writes the sender's
+audit token into the event, and ArcForge accepts only its own extension's
+code, signature and team. So the file was removed.
 The [extension's README](../../crates/quicklook-macos/README.md#open-in-arcforge)
 has the details. `cargo xtask package` and `verify-package` require this
 exception and fail on any other temporary exception, so a broader one
@@ -190,11 +193,10 @@ name, with the application Launch Services picks. It grants no file access:
 files still open in the receiving application under its own rights, and
 the extension still reads only the file Quick Look grants. A compromised
 extension could launch applications, open web pages or start another app's
-URL handlers, which an ordinary sandboxed app may do anyway. It could not
-make ArcForge open a file Quick Look did not grant it, in the sense that
-matters: a compromised extension could name any path, but then ArcForge
-only opens that archive for reading in its own window, as File > Open
-does. Other processes cannot use the URL, since ArcForge checks the
+URL handlers, which an ordinary sandboxed app may do anyway. A
+compromised extension could make ArcForge open any archive the user can
+read, read-only, in a window, as File > Open does; it gains no access to
+the content. Other processes cannot use the URL, since ArcForge checks the
 sender's code before it reads the URL. The sandbox profile language
 (`sbpl`) is undocumented, so a macOS update could change what the rule
 means. CI clicks the button on every run: on macOS 15 in the Apple silicon
