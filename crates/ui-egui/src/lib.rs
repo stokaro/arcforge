@@ -1491,20 +1491,17 @@ impl ArchiveWorkspace {
         let mut changed = browser.poll();
         if !self.filesystem_startup_expanded && !browser.roots_pending() {
             self.filesystem_startup_expanded = true;
-            let initial = browser
-                .roots()
-                .iter()
-                .find(|place| place.label == "Downloads")
-                .or_else(|| browser.roots().first())
-                .map(|place| place.path.clone());
-            if let Some(path) = initial {
-                self.expanded_places.insert(path.clone());
-                self.selected_place = Some(path.clone());
-                if let Err(error) = browser.request(path) {
-                    self.filesystem_error = Some(error);
-                }
-                if let Err(error) = browser.watch(&self.expanded_places) {
-                    self.filesystem_error = Some(error);
+            // A protected place stays closed until the user opens it (#671).
+            if let Some(place) = filesystem::startup_place(browser.roots()) {
+                self.selected_place = Some(place.path.clone());
+                if place.list {
+                    self.expanded_places.insert(place.path.clone());
+                    if let Err(error) = browser.request(place.path) {
+                        self.filesystem_error = Some(error);
+                    }
+                    if let Err(error) = browser.watch(&self.expanded_places) {
+                        self.filesystem_error = Some(error);
+                    }
                 }
             }
             changed = true;

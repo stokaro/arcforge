@@ -782,6 +782,57 @@ fn discover_roots(shutdown: &AtomicBool) -> Roots {
     roots
 }
 
+/// The place Files selects when it starts, and whether it may list that
+/// place before the user asks.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct StartupPlace {
+    pub path: PathBuf,
+    pub list: bool,
+}
+
+/// Select Downloads, or else the first place, when Files starts. On macOS,
+/// reading a privacy-protected folder makes the system ask the user for
+/// access, so Files lists one only once the user opens it, never at start
+/// (#671). Windows and Linux ask no such question.
+pub(super) fn startup_place(places: &[Place]) -> Option<StartupPlace> {
+    startup_place_for(
+        places,
+        dirs::home_dir().as_deref(),
+        cfg!(target_os = "macos"),
+    )
+}
+
+fn startup_place_for(places: &[Place], home: Option<&Path>, macos: bool) -> Option<StartupPlace> {
+    let place = places
+        .iter()
+        .find(|place| place.label == "Downloads")
+        .or_else(|| places.first())?;
+    Some(StartupPlace {
+        path: place.path.clone(),
+        list: !(macos && privacy_protected(&place.path, home)),
+    })
+}
+
+/// Folders that macOS guards (TCC) until the user allows an app to read
+/// them: Desktop, Documents, Downloads, iCloud Drive and other File
+/// Provider storage, and removable and network volumes, which mount under
+/// /Volumes.
+fn privacy_protected(path: &Path, home: Option<&Path>) -> bool {
+    const HOME_FOLDERS: [&str; 5] = [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Library/Mobile Documents",
+        "Library/CloudStorage",
+    ];
+    path.starts_with("/Volumes")
+        || home.is_some_and(|home| {
+            HOME_FOLDERS
+                .iter()
+                .any(|folder| path.starts_with(home.join(folder)))
+        })
+}
+
 fn existing_roots<const N: usize>(
     candidates: [(&str, Option<PathBuf>); N],
     shutdown: &AtomicBool,
