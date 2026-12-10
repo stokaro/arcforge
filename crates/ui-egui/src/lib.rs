@@ -6636,7 +6636,7 @@ impl ArchiveWorkspace {
             && ui
                 .add_enabled(
                     self.toolbar_state().can_preview,
-                    egui::Button::new("View selected item"),
+                    egui::Button::new(new_archive::platform_case("View Selected Item")),
                 )
                 .clicked()
         {
@@ -6644,7 +6644,10 @@ impl ArchiveWorkspace {
             ui.close();
         }
         if ui
-            .add_enabled(idle, egui::Button::new("Open archive…"))
+            .add_enabled(
+                idle,
+                egui::Button::new(new_archive::platform_case("Open Archive…")),
+            )
             .clicked()
         {
             self.request_open_archive();
@@ -6674,7 +6677,7 @@ impl ArchiveWorkspace {
         if ui
             .add_enabled(
                 self.toolbar_state().can_open_as,
-                egui::Button::new("Open as…"),
+                egui::Button::new(new_archive::platform_case("Open As…")),
             )
             .clicked()
         {
@@ -6694,7 +6697,7 @@ impl ArchiveWorkspace {
         if ui
             .add_enabled(
                 self.document.is_some() && idle,
-                egui::Button::new("Close archive"),
+                egui::Button::new(new_archive::platform_case("Close Archive")),
             )
             .clicked()
         {
@@ -6790,8 +6793,8 @@ impl ArchiveWorkspace {
         ui.add_enabled_ui(state.can_export_listing, |ui| {
             ui.menu_button("Export Listing", |ui| {
                 for (scope, label) in [
-                    (ListingScope::Archive, "Full archive"),
-                    (ListingScope::CurrentView, "Current view"),
+                    (ListingScope::Archive, "Full Archive"),
+                    (ListingScope::CurrentView, "Current View"),
                     (ListingScope::Selection, "Selection"),
                 ] {
                     ui.add_enabled_ui(
@@ -6877,7 +6880,10 @@ impl ArchiveWorkspace {
         }
         ui.menu_button("Advanced", |ui| {
             if ui
-                .add_enabled(state.can_open_by_path, egui::Button::new("Open by path…"))
+                .add_enabled(
+                    state.can_open_by_path,
+                    egui::Button::new(new_archive::platform_case("Open by Path…")),
+                )
                 .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::OpenByPath, ui.ctx());
@@ -6887,7 +6893,7 @@ impl ArchiveWorkspace {
         if ui
             .add_enabled(
                 self.can_show_command_catalog(),
-                egui::Button::new("Command availability…"),
+                egui::Button::new(new_archive::platform_case("Command Availability…")),
             )
             .clicked()
         {
@@ -8844,8 +8850,9 @@ impl ArchiveWorkspace {
                                             } else {
                                                 "Collapsed"
                                             });
+                                            // A search holds every folder open.
+                                            node.set_expanded(expanded);
                                             if can_disclose {
-                                                node.set_expanded(expanded);
                                                 node.add_action(action);
                                             }
                                         });
@@ -10986,7 +10993,7 @@ impl ArchiveWorkspace {
         let catalog_requested = ui
             .add_enabled(
                 self.can_show_command_catalog(),
-                egui::Button::new("Command availability…"),
+                egui::Button::new(new_archive::platform_case("Command Availability…")),
             )
             .clicked();
         if catalog_requested {

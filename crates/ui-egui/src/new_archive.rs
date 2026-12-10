@@ -463,8 +463,8 @@ pub(crate) enum CaptureStep {
     Compatibility,
 }
 
-/// A New Archive or ZIP Write Limits label in the platform's
-/// capitalization.
+/// A menu title, or a New Archive or ZIP Write Limits label, in the
+/// platform's capitalization. Write the title case; Windows lowers it.
 pub(super) fn platform_case(text: &str) -> String {
     if cfg!(target_os = "windows") {
         windows_case(text)
@@ -4079,7 +4079,10 @@ mod tests {
             ("Move Archive To…", "Move archive to…"),
             ("Release Notes", "Release notes"),
             ("About ArcForge", "About ArcForge"),
-            ("Convert filenames to UTF-8…", "Convert filenames to UTF-8…"),
+            ("Convert Filenames to UTF-8…", "Convert filenames to UTF-8…"),
+            ("Open As…", "Open as…"),
+            ("Sort By", "Sort by"),
+            ("Info and Preview", "Info and preview"),
             ("macOS Metadata in Archives", "macOS metadata in archives"),
             ("macOS Metadata in Archives…", "macOS metadata in archives…"),
             ("Apply to Files", "Apply to files"),
