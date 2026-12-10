@@ -304,7 +304,7 @@ recovery checkbox. **Review…** closes Settings and opens the ordinary
 filename review for the current archive. The command catalog and workspace
 reset use their existing dialogs after Settings closes.
 
-**Customize toolbar…** opens the same window on its Toolbar tab. Choose a
+**Customize Toolbar…** opens the same window on its Toolbar tab. Choose a
 label mode, select a command, and use **Show**, **Move up**, or **Move
 down**. **Restore defaults** restores the original order, visibility, and
 label mode. The toolbar updates and settings are saved as each change is
@@ -816,7 +816,7 @@ removal, the display mode, and the default set. The
 shows Search removed and Text Only retained, then Search and Icons Only
 restored and retained after a second relaunch. Windows and Linux use a
 Toolbar page in the
-separate Settings window. View > Customize toolbar opens that page directly.
+separate Settings window. View > Customize Toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
 hide it, or restore the default set and automatic label mode. The command list
 scrolls between the label choices and the fixed reorder and reset controls.
