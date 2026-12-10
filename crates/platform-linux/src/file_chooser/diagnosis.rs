@@ -89,7 +89,7 @@ pub(super) enum HelperFailure {
     NotExecutable,
     /// The dynamic loader could not find this library.
     MissingLibrary(String),
-    /// GTK could not open the display.
+    /// GTK could not start, which without a display is the usual cause.
     NoDisplay,
     /// The helper could not be started for another reason.
     Start(String),
@@ -119,9 +119,13 @@ impl HelperFailure {
             let library = rest.split(':').next().unwrap_or_default().trim();
             return Self::MissingLibrary(library.to_owned());
         }
+        // The helper reports a failed gtk::init as "GTK could not start";
+        // GTK itself may also warn that it cannot open the display.
         if stderr.lines().any(|line| {
             let line = line.to_ascii_lowercase();
-            line.contains("cannot open display") || line.contains("failed to open display")
+            line.contains("gtk could not start")
+                || line.contains("cannot open display")
+                || line.contains("failed to open display")
         }) {
             return Self::NoDisplay;
         }
@@ -141,7 +145,10 @@ impl HelperFailure {
             Self::MissingLibrary(library) => {
                 format!("The GTK file chooser cannot start because {library} is not installed.")
             }
-            Self::NoDisplay => "The GTK file chooser could not connect to the display.".into(),
+            Self::NoDisplay => {
+                "The GTK file chooser could not start GTK, which needs a graphical desktop session."
+                    .into()
+            }
             Self::Start(detail) => {
                 format!("The GTK file chooser could not start: {}", sentence(detail))
             }
@@ -276,6 +283,14 @@ mod tests {
             HelperFailure::of_exit(
                 failed,
                 b"\n(arcforge-alert-gtk:42): Gtk-WARNING **: cannot open display: :9\n"
+            ),
+            HelperFailure::NoDisplay
+        );
+        // The bundled helper's own report when gtk::init fails.
+        assert_eq!(
+            HelperFailure::of_exit(
+                ExitStatus::from_raw(3 << 8),
+                b"arcforge-alert-gtk: GTK could not start: Failed to initialize GTK\n"
             ),
             HelperFailure::NoDisplay
         );
