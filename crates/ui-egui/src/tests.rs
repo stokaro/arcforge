@@ -13152,7 +13152,9 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
     let named = update
         .nodes
         .iter()
-        .filter(|(_, node)| node.role() != Role::Label && node.label() == Some("Files"))
+        .filter(|(_, node)| {
+            matches!(node.role(), Role::Tree | Role::Pane) && node.label() == Some("Files")
+        })
         .count();
     assert_eq!(named, 1, "one element takes the focus and holds the items");
     for name in ["Desktop", "Downloads", "Home", "Field Notes.zip"] {

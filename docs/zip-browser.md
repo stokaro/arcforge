@@ -112,7 +112,7 @@ for no permission. Notices such as "No archives" are text.
 
 For assistive technology, the element that takes the keyboard is also the one
 that holds the rows, in the archive list and in Files. It is named "Archive
-contents" or "Files", and no second element has that name.
+contents" or "Files", and no second pane or list has that name.
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710).

@@ -731,6 +731,9 @@ pub struct ArchiveWorkspace {
     /// scrolls it into view.
     files_cursor: Option<FilesCursor>,
     files_scroll_to_cursor: bool,
+    /// A click gave the Files tree its focus and no key was pressed since, so
+    /// the item has no focus ring, as in File Explorer and Finder.
+    files_focused_by_pointer: bool,
     show_file_archive_counts: bool,
     favorites_content_width: f32,
     favorites_names_only: bool,
@@ -1145,6 +1148,7 @@ impl ArchiveWorkspace {
             favorites_rows: Vec::new(),
             files_cursor: None,
             files_scroll_to_cursor: false,
+            files_focused_by_pointer: false,
             show_file_archive_counts: true,
             favorites_content_width: 0.0,
             favorites_names_only: false,
@@ -7400,6 +7404,13 @@ impl ArchiveWorkspace {
                 if files_focused {
                     self.files_tree_keys(ui.ctx());
                 }
+                self.files_focused_by_pointer &= files_focused
+                    && !ui.input(|input| {
+                        input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
+                    });
                 let keyboard_item = files_focused.then(|| self.files_cursor.clone()).flatten();
                 let item_count = self
                     .favorites_rows
@@ -7605,7 +7616,11 @@ impl ArchiveWorkspace {
                                 && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
                             let contrast = appearance::system_contrast(ui.ctx());
                             let focus_rect = input_bounds.shrink(1.0);
-                            if enabled && keyboard_row && focus_rect.is_positive() {
+                            if enabled
+                                && keyboard_row
+                                && !self.files_focused_by_pointer
+                                && focus_rect.is_positive()
+                            {
                                 let color = contrast.map_or_else(selection_color, |colors| {
                                     if selected {
                                         colors.selected_text
@@ -7990,6 +8005,7 @@ impl ArchiveWorkspace {
                 // A click or a screen reader's focus moves the keyboard to
                 // the item, and the pane takes the focus, as a tree does.
                 if let Some(index) = focus_item {
+                    self.files_focused_by_pointer = ui.input(|input| input.pointer.any_click());
                     self.files_cursor = Some(FilesCursor::of(&self.favorites_rows[index]));
                     ui.memory_mut(|memory| memory.request_focus(pane_focus::Pane::Files.id()));
                 }
