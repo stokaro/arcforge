@@ -84,7 +84,7 @@ pub(crate) struct Reference {
     pub provider: &'static str,
     pub format: String,
     /// The program that wrote it, with its version, as the provider
-    /// conformance manifest names it.
+    /// conformance manifest names it; filled in by [`references`].
     pub creator: String,
     pub tree: Tree,
     pub check: Check,
@@ -360,30 +360,21 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>> {
     super::decode_smoke_fixture(hex)
 }
 
-/// The rows of a corpus file: `# tool NAME: VERSION` lines, and the other
-/// lines split on whitespace.
+/// The rows of a corpus file: its `# ` comment lines, and the other lines
+/// split on whitespace.
 struct Corpus<'a> {
-    tools: BTreeMap<&'a str, &'a str>,
     comments: Vec<&'a str>,
     rows: Vec<Vec<&'a str>>,
 }
 
 fn corpus(text: &str) -> Corpus<'_> {
     let mut corpus = Corpus {
-        tools: BTreeMap::new(),
         comments: Vec::new(),
         rows: Vec::new(),
     };
     for line in text.lines() {
         if let Some(comment) = line.strip_prefix("# ") {
-            if let Some((name, version)) = comment
-                .strip_prefix("tool ")
-                .and_then(|tool| tool.split_once(": "))
-            {
-                corpus.tools.insert(name, version);
-            } else {
-                corpus.comments.push(comment);
-            }
+            corpus.comments.push(comment);
         } else if !line.trim().is_empty() {
             corpus.rows.push(line.split_whitespace().collect());
         }
@@ -421,23 +412,6 @@ fn tar_references() -> Result<Vec<Reference>> {
             let [name, format, hex] = row.as_slice() else {
                 return Err(format!("{TAR_CORPUS_PATH}: malformed fixture row").into());
             };
-            let creator = if name.starts_with("pax") {
-                corpus.tools.get("bsdtar")
-            } else if name.ends_with(".xz") {
-                corpus
-                    .tools
-                    .get("gnu-tar")
-                    .zip(corpus.tools.get("xz"))
-                    .map(|_| &"")
-            } else {
-                corpus.tools.get("gnu-tar")
-            }
-            .ok_or_else(|| format!("{TAR_CORPUS_PATH}: no tool line for {name}"))?;
-            let creator = if creator.is_empty() {
-                format!("{}; {}", corpus.tools["gnu-tar"], corpus.tools["xz"])
-            } else {
-                (*creator).to_owned()
-            };
             Ok(Reference {
                 name: (*name).to_owned(),
                 label: (*name).to_owned(),
@@ -445,7 +419,7 @@ fn tar_references() -> Result<Vec<Reference>> {
                 bytes: decode_hex(hex)?,
                 provider: "tar-rs",
                 format: (*format).to_owned(),
-                creator,
+                creator: String::new(),
                 tree: tree.clone(),
                 // Only the compressed TAR carries a check of its data.
                 check: if name.ends_with(".tar") {
@@ -459,18 +433,17 @@ fn tar_references() -> Result<Vec<Reference>> {
         .collect()
 }
 
-/// One reference-tool stream per stream format: the row, its format and
-/// the tool line naming its creator.
-const STREAM_READS: [(&str, &str, &str, Check); 9] = [
-    ("gzip/no-name.gz", "gzip", "gzip", Check::Verified),
-    ("zlib/text.zz", "zlib", "zlib (CPython)", Check::Verified),
-    ("bzip2/text.bz2", "bzip2", "bzip2", Check::Verified),
-    ("xz/crc64.xz", "xz", "xz", Check::Verified),
-    ("lzma/text.lzma", "lzma-alone", "xz", Check::Unverified),
-    ("lzip/text.lz", "lzip", "lzip", Check::Verified),
-    ("zstd/checksum.zst", "zstd", "zstd", Check::Verified),
-    ("brotli/text.br", "brotli", "brotli", Check::Unverified),
-    ("compress/text.Z", "compress", "compress", Check::Unverified),
+/// One reference-tool stream per stream format: the row and its format.
+const STREAM_READS: [(&str, &str, Check); 9] = [
+    ("gzip/no-name.gz", "gzip", Check::Verified),
+    ("zlib/text.zz", "zlib", Check::Verified),
+    ("bzip2/text.bz2", "bzip2", Check::Verified),
+    ("xz/crc64.xz", "xz", Check::Verified),
+    ("lzma/text.lzma", "lzma-alone", Check::Unverified),
+    ("lzip/text.lz", "lzip", Check::Verified),
+    ("zstd/checksum.zst", "zstd", Check::Verified),
+    ("brotli/text.br", "brotli", Check::Unverified),
+    ("compress/text.Z", "compress", Check::Unverified),
 ];
 
 fn stream_references() -> Result<Vec<Reference>> {
@@ -489,7 +462,7 @@ fn stream_references() -> Result<Vec<Reference>> {
         .collect();
     STREAM_READS
         .iter()
-        .map(|&(row, format, tool, check)| {
+        .map(|&(row, format, check)| {
             let [_, payload, "ok", hex] = corpus
                 .rows
                 .iter()
@@ -513,11 +486,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
-                creator: (*corpus
-                    .tools
-                    .get(tool)
-                    .ok_or_else(|| format!("{STREAM_CORPUS_PATH}: no tool line for {tool}"))?)
-                .to_owned(),
+                creator: String::new(),
                 tree: Tree::from([(
                     member,
                     Member::File {
@@ -588,7 +557,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             bytes: decode_hex(RAR5_HEX)?,
             provider: "rars",
             format: "rar".into(),
-            creator: "6.24".into(),
+            creator: String::new(),
             tree: notes,
             check: Check::Verified,
             sizes_listed: true,
@@ -600,7 +569,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             bytes: decode_hex(RAR7_HEX)?,
             provider: "rars",
             format: "rar".into(),
-            creator: "7.23".into(),
+            creator: String::new(),
             tree: solid,
             check: Check::Verified,
             sizes_listed: true,
