@@ -136,14 +136,32 @@ func frontmost() -> Bool {
     NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
 
-func pressReturn() throws {
-    for down in [true, false] {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down) else {
-            throw Failure("could not create a keyboard event")
-        }
-        event.post(tap: .cghidEventTap)
-        pause(0.06)
+/// The first button titled `title` under `element`, depth first.
+func axButton(_ element: AXUIElement, _ title: String, depth: Int = 0) -> AXUIElement? {
+    guard depth < 10 else { return nil }
+    var role: CFTypeRef?
+    var name: CFTypeRef?
+    AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+    AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &name)
+    if role as? String == kAXButtonRole as String, name as? String == title { return element }
+    var children: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+          let list = children as? [AXUIElement] else { return nil }
+    return list.lazy.compactMap { axButton($0, title, depth: depth + 1) }.first
+}
+
+/// Press the alert button `title` through accessibility, which needs no
+/// active application.
+func axPress(_ title: String) throws {
+    let app = AXUIElementCreateApplication(application.processIdentifier)
+    var windows: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success,
+          let list = windows as? [AXUIElement],
+          let button = list.lazy.compactMap({ axButton($0, title) }).first else {
+        throw Failure("no \(title) button in the accessibility tree")
     }
+    let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
+    guard result == .success else { throw Failure("pressing \(title) failed: \(result.rawValue)") }
 }
 
 func click(_ point: CGPoint) throws {
@@ -211,9 +229,9 @@ do {
 
     // A click on an inactive application's alert may only bring it
     // forward, so click OK until the alert closes. Text recognition can
-    // miss the two-letter label; then a click on the message, which is not
-    // a control, brings ArcForge forward and Return answers the default
-    // button, OK.
+    // miss the two-letter label, and macOS 26 does not bring the unbundled
+    // binary forward for a click on the alert; then accessibility presses
+    // OK.
     var window: [Text] = []
     var clicks = 0
     var answer = "pointer"
@@ -230,15 +248,8 @@ do {
             try recapture()
         }
     } else {
-        guard let message = alert.first(where: { $0.string.localizedCaseInsensitiveContains("menus and toolbar") }) else {
-            throw Failure("no alert message among \(alert.map(\.string))")
-        }
-        try click(CGPoint(x: message.frame.midX, y: message.frame.midY))
-        clicks = 1
-        for _ in 0..<30 where !frontmost() { pause(0.1) }
-        guard frontmost() else { throw Failure("ArcForge did not become the active application") }
-        answer = "Return"
-        try pressReturn()
+        answer = "accessibility press"
+        try axPress("OK")
         try recapture()
     }
     step("ok", [
