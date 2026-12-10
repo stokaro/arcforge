@@ -501,6 +501,14 @@ do {
             let heard = press(42, vo, "VO-Backslash (\(name))", phase: phase, listening: 2.5)
             result[name] = ["heard": heard, "child_shown": rowNamed("Readme.txt") != nil, "folder": rowNamed("Docs") ?? [:]]
         }
+        // The same with the plain arrow keys, then off the open folder and
+        // back onto it, to hear how a folder that is already open is read.
+        func arrow(_ code: CGKeyCode, _ name: String) -> [String: Any] {
+            let heard = press(code, [], name, phase: phase, listening: 2.5)
+            return ["key": name, "heard": heard, "child_shown": rowNamed("Readme.txt") != nil, "folder": rowNamed("Docs") ?? [:]]
+        }
+        result["arrows"] = [arrow(124, "Right (open)"), arrow(125, "Down (to the child)"), arrow(126, "Up (back to the open folder)"),
+                            arrow(123, "Left (close)"), arrow(125, "Down (off the folder)"), arrow(126, "Up (back to the closed folder)")]
         return result
     }
     /// Three rows selected, then the VoiceOver cursor moves over them: which

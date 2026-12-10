@@ -9,6 +9,10 @@
 // and operates it: a click and a typed letter in Search Files, clicks on two
 // page segments, AXPress on Refresh Folder and on a path bar item.
 //
+// It then checks what an accessibility client gets from the rows of the two
+// outlines: the state, level and index of a folder, opening and closing it
+// through AXDisclosing (#715), and a focus request on a row (#712).
+//
 // Usage: check_macos_overlay_placement ARCFORGE OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop
 // with Quartz keyboard and pointer events.
@@ -538,6 +542,92 @@ func tabAfterClick() throws -> [String: Any] {
     return entry
 }
 
+/// The rows of an outline as an accessibility client reads them.
+func outlineRows(_ title: String) -> [[String: Any]] {
+    guard let window = mainWindow(), let list = descendants(window).first(where: {
+        text($0, "AXRole") == "AXOutline" && label($0) == title && bounds($0) != nil
+    }) else { return [] }
+    let flag = { (value: String?) -> Any in
+        switch value {
+        case "true", "1": return true
+        case "false", "0": return false
+        default: return "missing"
+        }
+    }
+    return descendants(list).filter { text($0, "AXRole") == "AXRow" }
+        .sorted { (bounds($0)?.minY ?? 0) < (bounds($1)?.minY ?? 0) }
+        .map { row in
+            var settable = DarwinBoolean(false)
+            AXUIElementIsAttributeSettable(row, "AXDisclosing" as CFString, &settable)
+            return ["name": label(row) ?? "", "open": flag(text(row, "AXDisclosing")), "settable": settable.boolValue,
+                    "level": text(row, "AXDisclosureLevel").flatMap { Int($0) } ?? -1,
+                    "index": text(row, "AXIndex").flatMap { Int($0) } ?? -1, "element": row]
+        }
+}
+
+func plain(_ rows: [[String: Any]]) -> [[String: Any]] { rows.map { $0.filter { $0.key != "element" } } }
+
+/// Opens a folder and then closes it through AXDisclosing, with its state,
+/// the level of its child and the index of every row checked each time.
+func disclosureCheck(_ title: String, folder: String, child: String, frame: String) throws -> [String: Any] {
+    var entry: [String: Any] = [:]
+    func named(_ name: String) -> [String: Any]? {
+        outlineRows(title).first { ($0["name"] as? String)?.hasPrefix(name) == true }
+    }
+    func set(_ open: Bool) throws -> String {
+        guard let row = named(folder)?["element"] else { throw Failure("\(title): no \(folder) row") }
+        let result = AXUIElementSetAttributeValue(row as! AXUIElement, "AXDisclosing" as CFString, open as CFBoolean)
+        let done = (try? awaitState("disclosure", timeout: 5) {
+            named(folder)?["open"] as? Bool == open && (named(child) != nil) == open ? true : nil
+        }) != nil
+        let state = outlineRows(title)
+        entry[open ? "opened" : "closed"] = plain(state)
+        try require(done, "\(title): setting AXDisclosing to \(open) on \(folder) (result \(result.rawValue)) "
+            + "did not \(open ? "open" : "close") it: \(plain(state))")
+        try require(state.enumerated().allSatisfy { $0.offset == $0.element["index"] as? Int },
+                    "\(title): AXIndex does not count the rows from 0: \(plain(state))")
+        try require(named(folder)?["level"] as? Int == 0 && named(folder)?["settable"] as? Bool == true,
+                    "\(title): \(folder) is not a settable folder of level 0: \(plain(state))")
+        if open {
+            try require(named(child)?["level"] as? Int == 1, "\(title): \(child) is not of level 1: \(plain(state))")
+            try require(named(child)?["settable"] as? Bool == false, "\(title): \(child) offers to open: \(plain(state))")
+            capture(frame)
+        }
+        return "ok"
+    }
+    entry["at_start"] = plain(outlineRows(title))
+    // Start closed, whatever the outline showed.
+    if named(folder)?["open"] as? Bool == true { entry["first_close"] = try set(false) }
+    try require(named(folder)?["open"] as? Bool == false, "\(title): \(folder) does not report that it is closed: \(entry)")
+    _ = try set(true)
+    _ = try set(false)
+    _ = try set(true)
+    return entry
+}
+
+/// A search holds the outline's folders open: they say so and cannot be
+/// closed. Files rows always offer it, so theirs are only recorded.
+func disclosureDuringSearch() throws -> [String: Any] {
+    try key(3, .maskCommand)
+    pause(0.4)
+    for (code, letter) in [(15, "r"), (14, "e"), (0, "a"), (2, "d")] as [(CGKeyCode, String)] {
+        try key(code, unicode: letter)
+    }
+    let state = try? awaitState("search", timeout: 6) { () -> [[String: Any]]? in
+        let rows = outlineRows("Archive contents")
+        let names = rows.compactMap { $0["name"] as? String }
+        return names.contains { $0.hasPrefix("Readme.txt") } && !names.contains { $0.hasPrefix("Plan.txt") } ? rows : nil
+    }
+    capture("10-outline-search")
+    let seen = plain(state ?? outlineRows("Archive contents"))
+    try key(53)
+    let folder = seen.first { ($0["name"] as? String)?.hasPrefix("Docs") == true }
+    try require(state != nil, "The search did not filter the outline to Docs/Readme.txt: \(seen)")
+    try require(folder?["open"] as? Bool == true && folder?["settable"] as? Bool == false,
+                "Docs does not report an open folder that cannot be closed during a search: \(seen)")
+    return ["rows": seen]
+}
+
 func stableFrame(_ check: (CGRect) -> Bool) throws -> CGRect {
     var last: CGRect?
     return try awaitState("The window frame did not settle", timeout: 15) { () -> CGRect? in
@@ -553,9 +643,14 @@ do {
     try python("""
     import sys, zipfile
     with zipfile.ZipFile(sys.argv[1], "w") as archive:
-        for name in ("Guide.txt", "Notes.txt", "Plan.txt"):
+        for name in ("Guide.txt", "Notes.txt", "Plan.txt", "Docs/Readme.txt"):
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
     """, [fixture.path])
+    // An archive in Downloads gives the Files tree a row of level 1.
+    let sample = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Files sample.zip")
+    try? FileManager.default.removeItem(at: sample)
+    try FileManager.default.copyItem(at: fixture, to: sample)
+    defer { try? FileManager.default.removeItem(at: sample) }
     let preferences = output.appendingPathComponent("settings", isDirectory: true)
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
     try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
@@ -641,6 +736,17 @@ do {
     _ = record("toolbar shown again", baseline: ordinary)
     do { report["tab_after_click"] = try tabAfterClick() } catch { failures.append(String(describing: error)) }
     do { report["row_focus_request"] = try rowFocusRequest() } catch { failures.append(String(describing: error)) }
+    for (title, folder, child, frame) in [
+        ("Archive contents", "Docs", "Readme.txt", "09-outline-folder-open"),
+        ("Files", "Downloads", "Files sample.zip", "11-files-folder-open"),
+    ] {
+        do {
+            report["disclosure: \(title)"] = try disclosureCheck(title, folder: folder, child: child, frame: frame)
+        } catch { failures.append(String(describing: error)) }
+        if title == "Archive contents" {
+            do { report["disclosure_during_search"] = try disclosureDuringSearch() } catch { failures.append(String(describing: error)) }
+        }
+    }
     report["status"] = failures.isEmpty ? "passed" : "failed"
 } catch {
     failures.append(String(describing: error))
