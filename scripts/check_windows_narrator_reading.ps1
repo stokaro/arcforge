@@ -98,16 +98,24 @@ try {
     $report.stage = 'read the window title'
     Press 'Insert+T'
     Start-Sleep -Milliseconds 2500
+    # Narrator consumes Narrator+T. If it did not, T reaches ArcForge.
+    $report.after_title_command = [ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
+        focused = Describe-Element (Get-Focused $app.Id) }
 
     $report.stage = 'focus the archive row'
     Press 'Down'
-    $row = Wait-For 'the focused and selected archive row' {
+    # A missing row focus is recorded and the check continues, so the
+    # Settings control is still read.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $report.row_selected = $false
+    $report.row_focused = $false
+    while ($clock.Elapsed.TotalSeconds -lt 6 -and -not $report.row_focused) {
         $focused = Get-Focused $app.Id
-        if ($focused -and (Test-RowName $focused.Current.Name $rowName) -and (Test-Selected $workspace $rowName)) {
-            Describe-Element $focused
-        }
+        $report.row_selected = Test-Selected $workspace $rowName
+        $report.row_focused = [bool]($focused -and (Test-RowName $focused.Current.Name $rowName))
+        Start-Sleep -Milliseconds 150
     }
-    $report.row_focus = $row
+    $report.row_focus = Describe-Element (Get-Focused $app.Id)
     Start-Sleep -Milliseconds 1200
     # Narrator+Tab repeats the focused item in case the focus change was
     # spoken while Narrator was still reading the title.
@@ -151,13 +159,23 @@ try {
     } catch { $report.recap_capture = $_.Exception.Message }
     if (-not $recap.recap_window) { throw 'Narrator did not open Speech recap.' }
     if (-not $report.heard.title) { throw 'Speech recap does not contain the calibration title.' }
+    if (-not $report.row_selected) { throw 'Down did not select the archive row.' }
+    if (-not $report.row_focused) { throw 'Down selected the archive row, but UI Automation focus stayed elsewhere.' }
     if (-not $report.heard.row) { throw 'Speech recap does not contain the archive row name.' }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
-    if ($app -and -not $app.HasExited) { $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id) }
+    $report.narrator_processes = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($app -and -not $app.HasExited) {
+        $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.focused = Describe-Element (Get-Focused $app.Id)
+        try {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($foreground -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::Capture($foreground, $app.Id, (Join-Path $Output 'failure.png')) }
+        } catch { $report.failure_capture = $_.Exception.Message }
+    }
     throw
 } finally {
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'narrator.json') -Encoding utf8

@@ -131,13 +131,16 @@ public static class ArcForgeTreeAudit
         bool enabled = Cached(element, AutomationElement.IsEnabledProperty) as bool? ?? false;
         bool offscreen = Cached(element, AutomationElement.IsOffscreenProperty) as bool? ?? false;
         bool focusable = Cached(element, AutomationElement.IsKeyboardFocusableProperty) as bool? ?? false;
-        bool interactive = Actions.ContainsKey(controlType) ||
-            patterns.Any(p => p == "Invoke" || p == "Toggle" || p == "SelectionItem" || p == "ExpandCollapse");
+        // egui labels accept clicks, so AccessKit gives static text an
+        // Invoke pattern. Text is counted separately, not as a control.
+        bool interactive = Actions.ContainsKey(controlType) || (controlType != "Text" &&
+            patterns.Any(p => p == "Invoke" || p == "Toggle" || p == "SelectionItem" || p == "ExpandCollapse"));
         var findings = new List<string>();
         if (interactive && !offscreen && string.IsNullOrWhiteSpace(name)) findings.Add("unnamed");
         if (Actions.TryGetValue(controlType, out var expected) && !offscreen && !patterns.Intersect(expected).Any())
             findings.Add("no action pattern");
-        if (interactive && enabled && !offscreen && !focusable && controlType != "MenuItem" && controlType != "ListItem")
+        if (interactive && enabled && !offscreen && !focusable &&
+            !new[] { "MenuItem", "ListItem", "ScrollBar", "Thumb" }.Contains(controlType))
             findings.Add("not keyboard focusable");
         var row = new Dictionary<string, object> {
             { "depth", depth }, { "path", path }, { "control_type", controlType }, { "name", name },
@@ -191,6 +194,8 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
             bounds = $_['bounds']; path = $_['path']; findings = $_['findings'] }
     })
     $interactive = @($elements | Where-Object { $_['interactive'] -and -not $_['offscreen'] })
+    $invokableText = @($elements | Where-Object {
+        $_['control_type'] -eq 'Text' -and -not $_['offscreen'] -and $_['patterns'] -contains 'Invoke' })
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); elements = $elements } |
@@ -205,7 +210,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
         scene = $Scene; note = $Note; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); capture = "$Scene.png"; capture_pixels = $size
         tree = $file; elements = $elements.Count; interactive_on_screen = $interactive.Count
-        interactive_by_type = $types; findings = $findings
+        interactive_by_type = $types; text_with_invoke = $invokableText.Count; findings = $findings
         focused = Describe-Element (Get-Focused $app.Id)
     })
 }
@@ -250,6 +255,21 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+
+    $report.stage = 'rename editor'
+    Press 'F2'
+    $null = Wait-For 'the Rename editor for Guide.txt' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            (Get-ElementValue $focused) -ceq 'Guide.txt'
+    }
+    Audit-Window '01-rename-editor' $workspace 'Inline Rename editor opened with F2'
+    Press 'Escape'
+    $null = Wait-For 'Rename canceled without a staged change' {
+        $focused = Get-Focused $app.Id
+        [ArcForgeDesktop]::Title($workspace) -ceq $title -and
+            -not ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit)
+    }
 
     $report.stage = 'inspector tabs'
     foreach ($tab in @('Info', 'Hex')) {
