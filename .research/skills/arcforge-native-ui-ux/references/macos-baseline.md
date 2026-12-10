@@ -35,7 +35,9 @@ AppKit sidebar effect responded to the background.
 The later `7c0beade` package used the native split-view background. On hosted
 Retina at 2×, active, inactive, and reactivated samples in both panes matched
 the AppKit control in both appearances. Both panes also restored their tint
-after native toggles. Physical Retina compositor cadence remains open in #478.
+after native toggles. The [P1 closeout replay](../../../../screenshots/parity-replay-2x/README.md)
+repeats toggles, held dividers and marquee at virtual 2×. Physical Retina
+compositor cadence is the manual check [#693](https://github.com/stokaro/arcforge/issues/693).
 [Split-view backing replay and frames](../../../../screenshots/macos-sidebar-material/README.md#system-background-in-the-native-split-view)
 
 ## Packaged document replacement

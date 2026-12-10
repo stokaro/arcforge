@@ -1,0 +1,30 @@
+{
+  "original_size": [
+    1024,
+    768
+  ],
+  "available_sizes": [
+    "1920x1080",
+    "1600x1200",
+    "1680x1050"
+  ],
+  "attempts": [
+    {
+      "size": [
+        1920,
+        1080
+      ],
+      "test": 0,
+      "apply": 0
+    }
+  ],
+  "selected_size": [
+    1920,
+    1080
+  ],
+  "restore_result": 0,
+  "restored_size": [
+    1024,
+    768
+  ]
+}

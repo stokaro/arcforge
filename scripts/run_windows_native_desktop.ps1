@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -188,6 +188,10 @@ if ($ChildDesktop) {
                 & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $fixture
                 if ($LASTEXITCODE -ne 0) { throw 'The archive pointer fixture could not be generated.' }
                 & "$PSScriptRoot/check_windows_archive_pointer.ps1" -Application $application -Output $Output -Archive $fixture -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'HeldDivider' {
+                $reportFile = 'divider.json'
+                & "$PSScriptRoot/check_windows_divider_reversal.ps1" -Application $application -Output $Output *> $commandLog
             }
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'

@@ -1,0 +1,405 @@
+# Copy of the workflow that produced this evidence, from probe commit
+# cfcedb06ac93ba2409ba0132edf6971fbcf5f2c0 with its two `if: false` lines
+# removed. The scripts it runs are the copies under scripts/. It is kept here
+# so that GitHub does not run it. To rerun it, copy it to
+# .github/workflows/p1-parity-replay.yml on a disposable branch named
+# probe/p1-parity-replay: the Windows display scripts refuse any other branch.
+# Then update PRODUCT_SOURCE and PACKAGE_RUN for the candidate.
+name: Replay panes, dividers and marquee on the P1 candidate
+
+on:
+  push:
+    branches: [probe/p1-parity-replay]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PRODUCT_SOURCE: c96f9977b60c516d0fbf1e3cfb1158409412e4ca
+  PACKAGE_RUN: "48572848993"
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 140
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      # The pull request CI runs for c96f9977 and a4d792c1 were canceled
+      # before their macOS packages. a4d792c1 changes only a unit test
+      # relative to c96f9977, so package it here the way CI does.
+      PRODUCT_SOURCE: a4d792c1161835e8601d97793add0ae52e8b960c
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SOURCE }}
+          path: product
+          persist-credentials: false
+      - name: Package the candidate
+        working-directory: product
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SDKROOT
+          echo "Building with macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          cargo xtask package --target "$TARGET"
+      - name: Verify the candidate package
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replay"
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out" "$dist"
+          cp "product/dist/$bundle.zip" "product/dist/$bundle.zip.sha256" "$dist/"
+          (cd "$dist" && shasum -a 256 -c "$bundle.zip.sha256" && ditto -x -k "$bundle.zip" .)
+          jq -e --arg sha "$PRODUCT_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
+          cp "$dist/$bundle/BUILD-INFO.json" "$dist/$bundle.zip.sha256" "$out/"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          python3 scripts/generate_pane_motion_fixture_648.py "$out/Pane Motion.zip"
+          python3 scripts/generate_ui_fixture.py "$out/marquee-demo.zip" --long-outline 200
+          (cd "$out" && shasum -a 256 "Pane Motion.zip" marquee-demo.zip > fixtures.sha256)
+      - name: Compile the observers and the virtual display
+        run: |
+          set -euo pipefail
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$RUNNER_TEMP/retina-screen"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$RUNNER_TEMP/reduce-motion"
+          swiftc -O -parse-as-library scripts/probe_macos_retina_toggle_648.swift -o "$RUNNER_TEMP/observe-toggle"
+          swiftc -O -parse-as-library scripts/probe_macos_retina_drag_648.swift -o "$RUNNER_TEMP/observe-drag"
+          swiftc -O scripts/check_macos_pane_width_restoration.swift -o "$RUNNER_TEMP/observe-divider"
+          swiftc -O scripts/check_macos_marquee.swift -o "$RUNNER_TEMP/observe-marquee"
+      - name: Replay both panes, both dividers and marquee at 2x with Reduce Motion on and off
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/replay"
+          control="$RUNNER_TEMP/reduce-motion"
+          original=$("$control" read)
+          printf 'initial=%s\n' "$original" > "$out/preferences.txt"
+          "$RUNNER_TEMP/retina-screen" "$out/display.json" > "$out/display.log" 2>&1 &
+          screen_pid=$!
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if ! "$control" "$original" || [[ "$("$control" read)" != "$original" ]]; then
+              echo 'Could not restore the initial Reduce Motion preference.' >&2
+              status=1
+            else
+              printf 'restored=%s\n' "$original" >> "$out/preferences.txt"
+            fi
+            kill "$screen_pid" 2>/dev/null || true
+            wait "$screen_pid" 2>/dev/null || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          for _ in {1..120}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$screen_pid" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          jq -e '.active == true' "$out/display.json"
+          ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$out/display.json")
+          export ARCFORGE_PROBE_DISPLAY_ID ARCFORGE_PROBE_SOURCE="$PRODUCT_SOURCE" ARCFORGE_PROBE_OBSERVER=deferred ARCFORGE_PROBE_ROWS=200
+          status=0
+          for reduced in true false; do
+            if ! "$control" "$reduced" || [[ "$("$control" read)" != "$reduced" ]]; then
+              echo "Could not set Reduce Motion to $reduced" >&2
+              status=1
+              continue
+            fi
+            printf 'effective=%s\n' "$reduced" >> "$out/preferences.txt"
+            case_dir="$out/reduce-motion-$reduced"
+            mkdir -p "$case_dir/drag/settings" "$case_dir/divider/settings"
+            cat > "$case_dir/drag/settings/settings.json" <<'JSON'
+          {"appearance":"light","window":{"width":994,"height":676},"favorites_visible":true,"inspector_visible":true,"pane_sizes":{"favorites":220,"inspector":360}}
+          JSON
+            python3 - "$case_dir/divider" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          places = []
+          for number in range(1, 33):
+              label = f"Saved folder {number:02}"
+              folder = out / "locations" / label
+              folder.mkdir(parents=True)
+              places.append({"label": label, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(folder).hex()}})
+          (out / "settings" / "settings.json").write_text(json.dumps({
+              "appearance": "light", "pane_sizes": {"favorites": 230, "inspector": 300},
+              "favorite_places": places,
+          }))
+          PY
+            echo "::group::Toolbar and shortcut toggles, Reduce Motion $reduced"
+            "$RUNNER_TEMP/observe-toggle" "$ARCFORGE_PROBE_APP" "$case_dir/toggle" "$reduced" 2>&1 | tee "$case_dir/toggle.log" || status=1
+            echo "::endgroup::"
+            echo "::group::Held divider collapse, reversal and restoration, Reduce Motion $reduced"
+            "$RUNNER_TEMP/observe-divider" "$ARCFORGE_PROBE_APP" "$case_dir/divider" 2>&1 | tee "$case_dir/divider.log" || status=1
+            echo "::endgroup::"
+            echo "::group::Continuous held divider trace, Reduce Motion $reduced"
+            "$RUNNER_TEMP/observe-drag" "$ARCFORGE_PROBE_APP" "$case_dir/drag" "$out/Pane Motion.zip" 2>&1 | tee "$case_dir/drag.log" || status=1
+            echo "::endgroup::"
+            echo "::group::Marquee with release outside, Reduce Motion $reduced"
+            mkdir -p "$case_dir/marquee"
+            cp "$out/marquee-demo.zip" "$case_dir/marquee/marquee-demo.zip"
+            ARCFORGE_FIXTURE_SHA256=$(shasum -a 256 "$out/marquee-demo.zip" | cut -d ' ' -f 1) \
+              "$RUNNER_TEMP/observe-marquee" "$ARCFORGE_PROBE_APP" "$case_dir/marquee" 2>&1 | tee "$case_dir/marquee.log" || status=1
+            cmp "$out/marquee-demo.zip" "$case_dir/marquee/marquee-demo.zip" || status=1
+            echo "::endgroup::"
+            jq -e --arg source "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
+              '.sourceCommit == $source and .scale == 2 and .reduceMotion == $reduced and (.issues | length == 0) and
+              (.transitions | length == 4 and [.[].opened] == [false, true, false, true])' "$case_dir/toggle/motion.json" || status=1
+            jq -e --arg source "$PRODUCT_SOURCE" --argjson reduced "$reduced" \
+              '.appSource == $source and .backingScale == 2 and .reduceMotion == $reduced and .observerDroppedSamples == 0 and
+              ([.input[].pane] | unique == ["files", "inspector"])' "$case_dir/drag/motion.json" || status=1
+            jq -e --argjson reduced "$reduced" '.reduce_motion == $reduced and .display_backing_scale == 2 and (.transitions | length == 20)' "$case_dir/divider/sidebar.json" || status=1
+            jq -e --argjson reduced "$reduced" '.status == "captured" and .reduce_motion == $reduced and .backing_scale == 2' "$case_dir/marquee/marquee.json" || status=1
+          done
+          (cd "$out" && shasum -a 256 -c fixtures.sha256) || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: p1-parity-macos-retina
+          path: |
+            ${{ runner.temp }}/replay/**/*.json
+            ${{ runner.temp }}/replay/**/*.png
+            ${{ runner.temp }}/replay/**/*.log
+            ${{ runner.temp }}/replay/*.txt
+            ${{ runner.temp }}/replay/*.sha256
+            !${{ runner.temp }}/replay/**/sampling/**
+            !${{ runner.temp }}/replay/**/settings/**
+          if-no-files-found: warn
+          retention-days: 30
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, percent: 150 }
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc, percent: 100 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      SOURCE: c96f9977b60c516d0fbf1e3cfb1158409412e4ca
+      PERCENT: ${{ matrix.percent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SOURCE }}
+          path: product
+          persist-credentials: false
+      # CI run 48572848993 produced no Windows package: its Windows legs
+      # stopped at an unrelated unit test. Build the same source here, in
+      # the debug profile the CI desktop checks use.
+      - name: Build ArcForge from the candidate source
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain installation failed.' }
+          Push-Location product
+          if ((git rev-parse HEAD) -ne $env:PRODUCT_SOURCE) { throw 'The checkout is not the candidate source.' }
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'target'
+          cargo build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+          if (git status --porcelain) { throw 'The build changed the candidate checkout.' }
+          $rustc = rustc --version
+          Pop-Location
+          $app = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug/arcforge.exe"
+          $out = Join-Path $env:RUNNER_TEMP 'replay'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          [ordered]@{
+            source_commit = $env:PRODUCT_SOURCE
+            source_dirty = $false
+            target = $env:TARGET
+            profile = 'debug'
+            rustc = $rustc
+            binary_sha256 = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash.ToLowerInvariant()
+            built_on = "$env:ImageOS $env:ImageVersion"
+            built_by = 'p1-parity-replay windows job'
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.json') -Encoding utf8
+          Get-Content -LiteralPath (Join-Path $out 'BUILD-INFO.json')
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Select a larger display mode
+        if: matrix.percent != 100
+        run: ./scripts/probe_p1_parity_display.ps1 -Action Select -Report (Join-Path $env:RUNNER_TEMP 'replay/display.json')
+      - name: Select the display scale in Windows Display Settings
+        if: matrix.percent != 100
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'replay/scale.json'
+          ./scripts/probe_windows_motion_scale.ps1 -Report $path -Percent ([int]$env:PERCENT)
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.status -ne 'observed-target-dpi') { throw "Windows did not apply $env:PERCENT%." }
+          Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
+      - name: Replay marquee, toolbar motion and held dividers
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'replay'
+          $env:ARCFORGE_PROBE_APPEARANCE = 'light'
+          $env:ARCFORGE_PROBE_DPI = [string][int](96 * [int]$env:PERCENT / 100)
+          $application = "target/$env:TARGET/debug/arcforge.exe"
+          $failures = @()
+          foreach ($check in @('Marquee', 'HeldDivider')) {
+            $output = Join-Path $out $check.ToLowerInvariant()
+            try {
+              if ($env:TARGET -eq 'aarch64-pc-windows-msvc') {
+                & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File ./scripts/run_windows_native_desktop.ps1 -Check $check -Output $output
+                if ($LASTEXITCODE -ne 0) { Write-Warning "$check exited with $LASTEXITCODE" }
+              } elseif ($check -eq 'Marquee') {
+                & ./scripts/check_windows_marquee.ps1 -Application $application -Output $output
+              } else {
+                & ./scripts/check_windows_divider_reversal.ps1 -Application $application -Output $output
+              }
+            } catch {
+              Write-Warning "$check reported: $($_.Exception.Message)"
+            }
+          }
+          $marquee = Get-Content -LiteralPath (Join-Path $out 'marquee/marquee.json') -Raw | ConvertFrom-Json
+          if ($marquee.status -ne 'captured' -or $marquee.dpi -ne [int]$env:ARCFORGE_PROBE_DPI -or -not $marquee.down -or -not $marquee.up -or
+              $marquee.pane_motion.Transitions.Count -ne 12 -or $marquee.pane_motion.OriginalEnabled -ne $marquee.pane_motion.RestoredEnabled) {
+            $failures += 'marquee report'
+          }
+          $divider = Get-Content -LiteralPath (Join-Path $out 'helddivider/divider.json') -Raw | ConvertFrom-Json
+          if ($divider.status -ne 'captured' -or $divider.dpi -ne [int]$env:ARCFORGE_PROBE_DPI -or $divider.divider_resize.Count -ne 13) {
+            $failures += 'divider report'
+          }
+          if ($failures.Count -gt 0) { throw "Failed: $($failures -join ', ')" }
+      - name: Restore the original Windows scale
+        if: always() && matrix.percent != 100
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'replay/scale.json'
+          if (-not (Test-Path -LiteralPath $path)) { exit 0 }
+          $result = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          if ($result.before_dpi -and $result.after_dpi -ne $result.before_dpi) {
+            $restore = Join-Path $env:RUNNER_TEMP 'replay/scale-restored.json'
+            ./scripts/probe_windows_motion_scale.ps1 -Report $restore -Percent ([int]($result.before_dpi * 100 / 96))
+            $verified = Get-Content -Raw -LiteralPath $restore | ConvertFrom-Json
+            if ($verified.after_dpi -ne $result.before_dpi) { throw 'The original DPI was not restored.' }
+          }
+      - name: Restore the original display mode
+        if: always() && matrix.percent != 100
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'replay/display.json'
+          if (Test-Path -LiteralPath $path) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $path }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: p1-parity-windows-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/replay/**/*.png
+            ${{ runner.temp }}/replay/**/*.json
+            ${{ runner.temp }}/replay/**/*.log
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
+
+  wayland:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { desktop: gnome, runner: ubuntu-24.04 }
+          - { desktop: plasma, runner: ubuntu-26.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      PRODUCT_SOURCE: a4d792c1161835e8601d97793add0ae52e8b960c
+      PACKAGE_RUN: "48578769945"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the nested desktop
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          set -euo pipefail
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources || true
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          packages=(dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xdotool imagemagick python3-xlib python3-pil
+                    python3-gi tesseract-ocr tesseract-ocr-eng libgtk-4-1 libadwaita-1-0 xdg-desktop-portal)
+          case "$DESKTOP" in
+            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gnome xdg-desktop-portal-gtk) ;;
+            plasma) packages+=(kwin-wayland plasma-workspace plasma-integration breeze breeze-icon-theme libkscreen-bin xdg-desktop-portal-kde) ;;
+          esac
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends "${packages[@]}"
+      - name: Fetch and verify the candidate package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replay"
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$out" "$dist"
+          test "$(gh run view "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$PRODUCT_SOURCE"
+          for _ in $(seq 1 80); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN/artifacts?per_page=100" --jq '.artifacts[].name' |
+                grep -qx "arcforge-$TARGET"; then
+              break
+            fi
+            sleep 30
+          done
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist"
+          (cd "$dist" && sha256sum -c "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
+          jq -e --arg target "$TARGET" '.target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
+          # A pull_request run builds GitHub's merge of the head into the base.
+          built=$(jq -r .source_commit "$dist/$bundle/BUILD-INFO.json")
+          if [ "$built" != "$PRODUCT_SOURCE" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/commits/$built" --jq '.parents[].sha' | grep -qx "$PRODUCT_SOURCE"
+            gh api "repos/$GITHUB_REPOSITORY/commits/$built" \
+              --jq '{merge_commit: .sha, parents: [.parents[].sha]}' > "$out/package-source.json"
+          fi
+          cp "$dist/$bundle/BUILD-INFO.json" "$dist/$bundle.tar.gz.sha256" "$out/"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+          python3 scripts/generate_ui_fixture.py "$out/marquee-demo.zip" --long-outline 320
+          (cd "$out" && sha256sum marquee-demo.zip > fixture.sha256)
+      - name: Replay panes, dividers and marquee at 2x with motion off and on
+        env:
+          DESKTOP: ${{ matrix.desktop }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP/replay"
+          status=0
+          bash scripts/probe_p1_parity_wayland.sh "$DESKTOP" "$ARCFORGE_PROBE_APP" "$out/marquee-demo.zip" "$out" "$PRODUCT_SOURCE" || status=1
+          (cd "$out" && sha256sum -c fixture.sha256) || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: p1-parity-${{ matrix.desktop }}-wayland
+          path: |
+            ${{ runner.temp }}/replay/**/*.png
+            ${{ runner.temp }}/replay/**/replay.json
+            ${{ runner.temp }}/replay/**/*.log
+            ${{ runner.temp }}/replay/*.txt
+            ${{ runner.temp }}/replay/*.json
+            ${{ runner.temp }}/replay/*.sha256
+            !${{ runner.temp }}/replay/runtime/**
+            !${{ runner.temp }}/replay/config/**
+            !${{ runner.temp }}/replay/data/**
+            !${{ runner.temp }}/replay/cache/**
+            !${{ runner.temp }}/replay/**/home/**
+          if-no-files-found: warn
+          retention-days: 30

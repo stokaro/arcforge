@@ -1,0 +1,388 @@
+{
+  "status": "captured",
+  "reason": null,
+  "source_commit": "2d085eba77024cddfd8ca8f6dc1bea1b103db421",
+  "os_version": "10.0.26100.0",
+  "fixture_sha256": "f6d8e71bb80e1c07737acd799aa394b8f1125268e6fcdbdb9c93cba893c49f21",
+  "fixture_rows": 320,
+  "input": "SetCursorPos and SendInput on the interactive Windows desktop",
+  "observation": "Windows UI Automation names, row bounds, and selection count",
+  "capture": "Composed ArcForge window using Desktop CopyFromScreen",
+  "pixel_dimensions": [
+    902,
+    541
+  ],
+  "dpi": 96,
+  "rows_in_view": 16,
+  "down": {
+    "Press": [
+      515,
+      273
+    ],
+    "Outside": [
+      495,
+      673
+    ],
+    "Selected": [
+      7,
+      84,
+      91
+    ],
+    "FirstRow": [
+      0,
+      70,
+      77
+    ]
+  },
+  "up": {
+    "Press": [
+      515,
+      545
+    ],
+    "Outside": [
+      495,
+      101
+    ],
+    "Selected": [
+      6,
+      36,
+      43
+    ],
+    "FirstRow": [
+      77,
+      55,
+      46
+    ]
+  },
+  "pane_motion": {
+    "OriginalEnabled": false,
+    "RestoredEnabled": false,
+    "OpenWidths": [
+      162,
+      297
+    ],
+    "Transitions": [
+      {
+        "Phase": "disabled",
+        "Pane": "Files",
+        "Direction": "close",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 110,
+        "LargestSampleGapMilliseconds": 47,
+        "Samples": [
+          [
+            0,
+            162
+          ],
+          [
+            110,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled",
+        "Pane": "Files",
+        "Direction": "open",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 125,
+        "LargestSampleGapMilliseconds": 48,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            125,
+            162
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled",
+        "Pane": "Inspector",
+        "Direction": "close",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 64,
+        "LargestSampleGapMilliseconds": 47,
+        "Samples": [
+          [
+            0,
+            297
+          ],
+          [
+            64,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled",
+        "Pane": "Inspector",
+        "Direction": "open",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 95,
+        "LargestSampleGapMilliseconds": 47,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            95,
+            297
+          ]
+        ]
+      },
+      {
+        "Phase": "enabled",
+        "Pane": "Files",
+        "Direction": "close",
+        "AnimationsEnabled": true,
+        "EndpointMilliseconds": 397,
+        "LargestSampleGapMilliseconds": 48,
+        "Samples": [
+          [
+            0,
+            162
+          ],
+          [
+            144,
+            147
+          ],
+          [
+            207,
+            105
+          ],
+          [
+            254,
+            84
+          ],
+          [
+            286,
+            46
+          ],
+          [
+            333,
+            11
+          ],
+          [
+            397,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "enabled",
+        "Pane": "Files",
+        "Direction": "open",
+        "AnimationsEnabled": true,
+        "EndpointMilliseconds": 365,
+        "LargestSampleGapMilliseconds": 48,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            159,
+            7
+          ],
+          [
+            206,
+            44
+          ],
+          [
+            239,
+            86
+          ],
+          [
+            286,
+            130
+          ],
+          [
+            333,
+            152
+          ],
+          [
+            365,
+            162
+          ]
+        ]
+      },
+      {
+        "Phase": "enabled",
+        "Pane": "Inspector",
+        "Direction": "close",
+        "AnimationsEnabled": true,
+        "EndpointMilliseconds": 298,
+        "LargestSampleGapMilliseconds": 79,
+        "Samples": [
+          [
+            0,
+            297
+          ],
+          [
+            108,
+            276
+          ],
+          [
+            156,
+            236
+          ],
+          [
+            235,
+            64
+          ],
+          [
+            268,
+            30
+          ],
+          [
+            298,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "enabled",
+        "Pane": "Inspector",
+        "Direction": "open",
+        "AnimationsEnabled": true,
+        "EndpointMilliseconds": 318,
+        "LargestSampleGapMilliseconds": 48,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            112,
+            20
+          ],
+          [
+            159,
+            104
+          ],
+          [
+            191,
+            152
+          ],
+          [
+            238,
+            229
+          ],
+          [
+            286,
+            271
+          ],
+          [
+            318,
+            297
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled-again",
+        "Pane": "Files",
+        "Direction": "close",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 78,
+        "LargestSampleGapMilliseconds": 62,
+        "Samples": [
+          [
+            0,
+            162
+          ],
+          [
+            78,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled-again",
+        "Pane": "Files",
+        "Direction": "open",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 127,
+        "LargestSampleGapMilliseconds": 62,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            127,
+            162
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled-again",
+        "Pane": "Inspector",
+        "Direction": "close",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 63,
+        "LargestSampleGapMilliseconds": 33,
+        "Samples": [
+          [
+            0,
+            297
+          ],
+          [
+            63,
+            0
+          ]
+        ]
+      },
+      {
+        "Phase": "disabled-again",
+        "Pane": "Inspector",
+        "Direction": "open",
+        "AnimationsEnabled": false,
+        "EndpointMilliseconds": 80,
+        "LargestSampleGapMilliseconds": 47,
+        "Samples": [
+          [
+            0,
+            0
+          ],
+          [
+            80,
+            297
+          ]
+        ]
+      }
+    ]
+  },
+  "pane_motion_error": null,
+  "open_by_path_status": "verified",
+  "open_by_path": {
+    "Width": 510,
+    "Height": 175,
+    "Dpi": 96,
+    "FocusedEdit": true,
+    "OwnerBlocked": true,
+    "CancelRestoredOwner": true,
+    "DraftRetained": true,
+    "ConfirmOpenedArchive": true
+  },
+  "open_by_path_error": null,
+  "command_catalog": {
+    "Width": 632,
+    "Height": 497,
+    "Dpi": 96,
+    "ScrolledToLine": 57,
+    "OwnerBlocked": true,
+    "ReadOnly": true,
+    "TabReachedClose": true,
+    "EscapeRestoredOwner": true
+  },
+  "command_catalog_error": null,
+  "observations": [
+    "in_list",
+    "outside",
+    "after_release"
+  ]
+}
