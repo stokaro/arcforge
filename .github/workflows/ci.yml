@@ -160,9 +160,11 @@ jobs:
     # its tests and packaged executables under Rosetta 2
     # (release/targets.json); its limit stays until new timings exist.
     # The Windows legs gained the MSI lifecycle (about 11 minutes) in #659
-    # and took 48 to 59 minutes on 10 December; two x64 runs hit 60 minutes
-    # while saving the cache after every step had passed (#692).
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 90 || endsWith(matrix.target, '-windows-msvc') && 75 || 60 }}
+    # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
+    # while saving the cache after every step had passed (#692). The packaged
+    # checks add about 1.5 minutes per leg, so Windows gets the same
+    # half-again margin as Intel macOS: 90 minutes.
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
