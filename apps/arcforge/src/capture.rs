@@ -177,6 +177,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 current_scene,
             )?;
             let mut workspace = super::desktop_workspace(startup_archive);
+            crate::platform::install_clipboard(&context.egui_ctx);
             crate::platform::install_alerts(&mut workspace);
             // A store in memory with the platform's wording: the scenes show
             // the choice to remember and never touch the runner's keychain.

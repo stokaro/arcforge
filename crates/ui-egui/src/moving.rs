@@ -471,6 +471,13 @@ impl ArchiveWorkspace {
         });
     }
 
+    /// Forget the cut or copied items whose paths, `text`, did not reach the
+    /// system clipboard. Returns whether there were any.
+    pub(super) fn forget_clipboard_items(&mut self, text: &str) -> bool {
+        let text = text.replace("\r\n", "\n");
+        self.clipboard.take_if(|items| items.text == text).is_some()
+    }
+
     /// Stage a move or copy if the current system clipboard still holds the
     /// paths cut or copied from this archive.
     pub(super) fn paste_items(&mut self, text: Option<&str>, context: &egui::Context) -> bool {

@@ -165,6 +165,16 @@ pub(crate) fn install_credentials(workspace: &mut ArchiveWorkspace) {
     }
 }
 
+/// Every window made from [`native_options`] needs this. On Windows another
+/// process can keep the clipboard open for longer than the window layer
+/// waits, and the copy or paste is then lost without a word (#709).
+pub(crate) fn install_clipboard(context: &eframe::egui::Context) {
+    #[cfg(windows)]
+    arcforge_ui_egui::install_clipboard(context, crate::windows_clipboard::WindowsClipboard);
+    #[cfg(not(windows))]
+    let _ = context;
+}
+
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
@@ -2485,6 +2495,8 @@ pub(crate) fn native_options(
 
     eframe::NativeOptions {
         viewport,
+        // ArcForge's own clipboard handles these on Windows.
+        clipboard_shortcuts: !cfg!(windows),
         #[cfg(target_os = "macos")]
         renderer: if arcforge_platform_macos::supports_native_shell() {
             eframe::Renderer::Wgpu
