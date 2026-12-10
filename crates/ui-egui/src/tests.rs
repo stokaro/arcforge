@@ -16,8 +16,10 @@ fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
+/// The deadline only ends a job that never finishes. A loaded machine can
+/// take more than 10 seconds to fingerprint a 32 MiB file (#695).
 pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
-    finish_job_with_timeout(workspace, std::time::Duration::from_secs(10));
+    finish_job_with_timeout(workspace, std::time::Duration::from_secs(60));
 }
 
 pub(super) fn finish_job_with_timeout(
