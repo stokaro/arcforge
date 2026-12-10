@@ -20,14 +20,16 @@
       "runner": "windows-2025",
       "archive": "zip",
       "cli": "arcforge-cli.exe",
-      "gui": "arcforge.exe"
+      "gui": "arcforge.exe",
+      "installer": "msi"
     },
     {
       "target": "aarch64-pc-windows-msvc",
       "runner": "windows-11-arm",
       "archive": "zip",
       "cli": "arcforge-cli.exe",
-      "gui": "arcforge.exe"
+      "gui": "arcforge.exe",
+      "installer": "msi"
     },
     {
       "target": "x86_64-apple-darwin",

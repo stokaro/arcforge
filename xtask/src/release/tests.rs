@@ -68,7 +68,8 @@ fn fixture_root(path: &Path) -> Result<()> {
 
 fn executable(target: &str, path: &Path) -> Vec<u8> {
     let arm = target.starts_with("aarch64");
-    let mut bytes = vec![0; 160];
+    // Long enough for a PE optional header up to NumberOfRvaAndSizes.
+    let mut bytes = vec![0; 200];
     if target.contains("linux") {
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[18..20].copy_from_slice(&(if arm { 183_u16 } else { 62_u16 }).to_le_bytes());
@@ -196,6 +197,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         )?;
     }
     fs::create_dir_all(dist)?;
+    let inventory = super::msi::bundle_inventory(&staging.0)?;
     let archive = dist.join(target.filename());
     if target.archive == "zip" {
         crate::package::write_zip(&staging.0, &target.stem(), &archive)?;
@@ -211,6 +213,28 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         dist.join(target.evidence_filename()),
         serde_json::to_vec(&evidence_fixture(target, build, &digest))?,
     )?;
+    if let (Some(installer), Some(evidence)) = (
+        target.installer_filename(),
+        target.installer_evidence_filename(),
+    ) {
+        let msi = dist.join(&installer);
+        fs::write(&msi, format!("MSI fixture for {}", target.target))?;
+        let msi_digest = crate::package::hash_file(&msi)?;
+        fs::write(
+            dist.join(format!("{installer}.sha256")),
+            format!("{msi_digest}  {installer}\n"),
+        )?;
+        fs::write(
+            dist.join(evidence),
+            serde_json::to_vec(&msi_evidence_fixture(
+                target,
+                build,
+                &digest,
+                &msi_digest,
+                inventory,
+            ))?,
+        )?;
+    }
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
@@ -233,6 +257,36 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         )?;
     }
     Ok(digest)
+}
+
+fn msi_evidence_fixture(
+    target: &Target,
+    build: &Value,
+    archive_digest: &str,
+    installer_digest: &str,
+    mut inventory: Vec<Value>,
+) -> Value {
+    // PowerShell sorts the installed files its own way.
+    inventory.reverse();
+    json!({
+        "schema_version": 1,
+        "evidence_class": super::msi::EVIDENCE_CLASS,
+        "installer": target.installer_filename(),
+        "installer_sha256": installer_digest,
+        "archive": target.filename(),
+        "archive_sha256": archive_digest,
+        "build": build,
+        "host_target": target.target,
+        "wix_version": crate::package::msi::WIX_VERSION,
+        "product_version": crate::package::msi::product_version(super::VERSION).unwrap(),
+        "upgrade_code": crate::package::msi::UPGRADE_CODE,
+        "template": if target.target.starts_with("aarch64") { "Arm64;1033" } else { "x64;1033" },
+        "os": {"caption": "Microsoft Windows", "build": "26100", "desktop": true},
+        "checks": super::msi::REQUIRED.iter().map(|name| json!({
+            "name": name, "status": "passed", "skipped": null
+        })).collect::<Vec<_>>(),
+        "inventory": inventory,
+    })
 }
 
 fn disk_image_evidence_fixture(
@@ -368,6 +422,85 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
             .contains("evidence")
     );
     fs::write(&evidence_path, original)?;
+
+    let windows = manifest
+        .targets
+        .iter()
+        .find(|target| target.target == "aarch64-pc-windows-msvc")
+        .unwrap();
+    let msi_evidence = dist.join(windows.installer_evidence_filename().unwrap());
+    let original = fs::read(&msi_evidence)?;
+    let valid: Value = serde_json::from_slice(&original)?;
+    let stale = |change: &dyn Fn(&mut Value), expected: &str| -> Result<()> {
+        let mut evidence = valid.clone();
+        change(&mut evidence);
+        fs::write(&msi_evidence, serde_json::to_vec(&evidence)?)?;
+        let error = verify_release(&root, &options).unwrap_err().to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+        Ok(())
+    };
+    stale(
+        &|e| e["installer_sha256"] = json!("0".repeat(64)),
+        "installer",
+    )?;
+    // Checked under x64 emulation: not ARM64 evidence.
+    stale(
+        &|e| e["host_target"] = json!("x86_64-pc-windows-msvc"),
+        "host",
+    )?;
+    stale(&|e| e["template"] = json!("x64;1033"), "platform")?;
+    stale(&|e| e["wix_version"] = json!("6.0.0"), "WiX")?;
+    stale(&|e| e["os"]["desktop"] = json!(false), "desktop")?;
+    stale(
+        &|e| e["product_version"] = json!("0.0.1"),
+        "product version",
+    )?;
+    stale(
+        &|e| e["upgrade_code"] = json!("{00000000-0000-0000-0000-000000000000}"),
+        "upgrade code",
+    )?;
+    stale(
+        &|e| e["inventory"][0]["sha256"] = json!("0".repeat(64)),
+        "differ",
+    )?;
+    stale(
+        &|e| {
+            e["inventory"].as_array_mut().unwrap().pop();
+        },
+        "differ",
+    )?;
+    stale(
+        &|e| e["checks"][3]["status"] = json!("failed"),
+        "did not pass",
+    )?;
+    stale(
+        &|e| {
+            e["checks"].as_array_mut().unwrap().remove(5);
+        },
+        "incomplete",
+    )?;
+    stale(
+        &|e| {
+            e["checks"][14]["status"] = json!("skipped");
+            e["checks"][14]["skipped"] = json!("no interactive desktop");
+        },
+        "did not pass",
+    )?;
+    let mut skipped = valid.clone();
+    skipped["checks"][6]["status"] = json!("skipped");
+    skipped["checks"][6]["skipped"] = json!("this machine provides OpenGL 2.0; the window started");
+    fs::write(&msi_evidence, serde_json::to_vec(&skipped)?)?;
+    verify_release(&root, &options)?;
+    fs::write(&msi_evidence, &original)?;
+    let msi = dist.join(windows.installer_filename().unwrap());
+    let msi_bytes = fs::read(&msi)?;
+    fs::write(&msi, b"tampered")?;
+    let error = verify_release(&root, &options).unwrap_err().to_string();
+    assert!(error.contains("checksum mismatch"), "{error}");
+    fs::remove_file(&msi)?;
+    let error = verify_release(&root, &options).unwrap_err().to_string();
+    assert!(error.contains("missing"), "{error}");
+    fs::write(&msi, msi_bytes)?;
 
     // The image's checksum and its evidence: the image, the archive and
     // the app must all be the ones delivered.

@@ -51,6 +51,22 @@ and COM interfaces on the same thread.
 - Explicit graphical `--help` and `--version` can attach to the calling console
   when the GUI executable inherited no valid output stream. Desktop launch and
   the graphical Windows subsystem avoid automatic console creation.
+- A window that cannot start is reported by `show_report`, a task dialog
+  with Close as its only button (#59). Before it shows one,
+  `GetProcessWindowStation` and `GetUserObjectInformationW(UOI_FLAGS)` check
+  `WSF_VISIBLE`; in an invisible window station, as for a service, nothing is
+  shown and the program exits. `IsWow64Process2` with the current process's
+  pseudo handle tells whether Windows runs on Arm, also for an emulated x64
+  build, so the report can name the Arm graphics package.
+- `SessionEnd` subclasses the desktop window on its UI thread with
+  `SetWindowSubclass`, passing boxed state that outlives the subclass. On
+  `WM_ENDSESSION` it posts `WM_CLOSE`; on `WM_NCDESTROY` it removes itself,
+  and dropping it removes the subclass while the window lives.
+  `RegisterApplicationRestart` copies its NUL-terminated argument string.
+  When the app reports unsaved changes, `WM_QUERYENDSESSION` for a logoff or
+  shutdown (not `ENDSESSION_CLOSEAPP`) registers a reason with
+  `ShutdownBlockReasonCreate`, posts `WM_CLOSE` and returns `FALSE`; the
+  next `WM_ENDSESSION` destroys the reason.
 
 - The module makes one call, `TaskDialogIndirect`, with a `TASKDIALOGCONFIG`
   built on the stack. Every string is a NUL-terminated UTF-16 buffer and the
@@ -185,7 +201,8 @@ The crate depends on `windows` 0.62 (`Win32_Foundation`,
 `windows-core` 0.62, whose name the `implement` macro's code uses, and on
 `windows-sys` 0.61 (`Wdk_System_SystemServices`,
 `Win32_Foundation`, `Win32_Graphics_Dwm`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
-`Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
+`Win32_System_LibraryLoader`, `Win32_System_Recovery`, `Win32_System_Shutdown`,
+`Win32_System_StationsAndDesktops`, `Win32_System_SystemInformation`, `Win32_System_Threading`,
 `Win32_UI_Accessibility`, `Win32_UI_Controls`, `Win32_UI_HiDpi`,
 `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell`, and `Win32_UI_WindowsAndMessaging`).
 The desktop executable's Common Controls v6 manifest provides `TaskDialogIndirect`

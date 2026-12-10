@@ -716,7 +716,8 @@ impl ArchiveWorkspace {
 
     /// Staged edits, or a comment typed but not yet staged. Save writes
     /// both, and leaving the document asks first.
-    pub(super) fn has_unsaved_changes(&self) -> bool {
+    /// Closing the document now would ask about unsaved changes.
+    pub fn has_unsaved_changes(&self) -> bool {
         self.has_staged_edits() || self.pending_comment_draft().is_some()
     }
 

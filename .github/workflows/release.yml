@@ -68,11 +68,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/arcforge-release-notes.txt" <<'EOF'
-          ArcForge development bundles for Windows and Linux, on x86-64 and ARM64.
+          ArcForge development builds for Windows and Linux, on x86-64 and ARM64.
 
-          These are portable bootstrap builds, not production installers. They do not configure file associations. Windows and Linux bundles are unsigned. Consult the bundled README for currently implemented functionality.
+          Each Windows architecture has an unsigned MSI installer. It installs for the current user without administrator rights (MSIINSTALLPERUSER="" installs for all users) and adds ArcForge to Open with for the archive types it reads; it never changes the default app. The ZIP and tar.gz bundles are portable bootstrap builds that configure nothing. Windows and Linux builds are unsigned. Consult the bundled README for currently implemented functionality.
 
-          Every attached target includes a SHA-256 sidecar and native-command-smoke evidence tied to the exact source commit and archive hash. Commands are run from an unpacked bundle. Native command smoke tests do not establish full GUI or archive-feature parity.
+          Every attached bundle includes a SHA-256 sidecar and native-command-smoke evidence tied to the exact source commit and archive hash; commands are run from an unpacked bundle. Every MSI includes a SHA-256 sidecar and evidence of installation, upgrade, rollback and removal on its own architecture. Neither establishes full GUI or archive-feature parity.
           EOF
           mapfile -d '' -t assets < "$RUNNER_TEMP/arcforge-delivery/github-assets.nul"
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --draft --title "ArcForge $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/arcforge-release-notes.txt"
