@@ -123,7 +123,10 @@ jobs:
     # with the Apple silicon toolchain on the Apple silicon runner and runs
     # its tests and packaged executables under Rosetta 2
     # (release/targets.json); its limit stays until new timings exist.
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 90 || 60 }}
+    # By 10 December green Windows legs took up to 59 minutes and one was
+    # cancelled at 60 while saving its cache (#696), so Windows gets the
+    # same half-again margin: 90 minutes.
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
