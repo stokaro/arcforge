@@ -1,12 +1,14 @@
-// Ask VoiceOver what it says for a focused ArcForge archive row (#41).
+// Ask VoiceOver what it says while the keyboard drives ArcForge (#41).
 //
-// Opens a two-entry ZIP, starts VoiceOver, moves the archive selection with
-// Quartz Down-arrow events and reads VoiceOver's last phrase through its
-// AppleScript interface (`content of last phrase`). The AppleScript route
+// Opens a small ZIP with a folder, starts VoiceOver and sends Quartz key
+// events: arrow keys on the archive rows, the Tab trail through the list,
+// VO-Space on a folder's disclosure triangle, the rotor, View > Sort By and
+// a VO-Right sweep across the window. After each key it reads VoiceOver's
+// last phrase through its AppleScript interface (`content of last phrase`). The AppleScript route
 // works only after VoiceOver's "Allow VoiceOver to be controlled with
 // AppleScript" setting is on, which a runner can set only with SIP disabled;
-// the report records every failure as it happened. The tool never presses a
-// control and stops VoiceOver before it exits.
+// the report records every failure as it happened. The tool never performs
+// an AX action and stops VoiceOver before it exits.
 //
 // Usage: check_macos_voiceover_row ARCFORGE ARCHIVE OUTPUT.json
 
@@ -66,6 +68,67 @@ func rowLabels(_ app: AXUIElement) -> [String] {
         index += 1
     }
     return labels
+}
+
+func string(_ node: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(node, name) else { return nil }
+    if CFGetTypeID(value) == CFStringGetTypeID() { return (value as! String).isEmpty ? nil : (value as! String) }
+    if CFGetTypeID(value) == CFBooleanGetTypeID() { return CFBooleanGetValue((value as! CFBoolean)) ? "true" : "false" }
+    if CFGetTypeID(value) == CFNumberGetTypeID() { return (value as! NSNumber).stringValue }
+    return nil
+}
+
+func kids(_ node: AXUIElement?) -> [AXUIElement] {
+    guard let node else { return [] }
+    return attribute(node, "AXChildren") as? [AXUIElement] ?? []
+}
+
+func focusDescription(_ app: AXUIElement) -> [String: String] {
+    guard let value = attribute(app, "AXFocusedUIElement"), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        return ["role": "none"]
+    }
+    let node = value as! AXUIElement
+    var entry: [String: String] = [:]
+    for name in ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXSelected"] {
+        if let text = string(node, name) { entry[name] = String(text.prefix(80)) }
+    }
+    return entry
+}
+
+func highlightedTitle(_ items: [AXUIElement]) -> String? {
+    items.first { string($0, "AXSelected") == "true" }.flatMap { string($0, "AXTitle") }
+}
+
+func menuBarItems(_ app: AXUIElement) -> [AXUIElement] {
+    guard let bar = attribute(app, "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
+    return kids((bar as! AXUIElement))
+}
+
+func menuItems(_ item: AXUIElement?) -> [AXUIElement] { kids(kids(item).first) }
+
+func titled(_ items: [AXUIElement], _ title: String) -> AXUIElement? {
+    items.first { string($0, "AXTitle") == title }
+}
+
+/// The archive rows with their selected and disclosing state.
+func rowStates(_ app: AXUIElement) -> [[String: String]] {
+    guard let window = attribute(app, "AXMainWindow"), CFGetTypeID(window) == AXUIElementGetTypeID() else { return [] }
+    var nodes = [window as! AXUIElement]
+    var rows: [[String: String]] = []
+    var index = 0
+    while index < nodes.count && nodes.count < 4000 {
+        let node = nodes[index]
+        if string(node, "AXRole") == "AXRow" {
+            var entry: [String: String] = [:]
+            for name in ["AXTitle", "AXDescription", "AXValue", "AXSelected", "AXDisclosing"] {
+                if let text = string(node, name) { entry[name] = text }
+            }
+            rows.append(entry)
+        }
+        nodes += kids(node)
+        index += 1
+    }
+    return rows
 }
 
 let environment = ProcessInfo.processInfo.environment
@@ -165,6 +228,120 @@ do {
     }
     note("keyboard selection", followed)
     report["speaks_row_on_keyboard_selection"] = followed.contains { mentionsRow($0["heard"] as? [String] ?? []) }
+
+    var log: [[String: Any]] = []
+    /// Send a key, then record what VoiceOver says and where AX focus is.
+    @discardableResult
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags, _ name: String, phase: String,
+               listening seconds: TimeInterval = 1.6) -> [String] {
+        let baseline = lastPhrase().1
+        send(code, flags)
+        let heard = listen(after: baseline, seconds)
+        log.append(["phase": phase, "key": name, "heard": heard, "focus": focusDescription(app)])
+        phrases += heard
+        return heard
+    }
+    let vo: CGEventFlags = [.maskControl, .maskAlternate]
+    func rowNamed(_ prefix: String) -> [String: String]? {
+        rowStates(app).first { ($0["AXTitle"] ?? $0["AXDescription"] ?? $0["AXValue"] ?? "").hasPrefix(prefix) }
+    }
+
+    // The Tab trail: back to the archive-name button, into the list, out.
+    press(48, .maskShift, "Shift-Tab", phase: "tab trail", listening: 2.5)
+    press(48, [], "Tab (into the list)", phase: "tab trail", listening: 2.5)
+    press(48, [], "Tab (out of the list)", phase: "tab trail", listening: 2.5)
+    press(48, .maskShift, "Shift-Tab (back to the list)", phase: "tab trail", listening: 2.5)
+
+    // VO-Space on the folder's disclosure triangle: select the folder row
+    // with the arrows, interact with the row and move to its triangle.
+    var disclosure: [String: Any] = [:]
+    for _ in 0..<4 where rowNamed("Docs")?["AXSelected"] != "true" {
+        press(126, [], "Up", phase: "disclosure", listening: 1.2)
+    }
+    for _ in 0..<4 where rowNamed("Docs")?["AXSelected"] != "true" {
+        press(125, [], "Down", phase: "disclosure", listening: 1.2)
+    }
+    disclosure["folder_selected"] = rowNamed("Docs")?["AXSelected"] == "true"
+    disclosure["before"] = rowNamed("Docs") ?? [:]
+    press(125, vo.union(.maskShift), "VO-Shift-Down (interact with the row)", phase: "disclosure", listening: 2)
+    var onTriangle = false
+    for _ in 0..<6 {
+        let heard = press(124, vo, "VO-Right", phase: "disclosure", listening: 1.6)
+        if heard.contains(where: { $0.localizedCaseInsensitiveContains("disclosure") }) { onTriangle = true; break }
+    }
+    disclosure["vo_cursor_on_triangle"] = onTriangle
+    if onTriangle {
+        press(49, vo, "VO-Space", phase: "disclosure", listening: 2.5)
+    }
+    disclosure["after"] = rowNamed("Docs") ?? [:]
+    disclosure["child_shown"] = rowNamed("Readme.txt") != nil
+    press(126, vo.union(.maskShift), "VO-Shift-Up (stop interacting)", phase: "disclosure", listening: 1.5)
+    note("disclosure", disclosure)
+    report["vo_space_expands_folder"] = onTriangle && (disclosure["child_shown"] as? Bool ?? false)
+
+    // The rotor: VO-U, then Right to Form Controls, Down to an item and
+    // Return to move there.
+    var rotor: [String: Any] = [:]
+    let opened = press(32, vo, "VO-U (rotor)", phase: "rotor", listening: 2.5)
+    rotor["opened"] = opened
+    var onList = opened.contains { $0.localizedCaseInsensitiveContains("form controls") }
+    for _ in 0..<14 where !onList {
+        let heard = press(124, [], "Right (rotor list)", phase: "rotor", listening: 1.4)
+        onList = heard.contains { $0.localizedCaseInsensitiveContains("form controls") }
+    }
+    rotor["reached_form_controls"] = onList
+    if onList {
+        rotor["item"] = press(125, [], "Down (rotor item)", phase: "rotor", listening: 1.8)
+        rotor["chosen"] = press(36, [], "Return (choose)", phase: "rotor", listening: 2.5)
+        rotor["focus_after"] = focusDescription(app)
+    } else {
+        press(53, [], "Escape (close rotor)", phase: "rotor", listening: 1.2)
+    }
+    note("rotor", rotor)
+
+    // View > Sort By > Size, highlighted from the keyboard but not chosen.
+    var menu: [String: Any] = [:]
+    press(120, .maskControl, "Control-F2", phase: "menu", listening: 2)
+    if highlightedTitle(menuBarItems(app)) == nil {
+        press(120, [.maskControl, .maskSecondaryFn], "Control-F2 with Fn", phase: "menu", listening: 2)
+    }
+    menu["menu_bar_focus"] = highlightedTitle(menuBarItems(app)) ?? "none"
+    for _ in 0..<8 where highlightedTitle(menuBarItems(app)) != nil && highlightedTitle(menuBarItems(app)) != "View" {
+        press(124, [], "Right", phase: "menu", listening: 1.2)
+    }
+    if highlightedTitle(menuBarItems(app)) == "View" {
+        press(125, [], "Down (open View)", phase: "menu", listening: 1.5)
+        let view = titled(menuBarItems(app), "View")
+        for _ in 0..<24 where highlightedTitle(menuItems(view)) != "Sort By" {
+            press(125, [], "Down", phase: "menu", listening: 1.2)
+        }
+        menu["sort_by_highlighted"] = highlightedTitle(menuItems(view)) == "Sort By"
+        if highlightedTitle(menuItems(view)) == "Sort By" {
+            press(124, [], "Right (open Sort By)", phase: "menu", listening: 1.8)
+            let sortBy = titled(menuItems(view), "Sort By")
+            for _ in 0..<12 where highlightedTitle(menuItems(sortBy)) != "Size" {
+                press(125, [], "Down", phase: "menu", listening: 1.4)
+            }
+            menu["size_highlighted"] = highlightedTitle(menuItems(sortBy)) == "Size"
+        }
+    }
+    for _ in 0..<4 where highlightedTitle(menuBarItems(app)) != nil {
+        press(53, [], "Escape", phase: "menu", listening: 1)
+    }
+    note("menu", menu)
+
+    // VO-Right across the workspace from the archive list, then VO-Left.
+    press(48, .maskShift, "Shift-Tab (archive name)", phase: "sweep", listening: 1.5)
+    var silent = 0
+    for _ in 0..<45 {
+        let heard = press(124, vo, "VO-Right", phase: "sweep", listening: 1.3)
+        silent = heard.isEmpty ? silent + 1 : 0
+        if silent >= 4 { break }
+    }
+    for _ in 0..<2 {
+        press(123, vo, "VO-Left", phase: "sweep", listening: 1.5)
+    }
+    report["navigation"] = log
 
     // Does VoiceOver speak the status announcement when the archive closes?
     let baseline = lastPhrase().1

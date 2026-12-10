@@ -1,7 +1,8 @@
 // Replay the primary archive workflow on macOS with the keyboard only (#41).
 //
-// Open, browse, search, rename, Save As, Extract and Close, with Quartz
-// keyboard events and no pointer input. Accessibility is used to observe the
+// Open, browse, the Tab trail through the archive list, search, rename,
+// Save As, Extract, View > Sort By and Close, with Quartz keyboard events
+// and no pointer input. Accessibility is used to observe the
 // state after each step, never to press or focus anything. At the states a
 // screen reader must handle (the workspace with the Inspector, Settings, the
 // unsaved-changes alert, the extraction options, review and report) the
@@ -152,6 +153,7 @@ enum Key {
     static let s: CGKeyCode = 1
     static let v: CGKeyCode = 9
     static let w: CGKeyCode = 13
+    static let f2: CGKeyCode = 120
 }
 
 let environment = ProcessInfo.processInfo.environment
@@ -375,6 +377,140 @@ func selectedRowState() -> [String: Any] {
     return [:]
 }
 
+/// The archive list ("Archive contents", an AXOutline or AXTable) that is
+/// the node or one of its ancestors.
+func archiveContents(containing node: AXUIElement) -> AXUIElement? {
+    var current: AXUIElement? = node
+    for _ in 0..<12 {
+        guard let item = current else { return nil }
+        if ["AXOutline", "AXTable"].contains(text(item, "AXRole") ?? ""), label(item) == "Archive contents" {
+            return item
+        }
+        current = element(item, "AXParent")
+    }
+    return nil
+}
+
+func contentsList() -> AXUIElement? {
+    guard let window = mainWindow() else { return nil }
+    return descendants(window).first {
+        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && label($0) == "Archive contents"
+    }
+}
+
+/// The location bar's button named after the open archive, above the list.
+func isArchiveNameButton(_ node: AXUIElement?) -> Bool {
+    guard let node, text(node, "AXRole") == "AXButton", archiveContents(containing: node) == nil,
+          let name = label(node), !name.isEmpty, windowTitle().hasPrefix(name) else { return false }
+    guard let frame = bounds(node), let list = contentsList().flatMap(bounds) else { return true }
+    return frame.maxY <= list.minY + 1
+}
+
+/// The focused element as a stop of the Tab trail.
+func focusStop(_ key: String) -> [String: Any] {
+    let node = focused()
+    var entry = describe(node)
+    entry["key"] = key
+    guard let node else { return entry }
+    let role = text(node, "AXRole") ?? ""
+    if let frame = bounds(node) {
+        entry["frame"] = [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) }
+    }
+    entry["in_archive_contents"] = archiveContents(containing: node) != nil
+    entry["is_selected_row"] = role == "AXRow" && text(node, "AXSelected") == "true"
+    entry["is_archive_name"] = isArchiveNameButton(node)
+    if let parent = element(node, "AXParent") {
+        entry["parent"] = describe(parent)
+    }
+    return entry
+}
+
+/// Row names from top to bottom.
+func rowOrder() -> [String] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { text($0, "AXRole") == "AXRow" }
+        .compactMap { node in label(node).map { ($0, bounds(node)?.minY ?? 0) } }
+        .sorted { $0.1 < $1.1 }
+        .map { $0.0 }
+}
+
+// AppKit menus, read through AX only to see which item the keyboard
+// highlighted and which items are checked.
+func menuBarItems() -> [AXUIElement] { element(appElement, "AXMenuBar").map { children($0) } ?? [] }
+
+func menuItems(of item: AXUIElement?) -> [AXUIElement] {
+    guard let item, let menu = children(item).first else { return [] }
+    return children(menu)
+}
+
+func highlighted(_ items: [AXUIElement]) -> String? {
+    items.first { text($0, "AXSelected") == "true" }.flatMap { text($0, "AXTitle") }
+}
+
+func menuBarItem(_ title: String) -> AXUIElement? { menuBarItems().first { text($0, "AXTitle") == title } }
+
+func sortByItems() -> [AXUIElement] {
+    menuItems(of: menuItems(of: menuBarItem("View")).first { text($0, "AXTitle") == "Sort By" })
+}
+
+func marks(_ items: [AXUIElement]) -> [String: String] {
+    var found: [String: String] = [:]
+    for item in items {
+        guard let title = text(item, "AXTitle") else { continue }
+        found[title] = text(item, "AXMenuItemMarkChar") ?? ""
+    }
+    return found
+}
+
+/// Press a key until the highlighted item has the title. Returns how many
+/// presses it took.
+func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum: Int = 24,
+                   _ items: () -> [AXUIElement]) throws -> Int {
+    for presses in 0...maximum {
+        if highlighted(items()) == title { return presses }
+        if presses == maximum { break }
+        try key(code, name: name)
+        pause(0.15)
+    }
+    throw Failure("\(name) did not highlight \(title); highlighted \(highlighted(items()) ?? "nothing")")
+}
+
+/// Open View > Sort By from the keyboard. Control-F2 moves focus to the
+/// menu bar, Right walks to View, Down opens it and moves to Sort By, and
+/// Right opens the submenu.
+func openSortBy() throws -> [String: Any] {
+    var shortcut = ""
+    for (flags, name) in [(CGEventFlags.maskControl, "Control-F2"),
+                          ([.maskControl, .maskSecondaryFn], "Control-F2 with Fn")] as [(CGEventFlags, String)] {
+        try key(Key.f2, flags, name: name)
+        if (try? awaitState("menu bar focus", timeout: 2) { highlighted(menuBarItems()) }) != nil {
+            shortcut = name
+            break
+        }
+    }
+    try require(!shortcut.isEmpty, "Control-F2 did not move focus to the menu bar")
+    let first = highlighted(menuBarItems()) ?? ""
+    let rights = try moveHighlight(to: "View", key: Key.right, name: "Right", maximum: 10) { menuBarItems() }
+    try key(Key.down, name: "Down (open View)")
+    pause(0.3)
+    let downs = try moveHighlight(to: "Sort By", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+    try key(Key.right, name: "Right (open Sort By)")
+    pause(0.3)
+    _ = try awaitState("Right did not open Sort By") { highlighted(sortByItems()) }
+    return ["shortcut": shortcut, "menu_bar_first": first, "rights_to_view": rights, "downs_to_sort_by": downs,
+            "sort_by_items": sortByItems().compactMap { text($0, "AXTitle") }]
+}
+
+func closeMenus() throws {
+    for _ in 0..<4 where highlighted(menuBarItems()) != nil {
+        try key(Key.escape, name: "Escape (close menu)")
+        pause(0.2)
+    }
+    _ = try awaitState("The menus did not close") {
+        highlighted(menuBarItems()) == nil && focusedWindowIsMain() ? true : nil
+    }
+}
+
 func isSelected(_ name: String) -> Bool {
     guard let row = rowNamed(name, in: rows()) else { return false }
     // AccessKit exposes a selected row's toggle as its AXValue on macOS.
@@ -525,6 +661,54 @@ do {
                 "pop_up_buttons": popUps()]
     }
 
+    try step("Tab trail through the archive list") {
+        // Shift-Tab from the selected row back to the archive-name button
+        // in the location bar, then Tab once around the key view loop.
+        var back: [[String: Any]] = []
+        for _ in 0..<6 where !isArchiveNameButton(focused()) {
+            try key(Key.tab, .maskShift, name: "Shift-Tab")
+            pause(0.3)
+            back.append(focusStop("Shift-Tab"))
+        }
+        try require(isArchiveNameButton(focused()), "Shift-Tab did not reach the archive-name button: \(back)")
+        var trail: [[String: Any]] = [focusStop("start")]
+        var previous = focused()
+        var loopClosed = false
+        var stuck = false
+        for index in 0..<20 {
+            try key(Key.tab, name: "Tab")
+            pause(0.3)
+            let stop = focusStop("Tab")
+            trail.append(stop)
+            if index == 0 {
+                pause(0.3)
+                capture("05-tab-into-list")
+            }
+            let now = focused()
+            if let now, isArchiveNameButton(now) { loopClosed = true; break }
+            if let now, let previous, CFEqual(now, previous) { stuck = true; break }
+            previous = now
+        }
+        let stops = Array(trail.dropFirst())
+        let inList = stops.filter { $0["in_archive_contents"] as? Bool == true }
+        let names = stops.filter { $0["is_archive_name"] as? Bool == true }
+        let cells = stops.filter { ["AXRow", "AXCell", "AXDisclosureTriangle", "AXColumn"].contains($0["role"] as? String ?? "") }
+        let detail: [String: Any] = [
+            "shift_tab": back, "trail": trail, "loop_closed": loopClosed, "stuck": stuck,
+            "list_stops": inList.count, "archive_name_stops": names.count,
+        ]
+        try require(stops.first?["in_archive_contents"] as? Bool == true,
+                    "One Tab from the archive name did not reach the archive list: \(detail)")
+        try require(stops.count >= 2 && stops[1]["in_archive_contents"] as? Bool == false,
+                    "The second Tab did not leave the archive list: \(detail)")
+        try require(inList.count == 1, "The archive list was a Tab stop \(inList.count) times: \(detail)")
+        try require(cells.count <= 1 && (cells.isEmpty || stops.first?["is_selected_row"] as? Bool == true),
+                    "A row, cell or heading was a Tab stop: \(detail)")
+        try require(names.count <= 1 && (names.isEmpty || stops.last?["is_archive_name"] as? Bool == true),
+                    "The archive name was a Tab stop twice: \(detail)")
+        return detail.merging(["first_stop_is_selected_row": stops.first?["is_selected_row"] as? Bool ?? false]) { _, new in new }
+    }
+
     try step("search with Command-F") {
         try key(Key.f, .maskCommand, name: "Command-F")
         let field = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? describe(focused()) : nil }
@@ -532,7 +716,7 @@ do {
         _ = try awaitState("The search did not filter the outline to Notes.txt") {
             shown(notes) && !shown(guide) ? true : nil
         }
-        capture("05-search")
+        capture("06-search")
         try key(Key.escape, name: "Escape (clear)")
         _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
         return ["field": field, "focus_after_escape": describe(focused())]
@@ -545,6 +729,8 @@ do {
         var reached = false
         for (code, flags, name) in [
             (nil, CGEventFlags(), "none"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.tab, CGEventFlags(), "Tab"),
             (Key.tab, CGEventFlags(), "Tab"),
             (Key.tab, CGEventFlags(), "Tab"),
             (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
@@ -581,14 +767,14 @@ do {
         let typed = try awaitState("The rename field did not show the new name") {
             describe(focused())["value"] as? String == renamed ? renamed : nil
         }
-        capture("06-rename-field")
+        capture("07-rename-field")
         try key(Key.returnKey, name: "Return (confirm)")
         _ = try awaitState("The rename was not staged in the outline") {
             !focusIsTextField() && shown(renamed) && !shown(notes) && shown(guide) ? true : nil
         }
         try require(try Data(contentsOf: original) == originalBytes, "Staging the rename changed the source ZIP")
         pause(0.3)
-        capture("07-rename-staged")
+        capture("08-rename-staged")
         return ["editor": editor, "typed": typed, "rows": rows()]
     }
     audit("workspace-staged-rename")
@@ -605,7 +791,7 @@ do {
         let title = text(settings, "AXTitle") ?? ""
         pause(0.4)
         audit("settings")
-        capture("08-settings", frame: bounds(settings))
+        capture("09-settings", frame: bounds(settings))
         try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
         _ = try awaitState("Command-W did not close Settings and return to the archive") {
             focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
@@ -623,7 +809,7 @@ do {
         let choices = buttons(alert)
         pause(0.3)
         audit("unsaved-changes-alert")
-        capture("09-unsaved-changes-alert")
+        capture("10-unsaved-changes-alert")
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not keep the archive open with its staged rename") {
             sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
@@ -637,7 +823,7 @@ do {
         let panelButtons = buttons(panel)
         pause(0.4)
         let field = describe(focused())
-        capture("10-save-as-panel")
+        capture("11-save-as-panel")
         try key(Key.right, .maskCommand, name: "Command-Right")
         try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
         try type(savedName, name: savedName)
@@ -652,7 +838,7 @@ do {
         try require(try Data(contentsOf: original) == originalBytes && (try zipEntries(original)) == originalEntries,
                     "Save As changed the source ZIP")
         pause(0.3)
-        capture("11-saved-copy")
+        capture("12-saved-copy")
         return ["panel_buttons": panelButtons, "name_field": field, "saved_entries": entries]
     }
 
@@ -667,7 +853,7 @@ do {
         let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
         let panelButtons = buttons(panel)
         pause(0.4)
-        capture("12-extract-folder-panel")
+        capture("13-extract-folder-panel")
         try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
         pause(0.5)
         try paste(destination.path, name: "destination path")
@@ -691,7 +877,7 @@ do {
         let formFocus = describe(focused())
         pause(0.4)
         audit("extraction-options")
-        capture("13-extraction-options")
+        capture("14-extraction-options")
         var order: [String] = []
         if nativeForm {
             try key(Key.returnKey, name: "Return (\(start))")
@@ -710,7 +896,7 @@ do {
             review = buttons(alert)
             pause(0.3)
             audit("extraction-review")
-            capture("14-extraction-review")
+            capture("15-extraction-review")
             try key(Key.returnKey, name: "Return (default button)")
         }
         let written = try awaitState("The extraction did not write both files", timeout: 20) { () -> [String: URL]? in
@@ -729,7 +915,7 @@ do {
         }
         pause(0.3)
         audit("extraction-report")
-        capture("15-extraction-report")
+        capture("16-extraction-report")
         for (name, url) in written {
             let expected = name == guide ? contents[guide]! : contents[notes]!
             try require(try Data(contentsOf: url) == Data(expected.utf8), "\(name) has the wrong bytes")
@@ -750,6 +936,40 @@ do {
                 "report_buttons": reportButtons, "written": relative]
     }
 
+    try step("View > Sort By > Size from the keyboard", recover: {
+        for _ in 0..<3 { try key(Key.escape, name: "Escape (recover)") }
+        try? closeMenus()
+    }) {
+        let before = rowOrder()
+        try require(before.count == 2 && before[0].hasPrefix(guide), "Unexpected row order before sorting: \(before)")
+        var detail = try openSortBy()
+        detail["marks_before"] = marks(sortByItems())
+        _ = try moveHighlight(to: "Size", key: Key.down, name: "Down") { sortByItems() }
+        pause(0.3)
+        capture("17-sort-by-menu", frame: display)
+        try key(Key.returnKey, name: "Return (Size)")
+        let after = try awaitState("The rows did not reorder by size") { () -> [String]? in
+            let order = rowOrder()
+            return order.count == 2 && order[0].hasPrefix(renamed) && order[1].hasPrefix(guide) ? order : nil
+        }
+        _ = try awaitState("The menus did not close after Size") { highlighted(menuBarItems()) == nil ? true : nil }
+        let closedMarks = marks(sortByItems())
+        // Open the submenu again so AppKit validates it, then read the marks.
+        detail["reopen"] = try openSortBy()
+        let openMarks = marks(sortByItems())
+        pause(0.3)
+        capture("18-sorted-by-size", frame: display)
+        try closeMenus()
+        try require(openMarks["Size"] == "\u{2713}", "Size is not checked in Sort By: \(openMarks)")
+        try require(openMarks["Ascending"] == "\u{2713}" && openMarks["Descending"] != "\u{2713}",
+                    "Ascending is not the checked direction: \(openMarks)")
+        detail["order_before"] = before
+        detail["order_after"] = after
+        detail["marks_closed"] = closedMarks
+        detail["marks_open"] = openMarks
+        return detail
+    }
+
     try step("close with Command-W") {
         try key(Key.w, .maskCommand, name: "Command-W")
         _ = try awaitState("Command-W did not close the saved archive") {
@@ -758,7 +978,7 @@ do {
         }
         try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
         pause(0.4)
-        capture("16-closed")
+        capture("19-closed")
         return ["title": windowTitle(), "extraction_recovered": extractionRecovered]
     }
     report["status"] = failures.isEmpty ? "passed" : "failed"
