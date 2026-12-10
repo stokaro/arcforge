@@ -1,0 +1,395 @@
+{
+  "status": "passed",
+  "source": "a4d792c1161835e8601d97793add0ae52e8b960c",
+  "binary_sha256": "c8f741c8d5cce590613ce63fbc4759067bbe5294f1e554565720bfef47954c8e",
+  "desktop": "plasma",
+  "scale": 2,
+  "outer_pixels": [
+    3000,
+    1940
+  ],
+  "requested_client_points": [
+    1100,
+    640
+  ],
+  "pane_points": [
+    220,
+    330
+  ],
+  "motion_enabled": false,
+  "fixture_sha256": "f6d8e71bb80e1c07737acd799aa394b8f1125268e6fcdbdb9c93cba893c49f21",
+  "toggles": [
+    {
+      "transition": "files-close",
+      "motion_enabled": false,
+      "samples_ms_points": [
+        [
+          0.0,
+          220.0
+        ],
+        [
+          49.9,
+          0.0
+        ]
+      ],
+      "settled_points": 0.0,
+      "other_pane_points": 330.0,
+      "intermediate_widths": 0
+    },
+    {
+      "transition": "files-open",
+      "motion_enabled": false,
+      "samples_ms_points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          61.8,
+          220.0
+        ]
+      ],
+      "settled_points": 220.0,
+      "other_pane_points": 330.0,
+      "intermediate_widths": 0
+    },
+    {
+      "transition": "inspector-close",
+      "motion_enabled": false,
+      "samples_ms_points": [
+        [
+          0.0,
+          330.0
+        ],
+        [
+          30.3,
+          0.0
+        ]
+      ],
+      "settled_points": 0.0,
+      "other_pane_points": 220.0,
+      "intermediate_widths": 0
+    },
+    {
+      "transition": "inspector-open",
+      "motion_enabled": false,
+      "samples_ms_points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          32.8,
+          330.0
+        ]
+      ],
+      "settled_points": 330.0,
+      "other_pane_points": 220.0,
+      "intermediate_widths": 0
+    }
+  ],
+  "dividers": [
+    {
+      "pane": "files",
+      "start_points": 220.0,
+      "steps": [
+        {
+          "stage": "narrow-while-held",
+          "pointer_distance_points": 190,
+          "widths_points": [
+            189.5,
+            330.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "collapsed-while-held",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            0.0,
+            330.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "reopened-while-held",
+          "pointer_distance_points": 200,
+          "widths_points": [
+            199.5,
+            330.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "collapsed-again-while-held",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            0.0,
+            330.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "released",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            0.0,
+            330.0
+          ],
+          "button_held": false
+        },
+        {
+          "stage": "restored-from-toolbar",
+          "widths_points": [
+            220.0,
+            330.0
+          ],
+          "button_held": false
+        }
+      ]
+    },
+    {
+      "pane": "inspector",
+      "start_points": 330.0,
+      "steps": [
+        {
+          "stage": "narrow-while-held",
+          "pointer_distance_points": 300,
+          "widths_points": [
+            220.0,
+            300.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "collapsed-while-held",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            220.0,
+            0.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "reopened-while-held",
+          "pointer_distance_points": 320,
+          "widths_points": [
+            220.0,
+            320.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "collapsed-again-while-held",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            220.0,
+            0.0
+          ],
+          "button_held": true
+        },
+        {
+          "stage": "released",
+          "pointer_distance_points": 60,
+          "widths_points": [
+            220.0,
+            0.0
+          ],
+          "button_held": false
+        },
+        {
+          "stage": "restored-from-toolbar",
+          "widths_points": [
+            220.0,
+            330.0
+          ],
+          "button_held": false
+        }
+      ]
+    }
+  ],
+  "marquee": {
+    "visible_rows": 15,
+    "release_above_y": 181,
+    "release_below_y": 1780,
+    "configured_surface_points": 640,
+    "down": {
+      "direction": "down",
+      "press": [
+        1235,
+        656
+      ],
+      "inside_point": [
+        1275,
+        992
+      ],
+      "release_point": [
+        1275,
+        1780
+      ],
+      "selected_inside": 7,
+      "selected_while_held_outside": 55,
+      "selected_after_release": 113,
+      "first_visible_before": 0,
+      "first_visible_after_release": 99,
+      "client_unchanged_800ms_after_release": true,
+      "wayland_release_seen": true,
+      "last_surface_motion_before_release": [
+        467.5,
+        746.0
+      ]
+    },
+    "up": {
+      "direction": "up",
+      "press": [
+        1235,
+        1337
+      ],
+      "inside_point": [
+        1275,
+        1001
+      ],
+      "release_point": [
+        1275,
+        181
+      ],
+      "selected_inside": 7,
+      "selected_while_held_outside": 54,
+      "selected_after_release": 111,
+      "first_visible_before": 99,
+      "first_visible_after_release": 2,
+      "client_unchanged_800ms_after_release": true,
+      "wayland_release_seen": true,
+      "last_surface_motion_before_release": [
+        467.5,
+        -53.5
+      ]
+    },
+    "fixture_unchanged": true
+  },
+  "portal_motion": {
+    "org.freedesktop.appearance reduced-motion": "(<uint32 1>,)",
+    "kreadconfig6 kdeglobals KDE AnimationDurationFactor": "0",
+    "org.kde.kdeglobals.KDE AnimationDurationFactor": "(<'0'>,)"
+  },
+  "calibration": {
+    "toggles": {
+      "band_y": 1042,
+      "files_line_x": 779,
+      "inspector_line_x": 1880,
+      "files_color": [
+        190,
+        190,
+        190
+      ],
+      "inspector_color": [
+        190,
+        190,
+        190
+      ],
+      "client_left_x": 339,
+      "client_right_x": 2540
+    },
+    "dividers": {
+      "band_y": 1042,
+      "files_line_x": 779,
+      "inspector_line_x": 1880,
+      "files_color": [
+        190,
+        190,
+        190
+      ],
+      "inspector_color": [
+        190,
+        190,
+        190
+      ],
+      "client_left_x": 339,
+      "client_right_x": 2540
+    }
+  },
+  "toolbar_points": {
+    "toggles": [
+      [
+        453,
+        382
+      ],
+      [
+        2434,
+        386
+      ]
+    ],
+    "dividers": [
+      [
+        453,
+        382
+      ],
+      [
+        2434,
+        386
+      ]
+    ]
+  },
+  "wayland": {
+    "toggles": {
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "toplevel_configures": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1100",
+          "640"
+        ]
+      ]
+    },
+    "dividers": {
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "toplevel_configures": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1100",
+          "640"
+        ]
+      ]
+    },
+    "marquee": {
+      "buffer_scales": [],
+      "preferred_scales": [
+        "240"
+      ],
+      "toplevel_configures": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "0",
+          "0"
+        ],
+        [
+          "1100",
+          "640"
+        ]
+      ]
+    }
+  }
+}

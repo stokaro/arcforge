@@ -1,0 +1,1918 @@
+{
+  "frames" : [
+    {
+      "analysisCpuMs" : 0.069166,
+      "bufferLockMs" : 0.024375000066356733,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.792359375,
+      "received" : 948.830202416
+    },
+    {
+      "analysisCpuMs" : 0.102208,
+      "bufferLockMs" : 22.242416000040066,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.834611833,
+      "received" : 948.841552041
+    },
+    {
+      "analysisCpuMs" : 0.038708,
+      "bufferLockMs" : 16.725417000088783,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.884954791,
+      "received" : 948.889569291
+    },
+    {
+      "analysisCpuMs" : 0.11975,
+      "bufferLockMs" : 14.232874999947853,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.916890083,
+      "received" : 948.917710416
+    },
+    {
+      "analysisCpuMs" : 0.064709,
+      "bufferLockMs" : 23.795082999981787,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.948999416,
+      "received" : 948.956482583
+    },
+    {
+      "analysisCpuMs" : 0.055583,
+      "bufferLockMs" : 15.596000000073218,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 948.968329833,
+      "received" : 948.98124575
+    },
+    {
+      "analysisCpuMs" : 0.057958,
+      "bufferLockMs" : 29.731250000054388,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.051156541,
+      "received" : 949.052426125
+    },
+    {
+      "analysisCpuMs" : 0.089708,
+      "bufferLockMs" : 7.222957999942992,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.090551583,
+      "received" : 949.099507166
+    },
+    {
+      "analysisCpuMs" : 0.043833,
+      "bufferLockMs" : 62.033749999955035,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.1270235,
+      "received" : 949.127869208
+    },
+    {
+      "analysisCpuMs" : 0.077375,
+      "bufferLockMs" : 26.58429099994919,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.167495375,
+      "received" : 949.1902635
+    },
+    {
+      "analysisCpuMs" : 0.041667,
+      "bufferLockMs" : 26.95920799999385,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.226530875,
+      "received" : 949.228081958
+    },
+    {
+      "analysisCpuMs" : 0.082333,
+      "bufferLockMs" : 11.893500000041968,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.252620875,
+      "received" : 949.258888666
+    },
+    {
+      "analysisCpuMs" : 0.050416,
+      "bufferLockMs" : 37.33650000003763,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.28410475,
+      "received" : 949.28537425
+    },
+    {
+      "analysisCpuMs" : 0.077167,
+      "bufferLockMs" : 13.14204199991309,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.312076208,
+      "received" : 949.323335
+    },
+    {
+      "analysisCpuMs" : 0.068959,
+      "bufferLockMs" : 50.425582999992,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.354784541,
+      "received" : 949.359036541
+    },
+    {
+      "analysisCpuMs" : 0.066125,
+      "bufferLockMs" : 7.943583000042054,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.375917666,
+      "received" : 949.410380875
+    },
+    {
+      "analysisCpuMs" : 0.105958,
+      "bufferLockMs" : 10.058791999995265,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.432678666,
+      "received" : 949.435121875
+    },
+    {
+      "analysisCpuMs" : 0.142709,
+      "bufferLockMs" : 8.794624999950429,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.44660025,
+      "received" : 949.452357958
+    },
+    {
+      "analysisCpuMs" : 0.111583,
+      "bufferLockMs" : 32.521624999958476,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.479974333,
+      "received" : 949.481553666
+    },
+    {
+      "analysisCpuMs" : 0.083667,
+      "bufferLockMs" : 29.490750000036314,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.508131375,
+      "received" : 949.51514125
+    },
+    {
+      "analysisCpuMs" : 0.087542,
+      "bufferLockMs" : 10.041791000048761,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.583061791,
+      "received" : 949.590774
+    },
+    {
+      "analysisCpuMs" : 0.084375,
+      "bufferLockMs" : 2.019124999947053,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.606246833,
+      "received" : 949.616616541
+    },
+    {
+      "analysisCpuMs" : 0.061583,
+      "bufferLockMs" : 44.36954200002674,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.634125208,
+      "received" : 949.63551575
+    },
+    {
+      "analysisCpuMs" : 0.088416,
+      "bufferLockMs" : 13.425624999968022,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.696785041,
+      "received" : 949.698651708
+    },
+    {
+      "analysisCpuMs" : 0.06,
+      "bufferLockMs" : 11.108333000038328,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.732096333,
+      "received" : 949.733806375
+    },
+    {
+      "analysisCpuMs" : 0.043417,
+      "bufferLockMs" : 40.82883299997775,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.759268541,
+      "received" : 949.760326375
+    },
+    {
+      "analysisCpuMs" : 0.049334,
+      "bufferLockMs" : 5.521082999962346,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.859374833,
+      "received" : 949.871763625
+    },
+    {
+      "analysisCpuMs" : 0.044458,
+      "bufferLockMs" : 0.012083000001439359,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.88707525,
+      "received" : 949.90799425
+    },
+    {
+      "analysisCpuMs" : 0.126417,
+      "bufferLockMs" : 3.8440419999687947,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.911293833,
+      "received" : 949.921132333
+    },
+    {
+      "analysisCpuMs" : 0.059833,
+      "bufferLockMs" : 7.017292000000452,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.935434708,
+      "received" : 949.952137291
+    },
+    {
+      "analysisCpuMs" : 0.042875,
+      "bufferLockMs" : 0.008334000085596927,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 949.975158833,
+      "received" : 949.989266416
+    },
+    {
+      "analysisCpuMs" : 0.059125,
+      "bufferLockMs" : 13.05679200004306,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.000380083,
+      "received" : 950.00689475
+    },
+    {
+      "analysisCpuMs" : 0.035416,
+      "bufferLockMs" : 0.006374999998115527,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.026666875,
+      "received" : 950.064858
+    },
+    {
+      "analysisCpuMs" : 0.120167,
+      "bufferLockMs" : 44.3139589999646,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.056395791,
+      "received" : 950.065196208
+    },
+    {
+      "analysisCpuMs" : 0.039875,
+      "bufferLockMs" : 21.89766599997256,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.115447458,
+      "received" : 950.11714675
+    },
+    {
+      "analysisCpuMs" : 0.064333,
+      "bufferLockMs" : 18.44870800005083,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.144978458,
+      "received" : 950.145661416
+    },
+    {
+      "analysisCpuMs" : 0.037166,
+      "bufferLockMs" : 26.10062500002641,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.173481583,
+      "received" : 950.174199
+    },
+    {
+      "analysisCpuMs" : 0.055167,
+      "bufferLockMs" : 11.009040999965691,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 950.185445125,
+      "received" : 950.200620958
+    },
+    {
+      "analysisCpuMs" : 0.100875,
+      "bufferLockMs" : 9.30758300000889,
+      "paneWidths" : [
+        219.5,
+        360
+      ],
+      "presentation" : 950.249047333,
+      "received" : 950.250824
+    },
+    {
+      "analysisCpuMs" : 0.045625,
+      "bufferLockMs" : 11.174291999964225,
+      "paneWidths" : [
+        191,
+        360
+      ],
+      "presentation" : 950.275964166,
+      "received" : 950.277657833
+    },
+    {
+      "analysisCpuMs" : 0.0805,
+      "bufferLockMs" : 51.52141700000357,
+      "paneWidths" : [
+        191,
+        360
+      ],
+      "presentation" : 950.303611708,
+      "received" : 950.305845291
+    },
+    {
+      "analysisCpuMs" : 0.083833,
+      "bufferLockMs" : 13.0831249999801,
+      "paneWidths" : [
+        106,
+        360
+      ],
+      "presentation" : 950.340422333,
+      "received" : 950.357999625
+    },
+    {
+      "analysisCpuMs" : 0.068417,
+      "bufferLockMs" : 21.99145800000224,
+      "paneWidths" : [
+        71,
+        360
+      ],
+      "presentation" : 950.395269708,
+      "received" : 950.396808
+    },
+    {
+      "analysisCpuMs" : 0.078125,
+      "bufferLockMs" : 10.275582999952348,
+      "paneWidths" : [
+        5,
+        360
+      ],
+      "presentation" : 950.427656541,
+      "received" : 950.429542125
+    },
+    {
+      "analysisCpuMs" : 0.056084,
+      "bufferLockMs" : 12.955874999988737,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.457700666,
+      "received" : 950.458982625
+    },
+    {
+      "analysisCpuMs" : 0.041333,
+      "bufferLockMs" : 25.95704099996965,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.484853166,
+      "received" : 950.48602325
+    },
+    {
+      "analysisCpuMs" : 0.050416,
+      "bufferLockMs" : 15.349499999956606,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.523597,
+      "received" : 950.524346166
+    },
+    {
+      "analysisCpuMs" : 0.039625,
+      "bufferLockMs" : 11.013875000003281,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.591388583,
+      "received" : 950.592209125
+    },
+    {
+      "analysisCpuMs" : 0.036125,
+      "bufferLockMs" : 8.171042000071793,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.612319208,
+      "received" : 950.613597208
+    },
+    {
+      "analysisCpuMs" : 0.036708,
+      "bufferLockMs" : 8.406416999946487,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.632789,
+      "received" : 950.634917958
+    },
+    {
+      "analysisCpuMs" : 0.043,
+      "bufferLockMs" : 18.98683299998538,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.664792833,
+      "received" : 950.666389166
+    },
+    {
+      "analysisCpuMs" : 0.044791,
+      "bufferLockMs" : 12.852458999986993,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.69474,
+      "received" : 950.696603833
+    },
+    {
+      "analysisCpuMs" : 0.079209,
+      "bufferLockMs" : 10.603958000046987,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.728487958,
+      "received" : 950.729423791
+    },
+    {
+      "analysisCpuMs" : 0.066958,
+      "bufferLockMs" : 8.905249999997977,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.812812,
+      "received" : 950.813862916
+    },
+    {
+      "analysisCpuMs" : 0.079125,
+      "bufferLockMs" : 18.830959000069925,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.836932958,
+      "received" : 950.839311541
+    },
+    {
+      "analysisCpuMs" : 0.043125,
+      "bufferLockMs" : 11.59845800009407,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.861627791,
+      "received" : 950.86311125
+    },
+    {
+      "analysisCpuMs" : 0.078083,
+      "bufferLockMs" : 21.374166999976296,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.931883583,
+      "received" : 950.933263833
+    },
+    {
+      "analysisCpuMs" : 0.07125,
+      "bufferLockMs" : 10.625333000007231,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.961992083,
+      "received" : 950.96373825
+    },
+    {
+      "analysisCpuMs" : 0.11325,
+      "bufferLockMs" : 9.875999999962914,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 950.993248416,
+      "received" : 950.995791833
+    },
+    {
+      "analysisCpuMs" : 0.054917,
+      "bufferLockMs" : 11.327916000027471,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 951.075500958,
+      "received" : 951.076307333
+    },
+    {
+      "analysisCpuMs" : 0.070792,
+      "bufferLockMs" : 11.182207999922866,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 951.100470791,
+      "received" : 951.10172225
+    },
+    {
+      "analysisCpuMs" : 0.085542,
+      "bufferLockMs" : 14.650500000016109,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 951.131449666,
+      "received" : 951.132138875
+    },
+    {
+      "analysisCpuMs" : 0.088875,
+      "bufferLockMs" : 10.818125000014334,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 951.167037583,
+      "received" : 951.168137416
+    },
+    {
+      "analysisCpuMs" : 0.053584,
+      "bufferLockMs" : 15.647375000071406,
+      "paneWidths" : [
+        0,
+        360
+      ],
+      "presentation" : 951.189826291,
+      "received" : 951.192483375
+    },
+    {
+      "analysisCpuMs" : 0.051083,
+      "bufferLockMs" : 42.62033300005896,
+      "paneWidths" : [
+        10.5,
+        360
+      ],
+      "presentation" : 951.2273265,
+      "received" : 951.228352916
+    },
+    {
+      "analysisCpuMs" : 0.056459,
+      "bufferLockMs" : 10.443790999943303,
+      "paneWidths" : [
+        71,
+        360
+      ],
+      "presentation" : 951.299167708,
+      "received" : 951.300624333
+    },
+    {
+      "analysisCpuMs" : 0.098375,
+      "bufferLockMs" : 12.85112499999741,
+      "paneWidths" : [
+        107.5,
+        360
+      ],
+      "presentation" : 951.336693625,
+      "received" : 951.337638458
+    },
+    {
+      "analysisCpuMs" : 0.083417,
+      "bufferLockMs" : 19.969332999949074,
+      "paneWidths" : [
+        107.5,
+        360
+      ],
+      "presentation" : 951.369814708,
+      "received" : 951.371354208
+    },
+    {
+      "analysisCpuMs" : 0.108042,
+      "bufferLockMs" : 8.865833000072598,
+      "paneWidths" : [
+        203.5,
+        360
+      ],
+      "presentation" : 951.407539541,
+      "received" : 951.410592458
+    },
+    {
+      "analysisCpuMs" : 0.043917,
+      "bufferLockMs" : 7.971666999992522,
+      "paneWidths" : [
+        219.5,
+        360
+      ],
+      "presentation" : 951.455887583,
+      "received" : 951.457803458
+    },
+    {
+      "analysisCpuMs" : 0.050125,
+      "bufferLockMs" : 8.693499999935739,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.480995833,
+      "received" : 951.481827291
+    },
+    {
+      "analysisCpuMs" : 0.098917,
+      "bufferLockMs" : 9.436832999995204,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.508260958,
+      "received" : 951.510153916
+    },
+    {
+      "analysisCpuMs" : 0.064125,
+      "bufferLockMs" : 8.331957999985207,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.527650041,
+      "received" : 951.528401958
+    },
+    {
+      "analysisCpuMs" : 0.13475,
+      "bufferLockMs" : 13.94237499994233,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.549818541,
+      "received" : 951.550776083
+    },
+    {
+      "analysisCpuMs" : 0.099708,
+      "bufferLockMs" : 13.67862500001138,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.568428875,
+      "received" : 951.569106708
+    },
+    {
+      "analysisCpuMs" : 0.07325,
+      "bufferLockMs" : 9.212000000047738,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.596046833,
+      "received" : 951.59808375
+    },
+    {
+      "analysisCpuMs" : 0.047666,
+      "bufferLockMs" : 8.467708000011953,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.612575291,
+      "received" : 951.613370291
+    },
+    {
+      "analysisCpuMs" : 0.053375,
+      "bufferLockMs" : 9.960041999988789,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.633726333,
+      "received" : 951.63451325
+    },
+    {
+      "analysisCpuMs" : 0.04175,
+      "bufferLockMs" : 8.968750000008185,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.653588083,
+      "received" : 951.654786458
+    },
+    {
+      "analysisCpuMs" : 0.096458,
+      "bufferLockMs" : 9.834834000002957,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.674281541,
+      "received" : 951.674922083
+    },
+    {
+      "analysisCpuMs" : 0.081708,
+      "bufferLockMs" : 7.993166999995083,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.698249416,
+      "received" : 951.699535958
+    },
+    {
+      "analysisCpuMs" : 0.056625,
+      "bufferLockMs" : 16.4983749999692,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.721604208,
+      "received" : 951.723045708
+    },
+    {
+      "analysisCpuMs" : 0.115334,
+      "bufferLockMs" : 14.6909999999707,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.744112916,
+      "received" : 951.745446708
+    },
+    {
+      "analysisCpuMs" : 0.097,
+      "bufferLockMs" : 9.06162499995844,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.770931833,
+      "received" : 951.772213875
+    },
+    {
+      "analysisCpuMs" : 0.0865,
+      "bufferLockMs" : 12.947832999998354,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.788923958,
+      "received" : 951.790043916
+    },
+    {
+      "analysisCpuMs" : 0.052666,
+      "bufferLockMs" : 19.082249999996748,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.816461875,
+      "received" : 951.817639875
+    },
+    {
+      "analysisCpuMs" : 0.0405,
+      "bufferLockMs" : 0.011583000059545157,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.84004775,
+      "received" : 951.9014555
+    },
+    {
+      "analysisCpuMs" : 0.075625,
+      "bufferLockMs" : 0.02095900003951101,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.866452916,
+      "received" : 951.901965291
+    },
+    {
+      "analysisCpuMs" : 0.104542,
+      "bufferLockMs" : 0.016624999943815055,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.89455325,
+      "received" : 951.902888958
+    },
+    {
+      "analysisCpuMs" : 0.023458,
+      "bufferLockMs" : 18.464458000039485,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.916983958,
+      "received" : 951.917602208
+    },
+    {
+      "analysisCpuMs" : 0.021042,
+      "bufferLockMs" : 20.10895800003709,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.933013208,
+      "received" : 951.936569708
+    },
+    {
+      "analysisCpuMs" : 0.054084,
+      "bufferLockMs" : 29.418666999958987,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.969545666,
+      "received" : 951.9714055
+    },
+    {
+      "analysisCpuMs" : 0.097375,
+      "bufferLockMs" : 19.53866700000617,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 951.989299541,
+      "received" : 952.001244791
+    },
+    {
+      "analysisCpuMs" : 0.047458,
+      "bufferLockMs" : 11.963375000050291,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.034543583,
+      "received" : 952.035667458
+    },
+    {
+      "analysisCpuMs" : 0.050875,
+      "bufferLockMs" : 7.733958000017083,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.057646583,
+      "received" : 952.058482666
+    },
+    {
+      "analysisCpuMs" : 0.041792,
+      "bufferLockMs" : 10.157790999983263,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.0778765,
+      "received" : 952.078802333
+    },
+    {
+      "analysisCpuMs" : 0.044458,
+      "bufferLockMs" : 7.787874999962696,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.092219041,
+      "received" : 952.093219
+    },
+    {
+      "analysisCpuMs" : 0.048334,
+      "bufferLockMs" : 11.630875000037122,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.113147458,
+      "received" : 952.114145416
+    },
+    {
+      "analysisCpuMs" : 0.040541,
+      "bufferLockMs" : 12.211374999992586,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.137031791,
+      "received" : 952.138214666
+    },
+    {
+      "analysisCpuMs" : 0.043875,
+      "bufferLockMs" : 11.549707999961356,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.150639416,
+      "received" : 952.152115333
+    },
+    {
+      "analysisCpuMs" : 0.039792,
+      "bufferLockMs" : 8.639208000090548,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.16766925,
+      "received" : 952.168441
+    },
+    {
+      "analysisCpuMs" : 0.038666,
+      "bufferLockMs" : 6.811583000057908,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.1866205,
+      "received" : 952.188132416
+    },
+    {
+      "analysisCpuMs" : 0.048,
+      "bufferLockMs" : 6.876916999999594,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.202280166,
+      "received" : 952.202932375
+    },
+    {
+      "analysisCpuMs" : 0.069666,
+      "bufferLockMs" : 5.35750000005919,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.219621166,
+      "received" : 952.220609333
+    },
+    {
+      "analysisCpuMs" : 0.089083,
+      "bufferLockMs" : 6.16991600008987,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.237343208,
+      "received" : 952.238935333
+    },
+    {
+      "analysisCpuMs" : 0.141584,
+      "bufferLockMs" : 6.782458999964547,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.253405791,
+      "received" : 952.254036875
+    },
+    {
+      "analysisCpuMs" : 0.079875,
+      "bufferLockMs" : 6.798042000013993,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.27018925,
+      "received" : 952.270999208
+    },
+    {
+      "analysisCpuMs" : 0.038667,
+      "bufferLockMs" : 10.975374999929954,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.290572375,
+      "received" : 952.292521416
+    },
+    {
+      "analysisCpuMs" : 0.0455,
+      "bufferLockMs" : 9.403667000015048,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 952.320894083,
+      "received" : 952.321674958
+    },
+    {
+      "analysisCpuMs" : 0.053166,
+      "bufferLockMs" : 13.551000000006752,
+      "paneWidths" : [
+        220,
+        358.5
+      ],
+      "presentation" : 952.352963625,
+      "received" : 952.3539145
+    },
+    {
+      "analysisCpuMs" : 0.043667,
+      "bufferLockMs" : 13.462000000004082,
+      "paneWidths" : [
+        220,
+        358.5
+      ],
+      "presentation" : 952.36707625,
+      "received" : 952.368510333
+    },
+    {
+      "analysisCpuMs" : 0.090375,
+      "bufferLockMs" : 8.203417000004265,
+      "paneWidths" : [
+        220,
+        336.5
+      ],
+      "presentation" : 952.407968041,
+      "received" : 952.409456916
+    },
+    {
+      "analysisCpuMs" : 0.045084,
+      "bufferLockMs" : 9.726541999953042,
+      "paneWidths" : [
+        220,
+        302.5
+      ],
+      "presentation" : 952.442917166,
+      "received" : 952.443536541
+    },
+    {
+      "analysisCpuMs" : 0.084333,
+      "bufferLockMs" : 16.955292000034206,
+      "paneWidths" : [
+        220,
+        173
+      ],
+      "presentation" : 952.454681208,
+      "received" : 952.455478333
+    },
+    {
+      "analysisCpuMs" : 0.097375,
+      "bufferLockMs" : 15.981375000023945,
+      "paneWidths" : [
+        220,
+        136.5
+      ],
+      "presentation" : 952.492397,
+      "received" : 952.493954083
+    },
+    {
+      "analysisCpuMs" : 0.0565,
+      "bufferLockMs" : 26.431750000028842,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.520210791,
+      "received" : 952.521293541
+    },
+    {
+      "analysisCpuMs" : 0.094125,
+      "bufferLockMs" : 29.770792000022084,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.548619375,
+      "received" : 952.550664916
+    },
+    {
+      "analysisCpuMs" : 0.063666,
+      "bufferLockMs" : 15.915374999963205,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.574015833,
+      "received" : 952.582463583
+    },
+    {
+      "analysisCpuMs" : 0.011833,
+      "bufferLockMs" : 0.008041999990382465,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.598270458,
+      "received" : 952.619063041
+    },
+    {
+      "analysisCpuMs" : 0.063667,
+      "bufferLockMs" : 24.190416999999798,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.621691833,
+      "received" : 952.622601375
+    },
+    {
+      "analysisCpuMs" : 0.124334,
+      "bufferLockMs" : 23.59741700001905,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.651562333,
+      "received" : 952.656349583
+    },
+    {
+      "analysisCpuMs" : 0.049625,
+      "bufferLockMs" : 11.844999999993888,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.676563583,
+      "received" : 952.680812333
+    },
+    {
+      "analysisCpuMs" : 0.036125,
+      "bufferLockMs" : 7.778374999929838,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.704882458,
+      "received" : 952.709832166
+    },
+    {
+      "analysisCpuMs" : 0.046666,
+      "bufferLockMs" : 9.188332999997328,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.729956125,
+      "received" : 952.730893041
+    },
+    {
+      "analysisCpuMs" : 0.056333,
+      "bufferLockMs" : 16.43308400002752,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.753102625,
+      "received" : 952.753972166
+    },
+    {
+      "analysisCpuMs" : 0.041042,
+      "bufferLockMs" : 5.9282500000108485,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.777168583,
+      "received" : 952.778406166
+    },
+    {
+      "analysisCpuMs" : 0.107209,
+      "bufferLockMs" : 16.080332999990787,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.801320333,
+      "received" : 952.809930708
+    },
+    {
+      "analysisCpuMs" : 0.054292,
+      "bufferLockMs" : 16.60133300003963,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.828279083,
+      "received" : 952.831959833
+    },
+    {
+      "analysisCpuMs" : 0.061417,
+      "bufferLockMs" : 20.117874999982632,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.85364775,
+      "received" : 952.855044291
+    },
+    {
+      "analysisCpuMs" : 0.091667,
+      "bufferLockMs" : 14.414166999927147,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.877505666,
+      "received" : 952.878984
+    },
+    {
+      "analysisCpuMs" : 0.053459,
+      "bufferLockMs" : 15.569415999948433,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.902225166,
+      "received" : 952.903205208
+    },
+    {
+      "analysisCpuMs" : 0.070042,
+      "bufferLockMs" : 14.684875000057218,
+      "paneWidths" : [
+        220,
+        87.5
+      ],
+      "presentation" : 952.9249505,
+      "received" : 952.934234041
+    },
+    {
+      "analysisCpuMs" : 0.050958,
+      "bufferLockMs" : 12.515708000023551,
+      "paneWidths" : [
+        220,
+        36
+      ],
+      "presentation" : 952.966846041,
+      "received" : 952.968541583
+    },
+    {
+      "analysisCpuMs" : 0.051042,
+      "bufferLockMs" : 11.182667000070978,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 952.986799541,
+      "received" : 952.987957083
+    },
+    {
+      "analysisCpuMs" : 0.053708,
+      "bufferLockMs" : 8.341291000078854,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.005905375,
+      "received" : 953.006601208
+    },
+    {
+      "analysisCpuMs" : 0.088375,
+      "bufferLockMs" : 6.06891600000381,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.022434583,
+      "received" : 953.023840166
+    },
+    {
+      "analysisCpuMs" : 0.130792,
+      "bufferLockMs" : 6.585374999986016,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.040105875,
+      "received" : 953.041011583
+    },
+    {
+      "analysisCpuMs" : 0.037167,
+      "bufferLockMs" : 7.510000000024775,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.056300458,
+      "received" : 953.056839875
+    },
+    {
+      "analysisCpuMs" : 0.046959,
+      "bufferLockMs" : 11.352750000014566,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.073034541,
+      "received" : 953.0742055
+    },
+    {
+      "analysisCpuMs" : 0.05125,
+      "bufferLockMs" : 15.871875000016189,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.096207791,
+      "received" : 953.097203458
+    },
+    {
+      "analysisCpuMs" : 0.035708,
+      "bufferLockMs" : 0.005916000077377248,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.125385708,
+      "received" : 953.132035875
+    },
+    {
+      "analysisCpuMs" : 0.038125,
+      "bufferLockMs" : 10.00974999999471,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.148578791,
+      "received" : 953.149161666
+    },
+    {
+      "analysisCpuMs" : 0.044,
+      "bufferLockMs" : 13.911667000002126,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.174761333,
+      "received" : 953.175758583
+    },
+    {
+      "analysisCpuMs" : 0.074292,
+      "bufferLockMs" : 14.358291999997164,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.205182041,
+      "received" : 953.20580775
+    },
+    {
+      "analysisCpuMs" : 0.044875,
+      "bufferLockMs" : 11.019957999906183,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.232869916,
+      "received" : 953.233480291
+    },
+    {
+      "analysisCpuMs" : 0.047125,
+      "bufferLockMs" : 10.916833000010229,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.262673583,
+      "received" : 953.263415625
+    },
+    {
+      "analysisCpuMs" : 0.054416,
+      "bufferLockMs" : 5.939249999983076,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.281404958,
+      "received" : 953.282323958
+    },
+    {
+      "analysisCpuMs" : 0.075084,
+      "bufferLockMs" : 10.169499999960863,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.306043458,
+      "received" : 953.306951833
+    },
+    {
+      "analysisCpuMs" : 0.046042,
+      "bufferLockMs" : 37.66404199996032,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.333313041,
+      "received" : 953.334062625
+    },
+    {
+      "analysisCpuMs" : 0.143417,
+      "bufferLockMs" : 58.692791999988,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.372846666,
+      "received" : 953.373611375
+    },
+    {
+      "analysisCpuMs" : 0.102375,
+      "bufferLockMs" : 11.025332999906823,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.441478916,
+      "received" : 953.448354916
+    },
+    {
+      "analysisCpuMs" : 0.085583,
+      "bufferLockMs" : 8.177208999995855,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.470600333,
+      "received" : 953.473740541
+    },
+    {
+      "analysisCpuMs" : 0.0705,
+      "bufferLockMs" : 9.866083000019898,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.485119833,
+      "received" : 953.486446041
+    },
+    {
+      "analysisCpuMs" : 0.051167,
+      "bufferLockMs" : 11.951457999998638,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.507566375,
+      "received" : 953.51088225
+    },
+    {
+      "analysisCpuMs" : 0.043333,
+      "bufferLockMs" : 18.2148750000124,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.526866,
+      "received" : 953.527724041
+    },
+    {
+      "analysisCpuMs" : 0.040917,
+      "bufferLockMs" : 22.869457999945553,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.555087708,
+      "received" : 953.557387666
+    },
+    {
+      "analysisCpuMs" : 0.080708,
+      "bufferLockMs" : 16.639083999962168,
+      "paneWidths" : [
+        220,
+        0
+      ],
+      "presentation" : 953.582563458,
+      "received" : 953.583212541
+    },
+    {
+      "analysisCpuMs" : 0.062666,
+      "bufferLockMs" : 14.958125000021028,
+      "paneWidths" : [
+        220,
+        23.5
+      ],
+      "presentation" : 953.61214125,
+      "received" : 953.613467916
+    },
+    {
+      "analysisCpuMs" : 0.059958,
+      "bufferLockMs" : 16.82458300001599,
+      "paneWidths" : [
+        220,
+        80
+      ],
+      "presentation" : 953.643293625,
+      "received" : 953.644982958
+    },
+    {
+      "analysisCpuMs" : 0.09375,
+      "bufferLockMs" : 10.100708000095437,
+      "paneWidths" : [
+        220,
+        163.5
+      ],
+      "presentation" : 953.67069775,
+      "received" : 953.672619708
+    },
+    {
+      "analysisCpuMs" : 0.044667,
+      "bufferLockMs" : 13.319083000055798,
+      "paneWidths" : [
+        220,
+        191.5
+      ],
+      "presentation" : 953.696677083,
+      "received" : 953.69758325
+    },
+    {
+      "analysisCpuMs" : 0.079875,
+      "bufferLockMs" : 23.581208999985392,
+      "paneWidths" : [
+        220,
+        270
+      ],
+      "presentation" : 953.710572333,
+      "received" : 953.711284708
+    },
+    {
+      "analysisCpuMs" : 0.053542,
+      "bufferLockMs" : 13.980250000031447,
+      "paneWidths" : [
+        220,
+        270
+      ],
+      "presentation" : 953.734070083,
+      "received" : 953.736473
+    },
+    {
+      "analysisCpuMs" : 0.079208,
+      "bufferLockMs" : 12.347457999908329,
+      "paneWidths" : [
+        220,
+        270
+      ],
+      "presentation" : 953.756660041,
+      "received" : 953.757948291
+    },
+    {
+      "analysisCpuMs" : 0.131459,
+      "bufferLockMs" : 15.705082999943443,
+      "paneWidths" : [
+        220,
+        270
+      ],
+      "presentation" : 953.783386958,
+      "received" : 953.784589791
+    },
+    {
+      "analysisCpuMs" : 0.082209,
+      "bufferLockMs" : 9.170166999979301,
+      "paneWidths" : [
+        220,
+        321
+      ],
+      "presentation" : 953.805229333,
+      "received" : 953.806067125
+    },
+    {
+      "analysisCpuMs" : 0.087792,
+      "bufferLockMs" : 14.335833000018283,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.834025583,
+      "received" : 953.834574916
+    },
+    {
+      "analysisCpuMs" : 0.113542,
+      "bufferLockMs" : 17.58012499999495,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.864059958,
+      "received" : 953.865089291
+    },
+    {
+      "analysisCpuMs" : 0.047458,
+      "bufferLockMs" : 12.615207999942868,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.895284916,
+      "received" : 953.895906541
+    },
+    {
+      "analysisCpuMs" : 0.101708,
+      "bufferLockMs" : 15.225957999973616,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.912531375,
+      "received" : 953.913839833
+    },
+    {
+      "analysisCpuMs" : 0.047875,
+      "bufferLockMs" : 18.872500000043146,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.938970791,
+      "received" : 953.940767041
+    },
+    {
+      "analysisCpuMs" : 0.080625,
+      "bufferLockMs" : 25.627624999970067,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.961693708,
+      "received" : 953.962854958
+    },
+    {
+      "analysisCpuMs" : 0.035834,
+      "bufferLockMs" : 0.009083000009013631,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 953.990585625,
+      "received" : 954.004569833
+    },
+    {
+      "analysisCpuMs" : 0.100875,
+      "bufferLockMs" : 63.82074999999077,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.008116625,
+      "received" : 954.014774
+    },
+    {
+      "analysisCpuMs" : 0.037584,
+      "bufferLockMs" : 0.00954199992975191,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.0404905,
+      "received" : 954.100488041
+    },
+    {
+      "analysisCpuMs" : 0.142,
+      "bufferLockMs" : 0.020917000028930488,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.068412,
+      "received" : 954.10877
+    },
+    {
+      "analysisCpuMs" : 0.024291,
+      "bufferLockMs" : 8.395207999910781,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.099422541,
+      "received" : 954.113798041
+    },
+    {
+      "analysisCpuMs" : 0.026542,
+      "bufferLockMs" : 18.654167000022426,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.115323875,
+      "received" : 954.129311166
+    },
+    {
+      "analysisCpuMs" : 0.032083,
+      "bufferLockMs" : 0.00820799994016852,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.150988833,
+      "received" : 954.167329
+    },
+    {
+      "analysisCpuMs" : 0.047917,
+      "bufferLockMs" : 11.264584000059585,
+      "paneWidths" : [
+        220,
+        360
+      ],
+      "presentation" : 954.170100916,
+      "received" : 954.176667458
+    }
+  ],
+  "inspectorInputMethod" : "AppKit Command-I",
+  "issues" : [
+
+  ],
+  "operatingSystem" : "Version 26.7.2 (Build 25G332)",
+  "reduceMotion" : false,
+  "scale" : 2,
+  "sizePoints" : [
+    1040,
+    660
+  ],
+  "sourceCommit" : "a4d792c1161835e8601d97793add0ae52e8b960c",
+  "transitions" : [
+    {
+      "changedFrameIntervalsMs" : [
+        26.91683299997294,
+        64.45816699999796,
+        54.84737500000847,
+        32.38683300003231,
+        30.04412500001763
+      ],
+      "endPoints" : 0,
+      "endpointDeliveredMs" : 452.3786669999481,
+      "endpointPresentedMs" : 451.0967080000228,
+      "inputTime" : 950.006603958,
+      "intermediateWidths" : [
+        191,
+        106,
+        71,
+        5
+      ],
+      "opened" : false,
+      "oppositeWidthRangePoints" : 0,
+      "pane" : "Sidebar",
+      "startPoints" : 220
+    },
+    {
+      "changedFrameIntervalsMs" : [
+        71.84120800002347,
+        37.52591699992536,
+        70.84591600005297,
+        48.34804200004328,
+        25.10824999990291
+      ],
+      "endPoints" : 220,
+      "endpointDeliveredMs" : 356.0253749999447,
+      "endpointPresentedMs" : 354.1095000000496,
+      "inputTime" : 951.101778083,
+      "intermediateWidths" : [
+        10.5,
+        71,
+        107.5,
+        203.5
+      ],
+      "opened" : true,
+      "oppositeWidthRangePoints" : 0,
+      "pane" : "Sidebar",
+      "startPoints" : 0
+    },
+    {
+      "changedFrameIntervalsMs" : [
+        55.0044159999743,
+        34.94912500002556,
+        11.7640419999816,
+        37.71579199997177,
+        27.81379099997139,
+        446.6352500000994,
+        19.95349999992868
+      ],
+      "endPoints" : 0,
+      "endpointDeliveredMs" : 1063.6479170000257,
+      "endpointPresentedMs" : 1062.4903750000385,
+      "inputTime" : 951.924309166,
+      "intermediateWidths" : [
+        358.5,
+        336.5,
+        302.5,
+        173,
+        136.5,
+        87.5,
+        36
+      ],
+      "opened" : false,
+      "oppositeWidthRangePoints" : 0,
+      "pane" : "Inspector",
+      "startPoints" : 360
+    },
+    {
+      "changedFrameIntervalsMs" : [
+        31.15237499991963,
+        27.404125000089152,
+        25.97933300000932,
+        13.89524999990499,
+        94.65700000009747,
+        28.796249999913925
+      ],
+      "endPoints" : 360,
+      "endpointDeliveredMs" : 385.03449999996064,
+      "endpointPresentedMs" : 384.4851669999798,
+      "inputTime" : 953.449540416,
+      "intermediateWidths" : [
+        23.5,
+        80,
+        163.5,
+        191.5,
+        270,
+        321
+      ],
+      "opened" : true,
+      "oppositeWidthRangePoints" : 0,
+      "pane" : "Inspector",
+      "startPoints" : 0
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+interface: 'wl_compositor',                              version:  6, name:  1
+interface: 'wl_shm',                                     version:  1, name:  2
+	formats (fourcc):
+	0x32315559 = 'YU12'
+	0x30313050 = 'P010'
+	0x3231564e = 'NV12'
+	0x56595559 = 'YUYV'
+	0x48344258 = 'XB4H'
+	0x48344241 = 'AB4H'
+	0x48345258 = 'XR4H'
+	0x48345241 = 'AR4H'
+	0x30334258 = 'XB30'
+	0x30334241 = 'AB30'
+	0x30335258 = 'XR30'
+	0x30335241 = 'AR30'
+	0x36314752 = 'RG16'
+	0x34324258 = 'XB24'
+	0x34324241 = 'AB24'
+	         1 = 'XR24'
+	         0 = 'AR24'
+interface: 'wl_output',                                  version:  4, name:  3
+	name: LVDS1
+	description: Built-in display
+	x: 0, y: 0, scale: 2,
+	physical_width: 222 mm, physical_height: 125 mm,
+	make: 'MetaProducts Inc.', model: 'MetaMonitor',
+	subpixel_orientation: unknown, output_transform: normal,
+	mode:
+		width: 2880 px, height: 1800 px, refresh: 60.000 Hz,
+		flags: current preferred
+interface: 'zxdg_output_manager_v1',                     version:  3, name:  4
+	xdg_output_v1
+		output: 3
+		name: 'LVDS1'
+		description: 'Built-in display'
+		logical_x: 0, logical_y: 0
+		logical_width: 2880, logical_height: 1800
+interface: 'wl_data_device_manager',                     version:  3, name:  5
+interface: 'zwp_primary_selection_device_manager_v1',    version:  1, name:  6
+interface: 'wl_subcompositor',                           version:  1, name:  7
+interface: 'xdg_wm_base',                                version:  6, name:  8
+interface: 'gtk_shell1',                                 version:  5, name:  9
+interface: 'wp_viewporter',                              version:  1, name: 10
+interface: 'wp_fractional_scale_manager_v1',             version:  1, name: 11
+interface: 'zwp_pointer_gestures_v1',                    version:  3, name: 12
+interface: 'zwp_tablet_manager_v2',                      version:  1, name: 13
+interface: 'wl_seat',                                    version:  8, name: 14
+	name: seat0
+	capabilities: pointer keyboard
+	keyboard repeat rate: 33
+	keyboard repeat delay: 500
+interface: 'zwp_pointer_constraints_v1',                 version:  1, name: 15
+interface: 'zxdg_exporter_v2',                           version:  1, name: 16
+interface: 'zxdg_importer_v2',                           version:  1, name: 17
+interface: 'zxdg_exporter_v1',                           version:  1, name: 18
+interface: 'zxdg_importer_v1',                           version:  1, name: 19
+interface: 'zwp_linux_dmabuf_v1',                        version:  3, name: 20
+	formats (fourcc) and modifiers (names):
+	0x56595559 = 'YUYV'; 0x00ffffffffffffff = INVALID
+	0x56595559 = 'YUYV'; 0x0000000000000000 = LINEAR
+	0x30313050 = 'P010'; 0x00ffffffffffffff = INVALID
+	0x30313050 = 'P010'; 0x0000000000000000 = LINEAR
+	0x3231564e = 'NV12'; 0x00ffffffffffffff = INVALID
+	0x3231564e = 'NV12'; 0x0000000000000000 = LINEAR
+	0x32315559 = 'YU12'; 0x00ffffffffffffff = INVALID
+	0x32315559 = 'YU12'; 0x0000000000000000 = LINEAR
+	0x36314752 = 'RG16'; 0x00ffffffffffffff = INVALID
+	0x36314752 = 'RG16'; 0x0000000000000000 = LINEAR
+	0x34324258 = 'XB24'; 0x00ffffffffffffff = INVALID
+	0x34324258 = 'XB24'; 0x0000000000000000 = LINEAR
+	0x34325258 = 'XR24'; 0x00ffffffffffffff = INVALID
+	0x34325258 = 'XR24'; 0x0000000000000000 = LINEAR
+	0x34324241 = 'AB24'; 0x00ffffffffffffff = INVALID
+	0x34324241 = 'AB24'; 0x0000000000000000 = LINEAR
+	0x34325241 = 'AR24'; 0x00ffffffffffffff = INVALID
+	0x34325241 = 'AR24'; 0x0000000000000000 = LINEAR
+	0x30334258 = 'XB30'; 0x00ffffffffffffff = INVALID
+	0x30334258 = 'XB30'; 0x0000000000000000 = LINEAR
+	0x30334241 = 'AB30'; 0x00ffffffffffffff = INVALID
+	0x30334241 = 'AB30'; 0x0000000000000000 = LINEAR
+	0x30335258 = 'XR30'; 0x00ffffffffffffff = INVALID
+	0x30335258 = 'XR30'; 0x0000000000000000 = LINEAR
+	0x30335241 = 'AR30'; 0x00ffffffffffffff = INVALID
+	0x30335241 = 'AR30'; 0x0000000000000000 = LINEAR
+	0x48344258 = 'XB4H'; 0x00ffffffffffffff = INVALID
+	0x48344258 = 'XB4H'; 0x0000000000000000 = LINEAR
+	0x48344241 = 'AB4H'; 0x00ffffffffffffff = INVALID
+	0x48344241 = 'AB4H'; 0x0000000000000000 = LINEAR
+interface: 'wp_single_pixel_buffer_manager_v1',          version:  1, name: 21
+interface: 'zwp_keyboard_shortcuts_inhibit_manager_v1',  version:  1, name: 22
+interface: 'zwp_text_input_manager_v3',                  version:  1, name: 23
+interface: 'wp_presentation',                            version:  1, name: 24
+	presentation clock id: 1 (CLOCK_MONOTONIC)
+interface: 'xdg_activation_v1',                          version:  1, name: 25
+interface: 'zwp_idle_inhibit_manager_v1',                version:  1, name: 26
