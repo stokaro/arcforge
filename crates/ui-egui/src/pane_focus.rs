@@ -14,7 +14,7 @@ pub(super) enum Pane {
 impl Pane {
     const ORDER: [Self; 3] = [Self::Files, Self::Archive, Self::Inspector];
 
-    fn id(self) -> Id {
+    pub(super) fn id(self) -> Id {
         Id::unique(("workspace pane", self as u8))
     }
 
@@ -156,12 +156,20 @@ impl ArchiveWorkspace {
 
     pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
         let rect = ui.max_rect().intersect(ui.clip_rect());
+        self.register_workspace_pane_in(ui, pane, rect);
+    }
+
+    /// Registers a pane over `rect`. Its place in the Tab order is where
+    /// this is called.
+    pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
-        // The archive list is a Tab stop of its own, as a native list or
-        // outline view is; its rows are not (#703).
+        // The archive list and the Files tree are Tab stops of their own, as
+        // native list, outline and tree views are; their rows are not (#703,
+        // #707).
         let focusable = request
             || ui.memory(|memory| memory.has_focus(pane.id()))
-            || (pane == Pane::Archive && self.document.is_some());
+            || (pane == Pane::Archive && self.document.is_some())
+            || (pane == Pane::Files && self.favorites_rows.iter().any(|row| row.is_item()));
         let sense = if focusable {
             Sense::focusable_noninteractive()
         } else {
@@ -175,7 +183,7 @@ impl ArchiveWorkspace {
         if request {
             response.request_focus();
         }
-        if response.has_focus() && pane == Pane::Archive {
+        if response.has_focus() && pane != Pane::Inspector {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     pane.id(),

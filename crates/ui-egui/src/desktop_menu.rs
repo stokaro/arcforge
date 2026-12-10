@@ -153,6 +153,27 @@ fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
     }
 }
 
+/// A heading of the drawn menu bar. Tab passes over it, as over a native menu
+/// bar; F10, an access key or a screen reader's focus request reaches it (#710).
+fn menu_heading(ui: &mut egui::Ui, enabled: bool, button: egui::Button<'_>) -> egui::Response {
+    use egui::accesskit::Action;
+
+    let id = ui.next_auto_id();
+    let focused = enabled && super::focused_or_requested(ui, id);
+    let sense = if focused {
+        egui::Sense::click()
+    } else {
+        egui::Sense::CLICK
+    };
+    let response = ui.add_enabled(enabled, button.sense(sense));
+    if response.enabled() {
+        debug_assert_eq!(response.id, id, "the heading takes the next automatic ID");
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.add_action(Action::Focus));
+    }
+    response
+}
+
 #[cfg(any(windows, test))]
 fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
     response.enabled()
@@ -426,7 +447,7 @@ impl ArchiveWorkspace {
                                 .frame_when_inactive(false)
                         };
                         if compact {
-                            let response = ui.add_enabled(enabled, button("Menu"));
+                            let response = menu_heading(ui, enabled, button("Menu"));
                             menu_point.x = response.rect.left();
                             menu_right = response.rect.right();
                             if response.clicked() || opens_focused_heading(ui, &response) {
@@ -438,7 +459,7 @@ impl ArchiveWorkspace {
                                 let MenuEntry::Submenu { title, .. } = entry else {
                                     continue;
                                 };
-                                let response = ui.add_enabled(enabled, button(title.as_str()));
+                                let response = menu_heading(ui, enabled, button(title.as_str()));
                                 menu_right = response.rect.right();
                                 let key =
                                     enabled && opens_with_access_key(ui, heading_access_key(title));
@@ -715,7 +736,7 @@ impl ArchiveWorkspace {
                             Some(DesktopHeading {
                                 title,
                                 access_key: heading_access_key(title),
-                                response: ui.add_enabled(*enabled, egui::Button::new(title)),
+                                response: menu_heading(ui, *enabled, egui::Button::new(title)),
                                 entries,
                             })
                         })
@@ -1290,8 +1311,11 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             true,
             super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
         ),
+        // "Columns" is already the view above. GNOME Files calls this
+        // choice Visible Columns. File Explorer has Choose details…, which
+        // opens a dialog; a submenu of check marks is not one (#708).
         submenu(
-            "Columns",
+            "Visible Columns",
             true,
             super::columns::visibility_menu(state.column_mask, state.auto_size_columns),
         ),
@@ -1319,7 +1343,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
         // The keyboard reaches each page without Tab, and a hidden Inspector
         // opens on the chosen page (#705).
         submenu(
-            "Inspector tab",
+            "Inspector Tab",
             state.inspector_has_archive,
             [(0, "File"), (1, "Info"), (2, "Hex")]
                 .map(|(tab, title)| {

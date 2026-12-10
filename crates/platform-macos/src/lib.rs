@@ -730,6 +730,11 @@ pub enum Command {
     FocusNextPane,
     SearchQuery(String),
     FilesSearchQuery(String),
+    /// Escape or Tab left an AppKit search field; `files` for a forward Tab
+    /// out of Search Files, whose next stop is the Files tree.
+    LeaveSearch {
+        files: bool,
+    },
     RefreshSelectedPlace,
     SelectAll,
     Cut,

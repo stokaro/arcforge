@@ -15,10 +15,10 @@ use objc2_app_kit::{
     NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
     NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
     NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
-    NSScrollView, NSSearchField, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate,
-    NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSScrollView, NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView,
+    NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
+    NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
@@ -856,10 +856,26 @@ define_class!(
                 prompt.update_open_button();
             }
         }
+
+        // SAFETY: AppKit passes the edited control, its field editor and the
+        // editing command. The search fields are told apart by the action
+        // this shell gave them; every other control keeps AppKit's handling.
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn search_field_command(
+            &self,
+            control: &NSControl,
+            _editor: &NSTextView,
+            command: Sel,
+        ) -> bool {
+            self.leave_search_field(control, command)
+        }
     }
 
     // SAFETY: The text field delegate inherits the control callbacks above.
     unsafe impl NSTextFieldDelegate for ShellTarget {}
+
+    // SAFETY: The search field delegate adds only optional callbacks.
+    unsafe impl NSSearchFieldDelegate for ShellTarget {}
 
     unsafe impl NSTableViewDataSource for ShellTarget {
         #[unsafe(method(numberOfRowsInTableView:))]
@@ -1256,6 +1272,44 @@ define_class!(
 );
 
 impl ShellTarget {
+    /// Handles Escape and Tab in the two search fields. False leaves the
+    /// command to AppKit.
+    fn leave_search_field(&self, control: &NSControl, command: Sel) -> bool {
+        let action = control.action();
+        let files = action == Some(sel!(filesSearchChanged:));
+        if !files && action != Some(sel!(searchChanged:)) {
+            return false;
+        }
+        let forward = command == sel!(insertTab:);
+        if forward || command == sel!(insertBacktab:) {
+            // The workspace is one view in the key view loop, which does
+            // not lead from a search field back into it (#711).
+            self.enqueue(Command::LeaveSearch {
+                files: files && forward,
+            });
+            return true;
+        }
+        if files || command != sel!(cancelOperation:) {
+            return false;
+        }
+        // Escape clears the search and returns the keyboard to the list.
+        // macOS 15 does so for a toolbar search item; macOS 26 clears
+        // the text and leaves the keyboard in the field.
+        if let Some(toolbar) = control.window().and_then(|window| window.toolbar()) {
+            for item in toolbar.items() {
+                if let Ok(search) = item.downcast::<NSSearchToolbarItem>() {
+                    search.endSearchInteraction();
+                }
+            }
+        }
+        control.setStringValue(&NSString::new());
+        if self.ivars().state.borrow().can_search {
+            self.enqueue(Command::SearchQuery(String::new()));
+        }
+        self.enqueue(Command::LeaveSearch { files: false });
+        true
+    }
+
     fn new(mtm: MainThreadMarker, wake: impl Fn() + 'static) -> Retained<Self> {
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
@@ -1623,10 +1677,12 @@ impl ShellTarget {
         field.setSendsWholeSearchString(false);
         field.setSendsSearchStringImmediately(true);
         // SAFETY: This field is the only sender installed for searchChanged:;
-        // the target is retained for at least as long as the toolbar.
+        // the target is retained for at least as long as the toolbar. The
+        // field keeps its delegate weakly.
         unsafe {
             field.setTarget(Some(self));
             field.setAction(Some(sel!(searchChanged:)));
+            field.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         item.into_super()
     }
@@ -2483,6 +2539,7 @@ impl NativeShell {
         unsafe {
             files_search.setTarget(Some(&*target));
             files_search.setAction(Some(sel!(filesSearchChanged:)));
+            files_search.setDelegate(Some(ProtocolObject::from_ref(&*target)));
             files_refresh.setTarget(Some(&*target));
             files_refresh.setAction(Some(sel!(refreshSelectedPlace:)));
             let _: () = msg_send![&*files_search, setAccessibilityLabel: &*search_label];

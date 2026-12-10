@@ -439,8 +439,16 @@ impl ArchiveWorkspace {
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_selected(selected);
+            node.add_action(egui::accesskit::Action::Focus);
+        });
+        // The view takes the focus and the item becomes the one it follows
+        // (#712).
+        let reader_focus = ui.is_enabled() && super::focus_requested(ui, response.id);
+        if reader_focus {
+            ui.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Archive.id()));
+        }
         // Screen readers follow the keyboard-selected item (#681).
         if selected
             && self.active_row_key().as_ref() == Some(&key)
@@ -483,6 +491,9 @@ impl ArchiveWorkspace {
             response.dnd_set_drag_payload(payload);
         }
         if !response.clicked() && !response.double_clicked() {
+            if reader_focus && !selected && !self.end_inline_rename_elsewhere(ui.ctx()) {
+                self.select_row_for_browsing(index, Modifiers::NONE, ui.ctx());
+            }
             return;
         }
         let modifiers = ui.input(|input| input.modifiers);

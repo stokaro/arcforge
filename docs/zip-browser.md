@@ -78,6 +78,11 @@ within each folder pane.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
 Columns**; **View > Columns** offers the same choices from the keyboard.
+On Windows and Linux that submenu is **View > Visible Columns** (**Visible
+columns** in Windows capitalization), because **Columns** there is already
+the view. GNOME Files uses this name for the same choice. File Explorer's
+**Choose details…** opens a dialog, so its name does not fit a submenu of
+check marks (#708).
 The archive list is one Tab stop, as a native list or outline view is: Tab
 moves into it after the location bar and out of it to the next control,
 and the arrow keys move the selection inside it (#703). The rows, the
@@ -96,6 +101,26 @@ width. If the columns still overflow, scroll sideways to reach them.
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
 conventionally named AppleDouble metadata stored under `__MACOSX/`.
 ArcForge reads those sizes from the archive directory.
+
+The folders and archives in the Files sidebar are one Tab stop too, a tree as
+in File Explorer's navigation pane or an AppKit sidebar (#707). Up, Down, Home
+and End move in it. Right opens a folder or moves to its first item, Left
+closes it or moves to its parent, and Return opens an archive or opens and
+closes a folder. Moving onto a folder only selects it: ArcForge reads a
+folder when it is opened, so passing over Desktop or Documents on macOS asks
+for no permission. Notices such as "No archives" are text.
+
+For assistive technology, the element that takes the keyboard is also the one
+that holds the rows, in the archive list and in Files. It is named "Archive
+contents" or "Files", and no second element has that name.
+
+On Windows and Linux, Tab passes over the headings of the menu bar, as over a
+native menu bar. F10 and Alt with an access key reach them (#710).
+
+On macOS, Escape in the toolbar's search field clears the search and returns
+the keyboard to the archive list. Tab reaches **Search Files** before the
+Files tree, and Tab and Shift-Tab leave either search field for the
+workspace (#711).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
