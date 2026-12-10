@@ -51,17 +51,20 @@
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/stokaro/arcforge" />
     <Property Id="ARPHELPLINK" Value="https://github.com/stokaro/arcforge/issues" />
-    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="UseKeptFolder" />
 
     <!-- ADD_CLI_TO_PATH=1 adds the installation folder to the user's PATH,
          or the system PATH for ALLUSERS=1. An upgrade keeps the earlier
          choice unless the command line sets the property again. -->
     <Property Id="ADD_CLI_TO_PATH" Secure="yes" />
-    <Property Id="ARCFORGE_SAVED_USER_PATH">
+    <!-- An upgrade reads the earlier installation's choices before it
+         removes that installation. Secure: the values reach the
+         installation's server side also after the full UI ran. -->
+    <Property Id="ARCFORGE_SAVED_USER_PATH" Secure="yes">
       <RegistrySearch Id="SavedUserPath" Root="HKCU" Key="Software\Stokaro\ArcForge"
                       Name="AddCliToUserPath" Type="raw" />
     </Property>
-    <Property Id="ARCFORGE_SAVED_MACHINE_PATH">
+    <Property Id="ARCFORGE_SAVED_MACHINE_PATH" Secure="yes">
       <RegistrySearch Id="SavedMachinePath" Root="HKLM" Key="Software\Stokaro\ArcForge"
                       Name="AddCliToSystemPath" Type="raw" Bitness="always64" />
     </Property>
@@ -72,14 +75,15 @@
          per-user installation's folders to the user's profile in
          CostFinalize and drops that choice, so it is kept here and set
          again afterwards. Repairs and upgrades find the folder used last. -->
-    <Property Id="ARCFORGE_SAVED_USER_FOLDER">
+    <Property Id="ARCFORGE_SAVED_USER_FOLDER" Secure="yes">
       <RegistrySearch Id="SavedUserFolder" Root="HKCU" Key="Software\Stokaro\ArcForge"
                       Name="InstallFolder" Type="raw" />
     </Property>
-    <Property Id="ARCFORGE_SAVED_MACHINE_FOLDER">
+    <Property Id="ARCFORGE_SAVED_MACHINE_FOLDER" Secure="yes">
       <RegistrySearch Id="SavedMachineFolder" Root="HKLM" Key="Software\Stokaro\ArcForge"
                       Name="InstallFolder" Type="raw" Bitness="always64" />
     </Property>
+    <Property Id="ARCFORGE_FOLDER" Secure="yes" />
     <SetProperty Action="KeepChosenFolder" Id="ARCFORGE_FOLDER" Value="[INSTALLFOLDER]"
                  Before="CostInitialize" Sequence="both" Condition="INSTALLFOLDER" />
     <SetProperty Action="KeepSavedUserFolder" Id="ARCFORGE_FOLDER" Value="[ARCFORGE_SAVED_USER_FOLDER]"

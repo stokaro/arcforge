@@ -256,8 +256,8 @@ fn msi_evidence_fixture(
         "build": build,
         "host_target": target.target,
         "wix_version": crate::package::msi::WIX_VERSION,
-        "product_version": "0.1.0",
-        "upgrade_code": "{3A54B8F6-9669-4567-A390-A9CC07B4AE19}",
+        "product_version": crate::package::msi::product_version(super::VERSION).unwrap(),
+        "upgrade_code": crate::package::msi::UPGRADE_CODE,
         "template": if target.target.starts_with("aarch64") { "Arm64;1033" } else { "x64;1033" },
         "os": {"caption": "Microsoft Windows", "build": "26100", "desktop": true},
         "checks": super::msi::REQUIRED.iter().map(|name| json!({
@@ -375,6 +375,14 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     stale(&|e| e["template"] = json!("x64;1033"), "platform")?;
     stale(&|e| e["wix_version"] = json!("6.0.0"), "WiX")?;
     stale(&|e| e["os"]["desktop"] = json!(false), "desktop")?;
+    stale(
+        &|e| e["product_version"] = json!("0.0.1"),
+        "product version",
+    )?;
+    stale(
+        &|e| e["upgrade_code"] = json!("{00000000-0000-0000-0000-000000000000}"),
+        "upgrade code",
+    )?;
     stale(
         &|e| e["inventory"][0]["sha256"] = json!("0".repeat(64)),
         "differ",

@@ -467,15 +467,16 @@ jobs:
           retention-days: 14
       # Installs, upgrades, rolls back and removes the MSI on this disposable
       # runner after setting up a competing default app (#59). It runs last:
-      # it changes the runner's associations, PATH and local accounts.
+      # it changes the runner's associations, PATH and local accounts, so
+      # never on a self-hosted runner.
       - name: Install, upgrade and remove the Windows MSI
         id: windows-msi
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         continue-on-error: true
         shell: pwsh
         run: cargo xtask verify-msi --target $env:TARGET --msi-evidence "$env:RUNNER_TEMP/arcforge-msi-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET" --opengl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
       - name: Upload Windows MSI lifecycle evidence
-        if: always() && runner.os == 'Windows'
+        if: always() && runner.os == 'Windows' && runner.environment == 'github-hosted'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: msi-lifecycle-${{ matrix.target }}

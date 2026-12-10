@@ -44,7 +44,9 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
 verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
-            [--opengl OPENGL32_DLL] [--no-desktop]
+            [--opengl OPENGL32_DLL] (a software OpenGL 2.0 driver for the window checks;
+                                     without it they use the machine's own driver)
+            [--no-desktop] (no interactive desktop: skips the window checks, writes no evidence)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)

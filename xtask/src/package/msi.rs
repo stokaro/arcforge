@@ -3,9 +3,10 @@
 //! package; this module generates the file associations from the formats
 //! the packaged CLI lists, runs WiX and validates the result.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,6 +20,9 @@ pub(crate) const WIX_VERSION: &str = "5.0.2";
 /// SHA-256 of `wix.5.0.2.nupkg` from nuget.org.
 const WIX_PACKAGE_SHA256: &str = "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173";
 pub(crate) const SOURCE: &str = "release/windows/ArcForge.wxs";
+/// The UpgradeCode in [`SOURCE`], as the MSI's Property table stores it.
+/// Every ArcForge package keeps it, so each version upgrades the last.
+pub(crate) const UPGRADE_CODE: &str = "{3A54B8F6-9669-4567-A390-A9CC07B4AE19}";
 /// The bundle file the installer leaves out: it describes the ZIP.
 pub(crate) const EXCLUDED: &[&str] = &["DEVELOPMENT-BUNDLE.txt"];
 /// The Windows Installer architecture of each Windows target.
@@ -165,11 +169,14 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
     <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
       <Component Id="Associations">
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="Associations" Type="integer" Value="1" KeyPath="yes" />
-        <!-- Open with lists the program for these types. -->
-        <RegistryKey Root="HKMU" Key="Software\Classes\Applications\arcforge.exe" ForceDeleteOnUninstall="yes">
+        <!-- The name and icon Open with shows for arcforge.exe, and the
+             types it lists the program for. Windows creates this key
+             itself when the user browses to a portable arcforge.exe, and
+             the user's default for a type may name it, so the package adds
+             no open command there and removes only its own values. -->
+        <RegistryKey Root="HKMU" Key="Software\Classes\Applications\arcforge.exe">
           <RegistryValue Name="FriendlyAppName" Type="string" Value="ArcForge" />
           <RegistryValue Key="DefaultIcon" Type="string" Value="{icon}" />
-          <RegistryValue Key="shell\open\command" Type="string" Value="{open}" />
 {types}        </RegistryKey>
         <!-- Default apps in Settings offers ArcForge; the user chooses. -->
         <RegistryKey Root="HKMU" Key="Software\Stokaro\ArcForge\Capabilities" ForceDeleteOnUninstall="yes">
@@ -306,7 +313,94 @@ fn restore_wix(root: &Path) -> Result<()> {
         )
         .into());
     }
+    let extracted = package.parent().ok_or("the WiX package has no folder")?;
+    verify_extracted_tool(&package, extracted)
+}
+
+/// `dotnet tool run` loads the files NuGet extracted from the package, not
+/// the package itself, so each file under `tools/` must equal the pinned
+/// package's entry, and no other file may be there.
+pub(crate) fn verify_extracted_tool(package: &Path, extracted: &Path) -> Result<()> {
+    let expected = tool_entries(package)?;
+    if expected.is_empty() {
+        return Err(format!("{} has no tools folder", package.display()).into());
+    }
+    let mut actual = BTreeMap::new();
+    let tools = extracted.join("tools");
+    let mut folders = vec![tools.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let relative = path
+                .strip_prefix(extracted)?
+                .iter()
+                .map(|part| part.to_str().ok_or("non-UTF-8 name in the WiX tool"))
+                .collect::<std::result::Result<Vec<_>, _>>()?
+                .join("/");
+            actual.insert(relative, super::hash_file(&path)?);
+        }
+    }
+    if actual != expected {
+        let differing: Vec<_> = expected
+            .keys()
+            .chain(actual.keys())
+            .filter(|name| expected.get(*name) != actual.get(*name))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .take(8)
+            .collect();
+        return Err(format!(
+            "the extracted WiX tool in {} differs from the pinned package: {differing:?}",
+            extracted.display()
+        )
+        .into());
+    }
     Ok(())
+}
+
+/// The SHA-256 of each file under `tools/` in a NuGet package.
+fn tool_entries(package: &Path) -> Result<BTreeMap<String, String>> {
+    use sha2::{Digest, Sha256};
+
+    let mut archive = zip::ZipArchive::new(fs::File::open(package)?)?;
+    let mut entries = BTreeMap::new();
+    for index in 0..archive.len() {
+        // Raw, as xtask's zip has no Deflate backend; flate2 inflates.
+        let entry = archive.by_index_raw(index)?;
+        let name = entry.name()?.into_owned();
+        if !name.starts_with("tools/") || name.ends_with('/') {
+            continue;
+        }
+        let method = entry.compression();
+        let mut reader: Box<dyn Read + '_> = if method == zip::CompressionMethod::Stored {
+            Box::new(entry)
+        } else if method == zip::CompressionMethod::DEFLATE {
+            Box::new(flate2::read::DeflateDecoder::new(entry))
+        } else {
+            return Err(format!("{name} uses {method:?} compression").into());
+        };
+        let mut hash = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = reader.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hash.update(&buffer[..count]);
+        }
+        if entries
+            .insert(name.clone(), format!("{:x}", hash.finalize()))
+            .is_some()
+        {
+            return Err(format!("{name} appears twice in {}", package.display()).into());
+        }
+    }
+    Ok(entries)
 }
 
 /// The associations for the formats `cli` lists.
@@ -525,10 +619,76 @@ mod tests {
         }
         assert!(!source.contains("UserChoice"));
         assert!(!source.contains("OpenWithList"));
+        // Applications\arcforge.exe may be Windows' key for a portable
+        // copy: the package neither deletes it nor changes its command.
+        let applications = source
+            .split(r#"Key="Software\Classes\Applications\arcforge.exe""#)
+            .nth(1)
+            .and_then(|rest| rest.split("</RegistryKey>").next())
+            .expect("Applications\\arcforge.exe key");
+        assert!(!applications.contains("ForceDelete"), "{applications}");
+        assert!(!applications.contains("shell"), "{applications}");
+        assert!(applications.contains(r#"Name="FriendlyAppName""#));
         let template = std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE))
             .expect("read the WiX source");
         assert!(!template.contains(r"Classes\."));
         assert!(!template.contains("UserChoice"));
+    }
+
+    #[test]
+    fn the_extracted_wix_tool_must_match_its_package() -> Result<()> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-wix-tool-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir(&directory)?;
+        let package = directory.join("wix.nupkg");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&package)?);
+        let stored =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, contents) in [
+            ("wix.nuspec", b"<package />".as_slice()),
+            ("tools/net6.0/any/wix.dll", b"tool".as_slice()),
+            (
+                "tools/net6.0/any/DotnetToolSettings.xml",
+                b"<settings />".as_slice(),
+            ),
+        ] {
+            writer.start_file(name, stored)?;
+            writer.write_all(contents)?;
+        }
+        writer.finish()?;
+        let extracted = directory.join("extracted");
+        let any = extracted.join("tools/net6.0/any");
+        fs::create_dir_all(&any)?;
+        fs::write(any.join("wix.dll"), b"tool")?;
+        fs::write(any.join("DotnetToolSettings.xml"), b"<settings />")?;
+        // NuGet's own files beside the tools folder do not count.
+        fs::write(extracted.join("wix.nuspec"), b"<package />")?;
+        verify_extracted_tool(&package, &extracted)?;
+        fs::write(any.join("wix.dll"), b"changed")?;
+        assert!(verify_extracted_tool(&package, &extracted).is_err());
+        fs::write(any.join("wix.dll"), b"tool")?;
+        fs::write(any.join("extra.dll"), b"extra")?;
+        assert!(verify_extracted_tool(&package, &extracted).is_err());
+        fs::remove_file(any.join("extra.dll"))?;
+        fs::remove_file(any.join("DotnetToolSettings.xml"))?;
+        assert!(verify_extracted_tool(&package, &extracted).is_err());
+        fs::remove_dir_all(&directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_package_source_keeps_the_recorded_upgrade_code() {
+        let template = std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE))
+            .expect("read the WiX source");
+        let code = UPGRADE_CODE.trim_matches(['{', '}']);
+        assert!(
+            template.contains(&format!(r#"UpgradeCode="{code}""#)),
+            "{SOURCE} lacks UpgradeCode {code}"
+        );
     }
 
     #[test]

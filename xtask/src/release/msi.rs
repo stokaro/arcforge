@@ -35,10 +35,13 @@ pub(crate) const REQUIRED: &[&str] = &[
     "upgrade-while-running",
     "cli-path-opt-in",
     "path-entry-removed-on-uninstall",
+    "upgrade-keeps-folder-and-path",
+    "per-machine-upgrade-keeps-folder-and-path",
+    "portable-registration-kept",
     "per-machine-install",
     "non-ascii-install-path",
     "standard-user-no-elevation",
-    "competitor-restored",
+    "machine-state-restored",
 ];
 
 /// A check that may be skipped, and the only reason accepted: a machine
@@ -196,10 +199,6 @@ pub fn verify_msi(root: &Path, options: &Options) -> Result<()> {
         check.arg("-NoDesktop");
     }
     let status = check.status()?;
-    let report: Value = serde_json::from_slice(&read_small(
-        &output.join("msi-lifecycle.json"),
-        16 * 1024 * 1024,
-    )?)?;
     if !status.success() {
         return Err(format!(
             "the MSI lifecycle check failed ({status}); see {}",
@@ -207,6 +206,18 @@ pub fn verify_msi(root: &Path, options: &Options) -> Result<()> {
         )
         .into());
     }
+    if options.no_desktop {
+        // Release evidence needs the window checks.
+        println!(
+            "Checked the installer lifecycle without a desktop; no evidence written. Report: {}",
+            output.join("msi-lifecycle.json").display()
+        );
+        return Ok(());
+    }
+    let report: Value = serde_json::from_slice(&read_small(
+        &output.join("msi-lifecycle.json"),
+        16 * 1024 * 1024,
+    )?)?;
     let evidence = json!({
         "schema_version": 1,
         "evidence_class": EVIDENCE_CLASS,
@@ -291,6 +302,11 @@ pub(crate) fn validate(
     };
     if evidence["wix_version"] != msi::WIX_VERSION || evidence["template"] != template {
         return stale("WiX version or package platform");
+    }
+    if evidence["product_version"] != msi::product_version(super::VERSION)?
+        || evidence["upgrade_code"] != msi::UPGRADE_CODE
+    {
+        return stale("product version or upgrade code");
     }
     if evidence["os"]["desktop"] != true {
         return stale("checked without a desktop");
