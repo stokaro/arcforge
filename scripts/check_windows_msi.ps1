@@ -458,6 +458,11 @@ public static class ArcForgeWindows
 
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
+    public static bool HasVisibleChild(IntPtr window, string className) {
+        IntPtr child = FindWindowExW(window, IntPtr.Zero, className, null);
+        return child != IntPtr.Zero && IsWindowVisible(child);
+    }
+
     // WM_QUERYENDSESSION for a logoff (ENDSESSION_LOGOFF): 1 lets it go on.
     public static long QueryLogoff(IntPtr window) {
         return SendMessageW(window, 0x0011, IntPtr.Zero, new IntPtr(0x80000000L)).ToInt64();
@@ -881,20 +886,28 @@ function Save-Capture([IntPtr]$Window, [string]$Name, [string]$Description, [swi
     $size = [ArcForgeWindows]::Capture($Window, $file)
     $Report.screenshots.Add([ordered]@{ file = "$Name.png"; size = $size; method = 'PrintWindow PW_RENDERFULLCONTENT, window with its native frame'; description = $Description })
 }
+# The installer's window once its progress bar shows; at the full UI level
+# a "please wait" window without one comes first, kept if nothing follows.
 function Save-InstallerProgress($Process, [string]$Name) {
+    $file = Join-Path $Output "$Name.png"
+    $size = $null
+    $progress = $false
     $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $deadline -and -not $Process.HasExited) {
+    while ((Get-Date) -lt $deadline -and -not $Process.HasExited -and -not $progress) {
         $window = Find-Windows $Process.Id | Where-Object { $_[3] -eq 'ArcForge' } | Select-Object -First 1
         if ($window) {
-            Start-Sleep -Milliseconds 700
-            try {
-                Save-Capture $window[0] $Name 'Windows Installer at its full UI level, as after double-clicking the MSI: its progress window, per user'
-            } catch { Note "Could not capture the installer progress: $($_.Exception.Message)" }
-            return
+            $progress = [ArcForgeWindows]::HasVisibleChild($window[0], 'msctls_progress32')
+            if ($progress -or -not $size) {
+                Start-Sleep -Milliseconds 300
+                try { $size = [ArcForgeWindows]::Capture($window[0], $file) } catch { Note "Could not capture the installer window: $($_.Exception.Message)" }
+            }
         }
         Start-Sleep -Milliseconds 100
     }
-    Note 'The installer showed no progress window to capture.'
+    if (-not $size) { Note 'The installer showed no window to capture.'; return }
+    if (-not $progress) { Note 'The installer finished before its progress bar showed; 01 shows its first window.' }
+    $Report.screenshots.Add([ordered]@{ file = "$Name.png"; size = $size; method = 'PrintWindow PW_RENDERFULLCONTENT, window with its native frame'
+        description = 'Windows Installer at its full UI level, as after double-clicking the MSI: its progress window, per user'; progress_bar = $progress })
 }
 # The installed product in Programs and Features, which Settings > Apps
 # lists too.
