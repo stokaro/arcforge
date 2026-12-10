@@ -2,7 +2,11 @@
 
 Decided 2026-12-09 for [#58](https://github.com/stokaro/arcforge/issues/58),
 the unsigned part. Developer ID signing and notarization of the image are
-[#61](https://github.com/stokaro/arcforge/issues/61). The packaging contract
+[#61](https://github.com/stokaro/arcforge/issues/61), for the paid direct
+download only: on 2026-12-10 the owner decided that the free direct
+download stays ad hoc signed and is never notarized
+([#61 comment](https://github.com/stokaro/arcforge/issues/61#issuecomment-7581041270)).
+The packaging contract
 is in [docs/release.md](../release.md#macos-development-disk-image); the
 install, upgrade and uninstall routes users follow are in
 [docs/install-macos.md](../install-macos.md).
@@ -18,6 +22,7 @@ install, upgrade and uninstall routes users follow are in
 | File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With and never displaces another app's default |
 | CLI on macOS | Inside the app at `Contents/MacOS/arcforge-cli`; users link it into a folder on `PATH` themselves, as documented. No in-app installer yet |
 | Unsigned status | Said by the image's file name, volume name and window, and checked by the evidence |
+| Gatekeeper | The free download and development images are opened with Open Anyway in System Settings, after every download, update included; the install check goes through it up to the administrator prompt |
 
 ## Image layout
 
@@ -215,18 +220,45 @@ unsigned image. Gatekeeper blocks the downloaded app on first launch, as it
 does any app it cannot verify: on the runners `spctl` rejected the copy in
 /Applications and macOS showed "“ArcForge” Not Opened" with Done and Move
 to Trash, Move to Trash as the default button. The user opens it with
-System Settings → Privacy & Security → Open Anyway.
+System Settings → Privacy & Security → Open Anyway. On macOS 15 and 26
+macOS then asks "Open “ArcForge”?" with Move to Trash (the default), Open
+Anyway and Done, and after Open Anyway asks for an administrator's name and
+password; then the app starts from /Applications.
 [docs/install-macos.md](../install-macos.md) says so.
+
+The check drags the app onto Applications with the mouse, as the window
+asks. On the runners Finder marks a dragged copy (quarantine flags `0181`)
+so that macOS runs it where it is; a copy made by scripting Finder's
+`duplicate` was not marked (`0081`), and macOS ran it translocated, from a
+random read-only folder, which a user's copy is not.
+
+The free direct download is the same kind of image: signed ad hoc, never
+notarized. Its users take this path on the first install and again after
+every update, since each download is a new copy that Apple has not
+notarized. The owner accepted that, and that macOS may ask again for
+folder access after an update, as the price of a free edition without a
+Developer ID. The install check goes through the path up to the
+administrator prompt, so a change in macOS's flow up to there fails it. It
+cannot answer the prompt: macOS accepts only an administrator with a
+SecureToken there, on the runners that is the runner's own account, and
+root can neither give a new account a SecureToken nor reset that account's
+password without the old one. The check therefore cancels the prompt,
+records that administrator authentication was not exercised, and removes
+the quarantine as a recorded step. A one-off probe that knew the runner's
+password showed the rest: the app starts from /Applications and then
+starts without asking.
 
 ## What #61 adds
 
-Signing goes inside out: the CLI, then the Quick Look extension with its
-entitlements, then the app (as `scripts/macos_sign.py` already does), then
-the image is built from the signed app, signed with the Developer ID
-Application identity, notarized and stapled. The image's volume name,
-file name and caption change with it; the layout, the verification and the
-evidence stay. Until then a development image's app has an ad hoc
-signature, which is why the image is unsigned.
+For the paid direct download, signing goes inside out: the CLI, then the
+Quick Look extension with its entitlements, then the app (as
+`scripts/macos_sign.py` already does), then the image is built from the
+signed app, signed with the Developer ID Application identity, notarized
+and stapled. That image's volume name, file name and caption change with
+it; the layout, the verification and the evidence stay. The free direct
+download keeps the ad hoc signed image, so #61 also splits the release
+rule in [docs/release.md](../release.md) by edition; how the free
+edition's release image is named and captioned is not decided yet.
 
 ## Compared with BetterZip 6
 
@@ -236,4 +268,4 @@ signature, which is why the image is unsigned.
 | Minimum macOS | 13.5 | 11.0 |
 | Command-line tool | Menu item links a script that drives the app | Standalone executable in the app; documented link |
 | Open With | Offered for its archive types | Offered for every type ArcForge reads, at a rank that leaves defaults alone |
-| Signing | Developer ID, notarized | Ad hoc until #61; labeled unsigned |
+| Signing | Developer ID, notarized | Free download and development images: ad hoc, never notarized, opened with Open Anyway; paid direct download: Developer ID and notarized (#61) |

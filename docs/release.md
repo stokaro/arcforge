@@ -1,6 +1,6 @@
 # Release bundle contract
 
-ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence. macOS also gets an unsigned development disk image, whose install, upgrade and uninstall behavior is checked natively ([below](#macos-development-disk-image)); the other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Under the owner's decision of 2026-12-10 ([#61](https://github.com/stokaro/arcforge/issues/61#issuecomment-7581041270)) that rule belongs to the paid editions, the Mac App Store edition and the paid direct download; the free direct download stays ad hoc signed and is never notarized, and its users open it with Open Anyway ([installing on macOS](install-macos.md)). Splitting the tag workflow by edition is #61. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence. macOS also gets an unsigned development disk image, whose install, upgrade and uninstall behavior is checked natively ([below](#macos-development-disk-image)); the other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## macOS distribution channels
 
@@ -183,8 +183,9 @@ image carries no extended attributes but the volume's Finder info (a build
 on a desktop Mac may also carry `com.apple.provenance`; see below). Before
 compressing, `package` attaches the finished image read-only and checks its
 root entries, since fseventsd writes only when a volume is detached. A `--sign-macos` build writes no
-image: the notarized image is part of
-[#61](https://github.com/stokaro/arcforge/issues/61). The
+image: the paid direct download's notarized image is part of
+[#61](https://github.com/stokaro/arcforge/issues/61). The free direct
+download is an ad hoc image like this one and is never notarized. The
 [decision record](decisions/macos-dmg.md) explains the layout, the format,
 the per-architecture images, the minimum macOS, the file types and the CLI
 route, and compares them with BetterZip 6. User instructions are in
@@ -244,13 +245,33 @@ VM started with `ARCFORGE_DISPOSABLE_MAC=1`, and refuses to run anywhere
 else, a self-hosted runner included.
 
 The image is opened with Finder as a quarantined download and Finder must
-open the window the `.DS_Store` describes; Finder copies the app to
-`/Applications`; Gatekeeper must reject the quarantined app; the app is
-launched, opens an archive, the CLI runs through a link with nothing else
-on `PATH`, Launch Services' default apps are compared before and after, the
-Quick Look extension's registration is followed through upgrade and
-uninstall, and Finder moves the app to the Trash. A step that Finder or
-`hdiutil` refuses fails the check rather than falling back.
+open the window the `.DS_Store` describes; the app is dragged onto
+Applications in that window with the mouse, as a user does; Gatekeeper must
+reject the quarantined copy; the app is opened, the alert answered with
+Done, and the app allowed the way a user of the free edition does: System
+Settings → Privacy & Security → Open Anyway, Open Anyway in the alert that
+follows, and an administrator's name and password. macOS fills in the name
+of the account the check runs as. The check does not know that account's
+password, so on the disposable runner it first sets a new random one, with
+`sysadminctl -resetPasswordFor` or, if that is refused or the prompt does
+not accept it, with `dscl`'s `passwd`; the password reaches them and the
+prompt only through standard input or the environment and is never recorded.
+Each window is captured and its text read through Accessibility and from the
+capture. Once the prompt is answered, the app must start from
+`/Applications`, not translocated, and start again without asking. If macOS
+refuses both resets, as it does on GitHub's runners, where the account holds
+the volume's SecureToken, or the prompt accepts neither password, the check
+presses Cancel, records that administrator authentication was not exercised,
+and goes on without failing. The upgrade's copy, dragged over the older app
+with Finder's Replace, goes through the same path. If Open Anyway fails, the
+check fails and says so. In both cases it removes the quarantine, and
+records that it did, so that the later scenes still run. The app opens an
+archive, the CLI runs through a link with nothing else on `PATH`, Launch
+Services' default apps are compared before and after, the Quick Look
+extension's registration is followed through upgrade and uninstall, and
+Finder moves the app to the Trash. A step that Finder or `hdiutil` refuses
+fails the check; where it falls back to go on, the fallback is recorded and
+the check still fails.
 
 CI runs it on main only; pull requests skip it. The **Disk image install
 macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
