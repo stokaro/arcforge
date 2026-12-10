@@ -1485,6 +1485,15 @@ impl ArchiveWorkspace {
     }
 
     fn poll_filesystem_favorites(&mut self) {
+        self.poll_filesystem_favorites_with(filesystem::startup_place);
+    }
+
+    /// `startup_place` picks the place Files selects at start and says
+    /// whether to list it, so a test can apply the macOS rule anywhere.
+    fn poll_filesystem_favorites_with(
+        &mut self,
+        startup_place: impl FnOnce(&[filesystem::Place]) -> Option<filesystem::StartupPlace>,
+    ) {
         let Some(browser) = &mut self.filesystem else {
             return;
         };
@@ -1492,7 +1501,7 @@ impl ArchiveWorkspace {
         if !self.filesystem_startup_expanded && !browser.roots_pending() {
             self.filesystem_startup_expanded = true;
             // A protected place stays closed until the user opens it (#671).
-            if let Some(place) = filesystem::startup_place(browser.roots()) {
+            if let Some(place) = startup_place(browser.roots()) {
                 self.selected_place = Some(place.path.clone());
                 if place.list {
                     self.expanded_places.insert(place.path.clone());

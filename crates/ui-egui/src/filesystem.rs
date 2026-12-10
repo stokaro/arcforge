@@ -181,7 +181,19 @@ impl FilesystemBrowser {
         Self::start(context, |_| Roots::default())
     }
 
-    fn start(context: egui::Context, discover: fn(&AtomicBool) -> Roots) -> std::io::Result<Self> {
+    /// The same worker with `places` as the platform's places.
+    #[cfg(test)]
+    pub(crate) fn with_places(context: egui::Context, places: Vec<Place>) -> std::io::Result<Self> {
+        Self::start(context, move |_| Roots {
+            places,
+            ..Roots::default()
+        })
+    }
+
+    fn start(
+        context: egui::Context,
+        discover: impl FnOnce(&AtomicBool) -> Roots + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
         let (watches, watch_updates) = mpsc::channel();
@@ -802,7 +814,11 @@ pub(super) fn startup_place(places: &[Place]) -> Option<StartupPlace> {
     )
 }
 
-fn startup_place_for(places: &[Place], home: Option<&Path>, macos: bool) -> Option<StartupPlace> {
+pub(super) fn startup_place_for(
+    places: &[Place],
+    home: Option<&Path>,
+    macos: bool,
+) -> Option<StartupPlace> {
     let place = places
         .iter()
         .find(|place| place.label == "Downloads")
