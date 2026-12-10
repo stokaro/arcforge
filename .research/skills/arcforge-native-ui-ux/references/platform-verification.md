@@ -132,10 +132,10 @@ The sampled scale, selection, focus, and command paths satisfy the scoped
 presentation review in [#476](https://github.com/stokaro/arcforge/issues/476).
 The shared compact workspace review was completed in
 [#475](https://github.com/stokaro/arcforge/issues/475). The remaining capability
-variants are tracked in [#473](https://github.com/stokaro/arcforge/issues/473).
+variants are tracked in [#690](https://github.com/stokaro/arcforge/issues/690).
 Physical Retina cadence,
 strict typography comparisons, and spoken output remain scoped to
-[#478](https://github.com/stokaro/arcforge/issues/478),
+[#693](https://github.com/stokaro/arcforge/issues/693),
 [#186](https://github.com/stokaro/arcforge/issues/186), and
 [#41](https://github.com/stokaro/arcforge/issues/41).
 
@@ -214,6 +214,101 @@ remaining column keeps unfinished variants under their existing owners.
 | Windows Settings and Reset | [The candidate catalog and General Settings replays](../../../../screenshots/general-settings/README.md) cover the formerly clipped catalog, filename review, and Reset. | Hosted native reports cover the named scale and appearance samples. Spoken Settings output belongs to #41. |
 | Windows Files visibility and divider behavior | [#551](https://github.com/stokaro/arcforge/pull/551) verifies startup visibility through View. [Pane and selection replay](../../../../screenshots/desktop-pane-motion/README.md#pane-and-selection-replay-coverage) covers held reversals and width restoration. | The [P1 closeout replay](../../../../screenshots/parity-replay-2x/README.md) repeats the held reversals at 150% and 96 DPI. Physical Retina cadence on macOS is the manual check [#693](https://github.com/stokaro/arcforge/issues/693). |
 | Windows workspace restoration and detached Preview focus | [#439](https://github.com/stokaro/arcforge/pull/439) restores the saved Windows workspace height. The [detached Preview replays](../../../../screenshots/windows-detached-preview/README.md) verify focus on Preview and its return to the archive. | Other display scales and preview types remain tracked in the matrix. |
+
+## Delivery record for #480
+
+This record closes the desktop parity delivery of
+[#334](https://github.com/stokaro/arcforge/issues/334). It states the builds on
+which each outcome was observed, the native replays, the intentional platform
+differences, and the limits of the parity claim. The delivery reaches `main`
+through [#670](https://github.com/stokaro/arcforge/pull/670). The merged
+revision and the CI run on it are added to #334 when that pull request merges.
+
+### Revisions and CI
+
+The P1 candidate is `feat/p1-closeout`. The 2× pane and selection replays ran on
+`a4d792c1161835e8601d97793add0ae52e8b960c` on macOS and Linux, and on
+`c96f9977b60c516d0fbf1e3cfb1158409412e4ca` on Windows. The two differ in one
+unit test. The later candidate commits through `8b1c658c` change accessibility
+metadata, X11 input method handling and test timing, not the replayed paths.
+Earlier verification issues reused their evidence while the relevant
+implementation stayed unchanged. Each linked capture names the build it ran.
+
+CI runs on every push to [#670](https://github.com/stokaro/arcforge/pull/670), and its [checks](https://github.com/stokaro/arcforge/pull/670/checks) show the state of the candidate head. Run [48578769945](https://github.com/stokaro/arcforge/actions/runs/48578769945) on `a4d792c1` built the Linux package that the Wayland replays used, before a newer push canceled the rest of that run. The required green run on the merged revision is recorded in #334 when #670 merges.
+
+### Native replays
+
+| Check | Desktops, sessions and scales | Fixture | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| Frozen capability routes ([#473](https://github.com/stokaro/arcforge/issues/473)) | Windows 11 ARM64 and Windows Server 2025 x64, GNOME Wayland and Plasma Wayland, at the scales each row records | Per row | Each of the 51 frozen rows names its working route and evidence. Unverified variants are listed in [#690](https://github.com/stokaro/arcforge/issues/690) | [Frozen routes](parity-matrix.md#frozen-workflow-routes-for-473) |
+| Workspace and Inspector ([#475](https://github.com/stokaro/arcforge/issues/475)) | macOS Retina, Windows 11, GNOME and Plasma Wayland, normal and compact widths, light and dark, one nondefault scale on each | Per scene | Passed | [Compact workspace](../../../../screenshots/compact-startup-workspace/README.md) · [Compact toolbar](../../../../screenshots/compact-toolbar-overflow/README.md) |
+| Native presentation ([#476](https://github.com/stokaro/arcforge/issues/476)) | The same four desktops | Per scene | Passed for the sampled scenes | [Presentation review](#desktop-presentation-review-for-476) |
+| Native archive workflow ([#477](https://github.com/stokaro/arcforge/issues/477)) | macOS 26.7.2 ARM64, Windows 11 ARM64 and Server 2025 x64 at 96 DPI, GNOME Shell 46 Wayland and Plasma 6.3.6 Wayland at 1×, Openbox X11 | Guide.txt workflow ZIP | System picker, keyboard, menus, detached Preview with focus return, Save As cancel and verified retry. The source stayed byte-identical | [Native workflow](../../../../screenshots/native-archive-workflow/README.md) |
+| Pane motion, held dividers and rectangle selection ([#474](https://github.com/stokaro/arcforge/issues/474), [#478](https://github.com/stokaro/arcforge/issues/478)) | macOS 26.7.2 at virtual 2× with Reduce Motion off and on; Windows 11 ARM64 at 150% and Windows Server 2025 x64 at 96 DPI with animation off and on; GNOME Shell 46 and Plasma 6.6.7 Wayland at 2× with motion off and on | `generate_ui_fixture.py marquee-demo.zip --long-outline 320` (`f6d8e71b…`), 200 rows on macOS, and `Pane Motion.zip` | Passed on all four desktops. Motion followed the system preference. Collapse before release, reversal, and restoration to the width at drag start passed. Selection persisted and scrolling stopped after release outside the window | [Replay at 2×](../../../../screenshots/parity-replay-2x/README.md) |
+
+### Delivery pull requests
+
+The parity matrix and the linked READMEs name the pull request behind each
+row. The main groups are:
+
+- macOS preservation: [#329](https://github.com/stokaro/arcforge/pull/329), [#447](https://github.com/stokaro/arcforge/pull/447), [#500](https://github.com/stokaro/arcforge/pull/500), [#523](https://github.com/stokaro/arcforge/pull/523), [#586](https://github.com/stokaro/arcforge/pull/586).
+- Panes and selection: [#338](https://github.com/stokaro/arcforge/pull/338), [#345](https://github.com/stokaro/arcforge/pull/345), [#346](https://github.com/stokaro/arcforge/pull/346), [#349](https://github.com/stokaro/arcforge/pull/349), [#376](https://github.com/stokaro/arcforge/pull/376), [#416](https://github.com/stokaro/arcforge/pull/416), [#422](https://github.com/stokaro/arcforge/pull/422), [#429](https://github.com/stokaro/arcforge/pull/429), [#431](https://github.com/stokaro/arcforge/pull/431), [#469](https://github.com/stokaro/arcforge/pull/469), [#558](https://github.com/stokaro/arcforge/pull/558).
+- Workspace and Inspector: [#341](https://github.com/stokaro/arcforge/pull/341), [#354](https://github.com/stokaro/arcforge/pull/354), [#411](https://github.com/stokaro/arcforge/pull/411), [#493](https://github.com/stokaro/arcforge/pull/493), [#498](https://github.com/stokaro/arcforge/pull/498), [#593](https://github.com/stokaro/arcforge/pull/593), [#595](https://github.com/stokaro/arcforge/pull/595), [#619](https://github.com/stokaro/arcforge/pull/619).
+- Native conventions and dialogs: [#342](https://github.com/stokaro/arcforge/pull/342), [#449](https://github.com/stokaro/arcforge/pull/449), [#530](https://github.com/stokaro/arcforge/pull/530), [#533](https://github.com/stokaro/arcforge/pull/533), [#587](https://github.com/stokaro/arcforge/pull/587), [#588](https://github.com/stokaro/arcforge/pull/588).
+- Commands and keyboard: [#350](https://github.com/stokaro/arcforge/pull/350), [#427](https://github.com/stokaro/arcforge/pull/427), [#486](https://github.com/stokaro/arcforge/pull/486), [#539](https://github.com/stokaro/arcforge/pull/539), [#548](https://github.com/stokaro/arcforge/pull/548), [#550](https://github.com/stokaro/arcforge/pull/550), [#551](https://github.com/stokaro/arcforge/pull/551), [#597](https://github.com/stokaro/arcforge/pull/597).
+- Archive workflows: [#518](https://github.com/stokaro/arcforge/pull/518), [#520](https://github.com/stokaro/arcforge/pull/520), [#552](https://github.com/stokaro/arcforge/pull/552), [#560](https://github.com/stokaro/arcforge/pull/560).
+- Verification across the P1 baseline: [#627](https://github.com/stokaro/arcforge/pull/627), [#648](https://github.com/stokaro/arcforge/pull/648).
+
+### Common behavior and platform differences
+
+All desktops share the archive core, the command model, the workspace layout and
+the data-preservation guarantees. A command has the same outcome everywhere, and
+the command catalog gives the reason when one is unavailable. Pane toggles,
+held dividers and rectangle selection behave the same way, and pane motion
+follows the desktop preference.
+
+The intentional differences are the system parts of each desktop:
+
+- macOS: AppKit menu bar, toolbar, title bar and split-view sidebars, sheets and
+  panels, Command shortcuts, and the Reduce Motion setting.
+- Windows: DWM caption and window buttons, Win32 pop-up menus, Shell icons and
+  file pickers, Task Dialogs, Alt access keys, and the client-area animation
+  setting. The command strip and caption menu headings are client controls, as
+  [Workspace controls drawn by ArcForge](#workspace-controls-drawn-by-arcforge) records.
+- GNOME: client-side title bar, portal file chooser and dialogs, and
+  `enable-animations` through the Settings portal.
+- Plasma: Breeze title bar, KDE portal dialogs and KDE alert helpers, and the
+  `kdeglobals` animation factor together with the portal's `reduced-motion`.
+
+### macOS regression evidence
+
+The [macOS baseline](macos-baseline.md) records the reference revision and its
+traps. [#474](https://github.com/stokaro/arcforge/issues/474) verified the
+AppKit title bar, toolbar, menus, sheets, sidebar materials, persistence, focus
+and continuity. The earlier divider-motion regression, captured at 1× with the Glow renderer,
+measured 9 to 20 points at the 95th percentile, and up to 24 points, between the Inspector tab strip and
+the archive body. On the `a4d792c1` package, the 2× replay held the tab strip
+within 0.5 points of its settled offset and kept the Files header on its body
+edge in every captured frame.
+
+### Limitations and remaining work
+
+- Frame cadence on a physical Retina or ProMotion panel is unverified. Hosted
+  macOS has only a virtual display. Manual check:
+  [#693](https://github.com/stokaro/arcforge/issues/693).
+- The unverified variants of the frozen rows are listed in
+  [#690](https://github.com/stokaro/arcforge/issues/690). Hosted runners have no
+  consumer Windows 11 x64 image, so those variants need a separate machine.
+- Windows 200%, strict list-text comparisons at 2×, and live appearance changes
+  at fractional GNOME and Plasma scales: [#186](https://github.com/stokaro/arcforge/issues/186).
+- Plasma alert styling and wider helper coverage: [#210](https://github.com/stokaro/arcforge/issues/210).
+- Spoken output and assistive technology: [#41](https://github.com/stokaro/arcforge/issues/41).
+- Command search and full menu-bar reach: [#146](https://github.com/stokaro/arcforge/issues/146).
+- Drag and drop between windows ([#55](https://github.com/stokaro/arcforge/issues/55)), file associations ([#56](https://github.com/stokaro/arcforge/issues/56)) and independent windows ([#50](https://github.com/stokaro/arcforge/issues/50)) are separate features.
+
+Parity is claimed for the frozen capability rows and the replay scenarios above,
+on the desktops and scales recorded with them. It is not claimed for the
+variants in #690 or for the open issues listed here.
 
 ## Replay a changed path
 

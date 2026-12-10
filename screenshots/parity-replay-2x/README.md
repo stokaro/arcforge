@@ -61,7 +61,7 @@ A 1120 × 700 point window with 32 pinned "Saved folder" places, Files at 230 po
 
 Both Reduce Motion settings gave the same widths. The opposite pane kept its edge at every stage, and the Files title-bar section moved with the Files body. Reports: [off](macos-26-2x/reduce-motion-off/divider.json) · [on](macos-26-2x/reduce-motion-on/divider.json).
 
-A second observer ([off](macos-26-2x/reduce-motion-off/drag.json) · [on](macos-26-2x/reduce-motion-on/drag.json)) recorded a continuous drag of each divider in a 994 × 676 point window: 124 pointer events per divider, inward, outward, back and inward again. In every captured frame the Files header edge kept its offset from the Files body edge before the drag, and the Inspector tab strip stayed within 0.5 points of its offset from the Inspector body. The observer dropped no samples.
+A second observer ([off](macos-26-2x/reduce-motion-off/drag.json) · [on](macos-26-2x/reduce-motion-on/drag.json)) recorded a continuous drag of each divider in a 994 × 676 point window: 124 pointer events per divider, inward, outward, back and inward again. In every captured frame the Files header edge kept its offset from the Files body edge before the drag, and the Inspector tab strip stayed within 0.5 points of its offset from the Inspector body. The observer dropped no samples. The divider-motion regression recorded in [#474](https://github.com/stokaro/arcforge/issues/474), at 1× with the Glow renderer, had measured 9 to 20 points at the 95th percentile and up to 24 points between the Inspector tab strip and the archive body.
 
 | Frame | Reduce Motion off | Reduce Motion on |
 | --- | --- | --- |
