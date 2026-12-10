@@ -1,16 +1,21 @@
-"""Replay the primary archive workflow with only the keyboard on Linux.
+"""Replay the primary archive workflow from the keyboard on Linux.
 
 Run it through run_linux_desktop_replay.sh, which starts an Openbox X11,
 GNOME Shell Wayland or Plasma Wayland session. XTEST key events reach the
 application through the X server or the nested compositor. AT-SPI, the
-X11 window manager or the Wayland client trace observe each step. The
-driver sends no pointer input.
+X11 window manager or the Wayland client trace observe each step.
+
+The workflow itself uses keys only. Before it goes on from browsing, the
+replay also checks what a screen reader or a mouse starts: AT-SPI focus
+requests on an archive row and on a menu heading, and one pointer click on a
+row, which Shift+Tab must leave in one press.
 """
 
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -22,7 +27,7 @@ from check_wayland_archive_close import active_helper
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
-from linux_accessibility_audit import audit
+from linux_accessibility_audit import audit, describe
 
 
 ARCHIVE = "Desktop smoke.zip"
@@ -32,6 +37,16 @@ RENAMED = "Renamed notes.txt"
 # at-spi2-core 2.60 (Ubuntu 26.04) names the GTK 4 button role "button".
 BUTTONS = ("push button", "button")
 HEADERS = ("column header", "table column header", "row header")
+HEADINGS = ["File", "Edit", "View", "Go", "Help"]
+# The Files pane lists HOME: a folder without archives, a folder with one, and
+# an archive beside them.
+EMPTY_FOLDER = "Empty shelf"
+FOLDER = "Replay shelf"
+FILES_ARCHIVE = "Files pane.zip"
+FILES_ENTRY = "From Files.txt"
+LAST_ARCHIVE = "Side archive.zip"
+SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
+POINTER = re.compile(r"wl_pointer[@#]\d+\.(enter|motion|leave)\(([^)]*)\)")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -42,7 +57,11 @@ def run(application, output, source):
     output.mkdir()
     portable, home = output / "settings", output / "home"
     portable.mkdir()
-    home.mkdir()
+    (home / EMPTY_FOLDER).mkdir(parents=True)
+    (home / FOLDER).mkdir()
+    for path in (home / FOLDER / FILES_ARCHIVE, home / LAST_ARCHIVE):
+        with zipfile.ZipFile(path, "x") as archive:
+            archive.writestr(zipfile.ZipInfo(FILES_ENTRY, (2026, 1, 15, 10, 30, 0)), b"Opened from the Files pane.\n")
     (portable / "settings.json").write_text(json.dumps({
         "appearance": "light",
         "window": {"width": 1040, "height": 700},
@@ -71,7 +90,8 @@ def run(application, output, source):
         env.pop("DISPLAY", None)
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "session": session, "desktop": env.get("XDG_CURRENT_DESKTOP"),
-              "platform": platform.platform(), "input": "XTEST keyboard events only",
+              "platform": platform.platform(),
+              "input": "XTEST keyboard events; AT-SPI focus requests and one pointer click where a step says so",
               "status": "failed", "steps": [], "frames": []}
     trees = []
     # Contract misses are recorded and fail the run after the last step, so
@@ -223,11 +243,287 @@ def run(application, output, source):
             "header_stops": [stop["focused"] for stop in stops if any(role in HEADERS for role, _ in stop["focused"])],
             "list_focus": stops[-1]["focused"] if stops else [],
         }
-        for name in ("started_in_list", "first_tab_leaves_list", "returned_to_list", "list_follows_archive_name"):
+        names = [[name for _, name in stop["focused"]] for stop in stops]
+        tree = [index for index, stop in enumerate(stops) if any(role == "tree item" for role, _ in stop["focused"])]
+        # The Files tree is one stop after the sidebar's own controls (#707),
+        # and the menu headings and the notice "No archives" are none (#710).
+        checks["files_tree_stops"] = [stops[index]["focused"] for index in tree]
+        checks["files_tree_follows_its_controls"] = len(tree) == 1 and names[max(tree[0] - 3, 0):tree[0]] == [
+            ["Search Files"], ["Refresh folder"], ["Pin Folder to Sidebar"]]
+        checks["files_tree_enters_at_home"] = len(tree) == 1 and stops[tree[0]]["focused"] == [["tree item", "Home"]]
+        checks["no_menu_heading_stops"] = not any(
+            role in ("menu item", "menu") for stop in stops for role, _ in stop["focused"])
+        checks["no_notice_stops"] = not any("No archives" in stop for stop in names)
+        for name in ("started_in_list", "first_tab_leaves_list", "returned_to_list", "list_follows_archive_name",
+                     "files_tree_follows_its_controls", "files_tree_enters_at_home", "no_menu_heading_stops",
+                     "no_notice_stops"):
             if not checks[name]:
                 findings.append(f"Tab trail: {name} failed; stops: {[stop['focused'] for stop in stops]}")
         if checks["row_stops"] or checks["header_stops"] or checks["list_stops"] != 1:
             findings.append(f"Tab trail: rows or headers are Tab stops: {checks}")
+
+    def expect(step, predicate, timeout=6):
+        """Wait for a condition. A miss is a finding with its own frame, and the replay goes on."""
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            pump_events()
+            try:
+                if result := predicate():
+                    return result
+            except (LookupError, RuntimeError):
+                pass
+            time.sleep(0.10)
+        frame = f"miss-{len(findings) + 1:02}"
+        mark(frame, settle=False)
+        findings.append(f"{step}: not reached; focused: {focused_nodes()}; frame: {frame}.png")
+        return None
+
+    def named(name, roles=None):
+        app = workspace()
+        return [node for node in walk(app) if node.name == name and (roles is None or node.getRoleName() in roles)
+                ] if app else []
+
+    def grab_focus(node, label):
+        """Ask for the focus as Orca does, with the AT-SPI Component interface."""
+        report["steps"].append({"AT-SPI grab_focus": label})
+        node.queryComponent().grabFocus()
+
+    def check_list_names():
+        """One element is the archive list: it has the name and holds the rows (#703, #712)."""
+        lists = named("Archive contents")
+        rows = [describe(node) for node in walk(lists[0]) if node.getRoleName() == "table row"] if lists else []
+        report["archive_list"] = {"elements": [describe(node) for node in lists], "rows": rows}
+        if [node.getRoleName() for node in lists] != ["tree table"] or sorted(row["name"] for row in rows) != [GUIDE, NOTES]:
+            findings.append(f"expected one tree table named Archive contents with both rows: {report['archive_list']}")
+        # The bridge shows a node's Focus action as the state focusable.
+        if not all({"focusable", "focused"} & set(row["states"]) for row in rows):
+            findings.append(f"an archive row cannot take the focus: {rows}")
+
+    def pointer_place():
+        """The pointer's surface and place in it, from the Wayland client trace."""
+        place = None
+        for event, values in POINTER.findall(trace.read_text(errors="replace")):
+            if event == "leave":
+                place = None
+                continue
+            x, y = (float(value) for value in values.split(", ")[-2:])
+            surface = re.search(r"wl_surface[@#](\d+)", values)
+            place = (surface[1] if surface else place and place[0], x, y)
+        return place
+
+    def click_row(name):
+        """Click a row with the pointer and put the pointer back."""
+        surface = state(ARCHIVE)["surface"]
+        box = row(name).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        x, y = box.x + min(60, box.width // 2), box.y + box.height // 2
+        parked = re.match(r"x:(\d+) y:(\d+)", xdotool("getmouselocation")).groups()
+        if wayland:
+            # AT-SPI knows no window position on Wayland. The trace gives the
+            # pointer's place in the window, and so the window's place.
+            before, probe = pointer_place(), (720, 450)
+            xdotool("mousemove", *map(str, probe))
+            place = wait("the pointer over the ArcForge window", lambda: (
+                (found := pointer_place()) and found != before and found[0] == surface and found))
+            xdotool("mousemove", str(probe[0] + x - round(place[1])), str(probe[1] + y - round(place[2])))
+            wait(f"the pointer over {name}", lambda: (
+                (found := pointer_place()) and found[0] == surface and abs(found[1] - x) <= 1 and abs(found[2] - y) <= 1))
+        else:
+            xdotool("mousemove", "--window", surface, str(x), str(y))
+        xdotool("click", "1")
+        report["steps"].append({"pointer click": name, "window_x": x, "window_y": y})
+        report["pointer_clicks"] = report.get("pointer_clicks", 0) + 1
+        clicked = expect(f"a click on {name} selects it", lambda: selected(name))
+        xdotool("mousemove", *parked)
+        return clicked
+
+    def focus_list():
+        """Give the list the focus again, whatever the checks before left focused."""
+        grab_focus(row(GUIDE), GUIDE)
+        if expect("AT-SPI focus on Guide.txt reaches the list", lambda: focused_rows() == [GUIDE] and selected(GUIDE)):
+            return
+        for _ in range(40):
+            if list_stop(focused_nodes()):
+                return
+            press("Tab")
+            time.sleep(0.25)
+        raise AssertionError(f"Tab did not reach the archive list; focused: {focused_nodes()}")
+
+    def check_row_focus():
+        """A click on a row and an AT-SPI focus request both leave the list focused (#712)."""
+        record = report["row_requests"] = {}
+        click_row(NOTES)
+        record["after_click"] = focused_nodes()
+        press("shift+Tab")
+        # The list is entered from the archive name, so one Shift+Tab goes back to it.
+        expect("one Shift+Tab after a click on a row focuses the archive name",
+               lambda: any(role in BUTTONS and name == ARCHIVE for role, name in focused_nodes()))
+        record["after_shift_tab"] = focused_nodes()
+        if selected(GUIDE):
+            findings.append("Guide.txt is selected before the AT-SPI focus request")
+        grab_focus(row(GUIDE), GUIDE)
+        if expect("AT-SPI focus on the unselected Guide.txt selects it and focuses the list",
+                  lambda: selected(GUIDE) and not selected(NOTES) and focused_rows() == [GUIDE]):
+            record["after_grab_focus"] = focused_nodes()
+            browse("Down", NOTES, GUIDE)
+            browse("Up", GUIDE, NOTES)
+
+    def heading(name):
+        bar = next((node for node in walk(workspace()) if node.getRoleName() == "menu bar"), None)
+        return next((node for node in bar if node.name == name), None) if bar else None
+
+    def open_menu(name):
+        """The open menu with this title and the titles of its own items."""
+        app = workspace()
+        menu = find(app, name, "menu") if app else None
+        if menu is None:
+            return None
+        return [SHORTCUT.sub("", node.name) for node in menu if "menu item" in node.getRoleName()]
+
+    def any_menu():
+        return any(node.getRoleName() == "menu" and node.name for node in walk(workspace()))
+
+    def check_menu_bar():
+        """Tab passes over the menu headings, and F10 and AT-SPI still reach them (#710)."""
+        bar = next((node for node in walk(workspace()) if node.getRoleName() == "menu bar"), None)
+        headings = [describe(node) for node in bar] if bar else []
+        record = report["menu_headings"] = {"headings": headings, "focused": []}
+        if [item["name"] for item in headings] != HEADINGS or not all("focusable" in item["states"] for item in headings):
+            findings.append(f"the menu bar's headings are not {HEADINGS} with a focus action: {headings}")
+        for key, name in (("F10", "File"), ("Right", "Edit"), ("Left", "File"), ("Left", "Help")):
+            press(key)
+            expect(f"{key} opens the {name} menu from its focused heading",
+                   lambda: open_menu(name) and ["menu item", name] in focused_nodes())
+            record["focused"].append({"key": key, "focused": focused_nodes()})
+            if key == "F10":
+                mark("02-f10-file-menu")
+        press("Escape")
+        expect("Escape closes the menu", lambda: not any_menu())
+        record["after_escape"] = focused_nodes()
+        grab_focus(heading("Go"), "Go")
+        expect("AT-SPI focus reaches the heading Go", lambda: ["menu item", "Go"] in focused_nodes())
+        record["after_grab_focus"] = focused_nodes()
+
+    def choose_inspector_tab(name, frame=None):
+        """View > Inspector Tab selects a page without Tab (#705, #708)."""
+        press("alt+v")
+        titles = expect("Alt+V opens the View menu", lambda: open_menu("View"))
+        report["view_menu"] = titles
+        for title in ("Columns", "Visible Columns", "Inspector Tab"):
+            if (titles or []).count(title) != 1:
+                findings.append(f"the View menu has {(titles or []).count(title)} items titled {title}: {titles}")
+        activate(workspace, {"inspector tab"}, navigation="Down", confirmation="Right")
+        pages = expect("Right opens the Inspector Tab submenu", lambda: open_menu("Inspector Tab"))
+        if pages != ["File", "Info", "Hex"]:
+            findings.append(f"the Inspector Tab submenu lists {pages}")
+        focus_choice(workspace, {name.casefold()}, navigation="Down")
+        if frame:
+            mark(frame)
+        press("Return")
+        expect(f"the Inspector shows its {name} tab", lambda: any(
+            node.getState().contains(pyatspi.STATE_SELECTED) for node in named(name, ("page tab",))))
+
+    def files_item():
+        """The focused item of the Files tree."""
+        app = workspace()
+        tree = find(app, "Files", "tree") if app else None
+        for node in walk(tree) if tree else ():
+            if node.getRoleName() == "tree item" and node.getState().contains(pyatspi.STATE_FOCUSED):
+                return describe(node)
+        return None
+
+    def files_item_is(name, disclosure, position, size):
+        """The focused item when it is this one. Moving selects a folder; only the open archive is selected."""
+        item = files_item()
+        return item if item and (not disclosure or "selected" in item["states"]) and (
+            item["name"], item["description"], item.get("posinset"), item.get("setsize")
+        ) == (name, disclosure, str(position), str(size)) else None
+
+    def check_files_tree(open_archive):
+        """The Files pane is a tree that one Tab stop enters and the arrow keys walk (#707)."""
+        record = report["files_tree"] = {"walk": []}
+        panes = named("Files", ("tree", "tree table", "table", "list", "list box", "panel"))
+        items = [describe(node) for node in walk(panes[0]) if node.getRoleName() == "tree item"] if panes else []
+        record["pane"] = [describe(node) for node in panes]
+        record["items"] = items
+        if [node.getRoleName() for node in panes] != ["tree"]:
+            findings.append(f"expected one tree named Files: {record['pane']}")
+        wanted = [("Home", "Expanded"), (EMPTY_FOLDER, "Collapsed"), (FOLDER, "Collapsed"), (LAST_ARCHIVE, "")]
+        if [(item["name"], item["description"]) for item in items] != wanted:
+            findings.append(f"the Files tree does not list {wanted}: {items}")
+        for index, item in enumerate(items, 1):
+            place = item.get("posinset"), item.get("setsize")
+            if place != (str(index), str(len(wanted))) or not {"focusable", "focused"} & set(item["states"]):
+                findings.append(f"Files item {index} has no place of {len(wanted)} or no focus action: {item}")
+
+        for _ in range(40):
+            if files_item():
+                break
+            press("Tab")
+            time.sleep(0.25)
+        if not expect("Tab enters the Files tree at Home", lambda: files_item_is("Home", "Expanded", 1, 4)):
+            return
+        for key, name, disclosure, position, size in (
+            ("End", LAST_ARCHIVE, "", 4, 4),
+            ("Home", "Home", "Expanded", 1, 4),
+            ("Down", EMPTY_FOLDER, "Collapsed", 2, 4),
+            ("Right", EMPTY_FOLDER, "Expanded", 2, 4),
+            ("Down", FOLDER, "Collapsed", 3, 4),
+            ("Up", EMPTY_FOLDER, "Expanded", 2, 4),
+            ("Left", EMPTY_FOLDER, "Collapsed", 2, 4),
+            ("Left", "Home", "Expanded", 1, 4),
+            ("Down", EMPTY_FOLDER, "Collapsed", 2, 4),
+            ("Down", FOLDER, "Collapsed", 3, 4),
+            ("Return", FOLDER, "Expanded", 3, 5),
+            ("Right", FILES_ARCHIVE, "", 4, 5),
+            ("Left", FOLDER, "Expanded", 3, 5),
+            ("Right", FILES_ARCHIVE, "", 4, 5),
+        ):
+            press(key)
+            step = f"{key} in the Files tree reaches {name} {disclosure or 'archive'}, {position} of {size}"
+            reached = expect(step, lambda: files_item_is(name, disclosure, position, size))
+            # Moving onto a folder selects it and lists nothing, also a moment later.
+            time.sleep(0.5)
+            if reached and not files_item_is(name, disclosure, position, size):
+                findings.append(f"{step}: did not stay; now {files_item()}")
+            record["walk"].append({"key": key, "item": files_item()})
+            if key == "Right" and name == EMPTY_FOLDER:
+                # The notice is text below the folder: no item, no stop, no action.
+                expect("the empty folder shows No archives", lambda: named("No archives"))
+                notices = record["notice"] = [describe(node) for node in named("No archives")]
+                if [item["role"] for item in notices] != ["label"] or notices[0]["actions"] or (
+                        "focusable" in notices[0]["states"]):
+                    findings.append(f"the notice No archives is not one plain label: {notices}")
+                mark("12-files-empty-folder")
+        mark("12-files-tree")
+        record_tree("Files tree with an open folder", workspace())
+        press("shift+F10")
+        shown = expect("Shift+F10 opens the menu of the archive item", lambda: [
+            SHORTCUT.sub("", node.name) for node in walk(workspace()) if "menu item" in node.getRoleName()
+            and node.name not in HEADINGS])
+        record["item_menu"] = shown
+        if not {"open archive", "show in file manager"} <= {title.casefold() for title in shown or []}:
+            findings.append(f"Shift+F10 on {FILES_ARCHIVE} opened a menu with {shown}")
+        mark("12-files-item-menu")
+        press("Escape")
+        expect("Escape returns from the item menu to its item", lambda: files_item_is(FILES_ARCHIVE, "", 4, 5))
+        if not state(open_archive):
+            findings.append("moving in the Files tree changed the open archive")
+        press("Return")
+        opened = expect(f"Return opens {FILES_ARCHIVE}", lambda: state(FILES_ARCHIVE) and row(FILES_ENTRY), timeout=15)
+        record["opened"] = bool(opened)
+        record["focused_after_open"] = focused_nodes()
+        mark("12-files-opened")
+
+    def guarded(check, *arguments):
+        """Run one of the extra checks. An error in it is a finding, and the workflow goes on."""
+        try:
+            check(*arguments)
+        except Exception as error:
+            frame = f"miss-{len(findings) + 1:02}"
+            mark(frame, settle=False)
+            findings.append(f"{check.__name__}: {type(error).__name__}: {error}; "
+                            f"focused: {focused_nodes()}; frame: {frame}.png")
+            press("Escape")
 
     def focused_editor():
         app = workspace()
@@ -443,7 +739,13 @@ def run(application, output, source):
             browse("Up", GUIDE, NOTES)
             mark("02-keyboard-browse")
             record_tree("main window with the Inspector", workspace())
+            guarded(check_list_names)
             tab_trail()
+            guarded(check_row_focus)
+            guarded(check_menu_bar)
+            guarded(choose_inspector_tab, "Info", "02-inspector-tab-menu")
+            guarded(choose_inspector_tab, "File")
+            focus_list()
 
             # Search
             press("ctrl+f")
@@ -563,10 +865,13 @@ def run(application, output, source):
             activate(gtk_alert, {"done"})
             wait("same archive focused after closing the extraction report", lambda: state(target.name))
 
+            # Files pane
+            guarded(check_files_tree, target.name)
+
             # Close
             press("ctrl+w")
             closed = wait("empty workspace with the archive closed", lambda: (
-                state() if not row(GUIDE) else None
+                state() if not row(GUIDE) and not row(FILES_ENTRY) else None
             ))
             assert closed["surface"] == opened["surface"]
             assert extracted() == layout, "Files in the destination changed after extraction"
@@ -575,7 +880,7 @@ def run(application, output, source):
             report.update(status="passed", source_unchanged=True, saved_copy_verified=True,
                           saved_entries=[GUIDE, RENAMED],
                           extracted_verified_bytes=sum(len(value) for value in CONTENTS.values()),
-                          archive_closed=True, pointer_events=0)
+                          archive_closed=True)
 
             # Settings, after the workflow passed: a failure here is a finding.
             try:
