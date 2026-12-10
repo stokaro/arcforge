@@ -5,7 +5,8 @@ Run only on a disposable Mac: a GitHub-hosted macOS runner, or a test VM
 started with ARCFORGE_DISPOSABLE_MAC=1. The script installs into
 /Applications, registers a test-only competing Quick Look extension,
 changes Quick Look elections, scripts Finder and System Settings, turns
-Gatekeeper's assessments on if they are off (and back off at the end), and
+Gatekeeper's assessments on if they are off (and tries to turn them back
+off at the end, which macOS 15 and 26 refuse), and
 moves ArcForge to the Trash. It refuses to run anywhere else.
 
 Each step records ArcForge's registration as `pluginkit -m -v -i
@@ -220,20 +221,6 @@ def translocated(path: str) -> bool:
     """A path inside App Translocation's read-only mirror of a quarantined
     app."""
     return "/AppTranslocation/" in path
-
-
-def displays(text: str) -> list:
-    """Name, resolution in points and pixels of each display that
-    `system_profiler -json SPDisplaysDataType` lists."""
-    try:
-        cards = json.loads(text).get("SPDisplaysDataType", [])
-    except ValueError:
-        return []
-    return [
-        {"name": display.get("_name"), "resolution": display.get("_spdisplays_resolution"),
-         "pixels": display.get("_spdisplays_pixels")}
-        for card in cards for display in card.get("spdisplays_ndrvs", [])
-    ]
 
 
 def unrelated(entries: list) -> list:
@@ -664,9 +651,15 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
             expected = version or self.image_version
             self.require(scene, entries[0]["version"] == expected,
                          f"pluginkit reports version {entries[0]['version']}, not {expected}")
+        # Builds before the disk image (#58) declare no document types, so
+        # Open With offers none of them; such an older app must not be
+        # offered from anywhere.
         offered = self.offered(state)
-        self.require(scene, offered == [str(INSTALLED)],
-                     f"Open With offers ArcForge from {offered}, not once from /Applications")
+        declared = bool(plistlib.loads((INSTALLED / "Contents/Info.plist").read_bytes())
+                        .get("CFBundleDocumentTypes"))
+        expected = [str(INSTALLED)] if declared else []
+        self.require(scene, offered == expected,
+                     f"Open With offers ArcForge from {offered}, not {expected}")
         self.unchanged(scene, state)
 
     def unchanged(self, scene: str, state: dict, baseline: dict | None = None, installed: bool = True) -> None:
@@ -954,13 +947,15 @@ end tell''', timeout=60)
             "older_app": self.options.older_app.name if self.options.older_app else None,
             # For the captures: Dark, or Light when the key is absent.
             "appearance": run("defaults", "read", "-g", "AppleInterfaceStyle", check=False).stdout.strip() or "Light",
-            "displays": displays(run("system_profiler", "-json", "SPDisplaysDataType", check=False,
-                                     timeout=120).stdout),
+            # The desktop in points; a capture's pixel size over it is the
+            # scale. system_profiler lists no display on the runners.
+            "desktop_bounds": osascript(
+                'tell application "Finder" to get bounds of window of desktop', timeout=30).stdout.strip(),
         }
         # Gatekeeper assesses apps on a user's Mac; a test VM may have it
         # off, and then macOS runs a quarantined copy translocated. Turned
-        # on as scripts/check_macos_dmg_install.py does, and back off at the
-        # end.
+        # on as scripts/check_macos_dmg_install.py does; turning them back off
+        # at the end is attempted and recorded.
         if "disabled" in self.report["environment"]["gatekeeper"]:
             enabled = run("sudo", "-n", "spctl", "--master-enable", check=False)
             self.enabled_gatekeeper = enabled.returncode == 0
@@ -981,10 +976,13 @@ end tell''', timeout=60)
         # hoc signed app. Recorded, with the registration it leaves.
         opened = subprocess.Popen(["open", str(INSTALLED)], stdout=subprocess.DEVNULL,
                                   stderr=subprocess.PIPE, text=True)
-        alert = self.wait(lambda: self.app_pids() or self.gatekeeper_alert(), 30)
+        # The refused app's process exists for a moment before the alert
+        # appears, so the alert is awaited first; where Gatekeeper does not
+        # assess apps, none comes and the app runs.
+        alert = self.wait(self.gatekeeper_alert, 20)
         result["quarantined_open"] = {
-            "started": bool(self.app_pids()),
-            "alert": alert if isinstance(alert, dict) else None,
+            "alert": alert,
+            "running_after_the_alert": bool(self.app_pids()),
         }
         self.quit_app()
         if opened.poll() is None:

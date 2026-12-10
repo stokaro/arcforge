@@ -128,19 +128,6 @@ class TranslocationTests(unittest.TestCase):
         self.assertFalse(check.translocated("/Volumes/ArcForge Unsigned/ArcForge.app"))
 
 
-class DisplayTests(unittest.TestCase):
-    def test_reads_each_display_and_tolerates_no_answer(self):
-        text = (
-            '{"SPDisplaysDataType": [{"spdisplays_ndrvs": [{"_name": "Display", '
-            '"_spdisplays_resolution": "1024 x 768 @ 60.00Hz", "_spdisplays_pixels": "1024 x 768"}]}]}'
-        )
-        self.assertEqual(check.displays(text), [
-            {"name": "Display", "resolution": "1024 x 768 @ 60.00Hz", "pixels": "1024 x 768"},
-        ])
-        self.assertEqual(check.displays(""), [])
-        self.assertEqual(check.displays("{}"), [])
-
-
 class DamageTests(unittest.TestCase):
     def test_changes_a_padding_byte_of_the_first_page(self):
         header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 3, 400, 0, 0) + bytes(0x4000 - 32)

@@ -499,8 +499,9 @@ show the same lifecycle, through its own install route:
 checks the free build's disk image, the build a test Mac can install. Like
 the install check it changes the Mac it runs on and runs only on a
 GitHub-hosted runner or a test VM started with `ARCFORGE_DISPOSABLE_MAC=1`.
-It turns Gatekeeper's assessments on if they are off, and back off at the
-end. It builds and registers a test-only competing extension for ZIP and
+It turns Gatekeeper's assessments on if they are off, and tries to turn
+them back off at the end; macOS 15 and 26 refuse that from the command
+line, and the report records it. It builds and registers a test-only competing extension for ZIP and
 7z (`scripts/macos_quicklook_competitor.swift`, signed ad hoc, identifier
 `test.arcforge.quicklook-competitor.preview`) from `~/Applications`, and
 removes it at the end. Each scene records ArcForge's registration as
