@@ -301,6 +301,10 @@ pub(crate) struct Session {
     alert_answer: AlertAnswer,
     #[cfg(target_os = "macos")]
     save_review_focus_requested: bool,
+    /// Scene 30 asks for focus once: the panels of the earlier scenes leave
+    /// the app inactive on hosted macOS.
+    #[cfg(target_os = "macos")]
+    source_changed_focus_requested: bool,
     #[cfg(target_os = "macos")]
     extraction_replay: ExtractionReplay,
     saved_copy: PathBuf,
@@ -382,6 +386,8 @@ impl Session {
             #[cfg(target_os = "macos")]
             save_review_focus_requested: false,
             #[cfg(target_os = "macos")]
+            source_changed_focus_requested: false,
+            #[cfg(target_os = "macos")]
             extraction_replay: ExtractionReplay::default(),
             saved_copy,
             entry_menu_click_sent: false,
@@ -458,11 +464,22 @@ impl Session {
         context: &egui::Context,
         shell: &NativeShell,
     ) -> bool {
+        #[cfg(target_os = "macos")]
+        if scene == Scene::SourceChanged
+            && !self.source_changed_focus_requested
+            && context.input(|input| input.viewport().focused != Some(true))
+        {
+            // The matched source conflict frame shows the active window, as
+            // the user sees it after switching back from the other app.
+            self.source_changed_focus_requested = true;
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         if cfg!(target_os = "macos")
             && matches!(
                 scene,
                 Scene::FreshStart
                     | Scene::Text
+                    | Scene::SourceChanged
                     | Scene::CompactToolbar
                     | Scene::ZoomedWorkspace
                     | Scene::RestoredWorkspace
