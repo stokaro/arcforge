@@ -49,6 +49,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
+| [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
 | [General Settings](general-settings/README.md) | CP850 review and Cancel, native Reset, focus restoration, and a separate scrollable command catalog |
 | [Detached Preview on Linux Wayland](wayland-detached-preview/README.md) | Native caption and resizing, AT-SPI Text and Hex actions, byte-checked clipboard, and return to the archive on GNOME and Plasma |
