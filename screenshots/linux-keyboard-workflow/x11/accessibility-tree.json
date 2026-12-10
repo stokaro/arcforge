@@ -1,5 +1,5 @@
 {
-  "source_commit": "4abc234423450f71748d324850aaf3204966edfe",
+  "source_commit": "b6d2d017b146772ebf7158743234993ae9bbde7d",
   "session": "x11",
   "findings": 0,
   "scopes": [
@@ -615,7 +615,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "sensitive",
             "showing"
           ],
@@ -687,7 +686,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "focused",
             "selectable",
             "selected",
@@ -713,7 +711,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -1987,7 +1984,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "sensitive",
             "showing"
           ],
@@ -2059,7 +2055,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2083,7 +2078,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2784,7 +2778,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2808,7 +2801,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
