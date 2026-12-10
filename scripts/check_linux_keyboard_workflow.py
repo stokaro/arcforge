@@ -31,6 +31,7 @@ NOTES = "Notes.txt"
 RENAMED = "Renamed notes.txt"
 # at-spi2-core 2.60 (Ubuntu 26.04) names the GTK 4 button role "button".
 BUTTONS = ("push button", "button")
+HEADERS = ("column header", "table column header", "row header")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -174,6 +175,59 @@ def run(application, output, source):
         if not focused:
             findings.append(f"after {key} the selected row {name} did not take the accessibility focus; "
                             f"focused rows: {focused_rows()}")
+
+    def focused_nodes():
+        app = workspace()
+        nodes = []
+        for node in walk(app) if app else ():
+            try:
+                if node.getState().contains(pyatspi.STATE_FOCUSED):
+                    nodes.append([node.getRoleName(), node.name])
+            except (RuntimeError, LookupError):
+                continue
+        return nodes
+
+    def list_stop(nodes):
+        """The list's Tab stop: its pane, or the selected row it reports as active descendant."""
+        return any(role == "table row" or (name == "Archive contents" and role not in HEADERS)
+                   for role, name in nodes)
+
+    def tab_trail(limit=60):
+        """Walk the whole Tab order from the list back to it (#703)."""
+        trail = report["tab_trail"] = {"start": focused_nodes(), "stops": []}
+        stops = trail["stops"]
+        for _ in range(limit):
+            pump_events()
+            first = len(focus_events)
+            before = focused_nodes()
+            press("Tab")
+            until = time.monotonic() + 2
+            while (nodes := focused_nodes()) == before and time.monotonic() < until:
+                pump_events()
+                time.sleep(0.10)
+            time.sleep(0.15)
+            pump_events()
+            nodes = focused_nodes()
+            stops.append({"focused": nodes, "events": [[event["event"].split(":")[-1], event["role"], event["name"]]
+                                                       for event in focus_events[first:]]})
+            if list_stop(nodes):
+                break
+        before_list = stops[-2]["focused"] if len(stops) > 1 else []
+        trail["checks"] = checks = {
+            "started_in_list": list_stop(trail["start"]),
+            "first_tab_leaves_list": bool(stops) and not list_stop(stops[0]["focused"]),
+            "returned_to_list": bool(stops) and list_stop(stops[-1]["focused"]),
+            "list_stops": sum(list_stop(stop["focused"]) for stop in stops),
+            "list_follows_archive_name": any(role in BUTTONS and name == ARCHIVE for role, name in before_list),
+            "row_stops": [stop["focused"] for stop in stops[:-1] if any(role == "table row" for role, _ in stop["focused"])],
+            "header_stops": [stop["focused"] for stop in stops if any(role in HEADERS for role, _ in stop["focused"])],
+            "list_focus": stops[-1]["focused"] if stops else [],
+        }
+        for name in ("started_in_list", "first_tab_leaves_list", "returned_to_list", "list_follows_archive_name"):
+            if not checks[name]:
+                findings.append(f"Tab trail: {name} failed; stops: {[stop['focused'] for stop in stops]}")
+        if checks["row_stops"] or checks["header_stops"] or checks["list_stops"] != 1:
+            findings.append(f"Tab trail: rows or headers are Tab stops: {checks}")
 
     def focused_editor():
         app = workspace()
@@ -389,6 +443,7 @@ def run(application, output, source):
             browse("Up", GUIDE, NOTES)
             mark("02-keyboard-browse")
             record_tree("main window with the Inspector", workspace())
+            tab_trail()
 
             # Search
             press("ctrl+f")
