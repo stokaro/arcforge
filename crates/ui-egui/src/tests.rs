@@ -7191,6 +7191,87 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
 }
 
 #[test]
+fn the_view_menu_opens_each_inspector_page() {
+    // The enabled state, check state and command of each page item.
+    fn pages(workspace: &ArchiveWorkspace) -> Vec<(String, bool, Option<bool>, WorkspaceCommand)> {
+        fn submenu<'a>(entries: &'a [MenuEntry], name: &str) -> &'a [MenuEntry] {
+            entries
+                .iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Submenu { title, entries, .. } if title == name => Some(entries),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name} submenu"))
+        }
+        let menus = workspace.desktop_menus();
+        submenu(submenu(&menus, "View"), "Inspector tab")
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    title,
+                    enabled,
+                    checked,
+                    command: MenuCommand::Workspace(command),
+                    ..
+                } => Some((title.clone(), *enabled, *checked, command.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let fixture = Fixture::new(b"page.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(
+        pages(&workspace),
+        [
+            (
+                "File".into(),
+                true,
+                Some(true),
+                WorkspaceCommand::SelectInspectorTab(0)
+            ),
+            (
+                "Info".into(),
+                true,
+                Some(false),
+                WorkspaceCommand::SelectInspectorTab(1)
+            ),
+            (
+                "Hex".into(),
+                true,
+                Some(false),
+                WorkspaceCommand::SelectInspectorTab(2)
+            ),
+        ]
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
+    assert!(!workspace.show_inspector);
+    let (_, _, _, hex) = pages(&workspace).remove(2);
+    workspace.dispatch_command(hex, &context);
+    assert!(
+        workspace.show_inspector,
+        "a hidden Inspector opens on the page"
+    );
+    assert_eq!(workspace.inspector_tab, 2);
+    assert_eq!(
+        pages(&workspace)
+            .into_iter()
+            .map(|(_, _, checked, _)| checked)
+            .collect::<Vec<_>>(),
+        [Some(false), Some(false), Some(true)]
+    );
+
+    workspace.close(&context);
+    assert!(workspace.document.is_none());
+    assert!(
+        pages(&workspace).iter().all(|(_, enabled, _, _)| !enabled),
+        "the pages need an archive"
+    );
+}
+
+#[test]
 fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
     fn submenu<'a>(entries: &'a [MenuEntry], name: &str) -> &'a [MenuEntry] {
         entries

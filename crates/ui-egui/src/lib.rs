@@ -254,7 +254,8 @@ pub enum WorkspaceCommand {
     ToggleFavorites,
     ToggleInspector,
     ToggleDesktopToolbar,
-    /// Select one of the native macOS Inspector segments.
+    /// Show the Inspector on one of its pages: File, Info or Hex, which
+    /// macOS calls Overview, Information and Hex.
     SelectInspectorTab(u8),
     FocusSearch,
     FocusFilesSearch,
@@ -2241,7 +2242,10 @@ impl ArchiveWorkspace {
                 );
                 context.request_repaint();
             }
-            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(2),
+            WorkspaceCommand::SelectInspectorTab(tab) => {
+                self.inspector_tab = tab.min(2);
+                self.show_inspector = true;
+            }
             WorkspaceCommand::ToggleHiddenFiles => {
                 let show = !self.show_hidden_files;
                 self.set_hidden_files_shown(show);

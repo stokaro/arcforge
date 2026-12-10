@@ -112,6 +112,13 @@ blank area below the archive rows clears the selection and returns the
 inspector to the archive overview. Clicking the open archive in Files also
 clears the selection and shows the archive overview. A selected file's
 CRC32, verification, and copy controls appear on the **Information** tab.
+**View > Inspector** chooses **Overview**, **Information** or **Hex** from
+the keyboard. On Windows and Linux, **View > Inspector tab** chooses
+**File**, **Info** or **Hex**. Either item shows a hidden Inspector on that
+page (#705). On macOS the page control, Search Files with its Refresh
+button, and the path bar below the list are AppKit controls next to the
+workspace view, so VoiceOver reaches them in the window's accessibility
+tree.
 
 ### Open a file in the default app
 
