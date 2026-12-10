@@ -46,6 +46,11 @@ FILES_ARCHIVE = "Files pane.zip"
 FILES_ENTRY = "From Files.txt"
 LAST_ARCHIVE = "Side archive.zip"
 SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
+# xdotool on Ubuntu 26.04 finds the function keys on a level of the keymap that
+# needs Alt, and sends Alt+F2 for F2. The X key code has no level.
+FUNCTION_KEYS = {"F2": "68", "F10": "76"}
+# A place on the outer screen beside the ArcForge window of both Wayland desktops.
+BESIDE = 1430, 450
 POINTER = re.compile(r"wl_pointer[@#]\d+\.(enter|motion|leave)\(([^)]*)\)")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
@@ -128,7 +133,7 @@ def run(application, output, source):
 
     def press(*chords):
         report["steps"].append({"keys": chords})
-        keys(*chords)
+        keys(*("+".join(FUNCTION_KEYS.get(key, key) for key in chord.split("+")) for chord in chords))
 
     def type_text(value, label):
         report["steps"].append({"type": label})
@@ -324,9 +329,26 @@ def run(application, output, source):
             xdotool("mousemove", *map(str, probe))
             place = wait("the pointer over the ArcForge window", lambda: (
                 (found := pointer_place()) and found != before and found[0] == surface and found))
-            xdotool("mousemove", str(probe[0] + x - round(place[1])), str(probe[1] + y - round(place[2])))
-            wait(f"the pointer over {name}", lambda: (
-                (found := pointer_place()) and found[0] == surface and abs(found[1] - x) <= 1 and abs(found[2] - y) <= 1))
+            target = probe[0] + x - round(place[1]), probe[1] + y - round(place[2])
+
+            def over_row():
+                found = pointer_place()
+                return found and found[0] == surface and abs(found[1] - x) <= 1 and abs(found[2] - y) <= 1
+
+            # The nested GNOME Shell can leave out the motion within a window,
+            # and then the click would go to the old place. Entering the
+            # window again always reports the place.
+            for attempt in range(6):
+                if attempt:
+                    xdotool("mousemove", *map(str, BESIDE))
+                    time.sleep(0.4)
+                xdotool("mousemove", *map(str, target))
+                until = time.monotonic() + 1.5
+                while not (arrived := over_row()) and time.monotonic() < until:
+                    time.sleep(0.10)
+                if arrived:
+                    break
+            assert arrived, f"the pointer did not reach {name} at {x}, {y}; its last place: {pointer_place()}"
         else:
             xdotool("mousemove", "--window", surface, str(x), str(y))
         xdotool("click", "1")
@@ -431,12 +453,13 @@ def run(application, output, source):
                 return describe(node)
         return None
 
-    def files_item_is(name, disclosure, position, size):
+    def files_item_is(name, description, position, size):
         """The focused item when it is this one. Moving selects a folder; only the open archive is selected."""
         item = files_item()
-        return item if item and (not disclosure or "selected" in item["states"]) and (
+        folder = description in ("Expanded", "Collapsed")
+        return item if item and (not folder or "selected" in item["states"]) and (
             item["name"], item["description"], item.get("posinset"), item.get("setsize")
-        ) == (name, disclosure, str(position), str(size)) else None
+        ) == (name, description, str(position), str(size)) else None
 
     def check_files_tree(open_archive):
         """The Files pane is a tree that one Tab stop enters and the arrow keys walk (#707)."""
@@ -447,7 +470,9 @@ def run(application, output, source):
         record["items"] = items
         if [node.getRoleName() for node in panes] != ["tree"]:
             findings.append(f"expected one tree named Files: {record['pane']}")
-        wanted = [("Home", "Expanded"), (EMPTY_FOLDER, "Collapsed"), (FOLDER, "Collapsed"), (LAST_ARCHIVE, "")]
+        # A folder says whether it is open. An archive is a leaf and gives its path.
+        inner, last = str(home / FOLDER / FILES_ARCHIVE), str(home / LAST_ARCHIVE)
+        wanted = [("Home", "Expanded"), (EMPTY_FOLDER, "Collapsed"), (FOLDER, "Collapsed"), (LAST_ARCHIVE, last)]
         if [(item["name"], item["description"]) for item in items] != wanted:
             findings.append(f"the Files tree does not list {wanted}: {items}")
         for index, item in enumerate(items, 1):
@@ -462,8 +487,8 @@ def run(application, output, source):
             time.sleep(0.25)
         if not expect("Tab enters the Files tree at Home", lambda: files_item_is("Home", "Expanded", 1, 4)):
             return
-        for key, name, disclosure, position, size in (
-            ("End", LAST_ARCHIVE, "", 4, 4),
+        for key, name, description, position, size in (
+            ("End", LAST_ARCHIVE, last, 4, 4),
             ("Home", "Home", "Expanded", 1, 4),
             ("Down", EMPTY_FOLDER, "Collapsed", 2, 4),
             ("Right", EMPTY_FOLDER, "Expanded", 2, 4),
@@ -474,16 +499,16 @@ def run(application, output, source):
             ("Down", EMPTY_FOLDER, "Collapsed", 2, 4),
             ("Down", FOLDER, "Collapsed", 3, 4),
             ("Return", FOLDER, "Expanded", 3, 5),
-            ("Right", FILES_ARCHIVE, "", 4, 5),
+            ("Right", FILES_ARCHIVE, inner, 4, 5),
             ("Left", FOLDER, "Expanded", 3, 5),
-            ("Right", FILES_ARCHIVE, "", 4, 5),
+            ("Right", FILES_ARCHIVE, inner, 4, 5),
         ):
             press(key)
-            step = f"{key} in the Files tree reaches {name} {disclosure or 'archive'}, {position} of {size}"
-            reached = expect(step, lambda: files_item_is(name, disclosure, position, size))
+            step = f"{key} in the Files tree reaches {name} ({description}), {position} of {size}"
+            reached = expect(step, lambda: files_item_is(name, description, position, size))
             # Moving onto a folder selects it and lists nothing, also a moment later.
             time.sleep(0.5)
-            if reached and not files_item_is(name, disclosure, position, size):
+            if reached and not files_item_is(name, description, position, size):
                 findings.append(f"{step}: did not stay; now {files_item()}")
             record["walk"].append({"key": key, "item": files_item()})
             if key == "Right" and name == EMPTY_FOLDER:
@@ -505,7 +530,7 @@ def run(application, output, source):
             findings.append(f"Shift+F10 on {FILES_ARCHIVE} opened a menu with {shown}")
         mark("12-files-item-menu")
         press("Escape")
-        expect("Escape returns from the item menu to its item", lambda: files_item_is(FILES_ARCHIVE, "", 4, 5))
+        expect("Escape returns from the item menu to its item", lambda: files_item_is(FILES_ARCHIVE, inner, 4, 5))
         if not state(open_archive):
             findings.append("moving in the Files tree changed the open archive")
         press("Return")
@@ -559,11 +584,11 @@ def run(application, output, source):
         return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
     def showing(root, roles, prefix):
-        """A shown node of one of these roles whose name starts with this text."""
+        """A shown node of one of these roles whose name starts with this text, in any case."""
         if root is None:
             return False
         roles = (roles,) if isinstance(roles, str) else roles
-        return any(node.getRoleName() in roles and node.name.startswith(prefix)
+        return any(node.getRoleName() in roles and node.name.casefold().startswith(prefix.casefold())
                    and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(root))
 
     def scene(name, words, accessible):
