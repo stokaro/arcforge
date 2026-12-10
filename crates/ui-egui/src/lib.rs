@@ -4242,17 +4242,21 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        // Expanding or collapsing an outline branch changes its visible rows,
-        // not the selected archive entry or its already checked preview. Search,
-        // navigation, view changes and reinterpretation still reset the inspector.
-        // An input method's uncommitted candidate is not part of the query.
+        // Expanding or collapsing an outline branch, or a view change, changes the
+        // visible rows, not the selected archive entry or its already checked
+        // preview. The selection stays, so the Inspector stays with it (#701); an
+        // entry the new rows hide leaves both when the rows arrive. Search,
+        // navigation and reinterpretation still reset the Inspector. An input
+        // method's uncommitted candidate is not part of the query.
         let query = self.search_composition.committed(&self.query).to_owned();
-        let layout_only = self.view_mode == self.applied_view_mode
-            && (self.view_mode == ViewMode::Outline || self.list_order != self.applied_list_order)
-            && self.show_changes == self.applied_show_changes
+        let same_entries = self.show_changes == self.applied_show_changes
             && query == self.applied_query
             && self.folder == self.applied_folder
             && self.policy == document.snapshot.policy;
+        let layout_only = same_entries
+            && (self.view_mode != self.applied_view_mode
+                || self.view_mode == ViewMode::Outline
+                || self.list_order != self.applied_list_order);
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
