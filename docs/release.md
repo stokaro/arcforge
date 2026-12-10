@@ -225,8 +225,11 @@ package, edits file associations, PATH and local accounts. It runs only on a
 disposable native machine of the MSI's own architecture: a GitHub-hosted
 runner (`RUNNER_ENVIRONMENT=github-hosted`), or a throwaway container or
 virtual machine that sets `ARCFORGE_MSI_DISPOSABLE=1`. ARM64 is never
-checked under emulation. The keys and the settings file the check changes
-itself are exported first and restored at the end, also after a failure.
+checked under emulation. The keys the check changes itself are exported
+first, and ArcForge's own per-user state (its settings and its recovery
+folder `%TEMP%\arcforge-sessions`) is set aside, so an earlier ArcForge on
+the machine cannot change what a first launch shows. Both are put back at
+the end, also after a failure.
 `--opengl` places a software OpenGL 2.0 driver beside the installed
 application for the window checks; without it they use the machine's own
 driver. `--no-desktop` skips the window checks, for a machine without an

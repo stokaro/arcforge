@@ -2,8 +2,9 @@
 # Windows did at each step (#59). `cargo xtask verify-msi` runs it on a
 # disposable Windows machine: it installs and removes software, adds a local
 # account, and changes the current user's file associations and PATH. The
-# registry keys and the settings file it changes itself are saved first and
-# put back at the end, also after a failure.
+# registry keys it changes itself are saved first, and ArcForge's own
+# per-user state is set aside; both are put back at the end, also after a
+# failure.
 param(
     [Parameter(Mandatory)][string]$Msi,
     [Parameter(Mandatory)][string]$OlderMsi,
@@ -54,14 +55,29 @@ foreach ($key in @($SavedKeys.Keys)) {
         $SavedKeys[$key] = $file
     }
 }
-# The upgrade check writes a marker into the user's settings.
+# ArcForge's own per-user state, which an earlier ArcForge on this machine,
+# such as CI's development build, may have left: its recovery folder and
+# its settings. Sessions or spools in the recovery folder make ArcForge open
+# with its recovery alert, which holds the window open, so the run starts
+# without them. The upgrade check writes a marker into the settings.
+$RecoveryRoot = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-sessions'
+$SavedRecovery = $null
 $Settings = Join-Path $env:APPDATA 'ArcForge\settings.json'
 $SavedSettings = $null
-if (Test-Path -LiteralPath $Settings) {
-    $SavedSettings = Join-Path $Saved 'settings.json'
-    Copy-Item -LiteralPath $Settings -Destination $SavedSettings
+try {
+    if (Test-Path -LiteralPath $RecoveryRoot) {
+        Move-Item -LiteralPath $RecoveryRoot -Destination (Join-Path $Saved 'arcforge-sessions')
+        $SavedRecovery = Join-Path $Saved 'arcforge-sessions'
+    }
+    if (Test-Path -LiteralPath $Settings) {
+        Move-Item -LiteralPath $Settings -Destination (Join-Path $Saved 'settings.json')
+        $SavedSettings = Join-Path $Saved 'settings.json'
+    }
+} catch {
+    if ($SavedRecovery) { Move-Item -LiteralPath $SavedRecovery -Destination $RecoveryRoot }
+    throw "Could not set ArcForge's state aside; is an ArcForge still running? $($_.Exception.Message)"
 }
-# Put every saved key and the settings back. Returns what could not be.
+# Put every saved key and ArcForge's state back. Returns what could not be.
 function Restore-SavedState {
     $problems = @()
     foreach ($key in $SavedKeys.Keys) {
@@ -75,10 +91,18 @@ function Restore-SavedState {
         }
     }
     if ($SavedSettings) {
+        if (-not (Test-Path -LiteralPath (Split-Path $Settings))) { New-Item -ItemType Directory -Path (Split-Path $Settings) | Out-Null }
         Copy-Item -LiteralPath $SavedSettings -Destination $Settings -Force
     } elseif (Test-Path -LiteralPath $Settings) {
         Remove-Item -LiteralPath $Settings
     }
+    # The run's recovery folder holds only what the run's ArcForge left.
+    try {
+        if (Test-Path -LiteralPath $RecoveryRoot) { Remove-Item -LiteralPath $RecoveryRoot -Recurse -Force }
+        if ($SavedRecovery -and (Test-Path -LiteralPath $SavedRecovery)) {
+            Move-Item -LiteralPath $SavedRecovery -Destination $RecoveryRoot
+        }
+    } catch { $problems += "could not restore $RecoveryRoot ($($_.Exception.Message))" }
     $problems
 }
 
@@ -932,6 +956,16 @@ function Save-ProgramsAndFeatures([string]$Name) {
 function Get-ConsoleChildren([int]$ProcessId) {
     @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ProcessId" | Where-Object { $_.Name -in @('conhost.exe', 'OpenConsole.exe', 'WindowsTerminal.exe') })
 }
+# Wait for an ArcForge to close; if it does not, name its windows: a native
+# alert it opened holds the window open.
+function Assert-Closed($Process, [string]$Message) {
+    if ($Process.WaitForExit(20000)) { return }
+    $windows = @([ArcForgeWindows]::List() | Where-Object { $_[1] -eq $Process.Id } | ForEach-Object {
+        $texts = if ($_[2] -eq '#32770') { @(try { [ArcForgeWindows]::Texts($_[0]) } catch { }) } else { @() }
+        "$($_[2]) '$($_[3])' $($texts -join ' | ')".Trim()
+    })
+    throw "$Message Its windows: $($windows -join '; ')"
+}
 function Stop-ArcForge {
     Get-Process -Name arcforge -ErrorAction SilentlyContinue | ForEach-Object {
         $_.CloseMainWindow() | Out-Null
@@ -1114,7 +1148,7 @@ Invoke-Check 'first-launch-without-console' {
     $logoff = [ArcForgeWindows]::QueryLogoff($window[0])
     Assert ($logoff -eq 1) "An unchanged window answered a logoff with $logoff."
     [ArcForgeWindows]::Close($window[0])
-    Assert ($process.WaitForExit(20000)) 'ArcForge did not close.'
+    Assert-Closed $process 'ArcForge did not close.'
     [ordered]@{ title = $window[3]; class = $window[2]; console_windows = 0; console_hosts = 0; logoff_allowed = $true; exit_code = $process.ExitCode }
 } -KeepInstalled
 
@@ -1132,7 +1166,7 @@ Invoke-Check 'open-archive-through-registration' {
     Assert ($null -ne $window) "No window shows $name."
     Save-Capture $window[0] '05-open-archive' 'ArcForge opened a non-ASCII archive through its registered open command' -Fit
     [ArcForgeWindows]::Close($window[0])
-    Assert ($process.WaitForExit(20000)) 'ArcForge did not close.'
+    Assert-Closed $process 'ArcForge did not close.'
     Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
     [ordered]@{ command = $command; title = $window[3] }
 } -KeepInstalled
@@ -1256,7 +1290,7 @@ Invoke-Check 'upgrade-while-running' {
     $restartManager = @($log | Where-Object { $_ -match 'RESTART MANAGER' } | ForEach-Object { $_.Trim() } | Select-Object -First 20)
     $details = [ordered]@{ upgrade = $run; restart_manager = $restartManager }
     if ($running) {
-        Assert ($running.HasExited) 'The running ArcForge was not closed.'
+        if (-not $running.HasExited) { Assert-Closed $running 'The running ArcForge was not closed.' }
         $restarted = Find-Started $since $UserPrograms
         $details.closed_running_application = $true
         $details.restarted = $null -ne $restarted
@@ -1519,7 +1553,13 @@ Invoke-Check 'machine-state-restored' {
         foreach ($problem in $problems) { Note "Restoring the saved state: $problem"; $script:Failed = $true }
     }
     Remove-Item -LiteralPath $Documents -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $Saved -Recurse -Force -ErrorAction SilentlyContinue
+    if ($SavedRecovery -and (Test-Path -LiteralPath $SavedRecovery)) {
+        # Never delete the user's recovery folder.
+        Note "ArcForge's recovery folder could not be put back; it is kept in $Saved."
+        $script:Failed = $true
+    } else {
+        Remove-Item -LiteralPath $Saved -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Save-Report
 }
 if ($script:Failed) {
