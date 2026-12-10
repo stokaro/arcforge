@@ -39,8 +39,8 @@
         "Platform": "macOS",
         "SDK": "com.apple.quicklook.preview",
         "Short Name": "ArcForge Quick Look",
-        "Timestamp": "2026-12-09 16:36:09 +0000",
-        "UUID": "5B5FA51D-5B1C-4A6D-9630-6994CEFC75EC",
+        "Timestamp": "2026-12-10 00:14:43 +0000",
+        "UUID": "6F6A0586-10CC-46F4-A787-4CFE0F44103C",
         "election": "+",
         "id": "com.stokaro.arcforge.quicklook"
       }
@@ -195,8 +195,8 @@
   "host": {
     "machine": "arm64",
     "os": "macOS",
-    "os_build": "24H241",
-    "os_version": "15.8.3",
+    "os_build": "24H232",
+    "os_version": "15.8.2",
     "screen": {
       "console_is_this_user": true,
       "locked": false
@@ -270,7 +270,7 @@
       "click": {
         "front_before_click": {
           "bundle_id": "com.apple.finder",
-          "pid": 343
+          "pid": 320
         },
         "hit_test": {
           "button_frame": [
@@ -286,7 +286,7 @@
             110,
             18
           ],
-          "pid": 343,
+          "pid": 320,
           "role": "AXButton",
           "status": 0,
           "title": "Open in ArcForge"
@@ -308,7 +308,7 @@
             "id": 7,
             "layer": 20,
             "owner": "Dock",
-            "pid": 339
+            "pid": 316
           },
           {
             "alpha": 1,
@@ -318,23 +318,23 @@
               770,
               523
             ],
-            "id": 33,
+            "id": 31,
             "layer": 3,
             "owner": "Finder",
-            "pid": 343
+            "pid": 320
           }
         ]
       },
       "closed_logged": true,
       "descriptors": [
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-501/session-327619b76dd97693e6f8d7d7a8f21973/session.lock",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Cold Open.zip",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Cold Open.zip",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Cold Open.zip"
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-501/session-7fae6d7f6e5d32477d474409441a932d/session.lock",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Cold Open.zip",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Cold Open.zip",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Cold Open.zip"
       ],
       "finder": {
         "panel": {
@@ -345,10 +345,10 @@
             770,
             523
           ],
-          "id": 33,
+          "id": 31,
           "layer": 3,
           "owner": "Finder",
-          "pid": 343
+          "pid": 320
         },
         "shown": [
           {
@@ -359,7 +359,7 @@
             "state": "Complete"
           }
         ],
-        "since": "2026-12-09 16:42:41",
+        "since": "2026-12-10 00:21:42",
         "status": "shown"
       },
       "finder_front_capture": {
@@ -373,18 +373,18 @@
       "handed_over_logged": true,
       "launch": "cold",
       "log": [
-        "2026-12-09 16:42:44.077 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-        "2026-12-09 16:42:44.111 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:42:44.128 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 16 ms, focus outline",
-        "2026-12-09 16:42:54.815 Df arcforge-quicklook[2080:8204] ArcForge Quick Look: handed the archive to ArcForge",
-        "2026-12-09 16:43:02.988 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+        "2026-12-10 00:21:45.386 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:45.455 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:45.472 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 16 ms, focus outline",
+        "2026-12-10 00:21:59.343 Df arcforge-quicklook[2328:9983] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 00:22:07.537 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
       ],
       "panel_after_escape": false,
       "panel_after_finder_front": true,
       "panel_after_open": true,
-      "pid": 10161,
+      "pid": 11967,
       "problems": [],
-      "seconds_to_open": 9.72,
+      "seconds_to_open": 12.21,
       "step": "cold",
       "window_names": [
         "Cold Open.zip"
@@ -392,48 +392,29 @@
     },
     "forged": [
       {
-        "case": "unknown token",
+        "case": "URL from another process",
         "held": false,
         "launch": "warm",
         "open_exit": 0,
-        "pid": 10161,
+        "pid": 11967,
         "problems": [],
         "processes": [
-          10161
+          11967
         ],
-        "request_written": false,
         "window_names": [
           "Warm Open.tar.gz"
         ]
       },
       {
-        "case": "request from another sender",
-        "held": false,
-        "launch": "warm",
-        "open_exit": 0,
-        "pid": 10161,
-        "problems": [],
-        "processes": [
-          10161
-        ],
-        "request_left": true,
-        "request_written": true,
-        "window_names": [
-          "Warm Open.tar.gz"
-        ]
-      },
-      {
-        "case": "request from another sender, starting ArcForge",
+        "case": "URL from another process, starting ArcForge",
         "held": false,
         "launch": "cold",
         "open_exit": 0,
-        "pid": 11641,
+        "pid": 13148,
         "problems": [],
         "processes": [
-          11641
+          13148
         ],
-        "request_left": true,
-        "request_written": true,
         "window_names": [
           "Untitled"
         ]
@@ -469,11 +450,11 @@
         "capture": "open-in-arcforge-warm-before.png",
         "method": "text recognition",
         "recognized": [
-          "0 @ Warm Open.tar.gz",
+          "3 \u2022 Warm Open.tar.gz",
           "Name",
           "Trip",
           "Date Modified",
-          "Dec 9, 2026 at 4:35 PM",
+          "Dec 10, 2026 at 12:14 AM",
           "Uncompress",
           "Size",
           "--",
@@ -503,7 +484,7 @@
       "click": {
         "front_before_click": {
           "bundle_id": "com.apple.finder",
-          "pid": 343
+          "pid": 320
         },
         "hit_test": {
           "button_frame": [
@@ -519,7 +500,7 @@
             110,
             18
           ],
-          "pid": 343,
+          "pid": 320,
           "role": "AXButton",
           "status": 0,
           "title": "Open in ArcForge"
@@ -541,7 +522,7 @@
             "id": 7,
             "layer": 20,
             "owner": "Dock",
-            "pid": 339
+            "pid": 316
           },
           {
             "alpha": 1,
@@ -551,10 +532,10 @@
               770,
               523
             ],
-            "id": 33,
+            "id": 31,
             "layer": 3,
             "owner": "Finder",
-            "pid": 343
+            "pid": 320
           },
           {
             "alpha": 1,
@@ -564,24 +545,24 @@
               1024,
               681
             ],
-            "id": 387,
+            "id": 389,
             "layer": 0,
             "owner": "ArcForge",
-            "pid": 10161
+            "pid": 11967
           }
         ]
       },
       "closed_logged": true,
       "descriptors": [
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-501/session-327619b76dd97693e6f8d7d7a8f21973/session.lock",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Warm Open.tar.gz",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Warm Open.tar.gz",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Warm Open.tar.gz",
-        "/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/arcforge-quicklook-bialndhb/open-in-arcforge/Warm Open.tar.gz"
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.list",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/C/com.stokaro.arcforge/com.apple.metal/16777239_11/functions.data",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-501/session-7fae6d7f6e5d32477d474409441a932d/session.lock",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/arcforge-quicklook-l6zglipo/open-in-arcforge/Warm Open.tar.gz"
       ],
       "finder": {
         "panel": {
@@ -592,21 +573,21 @@
             770,
             523
           ],
-          "id": 33,
+          "id": 31,
           "layer": 3,
           "owner": "Finder",
-          "pid": 343
+          "pid": 320
         },
         "shown": [
           {
             "focus": "outline",
-            "ms": 40,
+            "ms": 27,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "since": "2026-12-09 16:43:06",
+        "since": "2026-12-10 00:22:10",
         "status": "shown"
       },
       "finder_front_capture": {
@@ -620,18 +601,18 @@
       "handed_over_logged": true,
       "launch": "warm",
       "log": [
-        "2026-12-09 16:43:08.807 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-        "2026-12-09 16:43:08.898 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:43:08.939 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 40 ms, focus outline",
-        "2026-12-09 16:43:14.461 Df arcforge-quicklook[2080:9c53] ArcForge Quick Look: handed the archive to ArcForge",
-        "2026-12-09 16:43:20.403 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+        "2026-12-10 00:22:12.960 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+        "2026-12-10 00:22:13.014 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:22:13.042 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 27 ms, focus outline",
+        "2026-12-10 00:22:17.595 Df arcforge-quicklook[2328:a69e] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 00:22:22.729 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
       ],
       "panel_after_escape": false,
       "panel_after_finder_front": true,
       "panel_after_open": true,
-      "pid": 10161,
+      "pid": 11967,
       "problems": [],
-      "seconds_to_open": 1.39,
+      "seconds_to_open": 1.35,
       "step": "warm",
       "window_names": [
         "Warm Open.tar.gz"
@@ -646,12 +627,12 @@
         "capture_presentation": "window",
         "capture_region": null,
         "native_window_chrome": true,
-        "process_id": 9155,
+        "process_id": 11102,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "single-ordinary-window",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.4248839166666585,
+        "visibility_wait_seconds": 0.31058037499997226,
         "visible_sheet_id": null,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
@@ -660,7 +641,7 @@
           "X": 127,
           "Y": 105
         },
-        "window_id": 362,
+        "window_id": 364,
         "window_layer": 0
       },
       "closed_logged": false,
@@ -671,7 +652,7 @@
       "shown": [
         {
           "focus": "outline",
-          "ms": 34,
+          "ms": 39,
           "request": 1,
           "rows": 11,
           "state": "Complete"
@@ -690,12 +671,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 9434,
+          "process_id": 11405,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.40622770833329014,
+          "visibility_wait_seconds": 0.30415099999993345,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -704,7 +685,7 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 374,
+          "window_id": 376,
           "window_layer": 0
         },
         "status": "observed",
@@ -733,12 +714,12 @@
         "capture_presentation": "window",
         "capture_region": null,
         "native_window_chrome": true,
-        "process_id": 9434,
+        "process_id": 11405,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "single-ordinary-window",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.23071937500003514,
+        "visibility_wait_seconds": 0.3631231666666963,
         "visible_sheet_id": null,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
@@ -747,20 +728,21 @@
           "X": 127,
           "Y": 105
         },
-        "window_id": 374,
+        "window_id": 376,
         "window_layer": 0
       },
       "log": [
-        "2026-12-09 16:42:30.358 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: building the view",
-        "2026-12-09 16:42:30.544 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:42:30.578 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 33 ms, focus outline",
-        "2026-12-09 16:42:30.784 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: building the view",
-        "2026-12-09 16:42:30.826 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:42:30.831 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
-        "2026-12-09 16:42:36.772 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: preview closed",
-        "2026-12-09 16:42:36.791 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: building the view",
-        "2026-12-09 16:42:36.813 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:42:36.817 Df arcforge-quicklook[9445:8a16] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 3 ms, focus outline"
+        "2026-12-10 00:21:30.664 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:30.850 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:30.874 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 21 ms, focus outline",
+        "2026-12-10 00:21:31.051 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:31.085 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:31.090 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 4 ms, focus outline",
+        "2026-12-10 00:21:36.972 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: preview closed",
+        "2026-12-10 00:21:37.003 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:37.043 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:37.051 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 7 ms, focus outline",
+        "2026-12-10 00:21:40.486 Df arcforge-quicklook[11407:9e0b] ArcForge Quick Look: preview closed"
       ],
       "moved": true,
       "next_key": {
@@ -769,21 +751,21 @@
       "shown": [
         {
           "focus": "outline",
-          "ms": 33,
+          "ms": 21,
           "request": 1,
           "rows": 11,
           "state": "Complete"
         },
         {
           "focus": "outline",
-          "ms": 5,
+          "ms": 4,
           "request": 1,
           "rows": 8,
           "state": "Complete"
         },
         {
           "focus": "outline",
-          "ms": 3,
+          "ms": 7,
           "request": 1,
           "rows": 11,
           "state": "Complete"
@@ -796,12 +778,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 9434,
+          "process_id": 11405,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.33007995833327186,
+          "visibility_wait_seconds": 0.3366086249999398,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -810,7 +792,7 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 374,
+          "window_id": 376,
           "window_layer": 0
         },
         "shows": true,
@@ -820,7 +802,7 @@
           "Name",
           "> D Trip",
           "Date Modified",
-          "Dec 9, 2026 at 4:35 PM|",
+          "Dec 10, 2026 at 12:14 AM",
           "Size",
           "7 items, 6 KB, 1 hidden",
           "Show Hidden Items",
@@ -836,12 +818,12 @@
         "capture_presentation": "window",
         "capture_region": null,
         "native_window_chrome": true,
-        "process_id": 9318,
+        "process_id": 11279,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "single-ordinary-window",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.36318087500001184,
+        "visibility_wait_seconds": 0.39745562499990683,
         "visible_sheet_id": null,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
@@ -850,7 +832,7 @@
           "X": 127,
           "Y": 105
         },
-        "window_id": 368,
+        "window_id": 370,
         "window_layer": 0
       },
       "closed_logged": false,
@@ -861,7 +843,7 @@
       "shown": [
         {
           "focus": "outline",
-          "ms": 29,
+          "ms": 46,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -888,25 +870,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:36:40.755 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:36:40.780 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:36:40.798 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 17 ms, focus outline",
-          "2026-12-09 16:36:43.297 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:15:17.326 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:17.368 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:17.403 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 34 ms, focus outline",
+          "2026-12-10 00:15:19.972 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.03,
+        "preparing_after_seconds": 0.09,
         "shown": [
           {
             "focus": "outline",
-            "ms": 17,
+            "ms": 34,
             "request": 1,
             "rows": 11,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.01,
-        "since": "2026-12-09 16:36:39",
+        "shown_after_seconds": 0.12,
+        "since": "2026-12-10 00:15:15",
         "status": "ran"
       },
       "fixture": "Trip Photos.zip",
@@ -920,37 +902,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 2190,
+          "process_id": 2393,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.39797766666666234,
+          "visibility_wait_seconds": 0.426320666666669,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 39,
+          "window_id": 42,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:36:34.282 Df arcforge-quicklook[2194:2a64] ArcForge Quick Look: building the view",
-          "2026-12-09 16:36:34.393 Df arcforge-quicklook[2194:2a64] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:36:34.438 Df arcforge-quicklook[2194:2a64] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 43 ms, focus outline"
+          "2026-12-10 00:15:11.123 Df arcforge-quicklook[2458:2b62] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:11.268 Df arcforge-quicklook[2458:2b62] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:11.314 Df arcforge-quicklook[2458:2b62] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 44 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.67,
-        "shown_after_seconds": 0.71,
-        "since": "2026-12-09 16:36:32"
+        "preparing_after_seconds": 1.13,
+        "shown_after_seconds": 1.17,
+        "since": "2026-12-10 00:15:09"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 43,
+          "ms": 44,
           "request": 1,
           "rows": 11,
           "state": "Complete"
@@ -975,25 +957,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:36:52.105 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:36:52.131 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:36:52.146 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 14 ms, focus outline",
-          "2026-12-09 16:36:54.636 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:15:29.776 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:29.819 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:29.841 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 21 ms, focus outline",
+          "2026-12-10 00:15:32.316 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.04,
+        "preparing_after_seconds": 0.07,
         "shown": [
           {
             "focus": "outline",
-            "ms": 14,
+            "ms": 21,
             "request": 1,
             "rows": 3,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.03,
-        "since": "2026-12-09 16:36:50",
+        "shown_after_seconds": 0.09,
+        "since": "2026-12-10 00:15:28",
         "status": "ran"
       },
       "fixture": "Encrypted Entries.zip",
@@ -1007,12 +989,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 2371,
+          "process_id": 2759,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.33383749999998713,
+          "visibility_wait_seconds": 0.36155175000001805,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1021,23 +1003,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 54,
+          "window_id": 53,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:36:46.112 Df arcforge-quicklook[2373:2cf5] ArcForge Quick Look: building the view",
-          "2026-12-09 16:36:46.253 Df arcforge-quicklook[2373:2cf5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:36:46.271 Df arcforge-quicklook[2373:2cf5] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 17 ms, focus outline"
+          "2026-12-10 00:15:23.637 Df arcforge-quicklook[2767:2f60] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:23.818 Df arcforge-quicklook[2767:2f60] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:23.829 Df arcforge-quicklook[2767:2f60] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 9 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.74,
-        "shown_after_seconds": 0.76,
-        "since": "2026-12-09 16:36:44"
+        "preparing_after_seconds": 1.27,
+        "shown_after_seconds": 1.28,
+        "since": "2026-12-10 00:15:21"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 17,
+          "ms": 9,
           "request": 1,
           "rows": 3,
           "state": "Complete"
@@ -1062,25 +1044,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:37:03.244 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:03.273 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:03.286 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 12 ms, focus none (message shown)",
-          "2026-12-09 16:37:05.693 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:15:41.370 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:41.440 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:41.463 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 21 ms, focus none (message shown)",
+          "2026-12-10 00:15:43.940 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.03,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 12,
+            "ms": 21,
             "request": 1,
             "rows": 0,
             "state": "Unavailable(Corrupt)"
           }
         ],
-        "shown_after_seconds": -0.02,
-        "since": "2026-12-09 16:37:02",
+        "shown_after_seconds": 0.16,
+        "since": "2026-12-10 00:15:39",
         "status": "ran"
       },
       "fixture": "Truncated.zip",
@@ -1094,12 +1076,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 2635,
+          "process_id": 2975,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.28608799999997814,
+          "visibility_wait_seconds": 0.3357061250000015,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1108,23 +1090,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 65,
+          "window_id": 64,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:36:57.390 Df arcforge-quicklook[2637:3044] ArcForge Quick Look: building the view",
-          "2026-12-09 16:36:57.522 Df arcforge-quicklook[2637:3044] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:36:57.530 Df arcforge-quicklook[2637:3044] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 7 ms, focus none (message shown)"
+          "2026-12-10 00:15:35.258 Df arcforge-quicklook[2977:32c0] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:35.410 Df arcforge-quicklook[2977:32c0] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:35.436 Df arcforge-quicklook[2977:32c0] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 26 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.73,
-        "shown_after_seconds": 0.74,
-        "since": "2026-12-09 16:36:55"
+        "preparing_after_seconds": 1.0,
+        "shown_after_seconds": 1.03,
+        "since": "2026-12-10 00:15:33"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 7,
+          "ms": 26,
           "request": 1,
           "rows": 0,
           "state": "Unavailable(Corrupt)"
@@ -1149,25 +1131,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:37:14.469 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:14.495 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:14.498 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 2 ms, focus none (message shown)",
-          "2026-12-09 16:37:17.050 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:15:53.398 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:53.458 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:53.463 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 4 ms, focus none (message shown)",
+          "2026-12-10 00:15:56.232 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 2,
+            "ms": 4,
             "request": 1,
             "rows": 0,
             "state": "Empty"
           }
         ],
-        "shown_after_seconds": -0.05,
-        "since": "2026-12-09 16:37:13",
+        "shown_after_seconds": 0.13,
+        "since": "2026-12-10 00:15:51",
         "status": "ran"
       },
       "fixture": "Empty.zip",
@@ -1181,12 +1163,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 2805,
+          "process_id": 3147,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3128203333333488,
+          "visibility_wait_seconds": 0.2765896666666663,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1195,23 +1177,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 76,
+          "window_id": 75,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:37:08.496 Df arcforge-quicklook[2811:32bb] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:08.647 Df arcforge-quicklook[2811:32bb] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:08.654 Df arcforge-quicklook[2811:32bb] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 7 ms, focus none (message shown)"
+          "2026-12-10 00:15:47.375 Df arcforge-quicklook[3149:350f] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:47.588 Df arcforge-quicklook[3149:350f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:47.607 Df arcforge-quicklook[3149:350f] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 18 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.76,
-        "shown_after_seconds": 0.77,
-        "since": "2026-12-09 16:37:06"
+        "preparing_after_seconds": 1.39,
+        "shown_after_seconds": 1.41,
+        "since": "2026-12-10 00:15:45"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 7,
+          "ms": 18,
           "request": 1,
           "rows": 0,
           "state": "Empty"
@@ -1236,25 +1218,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:37:29.193 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:29.216 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:33.061 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 3843 ms, focus outline",
-          "2026-12-09 16:37:36.691 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:16:12.375 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:12.453 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:17.591 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 5136 ms, focus outline",
+          "2026-12-10 00:16:20.495 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.15,
         "shown": [
           {
             "focus": "outline",
-            "ms": 3843,
+            "ms": 5136,
             "request": 1,
             "rows": 110000,
             "state": "Partial(Limit(Nodes))"
           }
         ],
-        "shown_after_seconds": 3.8,
-        "since": "2026-12-09 16:37:28",
+        "shown_after_seconds": 5.29,
+        "since": "2026-12-10 00:16:10",
         "status": "ran"
       },
       "fixture": "Partial.zip",
@@ -1268,12 +1250,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 2995,
+          "process_id": 3365,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.28050270833333,
+          "visibility_wait_seconds": 0.44920666666666875,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1286,19 +1268,19 @@
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:37:19.849 Df arcforge-quicklook[2997:3577] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:19.966 Df arcforge-quicklook[2997:3577] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:23.584 Df arcforge-quicklook[2997:3577] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 3616 ms, focus outline"
+          "2026-12-10 00:15:59.964 Df arcforge-quicklook[3369:38c1] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:00.232 Df arcforge-quicklook[3369:38c1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:05.820 Df arcforge-quicklook[3369:38c1] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 5582 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.68,
-        "shown_after_seconds": 4.3,
-        "since": "2026-12-09 16:37:18"
+        "preparing_after_seconds": 1.51,
+        "shown_after_seconds": 7.1,
+        "since": "2026-12-10 00:15:57"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 3616,
+          "ms": 5582,
           "request": 1,
           "rows": 110000,
           "state": "Partial(Limit(Nodes))"
@@ -1323,25 +1305,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:37:45.477 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:45.501 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:45.516 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 14 ms, focus none (message shown)",
-          "2026-12-09 16:37:47.889 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:16:30.039 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:30.111 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:30.152 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 40 ms, focus none (message shown)",
+          "2026-12-10 00:16:32.781 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.06,
+        "preparing_after_seconds": 0.1,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 14,
+            "ms": 40,
             "request": 1,
             "rows": 0,
             "state": "Unavailable(Limit(Source))"
           }
         ],
-        "shown_after_seconds": -0.05,
-        "since": "2026-12-09 16:37:44",
+        "shown_after_seconds": 0.15,
+        "since": "2026-12-10 00:16:28",
         "status": "ran"
       },
       "fixture": "Too Many.zip",
@@ -1355,12 +1337,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 3334,
+          "process_id": 3924,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.36328941666664605,
+          "visibility_wait_seconds": 0.3651685833333147,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1369,23 +1351,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 98,
+          "window_id": 100,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:37:39.499 Df arcforge-quicklook[3337:399d] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:39.664 Df arcforge-quicklook[3337:399d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:39.678 Df arcforge-quicklook[3337:399d] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 14 ms, focus none (message shown)"
+          "2026-12-10 00:16:24.110 Df arcforge-quicklook[3936:4118] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:24.381 Df arcforge-quicklook[3936:4118] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:24.399 Df arcforge-quicklook[3936:4118] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 16 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.75,
-        "shown_after_seconds": 0.76,
-        "since": "2026-12-09 16:37:37"
+        "preparing_after_seconds": 1.52,
+        "shown_after_seconds": 1.54,
+        "since": "2026-12-10 00:16:21"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 14,
+          "ms": 16,
           "request": 1,
           "rows": 0,
           "state": "Unavailable(Limit(Source))"
@@ -1410,25 +1392,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:37:54.937 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:54.960 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:54.972 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 11 ms, focus outline",
-          "2026-12-09 16:37:57.516 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:16:42.197 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:42.259 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:42.296 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 36 ms, focus outline",
+          "2026-12-10 00:16:44.800 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.08,
+        "preparing_after_seconds": 0.15,
         "shown": [
           {
             "focus": "outline",
-            "ms": 11,
+            "ms": 36,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.07,
-        "since": "2026-12-09 16:37:53",
+        "shown_after_seconds": 0.19,
+        "since": "2026-12-10 00:16:40",
         "status": "ran"
       },
       "fixture": "Sample.7z",
@@ -1442,37 +1424,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 3521,
+          "process_id": 4303,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3080394583333259,
+          "visibility_wait_seconds": 0.35228499999999485,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 105,
+          "window_id": 111,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:37:50.484 Df arcforge-quicklook[3523:3c3b] ArcForge Quick Look: building the view",
-          "2026-12-09 16:37:50.577 Df arcforge-quicklook[3523:3c3b] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:37:50.588 Df arcforge-quicklook[3523:3c3b] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 9 ms, focus outline"
+          "2026-12-10 00:16:36.215 Df arcforge-quicklook[4307:4666] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:36.381 Df arcforge-quicklook[4307:4666] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:36.400 Df arcforge-quicklook[4307:4666] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 18 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.48,
-        "shown_after_seconds": 0.49,
-        "since": "2026-12-09 16:37:49"
+        "preparing_after_seconds": 1.27,
+        "shown_after_seconds": 1.29,
+        "since": "2026-12-10 00:16:34"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 9,
+          "ms": 18,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -1497,25 +1479,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:38:06.254 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:06.282 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:06.300 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 17 ms, focus outline",
-          "2026-12-09 16:38:08.779 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:16:54.573 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:54.619 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:54.653 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 33 ms, focus outline",
+          "2026-12-10 00:16:57.423 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.14,
         "shown": [
           {
             "focus": "outline",
-            "ms": 17,
+            "ms": 33,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.04,
-        "since": "2026-12-09 16:38:05",
+        "shown_after_seconds": 0.17,
+        "since": "2026-12-10 00:16:52",
         "status": "ran"
       },
       "fixture": "Sample RAR5.rar",
@@ -1529,37 +1511,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 3783,
+          "process_id": 4588,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.30636079166666264,
+          "visibility_wait_seconds": 0.3325956666666343,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 116,
+          "window_id": 122,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:00.128 Df arcforge-quicklook[3785:3f73] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:00.237 Df arcforge-quicklook[3785:3f73] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:00.267 Df arcforge-quicklook[3785:3f73] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 28 ms, focus outline"
+          "2026-12-10 00:16:48.833 Df arcforge-quicklook[4605:4b49] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:49.072 Df arcforge-quicklook[4605:4b49] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:49.093 Df arcforge-quicklook[4605:4b49] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 20 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.54,
-        "shown_after_seconds": 0.57,
-        "since": "2026-12-09 16:37:58"
+        "preparing_after_seconds": 1.86,
+        "shown_after_seconds": 1.88,
+        "since": "2026-12-10 00:16:46"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 28,
+          "ms": 20,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -1584,25 +1566,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:38:17.939 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:17.967 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:17.984 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 16 ms, focus outline",
-          "2026-12-09 16:38:20.422 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:17:07.167 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:07.234 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:07.274 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 39 ms, focus outline",
+          "2026-12-10 00:17:09.770 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.18,
         "shown": [
           {
             "focus": "outline",
-            "ms": 16,
+            "ms": 39,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.04,
-        "since": "2026-12-09 16:38:16",
+        "shown_after_seconds": 0.22,
+        "since": "2026-12-10 00:17:05",
         "status": "ran"
       },
       "fixture": "Sample RAR4.rar",
@@ -1616,37 +1598,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 3967,
+          "process_id": 4852,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3692184999999881,
+          "visibility_wait_seconds": 0.494321583333317,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 127,
+          "window_id": 133,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:11.582 Df arcforge-quicklook[3969:41fd] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:11.688 Df arcforge-quicklook[3969:41fd] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:11.730 Df arcforge-quicklook[3969:41fd] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 27 ms, focus outline"
+          "2026-12-10 00:17:00.961 Df arcforge-quicklook[4862:4f7d] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:01.158 Df arcforge-quicklook[4862:4f7d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:01.210 Df arcforge-quicklook[4862:4f7d] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 50 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.61,
-        "shown_after_seconds": 0.65,
-        "since": "2026-12-09 16:38:09"
+        "preparing_after_seconds": 1.33,
+        "shown_after_seconds": 1.39,
+        "since": "2026-12-10 00:16:58"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 27,
+          "ms": 50,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -1671,25 +1653,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:38:29.077 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:29.102 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:29.116 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 14 ms, focus none (message shown)",
-          "2026-12-09 16:38:31.560 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:17:19.521 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:19.587 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:19.592 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 4 ms, focus none (message shown)",
+          "2026-12-10 00:17:22.289 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.08,
+        "preparing_after_seconds": 0.15,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 14,
+            "ms": 4,
             "request": 1,
             "rows": 0,
             "state": "Unavailable(PasswordRequired)"
           }
         ],
-        "shown_after_seconds": -0.06,
-        "since": "2026-12-09 16:38:27",
+        "shown_after_seconds": 0.15,
+        "since": "2026-12-10 00:17:17",
         "status": "ran"
       },
       "fixture": "Encrypted Names.rar",
@@ -1703,37 +1685,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 4167,
+          "process_id": 5097,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.2638033333333283,
+          "visibility_wait_seconds": 0.2993232083333055,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 138,
+          "window_id": 144,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:23.166 Df arcforge-quicklook[4169:4515] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:23.275 Df arcforge-quicklook[4169:4515] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:23.318 Df arcforge-quicklook[4169:4515] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 42 ms, focus none (message shown)"
+          "2026-12-10 00:17:13.353 Df arcforge-quicklook[5136:52e1] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:13.528 Df arcforge-quicklook[5136:52e1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:13.538 Df arcforge-quicklook[5136:52e1] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 9 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.63,
-        "shown_after_seconds": 0.67,
-        "since": "2026-12-09 16:38:21"
+        "preparing_after_seconds": 1.46,
+        "shown_after_seconds": 1.47,
+        "since": "2026-12-10 00:17:11"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 42,
+          "ms": 9,
           "request": 1,
           "rows": 0,
           "state": "Unavailable(PasswordRequired)"
@@ -1758,25 +1740,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:38:40.461 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:40.505 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:40.539 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 34 ms, focus none (message shown)",
-          "2026-12-09 16:38:43.067 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:17:32.409 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:32.455 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:32.476 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 21 ms, focus none (message shown)",
+          "2026-12-10 00:17:35.003 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.02,
+        "preparing_after_seconds": 0.12,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 34,
+            "ms": 21,
             "request": 1,
             "rows": 0,
             "state": "Unavailable(VolumesUnavailable)"
           }
         ],
-        "shown_after_seconds": 0.01,
-        "since": "2026-12-09 16:38:39",
+        "shown_after_seconds": 0.14,
+        "since": "2026-12-10 00:17:30",
         "status": "ran"
       },
       "fixture": "Volumes.part01.rar",
@@ -1790,37 +1772,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 4367,
+          "process_id": 5542,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.28041891666669017,
+          "visibility_wait_seconds": 0.484520625000016,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 149,
+          "window_id": 155,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:34.324 Df arcforge-quicklook[4369:47b4] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:34.434 Df arcforge-quicklook[4369:47b4] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:34.452 Df arcforge-quicklook[4369:47b4] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 16 ms, focus none (message shown)"
+          "2026-12-10 00:17:25.966 Df arcforge-quicklook[5544:578f] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:26.165 Df arcforge-quicklook[5544:578f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:26.211 Df arcforge-quicklook[5544:578f] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 45 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.58,
-        "shown_after_seconds": 0.59,
-        "since": "2026-12-09 16:38:32"
+        "preparing_after_seconds": 1.3,
+        "shown_after_seconds": 1.34,
+        "since": "2026-12-10 00:17:23"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 16,
+          "ms": 45,
           "request": 1,
           "rows": 0,
           "state": "Unavailable(VolumesUnavailable)"
@@ -1845,25 +1827,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:38:52.092 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:52.115 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:52.117 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 1 ms, focus none (message shown)",
-          "2026-12-09 16:38:54.630 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:17:44.171 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:44.219 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:44.247 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 27 ms, focus none (message shown)",
+          "2026-12-10 00:17:46.775 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.09,
+        "preparing_after_seconds": 0.11,
         "shown": [
           {
             "focus": "none (message shown)",
-            "ms": 1,
+            "ms": 27,
             "request": 1,
             "rows": 0,
             "state": "Unavailable(VolumesUnavailable)"
           }
         ],
-        "shown_after_seconds": -0.09,
-        "since": "2026-12-09 16:38:50",
+        "shown_after_seconds": 0.14,
+        "since": "2026-12-10 00:17:42",
         "status": "ran"
       },
       "fixture": "First Part/Volumes.part01.rar",
@@ -1877,12 +1859,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 4567,
+          "process_id": 5808,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.35120391666669093,
+          "visibility_wait_seconds": 0.3406375416666947,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -1891,23 +1873,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 164,
+          "window_id": 166,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:46.230 Df arcforge-quicklook[4570:4a5f] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:46.358 Df arcforge-quicklook[4570:4a5f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:46.392 Df arcforge-quicklook[4570:4a5f] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 33 ms, focus none (message shown)"
+          "2026-12-10 00:17:38.388 Df arcforge-quicklook[5810:5b34] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:38.514 Df arcforge-quicklook[5810:5b34] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:38.523 Df arcforge-quicklook[5810:5b34] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 8 ms, focus none (message shown)"
         ],
-        "preparing_after_seconds": 0.91,
-        "shown_after_seconds": 0.95,
-        "since": "2026-12-09 16:38:44"
+        "preparing_after_seconds": 1.16,
+        "shown_after_seconds": 1.16,
+        "since": "2026-12-10 00:17:36"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "none (message shown)",
-          "ms": 33,
+          "ms": 8,
           "request": 1,
           "rows": 0,
           "state": "Unavailable(VolumesUnavailable)"
@@ -1932,25 +1914,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:39:03.531 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:03.569 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:03.598 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 28 ms, focus outline",
-          "2026-12-09 16:39:06.051 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:17:56.059 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:56.139 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:56.175 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 34 ms, focus outline",
+          "2026-12-10 00:17:58.628 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.14,
         "shown": [
           {
             "focus": "outline",
-            "ms": 28,
+            "ms": 34,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.02,
-        "since": "2026-12-09 16:39:02",
+        "shown_after_seconds": 0.17,
+        "since": "2026-12-10 00:17:54",
         "status": "ran"
       },
       "fixture": "Sample.tar",
@@ -1964,37 +1946,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 4791,
+          "process_id": 6151,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3241221666666547,
+          "visibility_wait_seconds": 0.34568845833337036,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 171,
+          "window_id": 177,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:38:57.370 Df arcforge-quicklook[4793:4d6c] ArcForge Quick Look: building the view",
-          "2026-12-09 16:38:57.491 Df arcforge-quicklook[4793:4d6c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:38:57.528 Df arcforge-quicklook[4793:4d6c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 35 ms, focus outline"
+          "2026-12-10 00:17:50.030 Df arcforge-quicklook[6155:5f37] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:50.187 Df arcforge-quicklook[6155:5f37] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:50.209 Df arcforge-quicklook[6155:5f37] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 20 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.61,
-        "shown_after_seconds": 0.64,
-        "since": "2026-12-09 16:38:55"
+        "preparing_after_seconds": 1.13,
+        "shown_after_seconds": 1.15,
+        "since": "2026-12-10 00:17:48"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 35,
+          "ms": 20,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2019,25 +2001,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:39:15.333 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:15.422 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:15.471 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 48 ms, focus outline",
-          "2026-12-09 16:39:18.105 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:18:08.172 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:08.246 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:08.283 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 35 ms, focus outline",
+          "2026-12-10 00:18:11.019 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": 0.03,
+        "preparing_after_seconds": 0.14,
         "shown": [
           {
             "focus": "outline",
-            "ms": 48,
+            "ms": 35,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": 0.08,
-        "since": "2026-12-09 16:39:14",
+        "shown_after_seconds": 0.18,
+        "since": "2026-12-10 00:18:06",
         "status": "ran"
       },
       "fixture": "Sample.tar.gz",
@@ -2051,12 +2033,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 4992,
+          "process_id": 6385,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.34360604166664643,
+          "visibility_wait_seconds": 0.3653740833333359,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2065,23 +2047,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 186,
+          "window_id": 188,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:39:08.937 Df arcforge-quicklook[4994:5019] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:09.113 Df arcforge-quicklook[4994:5019] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:09.149 Df arcforge-quicklook[4994:5019] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 35 ms, focus outline"
+          "2026-12-10 00:18:01.926 Df arcforge-quicklook[6387:6204] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:02.078 Df arcforge-quicklook[6387:6204] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:02.120 Df arcforge-quicklook[6387:6204] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 40 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.74,
-        "shown_after_seconds": 0.78,
-        "since": "2026-12-09 16:39:07"
+        "preparing_after_seconds": 1.22,
+        "shown_after_seconds": 1.26,
+        "since": "2026-12-10 00:17:59"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 35,
+          "ms": 40,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2106,25 +2088,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:39:27.166 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:27.199 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:27.224 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 24 ms, focus outline",
-          "2026-12-09 16:39:29.726 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:18:20.278 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:20.317 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:20.337 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 19 ms, focus outline",
+          "2026-12-10 00:18:22.802 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.09,
+        "preparing_after_seconds": 0.07,
         "shown": [
           {
             "focus": "outline",
-            "ms": 24,
+            "ms": 19,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.06,
-        "since": "2026-12-09 16:39:26",
+        "shown_after_seconds": 0.09,
+        "since": "2026-12-10 00:18:18",
         "status": "ran"
       },
       "fixture": "Sample.tgz",
@@ -2138,12 +2120,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 5461,
+          "process_id": 6666,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.2817638750000242,
+          "visibility_wait_seconds": 0.30400929166665946,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2152,23 +2134,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 197,
+          "window_id": 199,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:39:21.110 Df arcforge-quicklook[5466:55c9] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:21.244 Df arcforge-quicklook[5466:55c9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:21.266 Df arcforge-quicklook[5466:55c9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 21 ms, focus outline"
+          "2026-12-10 00:18:14.207 Df arcforge-quicklook[6670:660a] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:14.322 Df arcforge-quicklook[6670:660a] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:14.347 Df arcforge-quicklook[6670:660a] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 24 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.71,
-        "shown_after_seconds": 0.73,
-        "since": "2026-12-09 16:39:19"
+        "preparing_after_seconds": 0.95,
+        "shown_after_seconds": 0.97,
+        "since": "2026-12-10 00:18:12"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 21,
+          "ms": 24,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2180,7 +2162,7 @@
       ]
     },
     {
-      "closed_logged": false,
+      "closed_logged": true,
       "competing_providers": [],
       "content_type": "public.bzip2-archive",
       "declared": true,
@@ -2193,25 +2175,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:39:38.711 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:38.747 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:38.772 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 25 ms, focus outline",
-          "2026-12-09 16:39:41.121 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:18:32.257 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:32.307 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:32.343 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 35 ms, focus outline",
+          "2026-12-10 00:18:34.921 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.08,
+        "preparing_after_seconds": 0.14,
         "shown": [
           {
             "focus": "outline",
-            "ms": 25,
+            "ms": 35,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.06,
-        "since": "2026-12-09 16:39:37",
+        "shown_after_seconds": 0.18,
+        "since": "2026-12-10 00:18:30",
         "status": "ran"
       },
       "fixture": "Sample.tar.bz2",
@@ -2225,37 +2207,38 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 5692,
+          "process_id": 6911,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3604490833333216,
+          "visibility_wait_seconds": 0.32003762499999766,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 204,
+          "window_id": 210,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:39:32.478 Df arcforge-quicklook[5694:58ec] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:32.601 Df arcforge-quicklook[5694:58ec] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:32.633 Df arcforge-quicklook[5694:58ec] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 31 ms, focus outline"
+          "2026-12-10 00:18:25.967 Df arcforge-quicklook[6913:6919] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:26.123 Df arcforge-quicklook[6913:6919] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:26.166 Df arcforge-quicklook[6913:6919] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 40 ms, focus outline",
+          "2026-12-10 00:18:29.078 Df arcforge-quicklook[6913:6919] ArcForge Quick Look: preview closed"
         ],
-        "preparing_after_seconds": 0.52,
-        "shown_after_seconds": 0.55,
-        "since": "2026-12-09 16:39:31"
+        "preparing_after_seconds": 1.09,
+        "shown_after_seconds": 1.13,
+        "since": "2026-12-10 00:18:23"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 31,
+          "ms": 40,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2280,25 +2263,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:39:50.459 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:50.508 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:50.541 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 32 ms, focus outline",
-          "2026-12-09 16:39:53.057 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:18:44.292 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:44.350 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:44.381 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 31 ms, focus outline",
+          "2026-12-10 00:18:46.905 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.05,
+        "preparing_after_seconds": 0.09,
         "shown": [
           {
             "focus": "outline",
-            "ms": 32,
+            "ms": 31,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.01,
-        "since": "2026-12-09 16:39:49",
+        "shown_after_seconds": 0.12,
+        "since": "2026-12-10 00:18:42",
         "status": "ran"
       },
       "fixture": "Sample.tar.xz",
@@ -2312,37 +2295,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 5898,
+          "process_id": 7188,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.2845117083333548,
+          "visibility_wait_seconds": 0.25603929166663875,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 215,
+          "window_id": 221,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:39:43.904 Df arcforge-quicklook[5900:5bac] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:44.015 Df arcforge-quicklook[5900:5bac] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:44.041 Df arcforge-quicklook[5900:5bac] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 25 ms, focus outline"
+          "2026-12-10 00:18:38.344 Df arcforge-quicklook[7190:6cd1] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:38.525 Df arcforge-quicklook[7190:6cd1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:38.582 Df arcforge-quicklook[7190:6cd1] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 55 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.54,
-        "shown_after_seconds": 0.57,
-        "since": "2026-12-09 16:39:42"
+        "preparing_after_seconds": 1.32,
+        "shown_after_seconds": 1.38,
+        "since": "2026-12-10 00:18:36"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 25,
+          "ms": 55,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2367,25 +2350,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:01.929 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:01.959 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:01.976 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 16 ms, focus outline",
-          "2026-12-09 16:40:04.352 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:18:56.282 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:56.342 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:56.379 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 36 ms, focus outline",
+          "2026-12-10 00:18:58.959 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.11,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "outline",
-            "ms": 16,
+            "ms": 36,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.09,
-        "since": "2026-12-09 16:40:00",
+        "shown_after_seconds": 0.17,
+        "since": "2026-12-10 00:18:54",
         "status": "ran"
       },
       "fixture": "Sample.tar.zst",
@@ -2399,12 +2382,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 6121,
+          "process_id": 7443,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.2778812500000072,
+          "visibility_wait_seconds": 0.28678891666669415,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2413,23 +2396,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 230,
+          "window_id": 232,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:39:55.781 Df arcforge-quicklook[6123:5edd] ArcForge Quick Look: building the view",
-          "2026-12-09 16:39:55.924 Df arcforge-quicklook[6123:5edd] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:39:55.945 Df arcforge-quicklook[6123:5edd] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 19 ms, focus outline"
+          "2026-12-10 00:18:50.259 Df arcforge-quicklook[7447:7016] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:50.380 Df arcforge-quicklook[7447:7016] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:50.410 Df arcforge-quicklook[7447:7016] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 28 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.59,
-        "shown_after_seconds": 0.61,
-        "since": "2026-12-09 16:39:54"
+        "preparing_after_seconds": 1.19,
+        "shown_after_seconds": 1.22,
+        "since": "2026-12-10 00:18:48"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 19,
+          "ms": 28,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2454,25 +2437,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:13.151 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:13.184 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:13.213 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 28 ms, focus outline",
-          "2026-12-09 16:40:15.643 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:19:08.602 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:08.719 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:08.779 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 58 ms, focus outline",
+          "2026-12-10 00:19:11.491 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.12,
+        "preparing_after_seconds": 0.22,
         "shown": [
           {
             "focus": "outline",
-            "ms": 28,
+            "ms": 58,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.09,
-        "since": "2026-12-09 16:40:12",
+        "shown_after_seconds": 0.28,
+        "since": "2026-12-10 00:19:06",
         "status": "ran"
       },
       "fixture": "Sample.tar.lz",
@@ -2486,37 +2469,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 6314,
+          "process_id": 7789,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3315753333333191,
+          "visibility_wait_seconds": 0.2873576666667077,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 237,
+          "window_id": 243,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:40:07.029 Df arcforge-quicklook[6316:613f] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:07.148 Df arcforge-quicklook[6316:613f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:07.180 Df arcforge-quicklook[6316:613f] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 30 ms, focus outline"
+          "2026-12-10 00:19:02.388 Df arcforge-quicklook[7793:7424] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:02.600 Df arcforge-quicklook[7793:7424] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:02.653 Df arcforge-quicklook[7793:7424] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 50 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.47,
-        "shown_after_seconds": 0.51,
-        "since": "2026-12-09 16:40:05"
+        "preparing_after_seconds": 1.24,
+        "shown_after_seconds": 1.29,
+        "since": "2026-12-10 00:19:00"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 30,
+          "ms": 50,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2541,25 +2524,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:24.660 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:24.693 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:24.714 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 21 ms, focus outline",
-          "2026-12-09 16:40:27.294 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:19:21.076 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:21.120 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:21.151 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 29 ms, focus outline",
+          "2026-12-10 00:19:23.733 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.11,
+        "preparing_after_seconds": 0.11,
         "shown": [
           {
             "focus": "outline",
-            "ms": 21,
+            "ms": 29,
             "request": 1,
             "rows": 8,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.09,
-        "since": "2026-12-09 16:40:23",
+        "shown_after_seconds": 0.14,
+        "since": "2026-12-10 00:19:19",
         "status": "ran"
       },
       "fixture": "Sample.tar.br",
@@ -2573,12 +2556,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 6542,
+          "process_id": 8053,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3422790000000191,
+          "visibility_wait_seconds": 0.4255221666666671,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2587,23 +2570,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 252,
+          "window_id": 254,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:40:18.590 Df arcforge-quicklook[6544:6474] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:18.771 Df arcforge-quicklook[6544:6474] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:18.804 Df arcforge-quicklook[6544:6474] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 32 ms, focus outline"
+          "2026-12-10 00:19:14.909 Df arcforge-quicklook[8062:77dc] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:15.105 Df arcforge-quicklook[8062:77dc] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:15.157 Df arcforge-quicklook[8062:77dc] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 51 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.68,
-        "shown_after_seconds": 0.71,
-        "since": "2026-12-09 16:40:17"
+        "preparing_after_seconds": 1.3,
+        "shown_after_seconds": 1.35,
+        "since": "2026-12-10 00:19:12"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 32,
+          "ms": 51,
           "request": 1,
           "rows": 8,
           "state": "Complete"
@@ -2628,25 +2611,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:36.098 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:36.120 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:36.133 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 12 ms, focus outline",
-          "2026-12-09 16:40:38.653 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:19:33.169 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:33.229 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:33.235 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+          "2026-12-10 00:19:35.766 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.15,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "outline",
-            "ms": 12,
+            "ms": 5,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.14,
-        "since": "2026-12-09 16:40:35",
+        "shown_after_seconds": 0.14,
+        "since": "2026-12-10 00:19:31",
         "status": "ran"
       },
       "fixture": "Readme.txt.gz",
@@ -2660,12 +2643,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 6854,
+          "process_id": 8330,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3258078750000095,
+          "visibility_wait_seconds": 0.31666391666669824,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2674,23 +2657,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 263,
+          "window_id": 265,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:40:30.076 Df arcforge-quicklook[6858:6896] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:30.212 Df arcforge-quicklook[6858:6896] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:30.231 Df arcforge-quicklook[6858:6896] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 18 ms, focus outline"
+          "2026-12-10 00:19:27.146 Df arcforge-quicklook[8333:7af9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:27.330 Df arcforge-quicklook[8333:7af9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:27.354 Df arcforge-quicklook[8333:7af9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 21 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.56,
-        "shown_after_seconds": 0.58,
-        "since": "2026-12-09 16:40:28"
+        "preparing_after_seconds": 1.27,
+        "shown_after_seconds": 1.3,
+        "since": "2026-12-10 00:19:24"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 18,
+          "ms": 21,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -2715,25 +2698,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:47.558 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:47.590 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:47.610 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 19 ms, focus outline",
-          "2026-12-09 16:40:50.086 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:19:44.894 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:44.926 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:44.952 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 24 ms, focus outline",
+          "2026-12-10 00:19:47.632 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.13,
+        "preparing_after_seconds": 0.06,
         "shown": [
           {
             "focus": "outline",
-            "ms": 19,
+            "ms": 24,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.11,
-        "since": "2026-12-09 16:40:46",
+        "shown_after_seconds": 0.08,
+        "since": "2026-12-10 00:19:43",
         "status": "ran"
       },
       "fixture": "Readme.txt.bz2",
@@ -2747,37 +2730,37 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 7063,
+          "process_id": 8598,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3494391666666843,
+          "visibility_wait_seconds": 0.2785650833333193,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
             "Height": 523,
             "Width": 770,
             "X": 127,
-            "Y": 104
+            "Y": 105
           },
-          "window_id": 270,
+          "window_id": 276,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:40:41.293 Df arcforge-quicklook[7065:6b41] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:41.415 Df arcforge-quicklook[7065:6b41] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:41.437 Df arcforge-quicklook[7065:6b41] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 20 ms, focus outline"
+          "2026-12-10 00:19:38.889 Df arcforge-quicklook[8600:7df1] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:39.062 Df arcforge-quicklook[8600:7df1] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:39.093 Df arcforge-quicklook[8600:7df1] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 29 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.47,
-        "shown_after_seconds": 0.5,
-        "since": "2026-12-09 16:40:39"
+        "preparing_after_seconds": 1.12,
+        "shown_after_seconds": 1.15,
+        "since": "2026-12-10 00:19:36"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 20,
+          "ms": 29,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -2802,25 +2785,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:40:59.119 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:59.155 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:59.170 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 14 ms, focus outline",
-          "2026-12-09 16:41:01.710 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:19:56.899 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:56.954 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:56.980 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 25 ms, focus outline",
+          "2026-12-10 00:19:59.469 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.12,
+        "preparing_after_seconds": 0.1,
         "shown": [
           {
             "focus": "outline",
-            "ms": 14,
+            "ms": 25,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.1,
-        "since": "2026-12-09 16:40:57",
+        "shown_after_seconds": 0.13,
+        "since": "2026-12-10 00:19:55",
         "status": "ran"
       },
       "fixture": "Readme.txt.xz",
@@ -2834,12 +2817,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 7267,
+          "process_id": 8913,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3722904999999628,
+          "visibility_wait_seconds": 0.2815821666666807,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2848,23 +2831,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 285,
+          "window_id": 287,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:40:52.937 Df arcforge-quicklook[7269:6db8] ArcForge Quick Look: building the view",
-          "2026-12-09 16:40:53.084 Df arcforge-quicklook[7269:6db8] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:40:53.106 Df arcforge-quicklook[7269:6db8] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 21 ms, focus outline"
+          "2026-12-10 00:19:50.999 Df arcforge-quicklook[8970:81ea] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:51.175 Df arcforge-quicklook[8970:81ea] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:51.190 Df arcforge-quicklook[8970:81ea] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 13 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.61,
-        "shown_after_seconds": 0.63,
-        "since": "2026-12-09 16:40:51"
+        "preparing_after_seconds": 1.19,
+        "shown_after_seconds": 1.21,
+        "since": "2026-12-10 00:19:48"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 21,
+          "ms": 13,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -2889,25 +2872,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:41:10.955 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:11.021 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:11.038 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 16 ms, focus outline",
-          "2026-12-09 16:41:13.602 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:20:09.691 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:09.771 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:09.800 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 28 ms, focus outline",
+          "2026-12-10 00:20:12.511 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.07,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "outline",
-            "ms": 16,
+            "ms": 28,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.05,
-        "since": "2026-12-09 16:41:09",
+        "shown_after_seconds": 0.16,
+        "since": "2026-12-10 00:20:07",
         "status": "ran"
       },
       "fixture": "Readme.txt.zst",
@@ -2921,12 +2904,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 7477,
+          "process_id": 9198,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.327055666666638,
+          "visibility_wait_seconds": 0.2910652499999742,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -2935,23 +2918,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 296,
+          "window_id": 298,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:41:04.987 Df arcforge-quicklook[7481:7076] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:05.148 Df arcforge-quicklook[7481:7076] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:05.183 Df arcforge-quicklook[7481:7076] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 34 ms, focus outline"
+          "2026-12-10 00:20:03.180 Df arcforge-quicklook[9267:8567] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:03.394 Df arcforge-quicklook[9267:8567] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:03.411 Df arcforge-quicklook[9267:8567] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 15 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.99,
-        "shown_after_seconds": 1.02,
-        "since": "2026-12-09 16:41:03"
+        "preparing_after_seconds": 1.58,
+        "shown_after_seconds": 1.6,
+        "since": "2026-12-10 00:20:00"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 34,
+          "ms": 15,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -2976,25 +2959,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:41:22.992 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:23.049 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:23.069 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 19 ms, focus outline",
-          "2026-12-09 16:41:25.662 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:20:21.889 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:21.943 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:21.968 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 23 ms, focus outline",
+          "2026-12-10 00:20:24.650 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.11,
+        "preparing_after_seconds": 0.1,
         "shown": [
           {
             "focus": "outline",
-            "ms": 19,
+            "ms": 23,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.09,
-        "since": "2026-12-09 16:41:21",
+        "shown_after_seconds": 0.12,
+        "since": "2026-12-10 00:20:20",
         "status": "ran"
       },
       "fixture": "Readme.txt.br",
@@ -3008,12 +2991,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 7784,
+          "process_id": 9750,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3478540833332886,
+          "visibility_wait_seconds": 0.2946361666666917,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -3022,23 +3005,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 307,
+          "window_id": 309,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:41:17.001 Df arcforge-quicklook[7858:7485] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:17.144 Df arcforge-quicklook[7858:7485] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:17.175 Df arcforge-quicklook[7858:7485] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 29 ms, focus outline"
+          "2026-12-10 00:20:16.006 Df arcforge-quicklook[9754:8b39] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:16.143 Df arcforge-quicklook[9754:8b39] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:16.190 Df arcforge-quicklook[9754:8b39] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 44 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.95,
-        "shown_after_seconds": 0.98,
-        "since": "2026-12-09 16:41:15"
+        "preparing_after_seconds": 1.23,
+        "shown_after_seconds": 1.28,
+        "since": "2026-12-10 00:20:13"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 29,
+          "ms": 44,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -3063,25 +3046,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:41:35.501 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:35.579 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:35.649 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 68 ms, focus outline",
-          "2026-12-09 16:41:38.257 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:20:34.184 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:34.242 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:34.269 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 27 ms, focus outline",
+          "2026-12-10 00:20:36.851 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.09,
+        "preparing_after_seconds": 0.11,
         "shown": [
           {
             "focus": "outline",
-            "ms": 68,
+            "ms": 27,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.02,
-        "since": "2026-12-09 16:41:33",
+        "shown_after_seconds": 0.13,
+        "since": "2026-12-10 00:20:32",
         "status": "ran"
       },
       "fixture": "Readme.txt.lz",
@@ -3095,12 +3078,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 8102,
+          "process_id": 10018,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3717347083333493,
+          "visibility_wait_seconds": 0.3330469166666603,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -3109,23 +3092,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 318,
+          "window_id": 320,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:41:28.815 Df arcforge-quicklook[8104:7817] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:28.947 Df arcforge-quicklook[8104:7817] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:28.977 Df arcforge-quicklook[8104:7817] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 29 ms, focus outline"
+          "2026-12-10 00:20:28.264 Df arcforge-quicklook[10022:8e31] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:28.488 Df arcforge-quicklook[10022:8e31] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:28.530 Df arcforge-quicklook[10022:8e31] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 40 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.84,
-        "shown_after_seconds": 0.87,
-        "since": "2026-12-09 16:41:27"
+        "preparing_after_seconds": 1.48,
+        "shown_after_seconds": 1.52,
+        "since": "2026-12-10 00:20:25"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 29,
+          "ms": 40,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -3150,25 +3133,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:41:47.695 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:47.746 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:47.775 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 28 ms, focus outline",
-          "2026-12-09 16:41:50.284 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:20:46.490 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:46.563 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:46.598 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 34 ms, focus outline",
+          "2026-12-10 00:20:49.160 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.11,
+        "preparing_after_seconds": 0.12,
         "shown": [
           {
             "focus": "outline",
-            "ms": 28,
+            "ms": 34,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.08,
-        "since": "2026-12-09 16:41:46",
+        "shown_after_seconds": 0.16,
+        "since": "2026-12-10 00:20:44",
         "status": "ran"
       },
       "fixture": "Readme.txt.lzma",
@@ -3182,12 +3165,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 8422,
+          "process_id": 10272,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.33974583333332475,
+          "visibility_wait_seconds": 0.3376562083333283,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -3196,23 +3179,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 329,
+          "window_id": 331,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:41:41.486 Df arcforge-quicklook[8426:7bba] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:41.627 Df arcforge-quicklook[8426:7bba] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:41.655 Df arcforge-quicklook[8426:7bba] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 26 ms, focus outline"
+          "2026-12-10 00:20:40.321 Df arcforge-quicklook[10274:9125] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:40.496 Df arcforge-quicklook[10274:9125] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:40.534 Df arcforge-quicklook[10274:9125] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 35 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.79,
-        "shown_after_seconds": 0.82,
-        "since": "2026-12-09 16:41:39"
+        "preparing_after_seconds": 1.3,
+        "shown_after_seconds": 1.34,
+        "since": "2026-12-10 00:20:38"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 26,
+          "ms": 35,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -3237,25 +3220,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:41:59.085 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:59.111 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:59.126 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 14 ms, focus outline",
-          "2026-12-09 16:42:01.626 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:20:58.667 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:58.724 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:58.767 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 42 ms, focus outline",
+          "2026-12-10 00:21:01.339 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.18,
+        "preparing_after_seconds": 0.1,
         "shown": [
           {
             "focus": "outline",
-            "ms": 14,
+            "ms": 42,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.17,
-        "since": "2026-12-09 16:41:57",
+        "shown_after_seconds": 0.15,
+        "since": "2026-12-10 00:20:57",
         "status": "ran"
       },
       "fixture": "Readme.txt.zz",
@@ -3269,12 +3252,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 8663,
+          "process_id": 10519,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.3215569999999843,
+          "visibility_wait_seconds": 0.3038716249999993,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -3283,23 +3266,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 340,
+          "window_id": 342,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:41:53.097 Df arcforge-quicklook[8665:7f29] ArcForge Quick Look: building the view",
-          "2026-12-09 16:41:53.231 Df arcforge-quicklook[8665:7f29] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:41:53.249 Df arcforge-quicklook[8665:7f29] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 14 ms, focus outline"
+          "2026-12-10 00:20:52.527 Df arcforge-quicklook[10521:93fa] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:52.739 Df arcforge-quicklook[10521:93fa] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:52.784 Df arcforge-quicklook[10521:93fa] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 43 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.54,
-        "shown_after_seconds": 0.55,
-        "since": "2026-12-09 16:41:51"
+        "preparing_after_seconds": 1.27,
+        "shown_after_seconds": 1.31,
+        "since": "2026-12-10 00:20:50"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 14,
+          "ms": 43,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -3324,25 +3307,25 @@
         },
         "closed_logged": true,
         "log": [
-          "2026-12-09 16:42:10.653 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-          "2026-12-09 16:42:10.686 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:42:10.700 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 13 ms, focus outline",
-          "2026-12-09 16:42:13.139 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+          "2026-12-10 00:21:11.269 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:11.334 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:11.368 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 27 ms, focus outline",
+          "2026-12-10 00:21:13.943 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
         ],
         "matches_expected": true,
         "passed": true,
-        "preparing_after_seconds": -0.19,
+        "preparing_after_seconds": 0.13,
         "shown": [
           {
             "focus": "outline",
-            "ms": 13,
+            "ms": 27,
             "request": 1,
             "rows": 1,
             "state": "Complete"
           }
         ],
-        "shown_after_seconds": -0.17,
-        "since": "2026-12-09 16:42:09",
+        "shown_after_seconds": 0.17,
+        "since": "2026-12-10 00:21:09",
         "status": "ran"
       },
       "fixture": "Readme.txt.Z",
@@ -3356,12 +3339,12 @@
           "capture_presentation": "window",
           "capture_region": null,
           "native_window_chrome": true,
-          "process_id": 8914,
+          "process_id": 10768,
           "screen_recording_permission": "already granted; unchanged",
           "selection": "single-ordinary-window",
           "shadow_included": false,
           "status": "captured",
-          "visibility_wait_seconds": 0.32281595833336496,
+          "visibility_wait_seconds": 0.41997091666667075,
           "visible_sheet_id": null,
           "visible_stable_bounds_seconds": 0.15,
           "window_bounds": {
@@ -3370,23 +3353,23 @@
             "X": 127,
             "Y": 105
           },
-          "window_id": 351,
+          "window_id": 353,
           "window_layer": 0
         },
         "log": [
-          "2026-12-09 16:42:04.699 Df arcforge-quicklook[8916:82a4] ArcForge Quick Look: building the view",
-          "2026-12-09 16:42:04.833 Df arcforge-quicklook[8916:82a4] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-          "2026-12-09 16:42:04.856 Df arcforge-quicklook[8916:82a4] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 22 ms, focus outline"
+          "2026-12-10 00:21:04.984 Df arcforge-quicklook[10772:9702] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:05.192 Df arcforge-quicklook[10772:9702] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:05.228 Df arcforge-quicklook[10772:9702] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 34 ms, focus outline"
         ],
-        "preparing_after_seconds": 0.72,
-        "shown_after_seconds": 0.74,
-        "since": "2026-12-09 16:42:03"
+        "preparing_after_seconds": 1.45,
+        "shown_after_seconds": 1.48,
+        "since": "2026-12-10 00:21:02"
       },
       "served_by_arcforge": true,
       "shown": [
         {
           "focus": "outline",
-          "ms": 22,
+          "ms": 34,
           "request": 1,
           "rows": 1,
           "state": "Complete"
@@ -3407,23 +3390,23 @@
       },
       "closed_logged": true,
       "log": [
-        "2026-12-09 16:36:27.591 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: building the view",
-        "2026-12-09 16:36:27.730 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:36:27.756 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 24 ms, focus outline",
-        "2026-12-09 16:36:31.485 Df arcforge-quicklook[2080:2893] ArcForge Quick Look: preview closed"
+        "2026-12-10 00:15:03.974 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: building the view",
+        "2026-12-10 00:15:04.231 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:15:04.250 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 16 ms, focus outline",
+        "2026-12-10 00:15:07.841 Df arcforge-quicklook[2328:295c] ArcForge Quick Look: preview closed"
       ],
-      "preparing_after_seconds": 0.57,
+      "preparing_after_seconds": 1.07,
       "shown": [
         {
           "focus": "outline",
-          "ms": 24,
+          "ms": 16,
           "request": 1,
           "rows": 11,
           "state": "Complete"
         }
       ],
-      "shown_after_seconds": 0.59,
-      "since": "2026-12-09 16:36:25",
+      "shown_after_seconds": 1.09,
+      "since": "2026-12-10 00:15:00",
       "status": "ran"
     },
     "fixture": "Warm Up.zip",
@@ -3434,12 +3417,12 @@
         "capture_presentation": "window",
         "capture_region": null,
         "native_window_chrome": true,
-        "process_id": 1917,
+        "process_id": 2142,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "single-ordinary-window",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.42626254166668787,
+        "visibility_wait_seconds": 0.48165537500000255,
         "visible_sheet_id": null,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
@@ -3448,23 +3431,23 @@
           "X": 127,
           "Y": 105
         },
-        "window_id": 29,
+        "window_id": 28,
         "window_layer": 0
       },
       "diagnosis": {
         "crash_reports": [],
         "extension_launched": true,
         "system_log": "warm-up-qlmanage.system.log",
-        "system_log_lines": 1720
+        "system_log_lines": 1750
       },
       "log": [
-        "2026-12-09 16:36:19.585 Df arcforge-quicklook[1921:263f] ArcForge Quick Look: building the view",
-        "2026-12-09 16:36:19.872 Df arcforge-quicklook[1921:263f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
-        "2026-12-09 16:36:19.887 Df arcforge-quicklook[1921:263f] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 10 ms, focus outline"
+        "2026-12-10 00:14:54.959 Df arcforge-quicklook[2152:264c] ArcForge Quick Look: building the view",
+        "2026-12-10 00:14:55.495 Df arcforge-quicklook[2152:264c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:14:55.525 Df arcforge-quicklook[2152:264c] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 24 ms, focus outline"
       ],
-      "preparing_after_seconds": 4.37,
-      "shown_after_seconds": 4.39,
-      "since": "2026-12-09 16:36:14"
+      "preparing_after_seconds": 6.63,
+      "shown_after_seconds": 6.66,
+      "since": "2026-12-10 00:14:47"
     },
     "shown": true
   }
