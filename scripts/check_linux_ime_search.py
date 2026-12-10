@@ -211,7 +211,8 @@ def run(application, output, source):
             checks["japanese_engine"] = ibus("engine").stdout.strip() or "selected by GNOME Shell input sources"
 
             # Japanese: type nihon, convert, pick 日本 in the candidate window.
-            type_keys("n", "i", "h", "o", "n")
+            # Mozc keeps a final n pending; nn completes ん.
+            type_keys("n", "i", "h", "o", "n", "n")
             wait("the Hiragana composition にほん", lambda: search_text() == "にほん")
             checks["rows_during_composition"] = sorted(rows())
             unchanged_state("Hiragana composition")

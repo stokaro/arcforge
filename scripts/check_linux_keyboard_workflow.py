@@ -22,6 +22,7 @@ from check_wayland_archive_close import Observation, active_helper
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
+from linux_accessibility_audit import audit
 
 
 ARCHIVE = "Desktop smoke.zip"
@@ -69,6 +70,7 @@ def run(application, output, source):
     report = {"source_commit": source, "session": session, "desktop": env.get("XDG_CURRENT_DESKTOP"),
               "platform": platform.platform(), "input": "XTEST keyboard events only",
               "status": "failed", "steps": [], "frames": []}
+    trees = []
 
     def press(*chords):
         report["steps"].append({"keys": chords})
@@ -161,6 +163,15 @@ def run(application, output, source):
     def activate(scope, choices, *, navigation="Tab", confirmation="Return", maximum=30):
         focus_choice(scope, choices, navigation=navigation, maximum=maximum)
         press(confirmation)
+
+    def record_tree(scope, root):
+        """Record the interactive accessibility nodes shown at this step."""
+        try:
+            if root is None:
+                raise LookupError("no accessible root")
+            trees.append(audit(scope, root))
+        except Exception as error:  # Findings never stop the replay.
+            trees.append({"scope": scope, "error": f"{type(error).__name__}: {error}"})
 
     def mark(name, *, settle=True):
         if settle:
@@ -277,6 +288,7 @@ def run(application, output, source):
             press("Up")
             wait("Guide.txt reselected", lambda: selected(GUIDE) and not selected(NOTES))
             mark("02-keyboard-browse")
+            record_tree("main window with the Inspector", workspace())
 
             # Search
             press("ctrl+f")
@@ -311,8 +323,8 @@ def run(application, output, source):
             mark("04-rename-draft", settle=False)
             press("Return")
             staged = wait("the staged rename in the archive view", lambda: (
-                state(ARCHIVE, staged=True) and focused_editor() is None
-                and not row(NOTES) and row_starting(RENAMED)
+                state(ARCHIVE, staged=True) if focused_editor() is None
+                and not row(NOTES) and row_starting(RENAMED) else None
             ))
             report["staged_row_name"] = row_starting(RENAMED).name
             assert row_starting(RENAMED).getState().contains(pyatspi.STATE_SELECTED), "Renamed row lost selection"
@@ -343,6 +355,7 @@ def run(application, output, source):
             activate(workspace, {"extract"}, navigation="Down", confirmation="Right")
             screen.wait("Extract submenu", ("extract all",))
             mark("08-file-extract-menu")
+            record_tree("File menu with the Extract submenu", workspace())
             activate(workspace, {"extract all"}, navigation="Down")
             wait("the native extraction folder chooser", lambda: chooser(folder_title))
             mark("09-extraction-chooser")
@@ -355,10 +368,12 @@ def run(application, output, source):
             ))
             focus_choice(workspace, {"continue"})
             mark("10-extraction-options")
+            record_tree("drawn Extract window", workspace())
             press("Return")
             wait("the native metadata confirmation helper", gtk_alert)
             screen.wait("Native Extract confirmation", ("extract archive entries",))
             mark("11-native-extract-confirmation")
+            record_tree("native Extract confirmation (GTK helper)", gtk_alert())
             activate(gtk_alert, {"extract"})
             written = {name: destination / name for name in (GUIDE, RENAMED)}
 
@@ -371,6 +386,7 @@ def run(application, output, source):
             wait("the native extraction report helper", gtk_alert)
             screen.wait("Extraction report", ("extraction complete",))
             mark("12-extraction-complete")
+            record_tree("native extraction report (GTK helper)", gtk_alert())
             activate(gtk_alert, {"done"})
             wait("same archive focused after closing the extraction report", lambda: state(target.name))
 
@@ -387,6 +403,26 @@ def run(application, output, source):
                           saved_entries=[GUIDE, RENAMED],
                           extracted_verified_bytes=sum(len(value) for value in CONTENTS.values()),
                           archive_closed=True, pointer_events=0)
+
+            # Settings, after the workflow passed: a failure here is a finding.
+            try:
+                def settings_frame():
+                    app = workspace()
+                    return next((node for node in app if node.getRoleName() in ("frame", "window")
+                                 and "settings" in node.name.casefold()), None) if app else None
+
+                press("ctrl+comma")
+                record_tree("Settings window", wait("the Settings window", settings_frame))
+                mark("14-settings")
+                press("Escape")
+                try:
+                    wait("Settings closed with Escape", lambda: settings_frame() is None)
+                except AssertionError:
+                    press("ctrl+w")
+                    wait("Settings closed with Ctrl+W", lambda: settings_frame() is None)
+                report["settings_closed"] = True
+            except Exception as error:
+                report["settings_audit_error"] = f"{type(error).__name__}: {error}"
         except Exception as error:
             report["reason"] = f"{type(error).__name__}: {error}"
             report["focus_by_application"] = {
@@ -401,6 +437,11 @@ def run(application, output, source):
             raise
         finally:
             (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+            (output / "accessibility-tree.json").write_text(json.dumps({
+                "source_commit": source, "session": session,
+                "findings": sum(len(tree.get("findings", [])) for tree in trees),
+                "scopes": trees,
+            }, indent=2, ensure_ascii=False) + "\n")
             if process.poll() is None:
                 process.terminate()
                 try:
