@@ -273,6 +273,7 @@ impl eframe::App for DesktopApp {
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
+        platform::place_x11_input_method_spot(ui.ctx(), frame);
         if self.workspace.take_inline_rename_ime_discard() {
             platform::discard_marked_text(frame);
         }

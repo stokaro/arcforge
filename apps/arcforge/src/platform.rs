@@ -26,6 +26,50 @@ pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     let _ = frame;
 }
 
+/// XIM takes the input method area's origin as the spot where text is
+/// written, so IBus opened its windows over the reading (#687). On X11 the
+/// area starts at the bottom of the text cursor, which puts them below it.
+pub(crate) fn place_x11_input_method_spot(context: &eframe::egui::Context, frame: &eframe::Frame) {
+    #[cfg(target_os = "linux")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let x11 = frame.window_handle().is_ok_and(|handle| {
+            matches!(
+                handle.as_raw(),
+                RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
+            )
+        });
+        if x11 {
+            context.output_mut(|output| {
+                if let Some(ime) = &mut output.ime {
+                    ime.cursor_rect = below_cursor(ime.cursor_rect);
+                }
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (context, frame);
+}
+
+/// The cursor rectangle collapsed to its bottom edge.
+#[cfg(any(target_os = "linux", test))]
+fn below_cursor(cursor: eframe::egui::Rect) -> eframe::egui::Rect {
+    eframe::egui::Rect::from_min_max(eframe::egui::pos2(cursor.min.x, cursor.max.y), cursor.max)
+}
+
+#[cfg(test)]
+#[test]
+fn the_x11_input_method_spot_is_below_the_cursor() {
+    use eframe::egui::{Rect, pos2};
+
+    let cursor = Rect::from_min_max(pos2(40.0, 10.0), pos2(41.0, 26.0));
+    assert_eq!(
+        below_cursor(cursor),
+        Rect::from_min_max(pos2(40.0, 26.0), pos2(41.0, 26.0))
+    );
+}
+
 pub(crate) fn install_file_icons(
     workspace: &mut ArchiveWorkspace,
     context: &eframe::egui::Context,
