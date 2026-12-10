@@ -57,6 +57,7 @@ mod relocation;
 mod rename;
 mod row_menu;
 mod save_review;
+mod shell_failure;
 mod side_pane;
 mod system_open;
 mod temporary_copies;
@@ -748,6 +749,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// The platform shell could not attach (#664).
+    native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
     memory_prompt: Option<memory_prompt::MemoryPrompt>,
     deferred_disk_drop: Option<(u64, Vec<PathBuf>)>,
@@ -1148,6 +1151,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            native_shell_failure: None,
             memory_prompt: None,
             deferred_disk_drop: None,
             add_review: None,
@@ -2313,6 +2317,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
@@ -3072,8 +3077,10 @@ impl ArchiveWorkspace {
         } else {
             !self.windows_menu_bar_attached
         };
+        // The AppKit shell supplies the macOS menus. Without it the window
+        // draws the same menu bar as Windows and Linux (#664).
         #[cfg(not(windows))]
-        let show_menu_bar = !cfg!(target_os = "macos");
+        let show_menu_bar = !cfg!(target_os = "macos") || self.native_shell_failure.is_some();
         if show_menu_bar {
             self.show_desktop_menu_bar(ui);
         }
