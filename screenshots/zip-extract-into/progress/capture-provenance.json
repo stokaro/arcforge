@@ -1,0 +1,196 @@
+{
+  "github_actions_run": 47815757007,
+  "source_commit": "b04da54e4b0c5a3363e4eae5555eaa80541ff2c8",
+  "source_dirty": false,
+  "application_commit": "dff28ea5bf149a0f1898a175d70a955d030db342",
+  "platforms": {
+    "macos": {
+      "target": "aarch64-apple-darwin",
+      "runtime": {
+        "architecture": "aarch64",
+        "os": "macos",
+        "renderer": "eframe Metal",
+        "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332"
+      },
+      "binary_sha256": "df6de419d419fabacce2ff77b393e1e549531b7eaf4b22e365f2f1338e5ad659",
+      "capture_run_sha256": "9b5299fcd2c80d6124758f33d60c7541689a751802805c2a9bd65cb419432e94",
+      "build": {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--target",
+          "aarch64-apple-darwin",
+          "-p",
+          "arcforge",
+          "--features",
+          "native-capture"
+        ],
+        "feature": "native-capture",
+        "profile": "debug",
+        "release_bundle": false
+      },
+      "fixture": {
+        "file": "workspace-demo.zip",
+        "generator": "scripts/generate_ui_fixture.py --images",
+        "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+        "original_content": true,
+        "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+        "unchanged_after_capture": true
+      },
+      "scene": {
+        "name": "112-extract-progress",
+        "file": "01-macos-extraction-progress.png",
+        "metadata_sha256": "8864e286f7c43ded2b3fbc9ae0acfe3a58a8f7cde6813036b34410d8a5a86961",
+        "sha256": "26dfcbbf0521f552884a967c83433479162bbcd5fb505a9eb00ac6f6ea694045",
+        "theme": "light",
+        "pixels_per_point": 1.0,
+        "capture_kind": "native-window",
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "native_window_chrome": true,
+        "native_extraction_progress": {
+          "parent_window_id": 32,
+          "window_id": 74
+        },
+        "capture_presentation": "workspace-with-sheet"
+      },
+      "cancellation_result": {
+        "scene": "113-extract-progress-canceled",
+        "metadata_sha256": "d63901472979865f6108d261bfeb4646892a6b9464212fe0169878b024185482",
+        "same_snapshot_and_stage": true,
+        "fixture_and_destination_unchanged": true,
+        "workspace_status": "Extraction canceled."
+      }
+    },
+    "windows": {
+      "target": "x86_64-pc-windows-msvc",
+      "runtime": {
+        "architecture": "x86_64",
+        "os": "windows",
+        "renderer": "eframe Glow",
+        "os_version": "Microsoft Windows [Version 10.0.26100.33828]"
+      },
+      "binary_sha256": "29deb82313ffe878d1f57ccf30cbd29be6647097aa55c9fc2bc69822fa4b47a7",
+      "capture_run_sha256": "edc6c429b328309e7908c0750bfdbba46194421730e7e68b6976d98f7af9b000",
+      "build": {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--target",
+          "x86_64-pc-windows-msvc",
+          "-p",
+          "arcforge",
+          "--features",
+          "native-capture"
+        ],
+        "feature": "native-capture",
+        "profile": "debug",
+        "release_bundle": false
+      },
+      "fixture": {
+        "file": "workspace-demo.zip",
+        "generator": "scripts/generate_ui_fixture.py --images",
+        "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+        "original_content": true,
+        "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+        "unchanged_after_capture": true
+      },
+      "scene": {
+        "name": "112-extract-progress",
+        "file": "02-windows-extraction-progress.png",
+        "metadata_sha256": "868edabe59d250f5e8f1b845c979a80c1328d8900531f9945931bfaf72a6c068",
+        "sha256": "35410e60b42bff903f343067ca428bee2ba0a905836ee1f63962648abbab2ed3",
+        "theme": "light",
+        "pixels_per_point": 1.0,
+        "capture_kind": "native-window",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "pixel_dimensions": [
+          545,
+          321
+        ],
+        "native_window_chrome": true,
+        "native_extraction_progress": {
+          "parent_window_id": 131470,
+          "window_id": 393946
+        },
+        "dialog_backend": "DialogBoxIndirectParamW",
+        "dpi": 96,
+        "cancellation": {
+          "method": "WM_COMMAND/IDCANCEL (verified native Cancel extraction button)",
+          "window_closed": true
+        },
+        "capture_mode": "desktop-copy"
+      },
+      "cancellation_result": {
+        "scene": "113-extract-progress-canceled",
+        "metadata_sha256": "8908f3996fc2f9612c3cb934b5d8f7f796c855c9043bf7bd059b805a1d0b6dcb",
+        "same_snapshot_and_stage": true,
+        "fixture_and_destination_unchanged": true,
+        "workspace_status": "Extraction canceled."
+      }
+    },
+    "linux": {
+      "target": "x86_64-unknown-linux-gnu",
+      "runtime": {
+        "architecture": "x86_64",
+        "os": "linux",
+        "renderer": "eframe Glow",
+        "os_image": "Ubuntu 24.04",
+        "kernel": "7.0.0-1020-azure"
+      },
+      "binary_sha256": "3c21266fb9b0af154c81e76faa81f69f15d4eac72462e2501f0a35ea20e559aa",
+      "capture_run_sha256": "fa62d16e53ff176410dc7e80a9cbb674c8465b895374adc4f8a750305d8a1fa8",
+      "build": {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--target",
+          "x86_64-unknown-linux-gnu",
+          "-p",
+          "arcforge",
+          "--features",
+          "native-capture",
+          "-p",
+          "arcforge-alert-gtk"
+        ],
+        "feature": "native-capture",
+        "profile": "debug",
+        "release_bundle": false
+      },
+      "fixture": {
+        "file": "workspace-demo.zip",
+        "generator": "scripts/generate_ui_fixture.py --images",
+        "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+        "original_content": true,
+        "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+        "unchanged_after_capture": true
+      },
+      "scene": {
+        "name": "112-extract-progress",
+        "file": "03-linux-extraction-progress.png",
+        "metadata_sha256": "d7fcbcf564b607d2cf7fb780872f7cdb3d2159e2755c87d3aef9e0eaeb82955e",
+        "sha256": "7b65bc87a50bafd08a0e9a033ff2cef72af4b9e22d55027ad13238465470eec0",
+        "theme": "light",
+        "pixels_per_point": 1.0,
+        "capture_kind": "native-client-area",
+        "pixel_dimensions": [
+          1280,
+          800
+        ]
+      },
+      "cancellation_result": {
+        "scene": "113-extract-progress-canceled",
+        "metadata_sha256": "8946bac3c7043722b5a2caa01fd9c1808106a8187feadf427cf0d18dd4264abd",
+        "same_snapshot_and_stage": true,
+        "fixture_and_destination_unchanged": true,
+        "workspace_status": "Extraction canceled."
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# Verify Outline selection, pane motion, and the path dialog on a Windows CI desktop.
+# Verify selection, pane motion, and native dialogs on a Windows CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -113,6 +113,7 @@ public sealed class ArcForgeMarquee
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
@@ -130,6 +131,8 @@ public sealed class ArcForgeMarquee
         public MotionEvidence Motion;
         public string MotionError, PathError;
         public PathEvidence PathPrompt;
+        public CatalogEvidence CommandCatalog;
+        public string CommandCatalogError;
     }
 
     public sealed class DragEvidence
@@ -158,6 +161,12 @@ public sealed class ArcForgeMarquee
     {
         public int Width, Height, Dpi;
         public bool FocusedEdit, OwnerBlocked, CancelRestoredOwner, DraftRetained, ConfirmOpenedArchive;
+    }
+
+    public sealed class CatalogEvidence
+    {
+        public int Width, Height, Dpi, ScrolledToLine;
+        public bool OwnerBlocked, ReadOnly, TabReachedClose, EscapeRestoredOwner;
     }
 
     sealed class Row
@@ -617,7 +626,7 @@ public sealed class ArcForgeMarquee
         if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         VerifyPointer(point);
         if (GetAncestor(WindowFromPoint(point), RootWindow) != item.Item1)
-            throw new InvalidOperationException("The File menu moved before the click.");
+            throw new InvalidOperationException("The native menu moved before the click.");
         Button(LeftDown);
         Button(LeftUp);
     }
@@ -662,18 +671,7 @@ public sealed class ArcForgeMarquee
         Send(keys.ToArray());
         Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
 
-        var dialogFrame = Frame(first.Item1);
-        if (!display.Contains(dialogFrame) || dialogFrame.IsEmpty || DwmFlush() != 0 ||
-            GetForegroundWindow() != first.Item1)
-            throw new InvalidOperationException("The attached path dialog is outside the capture area.");
-        using (var bitmap = new Bitmap(dialogFrame.Width, dialogFrame.Height, PixelFormat.Format24bppRgb))
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            graphics.CopyFromScreen(dialogFrame.Location, Point.Empty, dialogFrame.Size, CopyPixelOperation.SourceCopy);
-            if (GetForegroundWindow() != first.Item1)
-                throw new InvalidOperationException("The path dialog lost the foreground during capture.");
-            bitmap.Save(Path.Combine(output, "open-by-path-windows.png"), ImageFormat.Png);
-        }
+        var dialogFrame = CaptureDialog(first.Item1, "open-by-path-windows.png");
         proof.Width = dialogFrame.Width;
         proof.Height = dialogFrame.Height;
         proof.Dpi = (int)GetDpiForWindow(first.Item1);
@@ -718,6 +716,72 @@ public sealed class ArcForgeMarquee
         Capture("open-by-path-confirmed");
         proof.ConfirmOpenedArchive = true;
         return proof;
+    }
+
+    Rectangle CaptureDialog(IntPtr dialog, string filename)
+    {
+        var bounds = Frame(dialog);
+        if (!display.Contains(bounds) || bounds.IsEmpty || DwmFlush() != 0 ||
+            GetForegroundWindow() != dialog)
+            throw new InvalidOperationException("The attached dialog is outside the capture area.");
+        using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            if (GetForegroundWindow() != dialog)
+                throw new InvalidOperationException("The attached dialog lost the foreground during capture.");
+            bitmap.Save(Path.Combine(output, filename), ImageFormat.Png);
+        }
+        return bounds;
+    }
+
+    CatalogEvidence VerifyCommandCatalog()
+    {
+        const ushort Alt = 0x12, Control = 0x11, End = 0x23, Tab = 0x09, Escape = 0x1b;
+        VerifyFrame();
+        var originalTitle = Title(window);
+        var ownerThread = GetWindowThreadProcessId(window, out uint pid);
+        Send(Key(Alt), Key((ushort)'H'), Key((ushort)'H', 2), Key(Alt, 2));
+        ClickNativeMenuItem(ownerThread, "Command availability");
+        var dialog = Until(() =>
+        {
+            var foreground = GetForegroundWindow();
+            return foreground != IntPtr.Zero && Title(foreground) == "Command availability" &&
+                GetWindowThreadProcessId(foreground, out uint foundPid) != 0 && foundPid == pid &&
+                GetWindow(foreground, 4) == window ? Tuple.Create(foreground) : null;
+        }, "the owned Command availability dialog").Item1;
+        var edit = GetDlgItem(dialog, 100);
+        var close = GetDlgItem(dialog, 1);
+        if (edit == IntPtr.Zero || close == IntPtr.Zero || IsWindowEnabled(window))
+            throw new InvalidOperationException("The command catalog controls or owner modality are missing.");
+        var dialogThread = GetWindowThreadProcessId(dialog, out _);
+        Until(() => ThreadInfo(dialogThread).Focus == edit ? new object() : null, "focus in the command catalog");
+        var text = AutomationElement.FromHandle(edit);
+        var pattern = (TextPattern)text.GetCurrentPattern(TextPattern.Pattern);
+        var content = pattern.DocumentRange;
+        if (!Equals(content.GetAttributeValue(TextPattern.IsReadOnlyAttribute), true) ||
+            !content.GetText(-1).Contains("List commands and their implementation status"))
+            throw new InvalidOperationException("Windows UI Automation did not expose the read-only command catalog.");
+        foreach (var selection in pattern.GetSelection())
+            if (selection.GetText(1).Length != 0)
+                throw new InvalidOperationException("The command catalog opened with text selected.");
+        var frame = CaptureDialog(dialog, "command-catalog-windows.png");
+        Send(Key(Control), Key(End), Key(End, 2), Key(Control, 2));
+        const uint GetFirstVisibleLine = 0x00ce;
+        var line = Until(() =>
+            SendMessageTimeout(edit, GetFirstVisibleLine, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out IntPtr result) != IntPtr.Zero &&
+                result.ToInt32() > 0 ? Tuple.Create(result.ToInt32()) : null,
+            "Ctrl+End to scroll the command catalog").Item1;
+        Press(Tab);
+        Until(() => ThreadInfo(dialogThread).Focus == close ? new object() : null, "Tab to focus Close");
+        Press(Escape);
+        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == originalTitle
+            ? new object() : null, "Escape to restore the archive window");
+        return new CatalogEvidence {
+            Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
+            ScrolledToLine = line, OwnerBlocked = true, ReadOnly = true,
+            TabReachedClose = true, EscapeRestoredOwner = true
+        };
     }
 
     static bool ClickVisibleCaption(IntPtr window, Rectangle frame, Rectangle display)
@@ -793,6 +857,11 @@ public sealed class ArcForgeMarquee
                         catch (Exception error) { report.MotionError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         try { report.PathPrompt = scene.VerifyPathPrompt(secondArchive); }
                         catch (Exception error) { report.PathError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
+                        if (report.PathPrompt != null)
+                        {
+                            try { report.CommandCatalog = scene.VerifyCommandCatalog(); }
+                            catch (Exception error) { report.CommandCatalogError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
+                        }
                         return report;
                     }
                     if (!activationRequested)
@@ -875,6 +944,8 @@ try {
             else { $Report.Status }
         open_by_path = $Report.PathPrompt
         open_by_path_error = $Report.PathError
+        command_catalog = $Report.CommandCatalog
+        command_catalog_error = $Report.CommandCatalogError
         observations = @('in_list', 'outside', 'after_release')
     } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     if ($Report.Status -eq 'blocked') { Write-Warning $Report.Reason }
@@ -904,4 +975,8 @@ if ($Report.MotionError) {
 }
 if ($Report.PathError) {
     throw "Windows Open by Path check failed: $($Report.PathError)"
+}
+
+if ($Report.CommandCatalogError) {
+    throw "Windows Command availability check failed: $($Report.CommandCatalogError)"
 }

@@ -1,0 +1,112 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "08862b96dd428f7b345da8fc7f62aa39a0234272",
+  "source_dirty": false,
+  "github_actions_run": 47796227097,
+  "application_commit": "20a76112b910e4311434d03a96ed883d7c5a3a31",
+  "capture_run_sha256": "aa9e431d0ef82f198ad9061509eb0c7858716ffa3942156ca42e9e4fb969722a",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "47796227097",
+      "GITHUB_SHA": "08862b96dd428f7b345da8fc7f62aa39a0234272",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261130.0538.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "eframe Metal",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "e17bace068f3036688321fde545d1ebec73865319b1e04839449b96257eea664",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "scene": "35-extract-options",
+      "file": "01-appkit-extraction-options.png",
+      "capture_presentation": "workspace-with-sheet",
+      "capture_api": "/usr/sbin/screencapture -x -o -l",
+      "window_bounds": {
+        "Height": 800,
+        "Width": 1280,
+        "X": 160,
+        "Y": 104
+      },
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "metadata_sha256": "0bd6c60b4ee05c4a590810009a839df66ed57d690bc5322a126189530a25c135",
+      "sha256": "6f4d0ddf28a5b279475153ff578b646c06170b426e86a29facaf459b2f4a97fc",
+      "pixels_per_point": 1.0,
+      "ui_zoom": 1.0,
+      "theme": "light",
+      "extraction_nothing_written": true,
+      "native_extraction_form": {
+        "parent_window_id": 30,
+        "window_id": 90
+      }
+    },
+    {
+      "scene": "36-extract-conflicts",
+      "file": "02-conflicts-after-appkit-extraction.png",
+      "capture_presentation": "window",
+      "capture_api": "/usr/sbin/screencapture -x -o -l",
+      "window_bounds": {
+        "Height": 800,
+        "Width": 1280,
+        "X": 160,
+        "Y": 104
+      },
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "metadata_sha256": "182359b207c88e4d3fe0c72850a991b2b92d8053456ba915fc01d735e0a805ff",
+      "sha256": "b267f1d0ec2652bbdf47402c40116844a473855ca0fe94fcf99abb6ccae35f77",
+      "pixels_per_point": 1.0,
+      "ui_zoom": 1.0,
+      "theme": "light",
+      "extraction_nothing_written": true,
+      "native_extraction_replay": {
+        "confirmation_window_id": 93,
+        "options_window_id": 90
+      },
+      "extraction_conflicts": [
+        "Documents/README.txt",
+        "Documents/Release-notes.md"
+      ],
+      "extraction_chosen": [
+        "Documents/README.txt=keep-both"
+      ]
+    }
+  ]
+}

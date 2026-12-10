@@ -1,0 +1,15 @@
+{
+  "appearance_choices" : [
+    "System",
+    "Light",
+    "Dark"
+  ],
+  "appearance_light_marked" : true,
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "catalog_owned_sheet" : true,
+  "catalog_sheet_closed" : true,
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "product_commit" : "fd43991eb2930dc1bd35104562271e1967c5b145",
+  "status" : "passed"
+}

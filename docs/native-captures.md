@@ -74,6 +74,12 @@ restores the original desktop before the next CI step. A blocked pointer test
 fails the ARM64 job and retains the reason in its report. The standard artifacts
 contain the native frames, check output, and desktop logs.
 
+The Windows input check records `command-catalog-windows.png` and the
+`command_catalog` section of `marquee.json`. It opens **Help > Command
+availability…** through the native menu, checks ownership and read-only
+text through UI Automation, scrolls with Ctrl+End, moves focus to Close
+with Tab, and returns to the same archive with Escape.
+
 On Windows, scenes 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
 DWM bounds, and whether the caption is integrated or has the attached fallback
@@ -280,9 +286,14 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application session deadline is 345 seconds and the process watchdog is
-360 seconds. Individual scenes have a 60-second limit and each scene
-acknowledgement has a 45-second limit. A macOS 26 replay reached the final
+application session deadline is 420 seconds and the process watchdog is
+435 seconds. Individual scenes have a 60-second limit and each scene
+acknowledgement has a 45-second limit. The expanded AppKit replay wrote
+101 scenes over 337 seconds before its previous 345-second session limit.
+The last ten captures arrived within five seconds of the preceding scene.
+[Original capture and application log](https://github.com/stokaro/arcforge/actions/runs/48092677336/artifacts/16183032562)
+
+A macOS 26 replay reached the final
 editor-save scene at the previous 285-second deadline. Its output ZIP
 contained the expected edit, but the deadline expired before the observer
 recorded the reopened window. The Intel macOS runner
@@ -304,13 +315,38 @@ Scenes 35 and 36 continue from New Folder. The capture creates
 `extract-into/Projects/` next to the fixtures with older copies of
 `Documents/README.txt` and `Documents/Release-notes.md`, selects `Documents` and
 opens the extraction sheet for that folder without the folder panel. Scene 35
-shows the proposed Directly in placement with its conflict choices. Scene 36
-starts the extraction, which stops at the two files; the sheet checks the folder
-again and lists them, and the capture chooses Keep both for the README. The
-validators require exactly those rows and choice, and the folder unchanged.
+shows the proposed Directly in placement with its conflict choices. On macOS,
+the observer checks the AppKit sheet and its parent, then captures their
+window composite without other applications' windows. Scene 36 activates
+Continue in that sheet and accepts the native Extract confirmation on the same
+archive window. It selects the README in the native conflict table and invokes
+its Keep both action through the AppKit popup. On Windows, the observer
+verifies the owned native options, changes placement, and checks that an
+invalid folder name disables Continue. It restores the original placement,
+captures and accepts the dialog, then confirms Extract in the owned
+TaskDialog. It chooses Keep both through the Windows conflict review's
+native combo box, confirms Extract stays disabled, and captures that dialog.
+Scene 36 matches the HWND and archive owner to the review observed by Windows.
+Linux advances the workspace form through the shared command. The extractor
+stops at the two existing files, and the capture chooses Keep both for the
+README. The validators require exactly those rows and choice, with the
+destination folder untouched.
 
-Scene 37 cancels that conflict list, selects the moved `Documents/README.txt`,
-chooses Copy, selects `Documents` and chooses Paste. `Documents` already holds
+Scenes 112 and 113 run between the conflict list and scene 37. Scene 112
+dismisses the list and submits a real destination check of the same fixture.
+In the capture build, its worker waits at the first Checking progress event
+until the workspace's cancellation token is set. macOS captures the owned
+AppKit progress sheet and invokes its Cancel button after the snapshot.
+Windows checks the owned HWND, progress-bar class, and disabled archive owner,
+then captures the window and invokes its Cancel extraction button. Linux
+captures the workspace progress form and uses its cancellation command.
+Scene 113 requires the same archive and extraction stage, confirmation from
+the worker that it received cancellation, and an untouched destination and
+ZIP. The workspace closes the returned options before taking the second
+image.
+
+Scene 37 selects the moved `Documents/README.txt`, chooses Copy, selects
+`Documents` and chooses Paste. `Documents` already holds
 the README, so the copy takes the platform's copy name ("README copy.txt" on
 macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with

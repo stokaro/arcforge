@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
+mod extraction_progress;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
@@ -19,6 +20,7 @@ mod recovery;
 mod storage;
 mod temporary;
 
+pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
 pub use nested::ReadyNested;
@@ -109,6 +111,8 @@ pub enum Scene {
     NewFolder,
     ExtractOptions,
     ExtractConflicts,
+    ExtractProgress,
+    ExtractProgressCanceled,
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
@@ -345,6 +349,8 @@ impl Scene {
         Self::NewFolder,
         Self::ExtractOptions,
         Self::ExtractConflicts,
+        Self::ExtractProgress,
+        Self::ExtractProgressCanceled,
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
@@ -472,6 +478,8 @@ impl Scene {
             Self::NewFolder => "34-new-folder",
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
+            Self::ExtractProgress => "112-extract-progress",
+            Self::ExtractProgressCanceled => "113-extract-progress-canceled",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
@@ -665,6 +673,7 @@ pub enum ReadyScene {
     Move(ReadyMove),
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
+    ExtractionProgress(ReadyExtractionProgress),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
@@ -1157,6 +1166,15 @@ pub struct ReadyExtraction {
     pub nothing_written: bool,
     pub status: String,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyExtractionProgress {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub serial: u64,
+    pub canceled: bool,
+    pub status: String,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -1849,6 +1867,9 @@ impl ArchiveWorkspace {
             }
             #[cfg(not(any(target_os = "macos", windows)))]
             Scene::OpenWithSubmenu => return self.prepare_open_with_capture(context),
+            Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
+                return self.prepare_progress_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -3799,6 +3820,19 @@ impl ArchiveWorkspace {
         self.prepare_staged_changes_capture(context)
     }
 
+    /// The AppKit observer chooses Keep Both through the native popup.
+    #[cfg(target_os = "macos")]
+    pub fn capture_extraction_conflict_row(&self) -> Option<usize> {
+        let super::ExtractionState::Conflicts(conflicts) = &self.extraction.state else {
+            return None;
+        };
+        if !self.native_extraction_conflicts_attached || conflicts.has_choices() {
+            return None;
+        }
+        let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+        (0..conflicts.rows.len()).find(|&row| conflicts.item(row).path == moved)
+    }
+
     /// Scenes 35 and 36 continue from New Folder. Scene 35 ends the name
     /// editor, selects `MOVE_TARGET` and opens the extraction sheet for a
     /// folder next to the fixture that already holds two of its files, so the
@@ -3847,13 +3881,18 @@ impl ArchiveWorkspace {
             }
         } else {
             match &mut self.extraction.state {
-                ExtractionState::Editing if !self.extraction.recheck => {
+                ExtractionState::Editing
+                    if !self.native_extraction_form_attached && !self.extraction.recheck =>
+                {
                     self.start_extraction(context);
                     self.answer_extraction_metadata(super::NativeAlertAnswer::Action(0), context);
                     return Ok(None);
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
                 ExtractionState::Conflicts(conflicts) if !conflicts.has_choices() => {
+                    if self.native_extraction_conflicts_attached {
+                        return Ok(None);
+                    }
                     let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
                     let row = (0..conflicts.rows.len())
                         .find(|row| conflicts.item(*row).path == moved)
@@ -3867,7 +3906,9 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if !self.extraction_sheet_settled(context) {
+        let native_sheet = (scene == Scene::ExtractOptions && self.native_extraction_form_attached)
+            || (scene == Scene::ExtractConflicts && self.native_extraction_conflicts_attached);
+        if !native_sheet && !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {
@@ -3980,12 +4021,8 @@ const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [
 
 /// The folder next to the capture fixtures that the extraction scenes
 /// extract into, created with `EXTRACTION_CAPTURE_FILES` on first use.
-fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
-    let folder = archive
-        .parent()
-        .ok_or("extraction capture: the fixture has no folder")?
-        .join("extract-into")
-        .join("Projects");
+pub(crate) fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
+    let folder = extraction_capture_path(archive)?;
     if !folder.exists() {
         for (path, contents) in EXTRACTION_CAPTURE_FILES {
             let file = folder.join(path);
@@ -3996,6 +4033,14 @@ fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, Strin
         }
     }
     Ok(folder)
+}
+
+fn extraction_capture_path(archive: &Path) -> Result<std::path::PathBuf, String> {
+    Ok(archive
+        .parent()
+        .ok_or("extraction capture: the fixture has no folder")?
+        .join("extract-into")
+        .join("Projects"))
 }
 
 /// Whether `folder` holds exactly `EXTRACTION_CAPTURE_FILES` and their

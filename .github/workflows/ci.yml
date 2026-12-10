@@ -407,7 +407,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Exercise Windows selection, pane transitions, and Open by Path with native input
+      - name: Exercise Windows selection, pane transitions, and native dialogs
         id: windows-marquee
         if: runner.os == 'Windows'
         # Collect the independent GUI captures before failing this job.

@@ -1,0 +1,18 @@
+{
+  "appearance": [
+    "Use system setting",
+    "Light",
+    "Dark"
+  ],
+  "appearance_has_separate_menu_handle": true,
+  "architecture": "X64",
+  "archive_unchanged": true,
+  "dpi": 96,
+  "menu_backend": "TrackPopupMenuEx",
+  "native_menu_bar_attached": false,
+  "platform": "Microsoft Windows NT 10.0.26100.0",
+  "product_commit": "fd43991eb2930dc1bd35104562271e1967c5b145",
+  "status": "passed",
+  "theme": "Light",
+  "workflow_run": 47830363469
+}

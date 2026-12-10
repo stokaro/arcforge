@@ -1,0 +1,18 @@
+{
+  "frames": [
+    "01-appearance-submenu",
+    "02-checksum-algorithm-popup",
+    "03-command-availability"
+  ],
+  "desktop": "Openbox X11",
+  "dpi": 96,
+  "appearance": "Light",
+  "source": "fd43991eb2930dc1bd35104562271e1967c5b145",
+  "last_stage": "Command availability",
+  "client_pixels": [
+    1280,
+    800
+  ],
+  "archive_unchanged": true,
+  "status": "passed"
+}

@@ -792,6 +792,8 @@ fn the_review_reports_reading_macos_metadata() {
                 apple_double: AppleDoubleChoice::Skip,
                 ..ExtractionOptions::default()
             },
+            #[cfg(feature = "native-capture")]
+            capture_checkpoint: None,
         },
     };
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));

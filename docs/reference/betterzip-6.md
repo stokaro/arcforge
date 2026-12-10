@@ -296,6 +296,43 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### Windows Settings
+
+**Settings…** and **Ctrl+,** open a resizable Win32 dialog owned by the
+archive window. The General page uses a native encoding dropdown and a
+recovery checkbox. **Review…** closes Settings and opens the ordinary
+filename review for the current archive. The command catalog and workspace
+reset use their existing dialogs after Settings closes.
+
+**Customize toolbar…** opens the same window on its Toolbar tab. Choose a
+label mode, select a command, and use **Show**, **Move up**, or **Move
+down**. **Restore defaults** restores the original order, visibility, and
+label mode. The toolbar updates and settings are saved as each change is
+made. Escape or Close returns to the archive. The platform supplies the
+tab, list, buttons, and keyboard focus.
+[Windows tab controls](https://learn.microsoft.com/en-us/windows/win32/controls/tab-controls)
+
+### Inspector filename encoding
+
+The filename override in the Inspector opens the system popup menu on macOS
+and Windows. The current codec is marked. A different choice opens the
+entry-scoped review before it affects the document. Escape returns focus to
+the trigger. Linux uses the workspace dropdown because its winit window has
+no shared toolkit menu host.
+[Native popup captures and verification scope](../../screenshots/inspector-filename-encoding/README.md)
+
+### Command availability
+
+The Windows Help menu and Settings both open a Win32 dialog owned by the
+archive window. The catalog is a read-only multiline edit control so the
+same text is selectable and can be scrolled with standard keyboard
+commands. Tab moves between the list and Close. Escape dismisses the
+dialog. macOS keeps the AppKit Settings sheet. Linux retains the workspace
+catalog because it has no shared desktop dialog for arbitrary read-only
+content. Both native presenters use the shared command catalog.
+[Windows edit control styles](https://learn.microsoft.com/en-us/windows/win32/controls/edit-control-styles)
+[Windows capture and input replay](../../screenshots/command-availability/README.md)
+
 ### Open by Path
 
 `File → Open by Path…` presents an AppKit sheet attached to the archive
@@ -467,14 +504,29 @@ part of the list are the platform's own menus where the platform has them:
 an `NSMenu` on macOS and a Win32 pop-up menu on Windows. Linux keeps a menu
 drawn in the window, since a winit window has no toolkit menu.
 
-The per-item extraction conflict control opens the same system menu on macOS
-and Windows. The available options come from the reviewed destination and
-the current choice is marked. The launcher shows that choice after the menu
-closes. The popup keeps the row compact while retaining a separate Extract
-action that authorizes writing. A late choice cannot apply to a later
-destination review. Linux keeps the workspace's conflict popup.
+The extraction options and per-item conflict controls open the same system
+menu on macOS and Windows. The available choices depend on the placement and,
+in the conflict list, the reviewed destination. The launcher shows the
+current choice, and the menu marks it. The popup keeps the form compact while
+retaining a separate Extract action that authorizes writing. A late choice
+cannot apply to a later destination review. Linux keeps workspace popups.
 [Apple pop-up button guidance](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) ·
 [Windows menu guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus-and-context-menus)
+
+The conflict review is an attached AppKit sheet on macOS and an owned dialog
+with a system list on Windows. The Arrow keys select an item in the table.
+Tab reaches its action selector and the bulk choices. Back returns to the
+options, Escape cancels, and Extract remains unavailable until the review can
+proceed. Linux uses the same choices in the workspace form. [Extraction
+options and conflict captures](../../screenshots/zip-extract-into/README.md)
+
+Checking and extraction use the system progress indicator in an AppKit sheet
+or an owned Win32 dialog. ArcForge uses an indeterminate indicator until it
+knows the byte total and shows the entry count when it is available. Cancel
+requests that the current stage stop. The progress window stays open until
+the worker returns an outcome, and the extraction report accounts for any
+output already written. Linux shows the same progress and cancellation
+state in the workspace.
 
 - One description of the menu (items, enabled state, check marks) comes from
   the workspace; each shell turns it into its native menu. Items are enabled
@@ -519,8 +571,10 @@ destination review. Linux keeps the workspace's conflict popup.
   a frame. Progress and animations go on under the menu, as they do in
   Explorer.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
-  and acts on the open folder. Shift+F10 and the keyboard's menu key open the
-  row menu for the selection on Windows and Linux; macOS has no such key.
+  and acts on the open folder. Shift+F10 opens the menu for the
+  selected row, or the open folder's menu when no row is selected. This is
+  the same shortcut as in Files. The Menu key is also supported on
+  keyboards that have one.
 - Both shells open the menu after the current frame, from the platform's run
   loop rather than from inside the window's event handler, so the window
   keeps drawing while the menu is open.
@@ -567,9 +621,9 @@ List, Columns, and Icons. [Original frames](../../screenshots/archive-views/READ
 
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
-widths. On Windows and Linux, Shift+F10 or the Menu key opens the menu for
-the focused heading. Using the menu retains the file selection and returns
-focus to the heading when it remains visible.
+widths. Shift+F10 or the Menu key opens the menu for the focused heading.
+Using the menu retains the file selection and returns focus to the heading
+when it remains visible.
 [Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
 
 The interoperable ZIP metadata remains available
@@ -750,14 +804,16 @@ hidden. Ctrl+F or Edit > Search archive opens an independent search row. Its
 Close search button clears the active filter and hides the row. Hiding or
 showing the command strip preserves the open search and its query.
 [Close search captures](../../screenshots/close-archive-search/README.md)
-The workspace's existing renderer supplies the Settings content because the
-current Windows and Linux shells expose no native preferences page. The OS
-provides the secondary window frame. Mac toolbar customization stays with AppKit.
-The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
-record customization, restart, and reset on Windows 11 ARM64, Windows Server
-2025 x64, Openbox X11, Mutter Wayland, and Plasma Wayland. On both Windows
-targets, UI Automation exposes the secondary window without its content
-controls. [Accessibility qualification](https://github.com/stokaro/arcforge/issues/41)
+Windows Settings uses an owned Win32 dialog with General and Toolbar tabs.
+The Windows x64 replay shows reorder, visibility, labels, and reset on the
+compact dialog. The managed UI Automation observer reports generic panes.
+A direct MSAA query exposes both tabs, the command list with all nine names,
+and the check box and push buttons. [Native Settings captures](../../screenshots/windows-native-settings/README.md)
+
+Linux uses the workspace renderer inside its separate Settings window.
+AppKit owns macOS toolbar customization. Earlier replays record customization,
+restart, and reset on both Windows architectures, Openbox X11, Mutter
+Wayland, and Plasma Wayland. [Toolbar settings captures](../../screenshots/toolbar-settings/README.md)
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
 and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse
@@ -770,9 +826,11 @@ after Alt+V returns keyboard focus to the existing search field.
 **Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
-strip so the existing window can arrange and scale them together. Native window
-chrome, menu bar, popup menus, pickers, and dialogs remain on the operating
-system. The original toolbar controls follow the interacting states and action
+strip so the existing window can arrange and scale them together. Windows owns
+the caption buttons, popup menus, pickers, and dialogs. The integrated title
+band draws its application menu headings and opens their Win32 popups. The
+standard frame fallback attaches a system menu bar. The toolbar controls follow
+the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).
 Review the Linux strip separately under [GNOME](https://developer.gnome.org/hig/patterns/containers/header-bars.html)
@@ -1349,7 +1407,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Filename evidence, review and UTF-8 conversion | ArcForge adaptation for ambiguous ZIP metadata; [filename contract](../zip-browser.md#filename-evidence-and-interpretation) and the owner’s native-dialog requirement | Inspector/Settings choices open a transactional review in the existing central workspace. Full paths, header-qualified evidence and collisions are reviewed before Apply; archive/group/entry scopes, Cancel, Reset and opt-in remembered choices retain IDs and staged edits. Separate conversion previews name/comment/flag/extra effects and stages one Undo/Redo batch; Save As uses actual system panels on every OS. The [acceptance manifest](../filename-workflow-verification.md) distinguishes controller checks, independent ZIP reading and real native scene evidence. The [filename workflow gallery](../../screenshots/zip-filename-workflow/README.md) records ten inspected macOS 26/Windows/Linux scenes, actual native Save As panels, per-image hashes and seven source-bound native capture variants. Earlier [name-evidence captures](../../screenshots/zip-name-evidence/README.md) remain historical evidence for their pinned source | The review surface is an ArcForge adaptation; overall design quality is not established by passing builds or the native scene sequence. General payload replacement, native extensions and broader ZIP variants remain separate work |
 | Open an archive file | [Viewing and Editing Files](https://macitbetter.com/library/betterzip/docs/view/) | Double-click hands a checked temporary copy of the selected regular entry to the system's default app. The status bar reports the handoff or error. [Native captures](../../screenshots/zip-file-open/README.md) show the result on all three OS families. A copy changed in another app is asked about when ArcForge quits, and copies a crashed session left are offered at the next start: [temporary copy captures](../../screenshots/temporary-copies/README.md) | Per-type overrides, watching for changes, and saving external edits back into the archive |
 | Extract All / Selected | Extraction documentation; Archive Utility, The Unarchiver, Windows Explorer and File Roller for placement and conflicts | Explicit scope into a new or an existing folder. The sheet proposes extracting directly into the chosen folder when everything is inside one top-level item (Archive Utility, The Unarchiver's default) and a new folder otherwise. Existing items take Ask, Replace, Replace if newer, Keep both or Skip, and folders Merge by default. Ask lists every item that needs a choice, with a choice per row and Apply to all, before anything is written; BetterZip, Finder and File Roller ask one item at a time instead, which hides how many remain. Explorer's per-file comparison of sizes and dates is not shown yet. [Native captures](../../screenshots/zip-extract-into/README.md) (#38) | Presets, filters, metadata restoration, sizes and dates of the existing items in the list |
-| Destination dialog | Standard macOS panel described by BetterZip; OpenZip source fallback | A parented native folder picker chooses the folder, followed by the extraction sheet with scope, placement, conflict choices and layout. An existing item changes only by an explicit choice | Native runtime verification and a fully native extraction-options accessory remain open; the sheet is an explicit current adaptation |
+| Destination dialog | Standard macOS panel described by BetterZip, with the OpenZip source as a fallback | A parented native folder picker chooses the folder. An AppKit sheet on macOS and an owned Win32 dialog on Windows present scope, placement, conflict choices and layout. Continue opens the native extraction confirmation. An existing item changes only by an explicit choice. | Linux uses the workspace form. macOS presents the conflict list in a separate AppKit sheet tied to the same archive. The Windows conflict list and extraction progress windows are tracked in #166. |
 | Running / canceled / failed extraction | Documented operations; shared-core safety contract | Actual byte and entry progress, a cancelable worker, and an owned system report with retained-output details. [Native report captures](../../screenshots/macos-archive-metadata/README.md#native-extraction-report) | ETA, independent queued jobs and longer-job cancellation confirmation |
 | Empty document | Owner's `image(20261128-100624).png`, with the current v6 shell reference | The empty workspace keeps the Files pane, the archive drop target with Open Archive and New Archive, and an Inspector with a short hint. The gallery shows a fresh macOS startup and the empty state after Close on Windows and Linux | The macOS evidence covers both startup actions. Fresh-process startup and picker interactions for the other platforms remain outside these scenes |
 | Loading / filtered / error | Reference evidence per state, OpenZip where unclear | Clear status, stable selection and focus, honest action availability | Expanded visual inventory across all OS families |
