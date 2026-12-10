@@ -19,9 +19,9 @@ Scenes, in order:
 3. first launch: Gatekeeper's verdict on the quarantined copy, and the
    alert macOS shows when it is opened, captured and read, then dismissed
    with Escape. Gatekeeper is turned on first where it is off, as in a
-   test VM; GitHub's runners have it on. Then a launch after the quarantine is
-   removed, as Open Anyway does; the first window, and a ZIP opened with
-   the app;
+   test VM; GitHub's runners have it on. Then a launch after the
+   quarantine is removed, which lets the app start as Open Anyway would;
+   the first window, and a ZIP opened with the app;
 4. the CLI through a link in a private bin folder, with nothing else on
    PATH and outside any checkout: ZIP and 7z archives are created, listed,
    tested and extracted, and the extracted bytes compared;
@@ -474,7 +474,8 @@ end tell''', timeout=30)
         self.require(scene, assessment.returncode != 0 and "rejected" in result["assessment"]["output"],
                      f"Gatekeeper did not reject the unsigned app: {result['assessment']}")
         self.quit_app(INSTALLED)
-        # What System Settings' Open Anyway does for this app.
+        # Lets the app start, as System Settings' Open Anyway would; the
+        # check does not click through System Settings.
         run("xattr", "-dr", "com.apple.quarantine", INSTALLED, check=False)
         return result
 

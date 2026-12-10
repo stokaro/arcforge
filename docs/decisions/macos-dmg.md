@@ -54,8 +54,28 @@ and `mac_alias` 2.2.4, used only as a local reference; no code was copied.
 
 HFS+ rather than APFS: Finder resolves the background alias by HFS+ catalog
 IDs, every supported macOS reads HFS+ images, and the read-only compressed
-image gains nothing from APFS. LZFSE makes the image smaller than zlib and
-opens faster than LZMA; macOS has read it since 10.11.
+image gains nothing from APFS. LZFSE (`ULFO`), which macOS has read since
+10.11, is the middle ground between size and the time a user waits while
+Finder copies the app. Measured on the macOS 15 runners in probe run
+48429564807, attaching each format read-only, reading the whole app and
+detaching:
+
+| Format | aarch64 image | Read | x86_64 image | Read |
+| --- | --- | --- | --- | --- |
+| `UDZO` (zlib) | 38.1 MB | 0.34 s | 41.4 MB | 0.65 s |
+| `ULFO` (LZFSE) | 35.5 MB | 0.59 s | 37.9 MB | 0.54 s |
+| `UDBZ` (bzip2) | 34.5 MB | 2.17 s | 36.4 MB | 4.46 s |
+| `ULMO` (LZMA) | 27.7 MB | 1.43 s | 31.2 MB | 2.19 s |
+
+LZMA would save 7 to 8 MB of download and costs one to two seconds more on
+every copy and every verification; the format is one constant in
+`xtask/src/package/dmg.rs` if that balance changes.
+
+`hdiutil` builds and checks the image. macOS 27 marks `hdiutil attach`,
+`detach` and `imageinfo` deprecated in favor of `diskutil image` and
+`diskutil eject`, and still runs them; macOS 15 and 26 print no warning.
+`diskutil image` already exists on macOS 15, the oldest build host, so
+moving xtask to it is a follow-up that does not affect users.
 
 The image holds nothing else: no README, licenses or loose CLI. A hidden
 `.fseventsd` folder holds only an empty `no_log`: without it fseventsd
@@ -111,9 +131,9 @@ Apple silicon. It is not a guess:
   per the load commands recorded in probe run 48429564807.
 
 Not tested on macOS 11 to 14: GitHub offers macOS 15 and 26 runners. The
-install check ran on macOS 15 and 26 on Apple silicon and on macOS 15 Intel;
-see [the evidence](../../screenshots/macos-dmg/README.md). BetterZip 6
-requires macOS 13.5 ([macitbetter.com](https://macitbetter.com/)).
+install check ran on macOS 15.8 and 26.7 on Apple silicon and on macOS 15.7
+Intel; see [the evidence](../../screenshots/macos-dmg/README.md). BetterZip
+6 requires macOS 13.5 ([macitbetter.com](https://macitbetter.com/)).
 
 ## File types and default apps
 
@@ -179,9 +199,11 @@ system locations on its own.
 the caption in the window. A `--sign-macos` build writes no image, and
 `verify-release --sign-macos` refuses one, so a release can never carry an
 unsigned image. Gatekeeper blocks the downloaded app on first launch, as it
-does any app it cannot verify; the user opens it with System Settings →
-Privacy & Security → Open Anyway. [docs/install-macos.md](../install-macos.md)
-says so.
+does any app it cannot verify: on the runners `spctl` rejected the copy in
+/Applications and macOS showed "“ArcForge” Not Opened" with Done and Move
+to Trash, Move to Trash as the default button. The user opens it with
+System Settings → Privacy & Security → Open Anyway.
+[docs/install-macos.md](../install-macos.md) says so.
 
 ## What #61 adds
 

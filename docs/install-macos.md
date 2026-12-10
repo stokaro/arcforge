@@ -16,10 +16,12 @@ signed and notarized image is not available yet
    Finder sidebar).
 
 The development image is not signed or notarized, so the first time you
-open ArcForge macOS refuses it: "Apple could not verify “ArcForge” is free
-of malware". Choose Done, then open System Settings → Privacy & Security,
-find "“ArcForge” was blocked" and choose Open Anyway. macOS asks once more;
-after that ArcForge opens normally. On macOS 14 and earlier, Control-click
+open ArcForge macOS refuses it with "“ArcForge” Not Opened: Apple could not
+verify “ArcForge” is free of malware that may harm your Mac or compromise
+your privacy." Choose Done, not Move to Trash, which is the default button.
+Then open System Settings → Privacy & Security, find "“ArcForge” was
+blocked" and choose Open Anyway. macOS asks once more; after that ArcForge
+opens normally. On macOS 14 and earlier, Control-click
 ArcForge in Applications, choose Open, then Open in the alert. A notarized
 release will not ask.
 
