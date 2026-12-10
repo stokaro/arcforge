@@ -908,7 +908,10 @@ impl NativeShell {
                         // the workspace also tells the user and records the
                         // reason for Copy Diagnostics.
                         eprintln!("arcforge: native macOS shell unavailable: {error}");
-                        workspace.report_native_shell_failure(&error.to_string());
+                        // 28 points is the title bar since macOS 11, for
+                        // a thread AppKit does not count as main.
+                        let title_bar = arcforge_platform_macos::title_bar_height().unwrap_or(28.0);
+                        workspace.report_native_shell_failure(&error.to_string(), title_bar as f32);
                     }
                 }
             }

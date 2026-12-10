@@ -145,8 +145,8 @@ func key(_ code: CGKeyCode) throws {
     }
 }
 
+/// A click also brings an inactive app forward, so it needs no check.
 func click(_ point: CGPoint) throws {
-    guard frontmost() else { throw Failure("ArcForge is not the active application") }
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
                                   mouseButton: .left) else {
@@ -159,6 +159,19 @@ func click(_ point: CGPoint) throws {
 
 func has(_ texts: [Text], _ needle: String) -> Bool {
     texts.contains { $0.string.localizedCaseInsensitiveContains(needle) }
+}
+
+/// Bring ArcForge forward. An unbundled binary may not accept `activate()`
+/// on a runner's desktop, so click the alert's message text, which is not a
+/// control, when it does not.
+func bringForward(_ texts: [Text], _ target: String) throws {
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    for _ in 0..<10 where !frontmost() { pause(0.1) }
+    if !frontmost(), let text = texts.first(where: { $0.string.localizedCaseInsensitiveContains(target) }) {
+        try click(CGPoint(x: text.frame.midX, y: text.frame.midY))
+        for _ in 0..<30 where !frontmost() { pause(0.1) }
+    }
+    guard frontmost() else { throw Failure("ArcForge did not become the active application") }
 }
 
 guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else {
@@ -196,6 +209,7 @@ do {
         "windows": ownedWindows().count,
     ])
 
+    try bringForward(alert, "menus and toolbar")
     try key(36) // Return answers OK, the default button.
     let window = try waitFor("the drawn menu bar", timeout: 20, "2-drawn-menu-bar.png") {
         !has($0, "Quit ArcForge") && has($0, "File") && has($0, "Help")

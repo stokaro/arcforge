@@ -141,8 +141,8 @@ fn every_help_item_has_a_title_and_the_menu_separates_its_groups() {
 
 /// A shell attach that fails, as `apps/arcforge` reports one on macOS (#664):
 /// one alert names the reason, the drawn menu bar keeps the commands
-/// reachable, Copy Diagnostics records the reason, and Quit closes the
-/// window through the ordinary close path.
+/// reachable below the native title bar, Copy Diagnostics records the
+/// reason, and Quit closes the window through the ordinary close path.
 #[test]
 fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
     use std::cell::RefCell;
@@ -173,7 +173,9 @@ fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
     );
     assert!(!workspace.diagnostics(&context).contains("Native shell"));
 
-    workspace.report_native_shell_failure(reason);
+    // The title bar of a full-size content view covers this much content.
+    let title_bar = 28.0;
+    workspace.report_native_shell_failure(reason, title_bar);
     for _ in 0..3 {
         workspace.service_native_picker(&NoNativeParent, &context);
     }
@@ -195,9 +197,11 @@ fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
         );
     }
     let after = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (file, _) = painted_text_rect(&after, "File")
+        .expect("the drawn menu bar replaces the missing AppKit menus");
     assert!(
-        painted_text_rect(&after, "File").is_some(),
-        "the drawn menu bar replaces the missing AppKit menus"
+        file.min.y >= title_bar,
+        "the menu bar starts below the title bar: {file:?}"
     );
     assert!(
         !after.viewport_output[&egui::ViewportId::ROOT]
@@ -212,7 +216,7 @@ fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
     );
 
     let (context, mut workspace, alerts) = shown(NativeAlertAnswer::Action(0));
-    workspace.report_native_shell_failure(reason);
+    workspace.report_native_shell_failure(reason, 0.0);
     workspace.service_native_picker(&NoNativeParent, &context);
     assert_eq!(alerts.borrow().len(), 1);
     let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);

@@ -6006,7 +6006,13 @@ impl ArchiveWorkspace {
         let width = ui.available_width() - margins.sum().x;
         let wide = width >= 1100.0;
         let full = width >= 1560.0;
-        let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
+        // The window controls share the toolbar's row, except below a drawn
+        // menu bar after a failed shell attach (#664).
+        let native_inset = if cfg!(target_os = "macos") && self.native_shell_failure.is_none() {
+            80.0
+        } else {
+            0.0
+        };
         let full_sidebar_span =
             side_pane::SidePane::Favorites.width(workspace_width, self.sidebar_width) - 12.0;
         let normal_sidebar =

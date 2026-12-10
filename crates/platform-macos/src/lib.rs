@@ -21,7 +21,7 @@ pub use macos::save_panel;
 pub use macos::{
     NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
-    review_inputs, show_alert, supports_native_shell,
+    review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
 
 /// One request from the system to open files in ArcForge: an

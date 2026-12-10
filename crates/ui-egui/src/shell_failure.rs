@@ -23,6 +23,10 @@ pub(super) struct ShellFailure {
     /// Why the shell did not attach, as the platform layer reports it. It
     /// names no path, file or user.
     pub(super) reason: String,
+    /// How far the native title bar reaches over the window's content, in
+    /// AppKit points. The window keeps its full-size content view, so the
+    /// drawn menu bar starts below this.
+    title_bar_overlap: f32,
     alert: Alert,
 }
 
@@ -59,11 +63,22 @@ impl ShellFailure {
 impl ArchiveWorkspace {
     /// The platform shell could not attach: keep the drawn menus and
     /// toolbar, tell the user once, and keep `reason` for Copy Diagnostics.
-    pub fn report_native_shell_failure(&mut self, reason: &str) {
+    /// `title_bar_overlap` is the height in points of the native title bar
+    /// that covers the top of the content.
+    pub fn report_native_shell_failure(&mut self, reason: &str, title_bar_overlap: f32) {
         self.native_shell_failure = Some(ShellFailure {
             reason: reason.to_owned(),
+            title_bar_overlap: title_bar_overlap.max(0.0),
             alert: Alert::Pending,
         });
+    }
+
+    /// The space the drawn menu bar leaves for the native title bar, in
+    /// egui points.
+    pub(super) fn title_bar_overlap(&self, context: &egui::Context) -> f32 {
+        self.native_shell_failure.as_ref().map_or(0.0, |failure| {
+            failure.title_bar_overlap / context.zoom_factor().max(0.01)
+        })
     }
 
     /// The reason the platform shell did not attach, if it failed.
