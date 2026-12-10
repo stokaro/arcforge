@@ -2709,6 +2709,103 @@ fn an_unreadable_root_is_reported_as_a_refusal() {
     }
 }
 
+/// How many times a resolver opened `folder`, a folder of the calling
+/// test's own, however it was spelled.
+#[cfg(unix)]
+fn root_opens(folder: &Path) -> usize {
+    let folder = fs::canonicalize(folder).unwrap();
+    sidecar::OPENED_ROOTS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|root| fs::canonicalize(root).is_ok_and(|root| root == folder))
+        .count()
+}
+
+/// A TAR of one regular file.
+#[cfg(unix)]
+fn tar_of(name: &str, data: &[u8]) -> Vec<u8> {
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    header[148..156].copy_from_slice(b"        ");
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut tar = header.to_vec();
+    tar.extend_from_slice(data);
+    tar.resize(tar.len().next_multiple_of(512) + 1024, 0);
+    tar
+}
+
+/// An archive that needs no file beside it opens without its folder being
+/// opened. On macOS, reading a folder such as Downloads makes the system
+/// ask the user for access, which opening one file the user chose must not
+/// do (#685). Windows opens the folder at once: it asks nothing.
+#[cfg(unix)]
+#[test]
+fn an_archive_that_needs_nothing_beside_it_leaves_its_folder_unopened() {
+    let folder = Folder::new();
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar_of("notes.txt", b"hello")).unwrap();
+    let tar_gz = folder.write("notes.tar.gz", &encoder.finish().unwrap());
+    let zip = folder.write("notes.zip", &zip(&[("notes.txt", b"hello")]));
+    for path in [&tar_gz, &zip] {
+        open_plainly(path, &CancellationToken::new()).unwrap();
+    }
+    assert_eq!(root_opens(&folder.0), 0);
+}
+
+/// A resolver opens its folder the first time it looks there, and only
+/// once.
+#[cfg(unix)]
+#[test]
+fn a_resolver_opens_its_folder_when_it_first_looks_there() {
+    let folder = Folder::new();
+    let first = folder.write("set.part1.rar", b"first");
+    folder.write("set.part2.rar", b"second");
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    assert_eq!(root_opens(&folder.0), 0);
+    let budget = budget();
+    let volume = request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]);
+    resolver.resolve(&volume, &budget).unwrap();
+    assert_eq!(root_opens(&folder.0), 1);
+    resolver.resolve(&volume, &budget).unwrap();
+    assert!(resolver.names(&budget).unwrap().len() >= 2);
+    assert_eq!(root_opens(&folder.0), 1);
+}
+
+/// The folder a resolver was made for is the one it reads: a folder that
+/// takes its path before the resolver first looks there is not followed.
+#[cfg(unix)]
+#[test]
+fn a_folder_replaced_before_the_resolver_looks_there_is_not_followed() {
+    let folder = Folder::new();
+    let set = folder.0.join("set");
+    fs::create_dir(&set).unwrap();
+    let first = set.join("set.part1.rar");
+    fs::write(&first, b"first").unwrap();
+    fs::write(set.join("set.part2.rar"), b"second").unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    fs::rename(&set, folder.0.join("moved")).unwrap();
+    fs::create_dir(&set).unwrap();
+    fs::write(set.join("set.part2.rar"), b"planted").unwrap();
+    let result = resolver.resolve(
+        &request(SidecarKind::Volume { index: 1 }, "set.part2.rar", &[]),
+        &budget(),
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::SourceChanged)),
+        "{result:?}"
+    );
+}
+
 // Measurement.
 
 /// Tells a measurement's child process which fixture to open. The parent

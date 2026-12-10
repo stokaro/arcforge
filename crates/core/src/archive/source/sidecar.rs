@@ -27,8 +27,8 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::ambient_authority;
@@ -318,9 +318,80 @@ impl Drop for HandleSlot {
 #[derive(Debug)]
 pub struct SidecarResolver {
     policy: SidecarPolicy,
-    /// Each root, opened when the resolver was made, or why it could not
-    /// be.
-    roots: Vec<(PathBuf, Result<Dir, io::ErrorKind>)>,
+    roots: Vec<Root>,
+}
+
+/// A folder of the policy, opened when the resolver first looks in it.
+///
+/// Opening a folder reads it, and on macOS reading a folder such as
+/// Downloads makes the system ask the user for access: an archive that
+/// needs no file beside it must open without that (#685). The folder's
+/// identity is taken when the resolver is made, without opening it, so a
+/// folder that takes the root's path later is refused rather than
+/// followed. On Windows a folder's identity needs an open handle, and
+/// opening a folder asks nothing, so the folder is opened at once.
+#[derive(Debug)]
+struct Root {
+    path: PathBuf,
+    /// The folder's device and inode when the resolver was made, or why
+    /// they could not be read.
+    #[cfg(unix)]
+    key: Result<(u64, u64), io::ErrorKind>,
+    dir: OnceLock<Result<Dir, RootError>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RootError {
+    /// The folder could not be opened.
+    Io(io::ErrorKind),
+    /// Another folder took the root's path after the resolver was made.
+    #[cfg(unix)]
+    Replaced,
+}
+
+impl Root {
+    fn new(path: &Path) -> Self {
+        let root = Self {
+            path: path.to_owned(),
+            #[cfg(unix)]
+            key: std::fs::metadata(path)
+                .map(|metadata| {
+                    use std::os::unix::fs::MetadataExt as _;
+                    (metadata.dev(), metadata.ino())
+                })
+                .map_err(|error| error.kind()),
+            dir: OnceLock::new(),
+        };
+        #[cfg(not(unix))]
+        let _ = root.dir();
+        root
+    }
+
+    /// The folder, opened at the first call.
+    fn dir(&self) -> Result<&Dir, RootError> {
+        self.dir
+            .get_or_init(|| {
+                #[cfg(test)]
+                note_root_opened(&self.path);
+                #[cfg(unix)]
+                let key = self.key.map_err(RootError::Io)?;
+                let dir = Dir::open_ambient_dir(&self.path, ambient_authority())
+                    .map_err(|error| RootError::Io(error.kind()))?;
+                #[cfg(unix)]
+                {
+                    use cap_std::fs::MetadataExt as _;
+                    let found = dir
+                        .dir_metadata()
+                        .map_err(|error| RootError::Io(error.kind()))?;
+                    if (found.dev(), found.ino()) != key {
+                        return Err(RootError::Replaced);
+                    }
+                }
+                Ok(dir)
+            })
+            .as_ref()
+            .map_err(|error| *error)
+    }
 }
 
 #[cfg(test)]
@@ -331,23 +402,28 @@ thread_local! {
         const { std::cell::Cell::new(0) };
 }
 
+/// The root folders resolvers opened, in any thread, for tests: each test
+/// uses folders of its own.
+#[cfg(test)]
+pub(super) static OPENED_ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn note_root_opened(root: &Path) {
+    OPENED_ROOTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(root.to_owned());
+}
+
 impl SidecarResolver {
-    /// Open the policy's roots now, so a root replaced later is not
-    /// followed. A root that cannot be opened provides nothing; one that
-    /// exists but may not be read, as when macOS privacy settings or
-    /// permissions deny it, is reported as a refusal rather than as a
-    /// missing file.
+    /// A resolver for `policy`. Each root is opened when the resolver
+    /// first looks in it, and a folder that took its path since the
+    /// resolver was made is refused, not followed ([`Root`]). A root that
+    /// cannot be opened provides nothing; one that exists but may not be
+    /// read, as when macOS privacy settings or permissions deny it, is
+    /// reported as a refusal rather than as a missing file.
     pub fn new(policy: SidecarPolicy) -> Self {
-        let roots = policy
-            .roots
-            .iter()
-            .map(|root| {
-                (
-                    root.clone(),
-                    Dir::open_ambient_dir(root, ambient_authority()).map_err(|error| error.kind()),
-                )
-            })
-            .collect();
+        let roots = policy.roots.iter().map(|root| Root::new(root)).collect();
         Self { policy, roots }
     }
 
@@ -367,7 +443,7 @@ impl SidecarResolver {
             .iter()
             .map(|(name, _)| name.clone())
             .collect();
-        for dir in self.roots.iter().filter_map(|(_, dir)| dir.as_ref().ok()) {
+        for dir in self.roots.iter().filter_map(|root| root.dir().ok()) {
             let Ok(entries) = dir.entries() else {
                 continue;
             };
@@ -449,10 +525,10 @@ impl SidecarResolver {
         match found {
             SidecarFound::Chosen => self.open_chosen_file(request, path, budget, &deny),
             SidecarFound::Root(index) => {
-                let (root, dir) = self.roots.get(index).ok_or(ArchiveError::SourceChanged)?;
-                let dir = dir.as_ref().map_err(|_| ArchiveError::SourceChanged)?;
+                let root = self.roots.get(index).ok_or(ArchiveError::SourceChanged)?;
+                let dir = root.dir().map_err(|_| ArchiveError::SourceChanged)?;
                 let components: Vec<OsString> = path
-                    .strip_prefix(root)
+                    .strip_prefix(&root.path)
                     .map_err(|_| ArchiveError::SourceChanged)?
                     .iter()
                     .map(ToOwned::to_owned)
@@ -509,22 +585,24 @@ impl SidecarResolver {
         let display = request.reference.display();
         let mut searched = Vec::new();
         let mut unreadable = Vec::new();
-        for (index, (root, dir)) in self.roots.iter().enumerate() {
+        for (index, root) in self.roots.iter().enumerate() {
             budget.check()?;
-            searched.push(root.to_string_lossy().into_owned());
-            let dir = match dir {
+            searched.push(root.path.to_string_lossy().into_owned());
+            let dir = match root.dir() {
                 Ok(dir) => dir,
-                Err(io::ErrorKind::NotFound) => continue,
-                Err(_) => {
-                    unreadable.push(root.to_string_lossy().into_owned());
+                Err(RootError::Io(io::ErrorKind::NotFound)) => continue,
+                Err(RootError::Io(_)) => {
+                    unreadable.push(root.path.to_string_lossy().into_owned());
                     continue;
                 }
+                #[cfg(unix)]
+                Err(RootError::Replaced) => return Err(ArchiveError::SourceChanged),
             };
             match open_no_follow(dir, components) {
                 Ok(Some(file)) => {
                     let path = components
                         .iter()
-                        .fold(root.clone(), |path, part| path.join(part));
+                        .fold(root.path.clone(), |path, part| path.join(part));
                     return self.finish(
                         request,
                         (path, SidecarFound::Root(index)),
