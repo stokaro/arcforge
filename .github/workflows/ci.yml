@@ -91,13 +91,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   matrix:
-    # Every job of a run for another label is skipped, and pull request
-    # checks show only the newest result of each name. GitHub shows the name
-    # of a skipped job unevaluated, so with this form (also on the
-    # interoperability and bundle set jobs) such a run lists
-    # 'Release target manifest' in quotes and the real result stays
-    # visible. Skipped native legs show "Native ${{ matrix.target }}".
-    name: ${{ 'Release target manifest' }} # zizmor: ignore[obfuscation] see the matrix job
+    name: Release target manifest
     # A label other than ci-screenshots skips this job, the native legs and
     # bundles that need it, and the other jobs with this condition.
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
@@ -714,7 +708,7 @@ jobs:
           retention-days: 14
   filename-conformance:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
-    name: ${{ 'ZIP filename interoperability' }} # zizmor: ignore[obfuscation] see the matrix job
+    name: ZIP filename interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -741,7 +735,7 @@ jobs:
           retention-days: 14
   stream-interop:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
-    name: ${{ 'Stream interoperability' }} # zizmor: ignore[obfuscation] see the matrix job
+    name: Stream interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -771,7 +765,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   bundles:
-    name: ${{ 'Complete release bundle set' }} # zizmor: ignore[obfuscation] see the matrix job
+    name: Complete release bundle set
     needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 10

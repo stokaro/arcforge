@@ -204,10 +204,11 @@ main, runs started by hand, the release workflow and tags always capture.
 
 Adding the label to an open pull request starts a run with the captures; later
 pushes capture while the label stays. Any other label starts a run that skips
-every job and cancels nothing. Its skipped jobs appear under quoted names, so
-the pull request keeps showing the real results, except for the macOS 26 job.
-A re-run keeps the labels of its original event, so add the label instead of
-re-running an older run.
+every job and cancels nothing. Its skipped jobs have the same names as the real
+ones, so the pull request may list them as skipped in place of results that
+had finished; the earlier run keeps those results, and the next push or
+`ci-screenshots` run replaces the list. A re-run keeps the labels of its
+original event, so add the label instead of re-running an older run.
 
 Checks that assert other behavior run either way, though they take pictures
 too: Quick Look, the macOS open-documents check, the Windows native input and
