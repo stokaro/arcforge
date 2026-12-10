@@ -205,12 +205,13 @@ try {
         $report.checksum_error = $_.Exception.GetBaseException().Message
     }
 
-    # One Tab cycle from the checksum pop-up button: the archive list is one
-    # stop after the location bar's archive name (#703).
+    # One Tab cycle from the checksum pop-up button: the archive list and the
+    # Files tree are one stop each, and the menu headings are none (#703,
+    # #707, #710).
     $report.stage = 'Tab around the window'
     try {
         $report.tab_cycle = @(Get-TabCycle $app.Id 80 { Clear-NarratorWindows })
-        $report.tab_problems = @(Test-ListTabStop $report.tab_cycle 'Narrator reading.zip')
+        $report.tab_problems = @(Test-TabCycle $report.tab_cycle 'Narrator reading.zip')
     } catch {
         $report.tab_cycle_error = $_.Exception.GetBaseException().Message
     }
@@ -317,6 +318,11 @@ try {
             $utterances[$i]
         }
     }) | Select-Object -Unique)
+    # The same for the Files tree (#707), after Pin Folder to Sidebar.
+    # Recorded, not required.
+    $filesStopLines = @(@(for ($i = 1; $i -lt $utterances.Count; $i++) {
+        if ($utterances[$i - 1] -ceq 'Pin Folder to Sidebar, button') { $utterances[$i] }
+    }) | Select-Object -Unique)
     $report.heard = [ordered]@{
         title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
         row = [bool]$rowLines.Count
@@ -335,6 +341,7 @@ try {
         # #703, #681: as Tab enters the list, Narrator reads the selected row
         # with its position.
         list_stop_lines = $listStopLines
+        files_stop_lines = $filesStopLines
         list_stop_row = [bool]@($listStopLines | Where-Object {
             $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and $_ -match $selectedWord -and $_ -match $position }).Count
         # #665: the checksum pop-up button is read with its purpose, its value
@@ -366,7 +373,7 @@ try {
     if (-not $report.heard.checksum_value) { throw 'Speech recap does not read the checksum algorithm with its value CRC32.' }
     if (-not $report.heard.checksum_collapsed) { throw 'Speech recap does not read the checksum algorithm as collapsed.' }
     if ($report.Contains('tab_cycle_error')) { throw "The Tab cycle failed: $($report.tab_cycle_error)" }
-    if ($report.tab_problems.Count) { throw "The archive list is not one Tab stop: $($report.tab_problems -join ' ')" }
+    if ($report.tab_problems.Count) { throw "The Tab order has problems: $($report.tab_problems -join ' ')" }
     if (-not $report.heard.list_stop_row) {
         throw "As Tab entered the list Narrator did not read the row as $($report.expected.row_position) and selected: '$($listStopLines -join "' / '")'."
     }

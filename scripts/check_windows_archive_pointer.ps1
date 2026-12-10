@@ -370,11 +370,7 @@ $rowTypes = [System.Windows.Automation.OrCondition]::new([System.Windows.Automat
         [System.Windows.Automation.PropertyCondition]::new(
             $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
     }))
-# The rows' container; since #703 the list's Tab stop is a Pane with the same name.
-$contentsName = [System.Windows.Automation.AndCondition]::new(
-    [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents'),
-    [System.Windows.Automation.NotCondition]::new([System.Windows.Automation.PropertyCondition]::new(
-        $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Pane)))
+$contentsName = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
 $alpha = 'Alpha.txt'
 $beta = 'Beta.txt'
 $folder = 'Docs'
@@ -385,9 +381,12 @@ $rightUp = 0x0010
 $leftUp = 0x0004
 
 function Archive-Row([IntPtr]$Window, [string]$EntryName) {
-    $list = $automation::FromHandle($Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $contentsName)
-    if (-not $list) { return $null }
-    $list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rowTypes) | Where-Object {
+    # The element that takes the focus also holds the rows (#703). A second
+    # element of that name would hide them from a client that asks by name.
+    $named = $automation::FromHandle($Window).FindAll([System.Windows.Automation.TreeScope]::Descendants, $contentsName)
+    if ($named.Count -gt 1) { throw "$($named.Count) elements are named 'Archive contents'." }
+    if ($named.Count -eq 0) { return $null }
+    $named[0].FindAll([System.Windows.Automation.TreeScope]::Descendants, $rowTypes) | Where-Object {
         $_.Current.Name -ceq $EntryName -or $_.Current.Name.StartsWith("$EntryName, ", [StringComparison]::Ordinal)
     } | Select-Object -First 1
 }
