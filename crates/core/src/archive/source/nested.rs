@@ -821,6 +821,7 @@ pub(in crate::archive) fn open_detected(
         }
     }
     let chosen = choose(&detection, request.open_as)?.clone();
+    super::super::backends::require_opened(&detection, &chosen)?;
     // What a compressed stream holds opens by default. When its start
     // looked like another format that then cannot be read, such as a TAR
     // damaged before its first member, the file opens as the stream it is.

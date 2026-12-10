@@ -616,6 +616,16 @@ fn current_target() -> Option<&'static str> {
     }
 }
 
+impl FormatRecord {
+    /// How many codecs the record offers in either direction.
+    fn codecs_offered(&self) -> usize {
+        self.codecs
+            .iter()
+            .filter(|codec| codec.decode.offered() || codec.encode.offered())
+            .count()
+    }
+}
+
 impl ProviderRecord {
     pub fn availability(&self) -> ProviderAvailability {
         self.availability_with(no_optional_probe, current_target())
@@ -669,6 +679,8 @@ pub struct SupportReport {
     pub formats: Vec<FormatReport>,
     /// Native preview host adapters (#13), by status.
     pub preview_hosts: &'static [PreviewHostRecord],
+    /// The codec libraries and their self-checks here (`archive::backends`).
+    pub backends: Vec<crate::archive::backends::BackendStatus>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -692,6 +704,15 @@ pub struct FormatReport {
     /// Offered operations that cannot run on this machine, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unavailable_here: Vec<UnavailableOperation>,
+    /// Offered codecs whose library failed its self-check here, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_codecs: Vec<UnavailableCodec>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UnavailableCodec {
+    pub codec: &'static str,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -701,6 +722,14 @@ pub struct UnavailableOperation {
 }
 
 pub fn support_report() -> SupportReport {
+    support_report_with(crate::archive::backends::backend_status())
+}
+
+/// [`support_report`] with the given backend statuses. A record whose
+/// every offered codec failed cannot run here, like one whose provider is
+/// missing; a record with another codec left reports the failed ones.
+pub fn support_report_with(backends: &[crate::archive::backends::BackendStatus]) -> SupportReport {
+    use crate::archive::backends::codec_failure;
     let providers: Vec<_> = PROVIDERS
         .iter()
         .map(|record| ProviderReport {
@@ -708,7 +737,7 @@ pub fn support_report() -> SupportReport {
             availability: record.availability(),
         })
         .collect();
-    let availability = |id: &str| {
+    let provider_availability = |id: &str| {
         providers
             .iter()
             .find(|provider| provider.record.id == id)
@@ -719,26 +748,50 @@ pub fn support_report() -> SupportReport {
     };
     let formats = RECORDS
         .iter()
-        .map(|record| FormatReport {
-            record,
-            summary: record.summary_with(availability),
-            unavailable_here: record
-                .operations
+        .map(|record| {
+            let offered = record
+                .codecs
                 .iter()
-                .filter_map(
-                    |operation| match effective_status(operation, availability) {
-                        (SupportStatus::Unavailable, Some(reason))
-                            if operation.status.offered() =>
-                        {
-                            Some(UnavailableOperation {
-                                operation: operation.operation,
-                                reason,
-                            })
-                        }
-                        _ => None,
-                    },
-                )
-                .collect(),
+                .filter(|codec| codec.decode.offered() || codec.encode.offered());
+            let unavailable_codecs: Vec<UnavailableCodec> = offered
+                .clone()
+                .filter_map(|codec| {
+                    codec_failure(backends, codec.id).map(|reason| UnavailableCodec {
+                        codec: codec.id,
+                        reason,
+                    })
+                })
+                .collect();
+            // A stream has one codec; ZIP and TAR still store without one.
+            let total = record.codecs_offered();
+            let blocked = (total > 0 && unavailable_codecs.len() == total)
+                .then(|| unavailable_codecs[0].reason.clone());
+            let availability = |id: &str| match &blocked {
+                Some(reason) => ProviderAvailability::Missing(reason.clone()),
+                None => provider_availability(id),
+            };
+            FormatReport {
+                record,
+                summary: record.summary_with(availability),
+                unavailable_here: record
+                    .operations
+                    .iter()
+                    .filter_map(
+                        |operation| match effective_status(operation, availability) {
+                            (SupportStatus::Unavailable, Some(reason))
+                                if operation.status.offered() =>
+                            {
+                                Some(UnavailableOperation {
+                                    operation: operation.operation,
+                                    reason,
+                                })
+                            }
+                            _ => None,
+                        },
+                    )
+                    .collect(),
+                unavailable_codecs,
+            }
         })
         .collect();
     SupportReport {
@@ -755,6 +808,7 @@ pub fn support_report() -> SupportReport {
         providers,
         formats,
         preview_hosts: PREVIEW_HOSTS,
+        backends: backends.to_vec(),
     }
 }
 

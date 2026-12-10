@@ -249,3 +249,33 @@ with the set, the revision it was recorded at, and the old and new digests.
 
 `python3 -I scripts/update_support_evidence.py --check <report>...` fails
 when `evidence.json` does not say what the reports say.
+
+## Codec library self-checks
+
+`crates/core/src/archive/backends.rs` checks each codec library once per
+process, on first use: `flate2` (Deflate), `bzip2`, `lzma-rust2` (LZMA and
+LZMA2), `ruzstd` (Zstandard) and `brotli`. Each check decodes rows of
+`tests/fixtures/stream-corpus.txt` that reference tools wrote and compares
+the result with the payload's SHA-256, then encodes a payload at the lowest
+level ArcForge writes and decodes it again. Unix compress is ArcForge's own
+code and is covered by the stream tests.
+
+A library that fails, whether absent from the build, giving wrong bytes or
+panicking, is reported and refused early:
+
+- `doctor --json` lists `backends` with `state` `ok` or `failed` and the
+  reason, and `ready_for_archive_operations` is false, so the packaged checks
+  in `docs/release.md` stop at the first `doctor` run of a broken bundle.
+  The text form has a `Codec libraries` line.
+- `formats --json` has the same `backends` list. A format whose every
+  offered codec failed, such as `zstd` without `ruzstd`, lists each offered
+  operation in `unavailable_here`; a format with another codec left, such as
+  ZIP without `flate2` or TAR without `ruzstd`, lists the failed codec in
+  `unavailable_codecs` and stays offered.
+- Opening a stream, or a TAR inside one, whose codec failed, and writing one,
+  fail with `provider_unavailable` and the reason before any work, and leave
+  the source and destination untouched. Other formats open without running
+  the checks.
+
+`cargo test -p arcforge-core --lib backends` injects an absent, a broken
+and a panicking library and checks each of these results.
