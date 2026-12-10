@@ -1,0 +1,11 @@
+probe_commit=9500e8a05d0028fc3c076fa73dd729fb642404c8
+package_commit=9500e8a05d0028fc3c076fa73dd729fb642404c8
+tree_crates=8250860445b2ddeba47836ce1f5c5948d27900c3
+tree_apps=740ebf5b96d7112c4ac4df05edbe84647d519587
+blob_cargo_lock=49606cb1726c035c15ee7263dea43670260db1c9
+runner=macos15 20261207.0585.1
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+arm64
+AppleInterfaceStyle=Light

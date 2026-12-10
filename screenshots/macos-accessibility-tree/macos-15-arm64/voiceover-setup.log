@@ -1,0 +1,14 @@
+System Integrity Protection status: disabled.
+npm warn EBADENGINE Unsupported engine {
+npm warn EBADENGINE   package: '@guidepup/setup@0.30.0',
+npm warn EBADENGINE   required: { node: '>=24' },
+npm warn EBADENGINE   current: { node: 'v22.23.5', npm: '10.9.9' }
+npm warn EBADENGINE }
+
+Environment setup complete 🎉
+
+total 8
+drwxr-xr-x    4 root  wheel   128 Dec  7 03:47 .
+drwxr-xr-x  118 root  wheel  3776 Dec 10 16:18 ..
+-rw-r--r--    1 root  wheel     1 Dec  7 03:47 .VoiceOverAppleScriptEnabled
+-rw-r--r--    1 root  wheel     0 Dec  1 18:51 .VoiceOverAppleScriptEnabled-Migrated

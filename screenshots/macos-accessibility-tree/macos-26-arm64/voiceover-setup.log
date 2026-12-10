@@ -1,0 +1,9 @@
+System Integrity Protection status: disabled.
+
+Environment setup complete 🎉
+
+total 8
+drwxr-xr-x    4 root  wheel   128 Nov 30 04:22 .
+drwxr-xr-x  121 root  wheel  3872 Dec 10 16:18 ..
+-rw-r--r--    1 root  wheel     1 Nov 30 04:22 .VoiceOverAppleScriptEnabled
+-rw-r--r--    1 root  wheel     0 Nov  9 04:02 .VoiceOverAppleScriptEnabled-Migrated

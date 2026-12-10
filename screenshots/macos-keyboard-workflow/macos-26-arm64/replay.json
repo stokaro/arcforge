@@ -1,0 +1,523 @@
+{
+  "audits" : [
+    {
+      "file" : "ax-workspace-opened.json",
+      "state" : "workspace-opened",
+      "status" : 0,
+      "summary" : "workspace-opened: 1 windows, 49 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-workspace-staged-rename.json",
+      "state" : "workspace-staged-rename",
+      "status" : 0,
+      "summary" : "workspace-staged-rename: 1 windows, 61 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-settings.json",
+      "state" : "settings",
+      "status" : 0,
+      "summary" : "settings: 2 windows, 69 interactive, 2 findings"
+    },
+    {
+      "file" : "ax-unsaved-changes-alert.json",
+      "state" : "unsaved-changes-alert",
+      "status" : 0,
+      "summary" : "unsaved-changes-alert: 1 windows, 63 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-extraction-options.json",
+      "state" : "extraction-options",
+      "status" : 0,
+      "summary" : "extraction-options: 1 windows, 58 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-extraction-review.json",
+      "state" : "extraction-review",
+      "status" : 0,
+      "summary" : "extraction-review: 1 windows, 52 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-extraction-report.json",
+      "state" : "extraction-report",
+      "status" : 0,
+      "summary" : "extraction-report: 1 windows, 53 interactive, 0 findings"
+    }
+  ],
+  "backing_scale" : 1,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "failures" : [
+
+  ],
+  "frames" : [
+    "01-empty-start",
+    "02-open-panel",
+    "03-opened",
+    "04-browse",
+    "05-search",
+    "06-rename-field",
+    "07-rename-staged",
+    "08-settings",
+    "09-unsaved-changes-alert",
+    "10-save-as-panel",
+    "11-saved-copy",
+    "12-extract-folder-panel",
+    "13-extraction-options",
+    "14-extraction-review",
+    "15-extraction-report",
+    "16-closed"
+  ],
+  "input" : "Quartz keyboard events posted to the HID event tap; no pointer events and no AX actions",
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "9500e8a05d0028fc3c076fa73dd729fb642404c8",
+  "stage" : "close with Command-W",
+  "status" : "passed",
+  "steps" : [
+    {
+      "detail" : {
+        "title" : "Untitled"
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+
+      ],
+      "name" : "empty start",
+      "ok" : true,
+      "rows" : [
+
+      ],
+      "seconds" : 7.3499999999999996,
+      "sheets" : [
+
+      ],
+      "title" : "Untitled"
+    },
+    {
+      "detail" : {
+        "panel_buttons" : [
+          "Cancel",
+          "Open",
+          "back",
+          "forward",
+          "search"
+        ]
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+        "Command-O",
+        "Command-Shift-G",
+        "Command-V archive path",
+        "Return (go to the file)",
+        "Return (Open)"
+      ],
+      "name" : "open with Command-O and the AppKit panel",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 17.07,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "first_selected" : "Guide.txt",
+        "pop_up_buttons" : [
+
+        ],
+        "rows" : {
+          "Guide.txt" : {
+            "label" : "Guide.txt",
+            "role" : "AXRow",
+            "selected" : "true",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          },
+          "Notes.txt" : {
+            "label" : "Notes.txt",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          }
+        },
+        "selected_row" : {
+          "container_label" : "Archive contents",
+          "container_role" : "AXOutline",
+          "is_focused_element" : true,
+          "label" : "Guide.txt",
+          "role" : "AXRow",
+          "selected" : true,
+          "subrole" : "AXOutlineRow"
+        }
+      },
+      "focus" : {
+        "label" : "Guide.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Down",
+        "Down",
+        "Up"
+      ],
+      "name" : "browse with the arrow keys",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 1.8700000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "field" : {
+          "role" : "AXTextField",
+          "subrole" : "AXSearchField"
+        },
+        "focus_after_escape" : {
+          "role" : "AXTextField",
+          "subrole" : "AXSearchField"
+        }
+      },
+      "focus" : {
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "keys" : [
+        "Command-F",
+        "type notes",
+        "Escape (clear)"
+      ],
+      "name" : "search with Command-F",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 2.98,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "attempts" : [
+          {
+            "down_moved_selection" : false,
+            "focus_before_down" : {
+              "role" : "AXTextField",
+              "subrole" : "AXSearchField"
+            },
+            "key" : "none"
+          },
+          {
+            "down_moved_selection" : false,
+            "focus_before_down" : {
+              "label" : "Search Files",
+              "role" : "AXTextField",
+              "subrole" : "AXSearchField"
+            },
+            "key" : "Tab"
+          },
+          {
+            "down_moved_selection" : false,
+            "focus_before_down" : {
+              "label" : "Search Files",
+              "role" : "AXTextField",
+              "subrole" : "AXSearchField"
+            },
+            "key" : "Tab"
+          },
+          {
+            "down_moved_selection" : true,
+            "focus_before_down" : {
+              "label" : "Guide.txt",
+              "role" : "AXRow",
+              "subrole" : "AXOutlineRow"
+            },
+            "key" : "Command-Option-Right (Focus Next Pane)"
+          }
+        ],
+        "focus" : {
+          "label" : "Notes.txt",
+          "role" : "AXRow",
+          "subrole" : "AXOutlineRow"
+        }
+      },
+      "focus" : {
+        "label" : "Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Down",
+        "Tab",
+        "Down",
+        "Tab",
+        "Down",
+        "Command-Option-Right (Focus Next Pane)",
+        "Down"
+      ],
+      "name" : "return to the archive rows",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 9.5399999999999991,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "editor" : {
+          "label" : "New name",
+          "role" : "AXTextField",
+          "value" : "Notes.txt"
+        },
+        "rows" : {
+          "Guide.txt" : {
+            "label" : "Guide.txt",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          },
+          "Notes renamed.txt, Renamed from Notes.txt" : {
+            "label" : "Notes renamed.txt, Renamed from Notes.txt",
+            "role" : "AXRow",
+            "selected" : "true",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          }
+        },
+        "typed" : "Notes renamed.txt"
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Return (rename)",
+        "Command-Right",
+        "Command-Shift-Left",
+        "type Notes renamed.txt",
+        "Return (confirm)"
+      ],
+      "name" : "rename with Return",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 7.71,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "settings_buttons" : [
+
+        ],
+        "settings_title" : "ArcForge Settings"
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Command-Comma",
+        "Command-W (close Settings)"
+      ],
+      "name" : "Settings with Command-Comma",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 2.54,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "alert_buttons" : [
+          "Save",
+          "Don't Save",
+          "Cancel"
+        ]
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Command-W",
+        "Escape (Cancel)"
+      ],
+      "name" : "unsaved-changes alert from Command-W",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 2.27,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "name_field" : {
+          "label" : "Save As:",
+          "role" : "AXTextField",
+          "value" : "Desktop smoke edited"
+        },
+        "panel_buttons" : [
+          "Cancel",
+          "Save"
+        ],
+        "saved_entries" : {
+          "Guide.txt" : "778b3576a2cbd4a74dbe308472258462570b101112287a56c0d5296ba7f71c06",
+          "Notes renamed.txt" : "c750df21fb7c260a37920272d3a5ea1be3db6f8bfc9b062f33ef764df87ef4ae"
+        }
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+        "Command-Shift-S",
+        "Command-Right",
+        "Command-Shift-Left",
+        "type Desktop smoke edited.zip",
+        "Return (Save)"
+      ],
+      "name" : "Save As with Command-Shift-S",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt"
+      ],
+      "seconds" : 11.98,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke edited.zip"
+    },
+    {
+      "detail" : {
+        "form_buttons" : [
+          "Choose…",
+          "Cancel",
+          "Continue…"
+        ],
+        "form_focus" : {
+          "label" : "Folder name",
+          "role" : "AXTextField",
+          "value" : "Desktop smoke edited-extracted"
+        },
+        "native_form" : true,
+        "panel_buttons" : [
+          "New Folder",
+          "Cancel",
+          "Open",
+          "back",
+          "forward",
+          "search"
+        ],
+        "report_buttons" : [
+          "Done",
+          "Copy Destination"
+        ],
+        "review_buttons" : [
+          "Extract",
+          "Review Metadata…",
+          "Cancel"
+        ],
+        "start" : "Continue…",
+        "tab_order" : [
+
+        ],
+        "written" : {
+          "Guide.txt" : "Desktop smoke edited-extracted\/Guide.txt",
+          "Notes renamed.txt" : "Desktop smoke edited-extracted\/Notes renamed.txt"
+        }
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+        "Command-R",
+        "Command-Shift-G",
+        "Command-V destination path",
+        "Return (go to the folder)",
+        "Return (choose the folder)",
+        "Return (Continue…)",
+        "Return (default button)",
+        "Return (report default)"
+      ],
+      "name" : "Extract All with Command-R",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt"
+      ],
+      "seconds" : 12.65,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke edited.zip"
+    },
+    {
+      "detail" : {
+        "extraction_recovered" : false,
+        "title" : "Untitled"
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+        "Command-W"
+      ],
+      "name" : "close with Command-W",
+      "ok" : true,
+      "rows" : [
+
+      ],
+      "seconds" : 1.23,
+      "sheets" : [
+
+      ],
+      "title" : "Untitled"
+    }
+  ],
+  "window_points" : [
+    1280,
+    800
+  ]
+}

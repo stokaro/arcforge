@@ -1,0 +1,90 @@
+{
+  "accessibility_trusted" : true,
+  "can_post_events" : true,
+  "events" : [
+    {
+      "detail" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "t" : "1796919725.21",
+      "what" : "archive rows"
+    },
+    {
+      "detail" : {
+        "output" : "2026-12-10 16:22:05.225 VoiceOverStarter[3703:15087] VoiceOverDebug: _ScreenReaderStartWithTarget with option 0\n2026-12-10 16:22:05.265 VoiceOverStarter[3703:15087] VoiceOverDebug: after boostrap_look_up succeeded\n2026-12-10 16:22:05.265 VoiceOverStarter[3703:15087] VoiceOverDebug: calling _SCRStartup returned 0\n******** Launching VoiceOver from starter application ********",
+        "status" : 0
+      },
+      "t" : "1796919725.38",
+      "what" : "VoiceOverStarter"
+    },
+    {
+      "detail" : true,
+      "t" : "1796919725.68",
+      "what" : "VoiceOver process running"
+    },
+    {
+      "detail" : {
+        "output" : "Welcome to macOS. VoiceOver is on.",
+        "status" : 0
+      },
+      "t" : "1796919731.71",
+      "what" : "AppleScript after start"
+    },
+    {
+      "detail" : true,
+      "t" : "1796919733.30",
+      "what" : "ArcForge frontmost"
+    },
+    {
+      "detail" : [
+        {
+          "heard" : [
+            "Previewed 25 bytes · CRC32 verified"
+          ],
+          "key" : "Down"
+        },
+        {
+          "heard" : [
+            "Notes.txt outline row"
+          ],
+          "key" : "Down"
+        },
+        {
+          "heard" : [
+            "Guide.txt outline row"
+          ],
+          "key" : "Up"
+        }
+      ],
+      "t" : "1796919744.28",
+      "what" : "keyboard selection"
+    },
+    {
+      "detail" : [
+        "vertical splitter Resize panel  collapsed on left vertical splitter Resize panel  collapsed on left group"
+      ],
+      "t" : "1796919749.86",
+      "what" : "Command-W"
+    },
+    {
+      "detail" : {
+        "output" : "",
+        "status" : 0
+      },
+      "t" : "1796919750.03",
+      "what" : "quit VoiceOver"
+    }
+  ],
+  "os" : "Version 15.8.3 (Build 24H241)",
+  "phrases" : [
+    "Previewed 25 bytes · CRC32 verified",
+    "Notes.txt outline row",
+    "Guide.txt outline row",
+    "vertical splitter Resize panel  collapsed on left vertical splitter Resize panel  collapsed on left group"
+  ],
+  "sip" : "System Integrity Protection status: disabled.",
+  "speaks_close_announcement" : false,
+  "speaks_row_on_keyboard_selection" : true,
+  "status" : "spoken"
+}
