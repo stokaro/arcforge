@@ -185,13 +185,19 @@ try {
     $recap = Read-Recap
     $report.recap = $recap
     $joined = ($recap.text -join "`n")
+    # The recap document is one text range that separates utterances with
+    # carriage returns, so split it before judging a single utterance;
+    # otherwise "selected" from the Settings tab would count for the row.
+    $utterances = @($recap.text | ForEach-Object { $_ -split '[\r\n]+' } |
+        ForEach-Object { $_.Trim(' ', ',') } | Where-Object { $_ })
+    $rowLines = @($utterances | Where-Object { $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) } |
+        Select-Object -Unique)
     $report.heard = [ordered]@{
         title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
-        row = $joined.Contains($rowName, [StringComparison]::OrdinalIgnoreCase)
-        # #688: one recap line names the row and says that it is selected.
-        row_selected = [bool]@($recap.text | Where-Object {
-            $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bselected\b'
-        }).Count
+        row = [bool]$rowLines.Count
+        row_lines = $rowLines
+        # #688: one utterance names the row and says that it is selected.
+        row_selected = [bool]@($rowLines | Where-Object { $_ -match '(?<!\bnot\s|\bnon-)\bselected\b' }).Count
         settings_control = $joined.Contains($control.name, [StringComparison]::OrdinalIgnoreCase)
     }
     try {
