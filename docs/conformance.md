@@ -132,12 +132,14 @@ With `ARCFORGE_CONFORMANCE_REPORT=<file>`, the run writes one JSON document
   "version": 1,
   "manifest": "tests/fixtures/conformance-manifest.json",
   "manifest_sha256": "…",
-  "source": {"revision": "<GITHUB_SHA or HEAD>", "dirty": false},
+  "source": {"revision": "<HEAD, or GITHUB_SHA without git>", "dirty": false},
   "target": "aarch64-apple-darwin",
   "os": "macos",
   "arch": "aarch64",
   "passed": 194,
   "failed": 0,
+  "recording": false,
+  "evidence": [{"id": "zip", "inputs_sha256": "…"}],
   "cases": [
     {
       "id": "tar-pax/pax.tar/list",
@@ -161,7 +163,9 @@ cases add `assertion` (`raw` or `transformed`); writes add
 `independent_reader` with `name`, `version`, `outcome` (`passed`, `failed`,
 `unavailable` or `deferred`) and `reason`. A failed case lists its
 `problems`. `case_sha256` is the hash of the manifest entry the case ran, so
-two reports show when an expectation changed.
+two reports show when an expectation changed. `evidence` has the inputs
+digest of each support evidence set in this checkout, and `recording` is set
+when `ARCFORGE_RECORDING_EVIDENCE` was (see below).
 
 ## Readers in CI
 
@@ -171,3 +175,77 @@ write case still passes on ArcForge's own read-back; the report shows which
 targets lacked which reader. On the hosted runners 7-Zip is installed on all
 three systems, `zstd` on Linux and macOS, and CPython 3.14 or later reads
 Zstandard itself.
+
+## Support evidence
+
+A claim in `docs/formats.md` names an evidence set in
+`crates/core/src/archive/support/records.rs`: fixtures, tests as
+`path::function`, and conformance cases by ID or by a prefix ending in `/`.
+`crates/core/src/archive/support/evidence.json` (schema
+`arcforge.support-evidence`, version 1) holds what CI recorded for each set:
+the source `revision` the run built, the `targets` whose reports passed, the
+`inputs_sha256` of the set at that revision, and the run's address in `runs`.
+Nobody types these values; `scripts/update_support_evidence.py` writes them
+from the conformance reports.
+
+The inputs digest covers each named fixture's bytes, each named test's
+source (its attributes and body, found by its `#[test]` attribute; an ignored
+or `cfg`-gated test is refused) and each named case's manifest entry. Line
+endings do not count. When any of them changes, the record no longer
+describes what CI ran: the evidence is stale.
+
+What fails and what only warns:
+
+| Claim | No CI record | Stale record |
+| --- | --- | --- |
+| `verified` | `shipped_records_are_complete_and_match_the_compiled_providers` fails | `recorded_evidence_is_current` fails |
+| `partial`, `experimental` | the page says "not recorded by CI" | a warning in the test output; the page says "stale since `<revision>`" |
+
+`docs/formats.md` and `crates/core/src/archive/support/stale-evidence.json`
+list the stale sets as the last regeneration found them, and
+`format_support_page` fails until they are regenerated, so a stale set
+behind a partial claim shows in the diff of the change that made it stale.
+The recorded revision may be a commit of a pull request that was squashed
+into main; the digest, not the history, ties the record to its inputs.
+
+### Telling that evidence is stale
+
+```sh
+cargo test -p arcforge-core --lib support
+```
+
+A stale set behind a verified claim fails `recorded_evidence_is_current`
+with the set, the revision it was recorded at, and the old and new digests.
+`--nocapture` shows the warnings for other claims, and
+`git diff docs/formats.md` after regenerating shows "stale since".
+
+### Recording evidence again
+
+1. Commit the change and push the branch; any branch works, including a pull
+   request's.
+2. Start the CI run that records evidence on that branch:
+
+   ```sh
+   gh workflow run ci.yml --ref <branch> -f record_evidence=true
+   ```
+
+   It runs the gate on every release target with
+   `ARCFORGE_RECORDING_EVIDENCE=1` and `ARCFORGE_CONFORMANCE_REPORT`, so a
+   stale or missing record does not fail it, and uploads each target's report
+   as the `conformance-<target>` artifact only when that target's gate
+   passed. Ordinary CI never sets `ARCFORGE_RECORDING_EVIDENCE`.
+3. When the run has passed, record its reports and regenerate the page:
+
+   ```sh
+   python3 -I scripts/update_support_evidence.py --from-run <run-id>
+   ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core --lib format_support_page
+   ```
+
+   The script refuses reports from a dirty checkout, with a failed case, from
+   more than one revision, or that disagree on a digest. It keeps sets the
+   run did not report.
+4. Commit `evidence.json`, `stale-evidence.json` and `docs/formats.md`. That
+   commit changes no input, so the evidence stays current.
+
+`python3 -I scripts/update_support_evidence.py --check <report>...` fails
+when `evidence.json` does not say what the reports say.

@@ -284,6 +284,12 @@ impl Evidence {
     pub fn recorded(&self) -> Option<&'static RecordedEvidence> {
         recorded_evidence().iter().find(|set| set.id == self.id)
     }
+
+    /// Whether the set's inputs changed after CI recorded it, as the last
+    /// regeneration of `docs/formats.md` found (`support/stale-evidence.json`).
+    pub fn is_stale(&self) -> bool {
+        stale_evidence().iter().any(|id| id == self.id)
+    }
 }
 
 /// The revision and targets come from the CI record, so a report never
@@ -292,7 +298,7 @@ impl Serialize for Evidence {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct as _;
         let recorded = self.recorded();
-        let mut state = serializer.serialize_struct("Evidence", 6)?;
+        let mut state = serializer.serialize_struct("Evidence", 7)?;
         state.serialize_field("id", self.id)?;
         state.serialize_field("fixtures", self.fixtures)?;
         state.serialize_field("tests", self.tests)?;
@@ -302,6 +308,7 @@ impl Serialize for Evidence {
             recorded.map_or(&[][..], |set| set.targets.as_slice()),
         )?;
         state.serialize_field("revision", &recorded.map(|set| set.revision.as_str()))?;
+        state.serialize_field("stale", &self.is_stale())?;
         state.end()
     }
 }
@@ -338,6 +345,27 @@ pub(crate) struct RecordedEvidenceFile {
 }
 
 pub(crate) const RECORDED_EVIDENCE: &str = include_str!("support/evidence.json");
+
+/// The sets whose inputs changed after their CI record, written with
+/// `docs/formats.md` by `ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p
+/// arcforge-core format_support_page`, which fails while it is out of date.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StaleEvidenceFile {
+    pub note: String,
+    pub stale: Vec<String>,
+}
+
+pub(crate) const STALE_EVIDENCE: &str = include_str!("support/stale-evidence.json");
+
+pub(crate) fn stale_evidence() -> &'static [String] {
+    static STALE: OnceLock<Vec<String>> = OnceLock::new();
+    STALE.get_or_init(|| {
+        serde_json::from_str::<StaleEvidenceFile>(STALE_EVIDENCE)
+            .map(|file| file.stale)
+            .unwrap_or_default()
+    })
+}
 
 /// The CI records, or none when the file does not parse, which leaves
 /// every verified claim without a record and so fails [`validate`].
@@ -1140,8 +1168,9 @@ fn validate_record(
     }
 }
 
-/// A verified claim needs evidence with a CI record; a partial or
-/// experimental one may have it; evidence on anything else is a
+/// A verified claim needs evidence with a current CI record. A partial or
+/// experimental claim may name evidence; without a record, or with a stale
+/// one, the page says so and nothing fails. Evidence on anything else is a
 /// contradiction.
 fn check_evidence(
     record: &str,
@@ -1176,15 +1205,26 @@ fn check_evidence(
         );
     }
     let Some(recorded) = evidence.recorded() else {
+        if status == SupportStatus::Verified {
+            fail(
+                record,
+                format!(
+                    "{name} evidence {} has no CI record in support/evidence.json",
+                    evidence.id
+                ),
+            );
+        }
+        return;
+    };
+    if status == SupportStatus::Verified && evidence.is_stale() {
         fail(
             record,
             format!(
-                "{name} evidence {} has no CI record in support/evidence.json",
-                evidence.id
+                "{name} evidence {} is stale since {}; record it again (docs/conformance.md)",
+                evidence.id, recorded.revision
             ),
         );
-        return;
-    };
+    }
     let hex = |text: &str, length: usize| {
         text.len() == length
             && text
@@ -1363,6 +1403,12 @@ fn compare_descriptor(
 /// The generated format support page. A test keeps `docs/formats.md`
 /// equal to this text.
 pub fn render_markdown() -> String {
+    render_markdown_with(&Evidence::is_stale)
+}
+
+/// [`render_markdown`] with the stale sets `stale` names; the page test
+/// passes the sets whose inputs it found changed.
+pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -1431,7 +1477,7 @@ pub fn render_markdown() -> String {
         .iter()
         .filter(|record| !record.operations.is_empty())
     {
-        render_record(&mut out, record);
+        render_record(&mut out, record, stale);
     }
     let _ = writeln!(
         out,
@@ -1480,6 +1526,10 @@ pub fn render_markdown() -> String {
     out
 }
 
+fn short(revision: &str) -> &str {
+    revision.get(..12).unwrap_or(revision)
+}
+
 fn issues(pending: &[u32]) -> String {
     pending
         .iter()
@@ -1488,7 +1538,7 @@ fn issues(pending: &[u32]) -> String {
         .join(", ")
 }
 
-fn render_record(out: &mut String, record: &FormatRecord) {
+fn render_record(out: &mut String, record: &FormatRecord, stale: &dyn Fn(&Evidence) -> bool) {
     let _ = writeln!(
         out,
         "### {} (`{}`)\n\nEpic #6 row: {}. Provider: `{}`.{}\n",
@@ -1510,13 +1560,18 @@ fn render_record(out: &mut String, record: &FormatRecord) {
         let evidence = item.evidence.map_or_else(
             || issues(item.pending),
             |evidence| match evidence.recorded() {
+                Some(recorded) if stale(evidence) => format!(
+                    "`{}`, stale since `{}`",
+                    evidence.id,
+                    short(&recorded.revision)
+                ),
                 Some(recorded) => format!(
                     "{} fixture(s), {} test(s), {} case(s), {} target(s) at `{}`",
                     evidence.fixtures.len(),
                     evidence.tests.len(),
                     evidence.cases.len(),
                     recorded.targets.len(),
-                    recorded.revision.get(..12).unwrap_or(&recorded.revision)
+                    short(&recorded.revision)
                 ),
                 None => format!("`{}`, not recorded by CI", evidence.id),
             },
@@ -1587,7 +1642,11 @@ fn render_record(out: &mut String, record: &FormatRecord) {
             |recorded| {
                 (
                     recorded.targets.join(", "),
-                    format!("`{}`", recorded.revision),
+                    if stale(item) {
+                        format!("`{}`, stale: its inputs changed since", recorded.revision)
+                    } else {
+                        format!("`{}`", recorded.revision)
+                    },
                 )
             },
         );

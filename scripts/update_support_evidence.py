@@ -7,24 +7,30 @@ set, the revision CI ran, the targets whose reports passed and the digest of
 the set's inputs at that revision. The core tests fail when the inputs change
 afterwards, so the evidence cannot go stale unnoticed.
 
-Give it the reports one run wrote, one per target. Every report must come from
-the same clean revision, pass every case, and agree on each set's digest; only
-upload a report from a job whose whole gate passed. The run that records
-evidence sets ARCFORGE_RECORDING_EVIDENCE, so a set that is stale or new does
-not fail it (docs/conformance.md).
+Give it the CI run that recorded evidence, or the reports one run wrote, one
+per target. Every report must come from the same clean revision, pass every
+case, and agree on each set's digest; a job uploads its report only when its
+whole gate passed. The run that records evidence sets
+ARCFORGE_RECORDING_EVIDENCE, so a set that is stale or new does not fail it.
+docs/conformance.md has the whole procedure.
 
+    python3 -I scripts/update_support_evidence.py --from-run RUN_ID
     python3 -I scripts/update_support_evidence.py --run URL report.json...
     python3 -I scripts/update_support_evidence.py --check report.json...
 
---check fails when evidence.json does not say what the reports say.
-Sets the reports do not cover are kept as they are.
+--from-run downloads the run's conformance-<target> artifacts with
+`gh run download` and records the run's address. --check fails when
+evidence.json does not say what the reports say. Sets the reports do not
+cover are kept as they are.
 """
 
 import argparse
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "crates" / "core" / "src" / "archive" / "support" / "evidence.json"
@@ -53,12 +59,46 @@ def load_report(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("reports", nargs="+", help="conformance reports, one per target")
+    parser.add_argument("reports", nargs="*", help="conformance reports, one per target")
+    parser.add_argument("--from-run", metavar="RUN_ID", help="download the reports of this run")
+    parser.add_argument("--repo", help="OWNER/NAME of the run's repository (default: gh's)")
     parser.add_argument("--run", action="append", default=[], help="where the reports came from")
     parser.add_argument("--check", action="store_true", help="fail when evidence.json differs")
     arguments = parser.parse_args()
+    if bool(arguments.from_run) == bool(arguments.reports):
+        parser.error("give either --from-run or report files")
 
-    reports = [load_report(path) for path in arguments.reports]
+    with tempfile.TemporaryDirectory(prefix="arcforge-evidence-") as scratch:
+        paths = arguments.reports
+        if arguments.from_run:
+            paths, url = download(arguments.from_run, arguments.repo, pathlib.Path(scratch))
+            arguments.run.append(url)
+        reports = [load_report(path) for path in paths]
+    record(reports, arguments)
+
+
+def gh(*arguments, repo=None):
+    command = ["gh", *arguments] + (["--repo", repo] if repo else [])
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+def download(run, repo, scratch):
+    """The run's conformance reports and its address."""
+    if not run.isdigit():
+        sys.exit(f"{run}: a run ID is a number")
+    url = gh("run", "view", run, "--json", "url", "--jq", ".url", repo=repo).strip()
+    subprocess.run(
+        ["gh", "run", "download", run, "--pattern", "conformance-*", "--dir", str(scratch)]
+        + (["--repo", repo] if repo else []),
+        check=True,
+    )
+    paths = sorted(scratch.glob("conformance-*/*.json"))
+    if not paths:
+        sys.exit(f"run {run} has no conformance-<target> artifacts")
+    return paths, url
+
+
+def record(reports, arguments):
     revisions = {report["source"]["revision"] for report in reports}
     if len(revisions) != 1:
         sys.exit(f"the reports come from {len(revisions)} revisions: {sorted(revisions)}")
@@ -97,6 +137,10 @@ def main():
         return
     EVIDENCE.write_text(updated, encoding="utf-8")
     print(f"recorded {len(digests)} evidence sets at {revision[:12]} on {', '.join(targets)}")
+    print(
+        "Now regenerate docs/formats.md and support/stale-evidence.json:\n"
+        "    ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core --lib format_support_page"
+    )
 
 
 if __name__ == "__main__":
