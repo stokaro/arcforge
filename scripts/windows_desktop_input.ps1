@@ -368,6 +368,109 @@ public static class ArcForgeDesktop
 
 [ArcForgeDesktop]::SetNativeScale()
 
+# The .NET UI Automation client has no PositionInSet, SizeOfSet or Level
+# property, so these come from the UIAutomationCore COM interface (#698).
+# Only the vtable slots up to the methods called here are declared.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class ArcForgeUiaSet
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NativePoint { public int X; public int Y; }
+
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomation
+    {
+        void CompareElements();
+        void CompareRuntimeIds();
+        void GetRootElement();
+        void ElementFromHandle();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement ElementFromPoint(NativePoint point);
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetFocusedElement();
+    }
+
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationElement
+    {
+        void SetFocus();
+        void GetRuntimeId();
+        void FindFirst();
+        void FindAll();
+        void FindFirstBuildCache();
+        void FindAllBuildCache();
+        void BuildUpdatedCache();
+        [return: MarshalAs(UnmanagedType.Struct)] object GetCurrentPropertyValue(int propertyId);
+    }
+
+    static IUIAutomation automation;
+
+    static IUIAutomation Automation
+    {
+        get
+        {
+            if (automation == null)
+                automation = (IUIAutomation)Activator.CreateInstance(
+                    Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"), true));
+            return automation;
+        }
+    }
+
+    static Dictionary<string, object> Describe(IUIAutomationElement element)
+    {
+        if (element == null) return null;
+        var result = new Dictionary<string, object>();
+        result["name"] = element.GetCurrentPropertyValue(30005);
+        result["control_type_id"] = element.GetCurrentPropertyValue(30003);
+        result["position_in_set"] = element.GetCurrentPropertyValue(30152);
+        result["size_of_set"] = element.GetCurrentPropertyValue(30153);
+        result["level"] = element.GetCurrentPropertyValue(30154);
+        return result;
+    }
+
+    public static Dictionary<string, object> Focused() { return Describe(Automation.GetFocusedElement()); }
+
+    public static Dictionary<string, object> AtPoint(int x, int y)
+    {
+        var point = new NativePoint();
+        point.X = x;
+        point.Y = y;
+        return Describe(Automation.ElementFromPoint(point));
+    }
+}
+'@
+
+function ConvertFrom-UiaSet($Set) {
+    if (-not $Set) { return $null }
+    $type = [System.Windows.Automation.ControlType]::LookupById([int]$Set['control_type_id'])
+    [ordered]@{
+        name = $Set['name']
+        control_type = if ($type) { $type.ProgrammaticName -replace '^ControlType\.', '' } else { $Set['control_type_id'] }
+        position_in_set = $Set['position_in_set']
+        size_of_set = $Set['size_of_set']
+        level = $Set['level']
+    }
+}
+
+# PositionInSet, SizeOfSet and Level of the focused element, or of the
+# element at the center of an archive row ($row names the row it probed).
+function Get-FocusedSet { ConvertFrom-UiaSet ([ArcForgeUiaSet]::Focused()) }
+function Get-RowSet($Row) {
+    $rect = $Row.Current.BoundingRectangle
+    $set = ConvertFrom-UiaSet ([ArcForgeUiaSet]::AtPoint([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2)))
+    if ($set) { $set.row = $Row.Current.Name }
+    $set
+}
+
+# The "Archive contents" container's control type: Tree in the Outline, List
+# in the List view (#688).
+function Get-ContentsType([IntPtr]$Window) {
+    $list = Find-Named $Window 'Archive contents'
+    if ($list) { $list.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' }
+}
+
 $script:Keys = @{
     Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; Escape = 0x1B
     Space = 0x20; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
@@ -452,6 +555,14 @@ function Find-Named([IntPtr]$Window, [string]$Name) {
     (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+# Names of the on-screen elements whose name contains $Text.
+function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
+    @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+        -not $_.Current.IsOffscreen -and $_.Current.Name.Contains($Text, [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { $_.Current.Name })
+}
+
 # The visible archive rows: the items of the list (List view) or tree
 # (Outline) named "Archive contents" (#688). A staged row appends its change,
 # as in "Notes renamed.txt, renamed".
@@ -460,13 +571,20 @@ function Get-Rows([IntPtr]$Window) {
     $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
     $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
     if (-not $list) { return @() }
-    $types = [System.Windows.Automation.Condition[]]@(foreach ($type in 'ListItem', 'TreeItem', 'DataItem') {
-        [System.Windows.Automation.PropertyCondition]::new(
-            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
-    })
-    $rows = [System.Windows.Automation.OrCondition]::new($types)
-    @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rows) |
-        Where-Object { -not $_.Current.IsOffscreen })
+    # The column headers are data items in the same container, so data
+    # items count as rows only when there are no list or tree items, as in
+    # builds before #688.
+    foreach ($kinds in @(@('ListItem', 'TreeItem'), @('DataItem'))) {
+        $types = [System.Windows.Automation.Condition[]]@(foreach ($type in $kinds) {
+            [System.Windows.Automation.PropertyCondition]::new(
+                $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
+        })
+        $condition = if ($types.Count -eq 1) { $types[0] } else { [System.Windows.Automation.OrCondition]::new($types) }
+        $rows = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
+            Where-Object { -not $_.Current.IsOffscreen })
+        if ($rows.Count) { return $rows }
+    }
+    @()
 }
 
 function Test-RowName([string]$Label, [string]$Name) {
@@ -499,7 +617,10 @@ function Test-Selected([IntPtr]$Window, [string]$Name) {
 
 # Move keyboard focus with Tab (or another chord) until the focused element
 # of $AppId has one of the given names. Never activates anything.
-function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [int]$Maximum = 30) {
+# $BeforeKey runs before each key, for example to close a window that took
+# the foreground.
+function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [int]$Maximum = 30,
+    [scriptblock]$BeforeKey = $null) {
     $trail = [Collections.Generic.List[string]]::new()
     for ($i = 0; $i -le $Maximum; $i++) {
         $focused = Get-Focused $AppId
@@ -509,6 +630,7 @@ function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [in
             if ($name -ieq $candidate) { return $trail.ToArray() }
         }
         if ($i -lt $Maximum) {
+            if ($BeforeKey) { & $BeforeKey }
             Send-Chord $AppId $Chord
             Start-Sleep -Milliseconds 120
         }

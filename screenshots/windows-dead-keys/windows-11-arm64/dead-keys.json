@@ -2,9 +2,9 @@
   "status": "passed",
   "stage": "compose in Rename",
   "product": {
-    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
-    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
-    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+    "application_sha256": "d2cd7b327a6fc3609057307581ebb5375f742a7655db8e1b8c166c0e6d01232a",
+    "driver_commit": "7d0daf9a453f280e9ae09eab79c3f59041efb780",
+    "product_commit": "9321e5856c5dc9524c4292d94ab803bed8b05b51"
   },
   "desktop": {
     "product": "Windows 10 Enterprise",

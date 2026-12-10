@@ -35,7 +35,7 @@ $report = [ordered]@{
     stage = 'launch'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
-    known_issues = [ordered]@{ '665' = 'The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role.' }
+    known_issues = [ordered]@{}
     scenes = [Collections.Generic.List[object]]::new()
 }
 $app = $null
@@ -63,6 +63,23 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     $interactive = @($elements | Where-Object { $_.interactive -and -not $_.offscreen })
     $invokableText = @($elements | Where-Object {
         $_.control_type -eq 'Text' -and -not $_.offscreen -and @($_.patterns) -contains 'Invoke' })
+    # The archive rows' container and its direct children (#688): the rows,
+    # and whatever else shares their sibling set.
+    $contents = $null
+    for ($i = 0; $i -lt $elements.Count -and -not $contents; $i++) {
+        $node = $elements[$i]
+        if ($node.framework_id -ne 'AccessKit' -or $node.name -cne 'Archive contents') { continue }
+        $children = [Collections.Generic.List[object]]::new()
+        for ($j = $i + 1; $j -lt $elements.Count -and $elements[$j].depth -gt $node.depth; $j++) {
+            $child = $elements[$j]
+            if ($child.depth -eq $node.depth + 1) {
+                $children.Add([ordered]@{ control_type = $child.control_type; name = $child.name; patterns = $child.patterns })
+            }
+        }
+        # PositionInSet, SizeOfSet and Level of each visible row (#698).
+        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns; children = $children
+            rows = @(Get-Rows $Window | ForEach-Object { Get-RowSet $_ }) }
+    }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
@@ -80,6 +97,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
         tree = $file; elements = $elements.Count; interactive_on_screen = $interactive.Count
         interactive_by_type = $types; text_with_invoke = $invokableText.Count
         arcforge_findings = @($findings | Where-Object { $_.owner -eq 'ArcForge' }).Count; findings = $findings
+        archive_contents = $contents
         focused = Describe-Element (Get-Focused $app.Id)
     })
 }
@@ -151,6 +169,32 @@ try {
     $trail = Move-FocusTo $app.Id @('File') -Maximum 10 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
+
+    # After the Inspector scenes: a view switch leaves the Inspector without
+    # the selected entry (#701).
+    $report.stage = 'list view'
+    Press 'Ctrl+1'
+    $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
+    Start-Sleep -Milliseconds 600
+    Audit-Window '02-list-view' $workspace 'List view chosen with Ctrl+1'
+    Press 'Ctrl+2'
+    $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
+    Start-Sleep -Milliseconds 600
+    # The round trip keeps the Inspector on Guide.txt (#701): the File tab
+    # does not ask for a selection, and Tab reaches the Info tab's checksum
+    # pop-up button.
+    $trip = [ordered]@{ file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item') }
+    $trip.info_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
+    Press 'Space'
+    Start-Sleep -Milliseconds 600
+    $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
+    $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
+    $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
+    Press 'Space'
+    Start-Sleep -Milliseconds 400
+    $report.round_trip = $trip
+    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
+    if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'
@@ -239,6 +283,26 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+    # #665: the Inspector checksum control is a collapsed pop-up button
+    # whose name is its purpose and whose value is the chosen algorithm.
+    # Record what it is; list the issue while it is anything else.
+    $info = Get-Content -LiteralPath (Join-Path $Output '02-inspector-info.json') -Raw -Encoding utf8 | ConvertFrom-Json
+    $checksum = @($info.elements | Where-Object {
+        $_.framework_id -eq 'AccessKit' -and -not $_.offscreen -and
+            ($_.name -ceq 'CRC32' -or $_.name -clike 'Checksum algorithm*')
+    }) | Select-Object -First 1
+    $report.checksum_control = if ($checksum) {
+        $value = $checksum.PSObject.Properties['value']
+        $state = $checksum.PSObject.Properties['expand_state']
+        [ordered]@{ control_type = $checksum.control_type; name = $checksum.name
+            value = if ($value) { $value.Value }; expand_state = if ($state) { $state.Value }; patterns = $checksum.patterns }
+    }
+    $control = $report.checksum_control
+    if (-not ($control -and $control.control_type -eq 'ComboBox' -and $control.name -ceq 'Checksum algorithm' -and
+            $control.value -ceq 'CRC32' -and @($control.patterns) -contains 'ExpandCollapse' -and
+            $control.expand_state -ceq 'Collapsed')) {
+        $report.known_issues['665'] = 'The Inspector checksum pop-up button does not report its purpose as its name, the algorithm as its value and a collapsed state.'
+    }
     $report.status = 'audited'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
