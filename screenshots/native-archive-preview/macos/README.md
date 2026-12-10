@@ -391,6 +391,26 @@ first click raised the Downloads prompt, because ArcForge opened the path
 from the URL itself; after Don't Allow the archive did not open
 ("Operation not permitted").
 
+A place pinned in Favorites inside a protected folder raises no prompt at
+start either. When Files starts, ArcForge checks each pinned place with
+`stat`. In two more clones made the same way (macOS 15.7.7 and 26.6.2),
+ArcForge from the package of `6c1681a1` started with no grant and with
+`~/Documents/Archives` pinned in its settings, as after a restart. Files
+showed Archives below Desktop, Documents and Downloads. No prompt
+appeared in 25 seconds, and TCC held no entry for ArcForge afterward
+(`favorites-startup-report.json`, its stderr cut to the first line).
+The later commits of this pull request do not change that check.
+
+In the same two clones the check passed once more with a package of
+`440c8526`, whose extension opens only an ArcForge.app that holds it in
+`Contents/PlugIns` and that Launch Services lists under
+`com.stokaro.arcforge`: all 29 scenes and the reselect check, cold opens
+in 1.08 s (macOS 15) and 1.16 s (macOS 26), warm opens in 0.91 and
+0.93 s, no URL type, and ArcForge quit when asked. An earlier build that
+read the application's Info.plist from the extension's sandbox instead
+failed both cold opens: the click opened nothing in 60 seconds, and the
+extension logged no hand-over. These runs are not committed.
+
 The committed files are in
 [`aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/`](aarch64-apple-darwin/open-in-arcforge-sip-on-macos-15/)
 and
@@ -401,9 +421,10 @@ and
 - `open-in-arcforge-downloads-cold-after.png` and
   `open-in-arcforge-downloads-warm-after.png`: ArcForge in front with
   Direct Cold.zip and Direct Warm.tar.gz from Downloads, and no prompt;
-- `open-cases-report.json` and the Finder reports, which write the home
-  folder as `~`, `BUILD-INFO.json`, and `recovery-bputil.png`, a crop of
-  the recoveryOS Terminal.
+- `open-cases-report.json`, the Finder reports and
+  `favorites-startup-report.json`, which write the home folder as `~`,
+  `BUILD-INFO.json`, and `recovery-bputil.png`, a crop of the recoveryOS
+  Terminal.
 
 The PNGs were compressed losslessly with oxipng. In ArcForge's window
 Files shows Desktop, Documents and Downloads collapsed, with Downloads
