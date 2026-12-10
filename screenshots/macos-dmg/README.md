@@ -20,8 +20,10 @@ The evidence comes from probe run
 [48437919485](https://github.com/stokaro/arcforge/actions/runs/48437919485), a push
 run of `probe/dmg-58-1` at `c452a86b`: `feat/macos-dmg-58` at `0b66088a` plus
 `.github/workflows/probe-dmg-58.yml`, a workflow that exists only on that
-branch. Later commits on `feat/macos-dmg-58` change documentation and
-comments only, not the image, the app or what the check does. Two jobs on
+branch. Later commits on `feat/macos-dmg-58` leave the image, the app and
+the check's scenes as they were: they change documentation and comments,
+keep macOS-only constants out of the Windows build of xtask, make the check
+refuse self-hosted runners, and add the CI job. Two jobs on
 the Apple silicon `macos-15` runner packaged that commit
 as CI does, one per target, with Xcode 26.3 (macOS 26.2 SDK), and ran
 
