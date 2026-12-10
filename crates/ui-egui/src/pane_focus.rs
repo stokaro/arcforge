@@ -72,6 +72,27 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The list has the keyboard also while no widget has the focus, as after
+    /// a click on a row. Tab and Shift-Tab then leave from the list. Without
+    /// this, egui starts from the ends of the window, and the first Shift-Tab
+    /// only reaches the list.
+    pub(super) fn start_tab_from_archive(&self, context: &Context) {
+        if context.input(|input| input.key_pressed(egui::Key::Tab))
+            && self.document.is_some()
+            && self.archive_focus_holder(context) == Some(egui::accesskit_root_id())
+            && self.workspace_idle()
+            && self.files_search_available()
+            && self.inline_rename.is_none()
+            && !self.inline_filename_review()
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(context)
+            && !self.settings_block_workspace(context)
+            && !self.preview_window_focused(context)
+        {
+            context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+        }
+    }
+
     fn focused_workspace_widget(&self, context: &Context) -> Option<Pane> {
         if self.native_text_editing {
             return Some(if self.native_files_search_focused && self.show_sidebar {

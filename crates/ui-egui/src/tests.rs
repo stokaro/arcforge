@@ -12916,22 +12916,25 @@ fn tab_stops(
     context: &egui::Context,
     workspace: &mut ArchiveWorkspace,
     size: egui::Vec2,
+    modifiers: egui::Modifiers,
 ) -> Vec<TabStop> {
     let tab = egui::Event::Key {
         key: egui::Key::Tab,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers: egui::Modifiers::NONE,
+        modifiers,
     };
     let mut stops = Vec::new();
+    // Time goes on from the earlier frames.
+    let start = if modifiers.shift { 2 } else { 62 };
     for frame in 0..60 {
         let events = if frame % 2 == 0 {
             vec![tab.clone()]
         } else {
             Vec::new()
         };
-        let output = native_workspace_frame(context, workspace, size, 2 + frame, events);
+        let output = native_workspace_frame(context, workspace, size, start + frame, events);
         if frame % 2 == 0 {
             continue;
         }
@@ -12988,7 +12991,17 @@ fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
         .position(|row| row.entry.is_some() && row.depth == 0)
         .expect("a file row");
     workspace.select_row(first, egui::Modifiers::NONE);
-    let stops = tab_stops(&context, &mut workspace, size);
+    // A click on a row leaves no widget focused, and the first Shift-Tab
+    // already goes to the stop before the list.
+    assert_eq!(context.memory(|memory| memory.focused()), None);
+    let back = tab_stops(&context, &mut workspace, size, egui::Modifiers::SHIFT);
+    assert_eq!(back[0].1, "fixture.zip", "{back:?}");
+    context.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    let stops = tab_stops(&context, &mut workspace, size, egui::Modifiers::NONE);
     let (list_role, row_role) = super::archive_list_roles(true);
     assert!(
         !stops.iter().any(|(role, _, _)| matches!(
@@ -13021,6 +13034,12 @@ fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
         .position(|(role, name, _)| *role == Role::Button && name == "fixture.zip")
         .expect("the location bar");
     assert_eq!(stops[location + 1].1, "Archive contents", "{stops:?}");
+    // Shift-Tab visits the same stops in the other order, each once.
+    let list = back
+        .iter()
+        .position(|(_, name, _)| name == "Archive contents")
+        .expect("the list, going back");
+    assert_eq!(back[list + 1].1, "fixture.zip", "{back:?}");
     assert!(
         location == 0 || stops[location - 1].1 != "fixture.zip",
         "{stops:?}"
@@ -13075,7 +13094,7 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
     workspace.selected_place = Some(home.join("Downloads"));
     let size = egui::vec2(1100.0, 700.0);
     native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
-    let stops = tab_stops(&context, &mut workspace, size);
+    let stops = tab_stops(&context, &mut workspace, size, egui::Modifiers::NONE);
     assert!(
         !stops.iter().any(
             |(role, name, _)| matches!(role, Role::TreeItem | Role::Label) || name == "No archives"
@@ -13110,7 +13129,7 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
         "{stops:?}"
     );
 
-    let output = native_workspace_frame(&context, &mut workspace, size, 70, Vec::new());
+    let output = native_workspace_frame(&context, &mut workspace, size, 130, Vec::new());
     let update = output.platform_output.accesskit_update.unwrap();
     let (tree_id, tree) = update
         .nodes

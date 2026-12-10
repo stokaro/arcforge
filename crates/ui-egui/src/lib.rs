@@ -3067,6 +3067,7 @@ impl ArchiveWorkspace {
         }
         if !self.drawn_menu_open() && !egui::Popup::is_any_open(ui.ctx()) {
             self.note_workspace_pointer_focus(ui.ctx());
+            self.start_tab_from_archive(ui.ctx());
         }
         if !self.native_toolbar_attached
             && !self.drawn_menu_open()
