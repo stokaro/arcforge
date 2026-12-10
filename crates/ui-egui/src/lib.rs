@@ -57,6 +57,7 @@ mod relocation;
 mod rename;
 mod row_menu;
 mod save_review;
+mod search_composition;
 mod side_pane;
 mod status_announcement;
 mod system_open;
@@ -972,6 +973,8 @@ pub struct ArchiveWorkspace {
     source_changed: bool,
     status: String,
     status_announcement: status_announcement::StatusAnnouncement,
+    /// The archive search query before an input method's candidate.
+    search_composition: search_composition::SearchComposition,
     /// Ready-to-render text; escape diagnostics and native paths at their typed
     /// boundary so rendering cannot double-escape a Windows path separator.
     error: Option<String>,
@@ -1294,6 +1297,7 @@ impl ArchiveWorkspace {
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
             status_announcement: Default::default(),
+            search_composition: Default::default(),
             error: None,
         }
     }
@@ -4227,15 +4231,17 @@ impl ArchiveWorkspace {
         // Expanding or collapsing an outline branch changes its visible rows,
         // not the selected archive entry or its already checked preview. Search,
         // navigation, view changes and reinterpretation still reset the inspector.
+        // An input method's uncommitted candidate is not part of the query.
+        let query = self.search_composition.committed(&self.query).to_owned();
         let layout_only = self.view_mode == self.applied_view_mode
             && (self.view_mode == ViewMode::Outline || self.list_order != self.applied_list_order)
             && self.show_changes == self.applied_show_changes
-            && self.query == self.applied_query
+            && query == self.applied_query
             && self.folder == self.applied_folder
             && self.policy == document.snapshot.policy;
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
-            && self.query.is_empty()
+            && query.is_empty()
             && self.selected_folder.is_some()
             && self.selected_folder == self.folder;
         self.reveal_keyboard_row = None;
@@ -4252,13 +4258,13 @@ impl ArchiveWorkspace {
             Task::Reinterpret {
                 document,
                 policy: self.policy.clone(),
-                query: self.query.clone(),
+                query,
                 mode: self.view_mode,
             }
         } else {
             Task::Filter {
                 document,
-                query: self.query.clone(),
+                query,
                 folder: self.folder.clone(),
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
@@ -6265,18 +6271,30 @@ impl ArchiveWorkspace {
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
+        let id = egui::Id::unique("archive_search");
+        let frame = self
+            .search_composition
+            .before_edit(ui.ctx(), id, &self.query);
         let edit = ui.add_enabled(
             self.document.is_some() && idle && !self.source_changed,
             egui::TextEdit::singleline(&mut self.query)
                 .text_color_opt(appearance::editor_color(ui))
-                .id(egui::Id::unique("archive_search"))
+                .id(id)
                 .font(typography::regular(METRICS.body))
                 .hint_text("Search archive")
-                .desired_width(width),
+                .desired_width(width)
+                // Return may confirm an input method candidate; see below.
+                .return_key(None),
         );
         appearance::editor_outline(ui, &edit);
-        if edit.changed() {
+        if self
+            .search_composition
+            .after_edit(ui.ctx(), id, &mut self.query, &frame, edit.changed())
+        {
             self.filter(ui.ctx());
+        }
+        if edit.has_focus() && self.search_composition.consume_return(ui.ctx(), &frame) {
+            edit.surrender_focus();
         }
     }
 

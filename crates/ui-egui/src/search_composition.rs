@@ -21,6 +21,9 @@ struct Draft {
 #[derive(Debug, Default)]
 pub(super) struct SearchComposition {
     draft: Option<Draft>,
+    /// The field's text when it last drew. Another value means the query
+    /// was replaced from elsewhere, and a draft no longer applies.
+    shown: String,
 }
 
 /// What one frame of input meant for the search field.
@@ -41,6 +44,9 @@ impl SearchComposition {
     /// Read this frame's input method events before the field draws.
     pub(super) fn before_edit(&mut self, context: &Context, id: Id, query: &str) -> Frame {
         let mut frame = Frame::default();
+        if query != self.shown {
+            self.draft = None;
+        }
         if !context.memory(|memory| memory.owns_ime_events(id)) {
             // Focus moved away; egui leaves the candidate in the text.
             frame.canceled = self.draft.is_some();
@@ -105,6 +111,19 @@ impl SearchComposition {
         frame: &Frame,
         changed: bool,
     ) -> bool {
+        let filter = self.settle(context, id, query, frame, changed);
+        self.shown.clone_from(query);
+        filter
+    }
+
+    fn settle(
+        &mut self,
+        context: &Context,
+        id: Id,
+        query: &mut String,
+        frame: &Frame,
+        changed: bool,
+    ) -> bool {
         if frame.canceled
             && let Some(draft) = self.draft.take()
         {
@@ -146,9 +165,10 @@ impl SearchComposition {
 
     /// The query to filter by: without an uncommitted candidate.
     pub(super) fn committed<'a>(&'a self, query: &'a str) -> &'a str {
-        self.draft
-            .as_ref()
-            .map_or(query, |draft| draft.text.as_str())
+        match &self.draft {
+            Some(draft) if query == self.shown => &draft.text,
+            _ => query,
+        }
     }
 }
 
@@ -316,5 +336,21 @@ mod tests {
         field.frame(Vec::new());
         assert_eq!(field.query, "a");
         assert!(field.filtered.is_empty(), "{:?}", field.filtered);
+    }
+
+    #[test]
+    fn a_query_replaced_elsewhere_mid_composition_is_kept() {
+        let mut field = Field::new("a");
+        field.frame(vec![preedit("に")]);
+        assert_eq!(field.composition.committed(&field.query), "a");
+        // Closing the archive clears the query and its filter at once.
+        field.query.clear();
+        assert_eq!(field.composition.committed(&field.query), "");
+        field
+            .context
+            .memory_mut(|memory| memory.surrender_focus(field.id));
+        field.frame(Vec::new());
+        assert_eq!(field.query, "");
+        assert!(!field.composition.composing());
     }
 }
