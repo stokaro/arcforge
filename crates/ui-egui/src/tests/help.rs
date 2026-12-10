@@ -209,7 +209,11 @@ fn a_failed_native_shell_attach_is_reported_once_and_keeps_drawn_menus() {
         cfg!(target_os = "macos"),
         "macOS side panes show the shell's AppKit material"
     );
-    let after = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    // Where the menu bar was already drawn (Windows and Linux), its new top
+    // margin takes egui one frame to lay out, and that frame paints no
+    // headings. Judge the frame after it.
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let after = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
     assert!(
         !clear_panes(&context),
         "without the shell no material lies behind the side panes"
