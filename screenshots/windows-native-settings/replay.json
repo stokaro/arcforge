@@ -1,423 +1,443 @@
 {
-  "status": "captured",
-  "source": "59868148a30621e9c1b570b37c93a1b56409e626",
-  "os": "Microsoft Windows NT 10.0.26100.0",
-  "architecture": "AMD64",
-  "accessibility_client": ".NET Framework UI Automation",
-  "stages": [
-    {
-      "dpi": 96,
-      "name": "01-general",
-      "pixels": [
-        520,
-        437
-      ]
-    },
-    {
-      "dpi": 96,
-      "name": "02-toolbar",
-      "pixels": [
-        520,
-        437
-      ]
-    },
-    {
-      "dpi": 96,
-      "name": "03-compact-toolbar",
-      "pixels": [
-        363,
-        364
-      ]
-    }
-  ],
-  "reason": null,
-  "compact_client": [
-    361,
-    332
-  ],
-  "settings_actions": [
-    {
-      "selection": 1,
-      "pattern": "Keyboard input",
-      "id": 116
-    },
-    {
-      "id": 118,
-      "pattern": "Pointer input"
-    },
-    {
-      "selection": 1,
-      "pattern": "Keyboard input",
-      "id": 116
-    },
-    {
-      "id": 117,
-      "pattern": "Pointer input"
-    },
-    {
-      "id": 114,
-      "pattern": "Pointer input"
-    },
-    {
-      "selection": 1,
-      "pattern": "Keyboard input",
-      "id": 116
-    },
-    {
-      "id": 120,
-      "pattern": "Pointer input"
-    },
-    {
-      "pattern": "Pointer input",
-      "name": "Command availability…",
-      "role": "ControlType.Pane"
-    },
-    {
-      "pattern": "Pointer input",
-      "name": "Review…",
-      "role": "ControlType.Pane"
-    }
-  ],
-  "settings_trees": [
-    {
-      "tabs": [],
-      "page": "General",
-      "window": [
-        {
-          "name": "Archive filename fallback",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Automatic (use filename evidence)",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Recovery: ignore filename metadata",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Review…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Command availability…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Reset workspace settings…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Close",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        }
-      ]
-    },
-    {
-      "tabs": [],
-      "page": "Toolbar",
-      "window": [
-        {
-          "name": "Button labels",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Automatic",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Icons only",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Icons and text",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Text only",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Command order",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Show Files",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Move up",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Move down",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Restore defaults",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Close",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        }
-      ]
-    },
-    {
-      "tabs": [],
-      "page": "General",
-      "window": [
-        {
-          "name": "Archive filename fallback",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Automatic (use filename evidence)",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Recovery: ignore filename metadata",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Review…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Command availability…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Reset workspace settings…",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Close",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        }
-      ]
-    },
-    {
-      "tabs": [],
-      "page": "Toolbar",
-      "window": [
-        {
-          "name": "Button labels",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Automatic",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Icons only",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Icons and text",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Text only",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Command order",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Show Files",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Move up",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Move down",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Restore defaults",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "Close",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        },
-        {
-          "name": "",
-          "offscreen": false,
-          "role": "ControlType.Pane"
-        }
-      ]
-    }
-  ],
-  "direct_accessibility": [
-    {
-      "control": "Command order",
-      "children": [],
-      "name": "",
-      "patterns": [],
-      "role": "ControlType.Pane"
-    },
-    {
-      "control": "Show selected command",
-      "children": [],
-      "name": "Show Files",
-      "patterns": [],
-      "role": "ControlType.Pane"
-    },
-    {
-      "control": "Restore defaults",
-      "children": [],
-      "name": "Restore defaults",
-      "patterns": [],
-      "role": "ControlType.Pane"
-    }
-  ],
-  "custom": {
-    "items": [
-      {
-        "id": "open",
-        "visible": true
-      },
-      {
-        "id": "files",
-        "visible": false
-      },
-      {
-        "id": "add",
-        "visible": true
-      },
-      {
-        "id": "extract",
-        "visible": true
-      },
-      {
-        "id": "save",
-        "visible": true
-      },
-      {
-        "id": "delete",
-        "visible": true
-      },
-      {
-        "id": "view",
-        "visible": true
-      },
-      {
-        "id": "search",
-        "visible": true
-      },
-      {
-        "id": "inspector",
-        "visible": true
-      }
-    ],
-    "labels": "text"
-  },
-  "reset": {
-    "items": [
-      {
-        "id": "files",
-        "visible": true
-      },
-      {
-        "id": "open",
-        "visible": true
-      },
-      {
-        "id": "add",
-        "visible": true
-      },
-      {
-        "id": "extract",
-        "visible": true
-      },
-      {
-        "id": "save",
-        "visible": true
-      },
-      {
-        "id": "delete",
-        "visible": true
-      },
-      {
-        "id": "view",
-        "visible": true
-      },
-      {
-        "id": "search",
-        "visible": true
-      },
-      {
-        "id": "inspector",
-        "visible": true
-      }
-    ],
-    "labels": "automatic"
-  },
-  "filename_review": true
+    "status":  "captured",
+    "source":  "a92ebf3f48091dc6efca55186ffd1d33299de813",
+    "os":  "Microsoft Windows NT 10.0.26100.0",
+    "architecture":  "AMD64",
+    "accessibility_client":  ".NET Framework UI Automation",
+    "stages":  [
+                   {
+                       "dpi":  96,
+                       "name":  "01-general",
+                       "pixels":  [
+                                      520,
+                                      437
+                                  ]
+                   },
+                   {
+                       "dpi":  96,
+                       "name":  "02-toolbar",
+                       "pixels":  [
+                                      520,
+                                      437
+                                  ]
+                   },
+                   {
+                       "dpi":  96,
+                       "name":  "03-compact-toolbar",
+                       "pixels":  [
+                                      363,
+                                      364
+                                  ]
+                   }
+               ],
+    "reason":  null,
+    "compact_client":  [
+                           361,
+                           332
+                       ],
+    "settings_actions":  [
+                             {
+                                 "selection":  1,
+                                 "pattern":  "Keyboard input",
+                                 "id":  116
+                             },
+                             {
+                                 "id":  118,
+                                 "pattern":  "Pointer input"
+                             },
+                             {
+                                 "selection":  1,
+                                 "pattern":  "Keyboard input",
+                                 "id":  116
+                             },
+                             {
+                                 "id":  117,
+                                 "pattern":  "Pointer input"
+                             },
+                             {
+                                 "id":  114,
+                                 "pattern":  "Pointer input"
+                             },
+                             {
+                                 "selection":  1,
+                                 "pattern":  "Keyboard input",
+                                 "id":  116
+                             },
+                             {
+                                 "id":  120,
+                                 "pattern":  "Pointer input"
+                             },
+                             {
+                                 "pattern":  "Pointer input",
+                                 "name":  "Command availability…",
+                                 "role":  "ControlType.Pane"
+                             },
+                             {
+                                 "pattern":  "Pointer input",
+                                 "name":  "Review…",
+                                 "role":  "ControlType.Pane"
+                             }
+                         ],
+    "settings_trees":  [
+                           {
+                               "tabs":  [
+
+                                        ],
+                               "page":  "General",
+                               "window":  [
+                                              {
+                                                  "name":  "Archive filename fallback",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Automatic (use filename evidence)",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Recovery: ignore filename metadata",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Review…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Command availability…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Reset workspace settings…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Close",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              }
+                                          ]
+                           },
+                           {
+                               "tabs":  [
+
+                                        ],
+                               "page":  "Toolbar",
+                               "window":  [
+                                              {
+                                                  "name":  "Button labels",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Automatic",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Icons only",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Icons and text",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Text only",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Command order",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Show Files",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Move up",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Move down",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Restore defaults",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Close",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              }
+                                          ]
+                           },
+                           {
+                               "tabs":  [
+
+                                        ],
+                               "page":  "General",
+                               "window":  [
+                                              {
+                                                  "name":  "Archive filename fallback",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Automatic (use filename evidence)",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Recovery: ignore filename metadata",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Review…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Command availability…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Reset workspace settings…",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Close",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              }
+                                          ]
+                           },
+                           {
+                               "tabs":  [
+
+                                        ],
+                               "page":  "Toolbar",
+                               "window":  [
+                                              {
+                                                  "name":  "Button labels",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Automatic",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Icons only",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Icons and text",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Text only",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Command order",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Show Files",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Move up",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Move down",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Restore defaults",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "Close",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              },
+                                              {
+                                                  "name":  "",
+                                                  "offscreen":  false,
+                                                  "role":  "ControlType.Pane"
+                                              }
+                                          ]
+                           }
+                       ],
+    "direct_accessibility":  [
+                                 {
+                                     "control":  "Command order",
+                                     "children":  [
+
+                                                  ],
+                                     "name":  "",
+                                     "patterns":  [
+
+                                                  ],
+                                     "role":  "ControlType.Pane"
+                                 },
+                                 {
+                                     "control":  "Show selected command",
+                                     "children":  [
+
+                                                  ],
+                                     "name":  "Show Files",
+                                     "patterns":  [
+
+                                                  ],
+                                     "role":  "ControlType.Pane"
+                                 },
+                                 {
+                                     "control":  "Restore defaults",
+                                     "children":  [
+
+                                                  ],
+                                     "name":  "Restore defaults",
+                                     "patterns":  [
+
+                                                  ],
+                                     "role":  "ControlType.Pane"
+                                 }
+                             ],
+    "custom":  {
+                   "items":  [
+                                 {
+                                     "id":  "open",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "files",
+                                     "visible":  false
+                                 },
+                                 {
+                                     "id":  "add",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "extract",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "save",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "delete",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "view",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "search",
+                                     "visible":  true
+                                 },
+                                 {
+                                     "id":  "inspector",
+                                     "visible":  true
+                                 }
+                             ],
+                   "labels":  "text"
+               },
+    "reset":  {
+                  "items":  [
+                                {
+                                    "id":  "files",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "open",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "add",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "extract",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "save",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "delete",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "view",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "search",
+                                    "visible":  true
+                                },
+                                {
+                                    "id":  "inspector",
+                                    "visible":  true
+                                }
+                            ],
+                  "labels":  "automatic"
+              },
+    "filename_review":  true
 }

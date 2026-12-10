@@ -8,10 +8,15 @@ the sheet lists every item in the way with a choice per row.
 
 | Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- |
-| Documents selected, Directly in “Projects” proposed with Ask and Merge | [PNG](macos-26-aarch64-apple-darwin/01-extract-directly-in-options.png) | [PNG](x86_64-pc-windows-msvc/01-extract-directly-in-options.png) | [PNG](x86_64-unknown-linux-gnu/01-extract-directly-in-options.png) |
-| Two existing files listed, Keep both chosen for one, Extract unavailable | [PNG](macos-26-aarch64-apple-darwin/02-extract-existing-items-list.png) | [PNG](x86_64-pc-windows-msvc/02-extract-existing-items-list.png) | [PNG](x86_64-unknown-linux-gnu/02-extract-existing-items-list.png) |
+| Documents selected, Directly in “Projects” proposed with Ask and Merge | [AppKit sheet](appkit-extraction-form/01-appkit-extraction-options.png) | [Win32 dialog](win32-extraction-form/01-win32-extraction-options.png) | [Workspace form](x86_64-unknown-linux-gnu/01-extract-directly-in-options.png) |
+| Two existing files listed, Keep both chosen for one, Extract unavailable | [AppKit sheet](appkit-conflict-review/01-appkit-conflict-review.png) | [Win32 dialog](win32-conflict-review/01-win32-conflict-review.png) | [Workspace form](x86_64-unknown-linux-gnu/02-extract-existing-items-list.png) |
 
-![The list of existing items on macOS 26](macos-26-aarch64-apple-darwin/02-extract-existing-items-list.png)
+![The AppKit list of existing items on macOS 26](appkit-conflict-review/01-appkit-conflict-review.png)
+
+The sections below give each native window's source and replay. Linux keeps
+the workspace form, a [recorded exception](../../docs/verification/native-controls.md#drawn-controls).
+The [matched workspace states](../workspace-native-states/README.md#conflicts-passwords-recovery-and-fresh-start)
+repeat scenes 35 and 36 on all three systems from one later commit.
 
 The [per-file action menu gallery](conflict-menu/README.md) shows the native
 choices on macOS and Windows and the in-window menu on Linux.
