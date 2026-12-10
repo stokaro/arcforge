@@ -255,7 +255,18 @@ def run(application, output, source):
 
             # Escape while composing cancels only the composition.
             type_keys("k", "a", "n", "a")
-            wait("a second composition after the committed text", lambda: search_text() == "日本かな")
+            try:
+                wait("a second composition after the committed text",
+                     lambda: search_text() == "日本かな", timeout=6)
+                checks["second_preedit_in_field"] = True
+            except AssertionError:
+                # The input method still composes in its own window, so
+                # the Escape and commit checks below still apply.
+                checks["second_preedit_in_field"] = False
+                checks["field_during_second_composition"] = search_text()
+                expect(False, "the second composition did not reach the search field; "
+                              f"the field held {search_text()!r}")
+                frame("05-second-composition-outside-field")
             time.sleep(0.6)
             checks["rows_during_second_composition"] = sorted(rows())
             expect(JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER},
@@ -267,6 +278,23 @@ def run(application, output, source):
             assert search_text() == "日本", "Escape during composition left the search field"
             unchanged_state("Escape during composition")
             frame("05-escape-cancels-composition")
+            if not checks["second_preedit_in_field"]:
+                # Does a later commit still arrive without its preedit?
+                type_keys("k", "a", "n", "a")
+                time.sleep(1.0)
+                press("Return")
+                try:
+                    wait("the second commit 日本かな", lambda: search_text() == "日本かな", timeout=6)
+                    checks["second_commit"] = "日本かな"
+                except AssertionError:
+                    checks["second_commit"] = search_text()
+                    raise
+                press("BackSpace")
+                press("BackSpace")
+                wait("the query 日本 again", lambda: search_text() == "日本")
+                wait("only the Japanese row again", lambda: (
+                    JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER}
+                ))
 
             # A second Escape leaves the field and keeps the query.
             press("Escape")

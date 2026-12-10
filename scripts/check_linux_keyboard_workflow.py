@@ -18,7 +18,7 @@ import zipfile
 
 import pyatspi
 
-from check_wayland_archive_close import Observation, active_helper
+from check_wayland_archive_close import active_helper
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
@@ -206,6 +206,41 @@ def run(application, output, source):
         # of its helper PID. The main workspace is the separate arcforge root.
         return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
+    def showing(root, role, prefix):
+        """A shown node of this role whose name starts with this text."""
+        if root is None:
+            return False
+        return any(node.getRoleName() == role and node.name.startswith(prefix)
+                   and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(root))
+
+    def scene(name, words, accessible):
+        """Wait until AT-SPI shows the scene, or Tesseract reads its words.
+
+        Tesseract misreads a highlighted menu item or a heading over the
+        list behind it now and then; the accessibility tree is exact.
+        """
+        image = output / "last-frame.png"
+        until = time.monotonic() + 22
+        text = ""
+        while time.monotonic() < until:
+            try:
+                if accessible():
+                    report.setdefault("scene_evidence", {})[name] = "AT-SPI"
+                    return
+            except (LookupError, RuntimeError):
+                pass
+            subprocess.run(["import", "-window", "root", str(image)], check=True, timeout=6)
+            text = " ".join(subprocess.check_output(
+                ["tesseract", str(image), "stdout", "--psm", "11"],
+                text=True, stderr=subprocess.DEVNULL, timeout=8,
+            ).casefold().split())
+            if all(word in text for word in words):
+                report.setdefault("scene_evidence", {})[name] = "OCR"
+                return
+            time.sleep(0.12)
+        report["last_text"] = text
+        raise AssertionError(f"Missing expected scene {name!r}: wanted {words}")
+
     def chooser_has_x11_focus():
         dialog = chooser(save_title, whole_app=True)
         try:
@@ -331,7 +366,6 @@ def run(application, output, source):
 
     with trace.open("wb") as stream:
         process = subprocess.Popen([application], env=env, stdout=stream, stderr=subprocess.STDOUT)
-        screen = Observation(process, output, report)
         try:
             empty = wait("focused empty workspace", lambda: state() and workspace() and state())
             mark("00-fresh-start")
@@ -424,9 +458,11 @@ def run(application, output, source):
 
             # Extract All from the File menu
             press("alt+f")
-            screen.wait("File menu", ("open archive", "extract"))
+            scene("File menu", ("open archive", "extract"),
+                  lambda: showing(workspace(), "menu item", "Open archive"))
             activate(workspace, {"extract"}, navigation="Down", confirmation="Right")
-            screen.wait("Extract submenu", ("extract all",))
+            scene("Extract submenu", ("extract all",),
+                  lambda: showing(workspace(), "menu item", "Extract all"))
             mark("08-file-extract-menu")
             record_tree("File menu with the Extract submenu", workspace())
             activate(workspace, {"extract all"}, navigation="Down")
@@ -444,7 +480,8 @@ def run(application, output, source):
             record_tree("drawn Extract window", workspace())
             press("Return")
             wait("the native metadata confirmation helper", gtk_alert)
-            screen.wait("Native Extract confirmation", ("extract archive entries",))
+            scene("Native Extract confirmation", ("extract archive entries",),
+                  lambda: showing(gtk_alert(), "push button", "Review Metadata"))
             mark("11-native-extract-confirmation")
             record_tree("native Extract confirmation (GTK helper)", gtk_alert())
             activate(gtk_alert, {"extract"})
@@ -461,7 +498,8 @@ def run(application, output, source):
             assert written[GUIDE].read_bytes() == CONTENTS[GUIDE]
             assert written[RENAMED].read_bytes() == CONTENTS[NOTES]
             wait("the native extraction report helper", gtk_alert)
-            screen.wait("Extraction report", ("extraction complete",))
+            scene("Extraction report", ("extraction complete",),
+                  lambda: showing(gtk_alert(), "push button", "Copy Destination"))
             mark("12-extraction-complete")
             record_tree("native extraction report (GTK helper)", gtk_alert())
             activate(gtk_alert, {"done"})
@@ -484,9 +522,19 @@ def run(application, output, source):
             # Settings, after the workflow passed: a failure here is a finding.
             try:
                 def settings_frame():
-                    app = workspace()
-                    return next((node for node in app if node.getRoleName() in ("frame", "window")
-                                 and "settings" in node.name.casefold()), None) if app else None
+                    # Settings is a second window, which can be its own
+                    # AT-SPI application root.
+                    for app in desktop:
+                        try:
+                            if app.name != "arcforge" and app.get_process_id() != process.pid:
+                                continue
+                            for node in app:
+                                if (node.getRoleName() in ("frame", "window")
+                                        and "settings" in node.name.casefold()):
+                                    return node
+                        except (LookupError, RuntimeError):
+                            continue
+                    return None
 
                 press("ctrl+comma")
                 record_tree("Settings window", wait("the Settings window", settings_frame))
