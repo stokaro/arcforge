@@ -1455,6 +1455,22 @@ impl ArchiveWorkspace {
         Some((selected, clicked))
     }
 
+    /// What the workspace was doing, for a scene that ran out of time.
+    pub fn capture_wait_state(&self) -> String {
+        format!(
+            "job {:?}, transition pending {}, extraction sheet {}, staged edits {}, selection {}, clipboard items {}, status {:?}, error {:?}",
+            self.current
+                .map(|ticket| (ticket.generation, ticket.request)),
+            self.transition.is_some(),
+            self.extraction.open,
+            self.has_staged_edits(),
+            self.selection_count(),
+            self.has_clipboard_items(),
+            self.status,
+            self.error
+        )
+    }
+
     /// The error the workspace shows, if any.
     pub fn capture_error(&self) -> Option<&str> {
         self.error.as_deref()

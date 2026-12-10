@@ -609,13 +609,14 @@ impl Session {
             let viewport = context.input(|input| input.viewport().clone());
             self.finish(
                 Err(format!(
-                    "native capture exceeded the {scope} limit of {} seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?})",
+                    "native capture exceeded the {scope} limit of {} seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?}; {})",
                     limit.as_secs(),
                     Scene::ALL[self.scene_index].name(),
                     context.zoom_factor(),
                     viewport.inner_rect,
                     viewport.focused,
-                    workspace.capture_pane_widths()
+                    workspace.capture_pane_widths(),
+                    workspace.capture_wait_state()
                 )),
                 context,
             );
