@@ -1,14 +1,14 @@
 # Dead keys in archive Search and Rename on Windows
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/48560167851)
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/48567708641)
 composed `café` with the United States-International keyboard on Windows
 Server 2025 Datacenter 24H2 build 26100.33828 x64 (runner image
 `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build 26200.9974 ARM64
 (`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768 screen at 96 DPI
 in light appearance, on a temporary interactive Win32 desktop. The
-application is the clean `ae347448bb4a74c439ee18955ee8c84e77d9f79e` package
-from [CI run 48546427509](https://github.com/stokaro/arcforge/actions/runs/48546427509);
-the probe branch commit `f6e1dbb5` ran
+application is a debug build of `p1/accessibility` at
+`cfad2ae943e9a408bb0c32fcb077620820ce1ab5`, whose product sources the job
+checked before building; the probe branch commit `04dae075` ran
 [the replay](../../scripts/check_windows_dead_keys.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check DeadKeys`.
 
@@ -47,9 +47,10 @@ the dead key nor the composed character fired a shortcut.
 The captures use the workspace's DWM frame, 922 × 611, including native
 chrome. The [ARM64 report](windows-11-arm64/dead-keys.json) and
 [x64 report](windows-server-2025-x64/dead-keys.json) hold the per-key
-trail. See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48560167851/artifacts/16413626162)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48560167851/artifacts/16413660350)
-for the original files.
+trail. See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415683428)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415979606)
+for the original files. The same replay also passed on `ae347448` in
+[run 48560167851](https://github.com/stokaro/arcforge/actions/runs/48560167851).
 
 Only the acute accent was composed. Other dead keys (grave, circumflex,
 diaeresis, tilde), a dead key followed by a character it cannot combine

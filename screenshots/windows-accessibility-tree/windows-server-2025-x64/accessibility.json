@@ -2,11 +2,9 @@
   "status": "audited",
   "stage": "unsaved changes alert",
   "product": {
-    "application_sha256": "1a26437269696bc183e53876b2192ded9afc3f9764b412abb35320ccc1e2a883",
-    "driver_commit": "f6e1dbb5cbfb0ee3a18db5e17bc01b4617d9f1ac",
-    "product_commit": "ae347448bb4a74c439ee18955ee8c84e77d9f79e",
-    "source_dirty": false,
-    "target": "x86_64-pc-windows-msvc"
+    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
+    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
+    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -35,20 +33,20 @@
         681
       ],
       "tree": "01-main-window.json",
-      "elements": 92,
-      "interactive_on_screen": 56,
+      "elements": 87,
+      "interactive_on_screen": 50,
       "interactive_by_type": {
         "MenuItem": 1,
-        "Button": 31,
+        "Button": 28,
         "CheckBox": 3,
         "Edit": 2,
         "ListItem": 4,
         "Separator": 2,
-        "DataItem": 7,
-        "Custom": 6
+        "TabItem": 3,
+        "DataItem": 7
       },
-      "text_with_invoke": 25,
-      "arcforge_findings": 7,
+      "text_with_invoke": 24,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
@@ -109,152 +107,11 @@
           "findings": [
             "not keyboard focusable"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            597,
-            106,
-            360,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            366,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            519,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            577,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            651,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            707,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            222,
-            256,
-            490,
-            384
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
       "focused": {
-        "name": "Accessibility audit.zip - ArcForge",
-        "control_type": "Window",
+        "name": "Guide.txt",
+        "control_type": "DataItem",
         "automation_id": "",
         "value": null,
         "selected": null,
@@ -272,20 +129,20 @@
         681
       ],
       "tree": "01-rename-editor.json",
-      "elements": 93,
-      "interactive_on_screen": 57,
+      "elements": 88,
+      "interactive_on_screen": 51,
       "interactive_by_type": {
         "MenuItem": 1,
-        "Button": 31,
+        "Button": 28,
         "CheckBox": 3,
         "Edit": 3,
         "ListItem": 4,
         "Separator": 2,
-        "DataItem": 7,
-        "Custom": 6
+        "TabItem": 3,
+        "DataItem": 7
       },
-      "text_with_invoke": 25,
-      "arcforge_findings": 8,
+      "text_with_invoke": 24,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
@@ -346,172 +203,10 @@
           "findings": [
             "not keyboard focusable"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            597,
-            106,
-            360,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            366,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            519,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            577,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            651,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            707,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            262,
-            233,
-            106,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            222,
-            256,
-            490,
-            384
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
       "focused": {
-        "name": "",
+        "name": "New name",
         "control_type": "Edit",
         "automation_id": "",
         "value": "Guide.txt",
@@ -530,20 +225,20 @@
         681
       ],
       "tree": "02-inspector-info.json",
-      "elements": 89,
-      "interactive_on_screen": 57,
+      "elements": 84,
+      "interactive_on_screen": 51,
       "interactive_by_type": {
         "MenuItem": 1,
-        "Button": 32,
+        "Button": 29,
         "CheckBox": 3,
         "Edit": 2,
         "ListItem": 4,
         "Separator": 2,
-        "DataItem": 7,
-        "Custom": 6
+        "TabItem": 3,
+        "DataItem": 7
       },
-      "text_with_invoke": 21,
-      "arcforge_findings": 7,
+      "text_with_invoke": 20,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
@@ -604,159 +299,18 @@
           "findings": [
             "not keyboard focusable"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            597,
-            106,
-            360,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            366,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            519,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            577,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            651,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            707,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            222,
-            256,
-            490,
-            384
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
       "focused": {
         "name": "Info",
-        "control_type": "Button",
+        "control_type": "TabItem",
         "automation_id": "",
         "value": null,
-        "selected": null,
+        "selected": true,
         "keyboard_focus": true
       },
       "focus_trail": [
-        "Accessibility audit.zip - ArcForge",
+        "Guide.txt",
         "File",
         "Edit",
         "View",
@@ -771,7 +325,7 @@
         "Search archive",
         "Inspector",
         "Close search",
-        "",
+        "Search archive",
         "Search Files",
         "Refresh folder",
         "Pin Folder to Sidebar",
@@ -795,21 +349,21 @@
         681
       ],
       "tree": "02-inspector-hex.json",
-      "elements": 78,
-      "interactive_on_screen": 55,
+      "elements": 73,
+      "interactive_on_screen": 49,
       "interactive_by_type": {
         "MenuItem": 1,
-        "Button": 29,
+        "Button": 26,
         "CheckBox": 3,
         "Edit": 2,
         "ListItem": 4,
         "Separator": 2,
+        "TabItem": 3,
         "ScrollBar": 1,
-        "DataItem": 7,
-        "Custom": 6
+        "DataItem": 7
       },
-      "text_with_invoke": 12,
-      "arcforge_findings": 8,
+      "text_with_invoke": 11,
+      "arcforge_findings": 1,
       "findings": [
         {
           "owner": "Windows",
@@ -873,27 +427,6 @@
         },
         {
           "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            597,
-            106,
-            360,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
           "control_type": "ScrollBar",
           "name": "",
           "patterns": [
@@ -911,134 +444,14 @@
           "findings": [
             "unnamed"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            366,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            519,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            577,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            651,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            707,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            222,
-            256,
-            490,
-            384
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
       "focused": {
         "name": "Hex",
-        "control_type": "Button",
+        "control_type": "TabItem",
         "automation_id": "",
         "value": null,
-        "selected": null,
+        "selected": true,
         "keyboard_focus": true
       },
       "focus_trail": [
@@ -1050,60 +463,41 @@
       "scene": "03-settings",
       "note": "Settings opened with Ctrl+Comma",
       "window_title": "ArcForge Settings",
-      "window_class": "Window Class",
+      "window_class": "#32770",
       "capture": "03-settings.png",
       "capture_pixels": [
-        502,
-        532
+        520,
+        437
       ],
       "tree": "03-settings.json",
-      "elements": 17,
-      "interactive_on_screen": 10,
+      "elements": 30,
+      "interactive_on_screen": 11,
       "interactive_by_type": {
-        "MenuItem": 1,
-        "Button": 7,
         "ComboBox": 1,
-        "CheckBox": 1
+        "Button": 6,
+        "CheckBox": 1,
+        "TabItem": 2,
+        "MenuItem": 1
       },
-      "text_with_invoke": 3,
-      "arcforge_findings": 1,
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
           "control_type": "Button",
-          "name": "Minimize",
+          "name": "Drop Down Button",
           "patterns": [
             "Invoke"
           ],
           "bounds": [
-            499,
-            131,
-            47,
-            30
+            724,
+            264,
+            15,
+            21
           ],
           "framework_id": "Win32",
           "class_name": null,
-          "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
-          "findings": [
-            "not keyboard focusable"
-          ]
-        },
-        {
-          "owner": "Windows",
-          "control_type": "Button",
-          "name": "Maximize",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            546,
-            131,
-            46,
-            30
-          ],
-          "framework_id": "Win32",
-          "class_name": null,
-          "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+          "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback”",
           "findings": [
             "not keyboard focusable"
           ]
@@ -1116,9 +510,9 @@
             "Invoke"
           ],
           "bounds": [
-            592,
-            131,
-            47,
+            738,
+            139,
+            34,
             30
           ],
           "framework_id": "Win32",
@@ -1127,34 +521,12 @@
           "findings": [
             "not keyboard focusable"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "ComboBox",
-          "name": "",
-          "patterns": [
-            "Selection",
-            "ExpandCollapse",
-            "Value"
-          ],
-          "bounds": [
-            146,
-            265,
-            100,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “ArcForge Settings” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
       "focused": {
-        "name": "ArcForge Settings",
-        "control_type": "Window",
-        "automation_id": "",
+        "name": "",
+        "control_type": "Pane",
+        "automation_id": "100",
         "value": null,
         "selected": null,
         "keyboard_focus": true
@@ -1562,48 +934,43 @@
     },
     {
       "scene": "05-extract-window",
-      "note": "Extract options for the whole archive",
-      "window_title": "Accessibility audit.zip - ArcForge",
-      "window_class": "Window Class",
+      "note": "Extract options for the whole archive (native Extract archive dialog)",
+      "window_title": "Extract archive",
+      "window_class": "#32770",
       "capture": "05-extract-window.png",
       "capture_pixels": [
-        993,
-        681
+        601,
+        475
       ],
       "tree": "05-extract-window.json",
-      "elements": 108,
-      "interactive_on_screen": 68,
+      "elements": 29,
+      "interactive_on_screen": 13,
       "interactive_by_type": {
-        "MenuItem": 1,
-        "Button": 35,
-        "CheckBox": 5,
-        "Edit": 3,
-        "ListItem": 4,
-        "Separator": 2,
-        "DataItem": 7,
-        "Custom": 6,
-        "Window": 1,
-        "RadioButton": 4
+        "ComboBox": 2,
+        "Button": 6,
+        "Edit": 1,
+        "CheckBox": 3,
+        "MenuItem": 1
       },
-      "text_with_invoke": 30,
-      "arcforge_findings": 8,
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
           "control_type": "Button",
-          "name": "Minimize",
+          "name": "Drop Down Button",
           "patterns": [
             "Invoke"
           ],
           "bounds": [
-            917,
-            25,
-            47,
-            30
+            779,
+            200,
+            15,
+            21
           ],
           "framework_id": "Win32",
           "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "path": "Window “Extract archive” > ComboBox “Scope”",
           "findings": [
             "not keyboard focusable"
           ]
@@ -1611,19 +978,19 @@
         {
           "owner": "Windows",
           "control_type": "Button",
-          "name": "Maximize",
+          "name": "Drop Down Button",
           "patterns": [
             "Invoke"
           ],
           "bounds": [
-            964,
-            25,
-            46,
-            30
+            779,
+            275,
+            15,
+            21
           ],
           "framework_id": "Win32",
           "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "path": "Window “Extract archive” > ComboBox “Placement”",
           "findings": [
             "not keyboard focusable"
           ]
@@ -1636,185 +1003,23 @@
             "Invoke"
           ],
           "bounds": [
-            1010,
-            25,
-            47,
+            778,
+            120,
+            34,
             30
           ],
           "framework_id": "Win32",
           "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "path": "Window “Extract archive” > TitleBar “Extract archive”",
           "findings": [
             "not keyboard focusable"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            597,
-            106,
-            360,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            366,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            519,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            577,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            651,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            707,
-            181,
-            8,
-            27
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Custom",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            222,
-            256,
-            490,
-            411
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "Edit",
-          "name": "",
-          "patterns": [
-            "Value",
-            "Text"
-          ],
-          "bounds": [
-            397,
-            316,
-            396,
-            24
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-          "findings": [
-            "unnamed"
           ]
         }
       ],
       "focused": {
-        "name": "File",
-        "control_type": "Button",
-        "automation_id": "",
+        "name": "All entries (2)",
+        "control_type": "Pane",
+        "automation_id": "101",
         "value": null,
         "selected": null,
         "keyboard_focus": true
@@ -1970,31 +1175,6 @@
         "keyboard_focus": true
       },
       "row_focus_trail": [
-        "Accessibility audit.zip - ArcForge",
-        "File",
-        "Edit",
-        "View",
-        "Go",
-        "Help",
-        "Files",
-        "Open",
-        "Add files",
-        "Extract",
-        "Delete selected",
-        "View",
-        "Search archive",
-        "Inspector",
-        "Close search",
-        "",
-        "Details",
-        "Search Files",
-        "Refresh folder",
-        "Pin Folder to Sidebar",
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "No archives",
-        "Resize panel",
         "File",
         "Info",
         "Hex",
@@ -2004,15 +1184,10 @@
         "Accessibility audit.zip",
         "Accessibility audit.zip",
         "Name",
-        "",
         "Modified",
-        "",
         "Size",
-        "",
         "Kind",
-        "",
         "Ratio",
-        "",
         "Docs",
         "Expand folder",
         "Guide.txt"
@@ -2026,6 +1201,6 @@
   ],
   "source_unchanged": true,
   "extracted": [],
-  "finding_count": 78,
-  "arcforge_finding_count": 39
+  "finding_count": 39,
+  "arcforge_finding_count": 1
 }

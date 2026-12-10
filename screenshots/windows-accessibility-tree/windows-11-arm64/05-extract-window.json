@@ -1,40 +1,654 @@
 {
   "scene": "05-extract-window",
-  "window_title": "Accessibility audit.zip - ArcForge",
-  "window_class": "Window Class",
+  "window_title": "Extract archive",
+  "window_class": "#32770",
   "client": "Windows PowerShell 5.1 System.Windows.Automation",
   "elements": [
     {
       "depth": 0,
       "path": "",
       "control_type": "Window",
-      "localized_control_type": "region",
-      "name": "Accessibility audit.zip - ArcForge",
+      "localized_control_type": "Dialog",
+      "name": "Extract archive",
       "automation_id": null,
-      "class_name": "Window Class",
-      "framework_id": "AccessKit",
+      "class_name": "#32770",
+      "framework_id": "Win32",
       "patterns": [
         "Window"
       ],
-      "keyboard_focusable": false,
+      "keyboard_focusable": true,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
-        24,
-        24,
-        1040,
-        688
+        204,
+        119,
+        615,
+        482
       ],
       "interactive": false,
       "findings": []
     },
     {
       "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Extract archive",
+      "automation_id": "100",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        165,
+        567,
+        24
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Scope",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        204,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+S"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "Scope",
+      "automation_id": "101",
+      "class_name": "ComboBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        392,
+        199,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+S",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Scope”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Scope",
+      "automation_id": "ListBox",
+      "class_name": "ComboLBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        0,
+        23,
+        403,
+        32
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Scope” > List “Scope”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Selected (1)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        24,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Scope” > List “Scope”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "All entries (2)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        39,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Scope”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Drop Down Button",
+      "automation_id": "DropDown",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        779,
+        200,
+        15,
+        21
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Destination",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        242,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "D:\\a\\_temp\\e41\\accessibility-tree\\files",
+      "automation_id": "102",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        242,
+        287,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Choose…",
+      "automation_id": "103",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        686,
+        236,
+        109,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+C"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Placement",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        279,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+P"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "ComboBox",
+      "localized_control_type": "combo box",
+      "name": "Placement",
+      "automation_id": "104",
+      "class_name": "ComboBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        274,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+P",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Placement”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Placement",
+      "automation_id": "ListBox",
+      "class_name": "ComboLBox",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        0,
+        23,
+        403,
+        32
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Placement” > List “Placement”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Directly in “files”",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        24,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false
+    },
+    {
+      "depth": 3,
+      "path": "Window “Extract archive” > ComboBox “Placement” > List “Placement”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "In a new folder",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        1,
+        39,
+        401,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Extract archive” > ComboBox “Placement”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Drop Down Button",
+      "automation_id": "DropDown",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        779,
+        275,
+        15,
+        21
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Folder name",
+      "automation_id": "65535",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        317,
+        158,
+        23
+      ],
+      "interactive": false,
+      "findings": [],
+      "access_key": "Alt+n"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Folder name",
+      "automation_id": "105",
+      "class_name": "Edit",
+      "framework_id": "Win32",
+      "patterns": [
+        "Value",
+        "Text"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        311,
+        403,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+n",
+      "value": "Accessibility audit-extracted",
+      "read_only": false
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Leave out the archive’s folders",
+      "automation_id": "106",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        345,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+f",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Leave out empty folders",
+      "automation_id": "107",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        392,
+        373,
+        403,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+e",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder.",
+      "automation_id": "112",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        471,
+        567,
+        58
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "CheckBox",
+      "localized_control_type": "check box",
+      "name": "Show extraction limits",
+      "automation_id": "113",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Toggle"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        228,
+        534,
+        350,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt+l",
+      "toggle_state": "Off"
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Continue…",
+      "automation_id": "1",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        585,
+        551,
+        100,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Cancel",
+      "automation_id": "2",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        695,
+        551,
+        100,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Extract archive”",
       "control_type": "TitleBar",
       "localized_control_type": "title bar",
-      "name": "Accessibility audit.zip - ArcForge",
+      "name": "Extract archive",
       "automation_id": "TitleBar",
       "class_name": null,
       "framework_id": "Win32",
@@ -44,9 +658,9 @@
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
-        32,
-        32,
-        1024,
+        212,
+        127,
+        599,
         23
       ],
       "interactive": false,
@@ -54,7 +668,7 @@
     },
     {
       "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+      "path": "Window “Extract archive” > TitleBar “Extract archive”",
       "control_type": "MenuBar",
       "localized_control_type": "menu bar",
       "name": "System Menu Bar",
@@ -62,22 +676,17 @@
       "class_name": null,
       "framework_id": "Win32",
       "patterns": [],
-      "keyboard_focusable": true,
+      "keyboard_focusable": false,
       "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": true,
-      "bounds": [
-        32,
-        32,
-        22,
-        22
-      ],
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
       "interactive": false,
       "findings": []
     },
     {
       "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge” > MenuBar “System Menu Bar”",
+      "path": "Window “Extract archive” > TitleBar “Extract archive” > MenuBar “System Menu Bar”",
       "control_type": "MenuItem",
       "localized_control_type": "menu item",
       "name": "System",
@@ -91,12 +700,7 @@
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": [
-        32,
-        32,
-        22,
-        22
-      ],
+      "bounds": null,
       "interactive": true,
       "findings": [],
       "access_key": "Alt + Space",
@@ -104,61 +708,7 @@
     },
     {
       "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Minimize",
-      "automation_id": "Minimize",
-      "class_name": null,
-      "framework_id": "Win32",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        917,
-        25,
-        47,
-        30
-      ],
-      "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Maximize",
-      "automation_id": "Maximize",
-      "class_name": null,
-      "framework_id": "Win32",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        964,
-        25,
-        46,
-        30
-      ],
-      "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+      "path": "Window “Extract archive” > TitleBar “Extract archive”",
       "control_type": "Button",
       "localized_control_type": "button",
       "name": "Close",
@@ -173,2569 +723,15 @@
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
-        1010,
-        25,
-        47,
+        778,
+        120,
+        34,
         30
       ],
       "interactive": true,
       "findings": [
         "not keyboard focusable"
       ]
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "File",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        38,
-        28,
-        38,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Edit",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        78,
-        28,
-        38,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "View",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        118,
-        28,
-        41,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Go",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        161,
-        28,
-        38,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Help",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        201,
-        28,
-        40,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Files",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        42,
-        61,
-        63,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Open",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        119,
-        61,
-        69,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Add files",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        191,
-        61,
-        86,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Extract",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        280,
-        61,
-        87,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Save changes",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        381,
-        61,
-        34,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Delete selected",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        418,
-        61,
-        34,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "View",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        826,
-        61,
-        77,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Search archive",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        917,
-        61,
-        34,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Inspector",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        954,
-        61,
-        89,
-        34
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Close search",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        964,
-        106,
-        82,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Edit",
-      "localized_control_type": "edit",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Value",
-        "Text"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        597,
-        106,
-        360,
-        24
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ],
-      "help_text": "Search archive",
-      "read_only": false
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "ArcForge 0.1.0-dev",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        954,
-        681,
-        91,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "1 selected",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        42,
-        679,
-        48,
-        20
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Previewed 38 bytes · CRC32 verified",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        110,
-        681,
-        172,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Edit",
-      "localized_control_type": "edit",
-      "name": "Search Files",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Value",
-        "Text"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        602,
-        128,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "help_text": "Search Files",
-      "read_only": false
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Refresh folder",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        176,
-        595,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Pin Folder to Sidebar",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        631,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Unpin Folder",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        75,
-        631,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Rename Pinned Folder",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        109,
-        631,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Move Location Up",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        144,
-        631,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Move Location Down",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        178,
-        631,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Files",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        152,
-        21,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Desktop",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        180,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Documents",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        208,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Downloads",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        236,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "No archives",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        264,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Separator",
-      "localized_control_type": "separator",
-      "name": "Resize panel",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "RangeValue"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        213,
-        137,
-        6,
-        536
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "File",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": true,
-      "bounds": [
-        726,
-        143,
-        33,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Info",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        767,
-        143,
-        36,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Hex",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        810,
-        143,
-        36,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Guide.txt",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        848,
-        213,
-        62,
-        20
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Open Preview Window (Space)",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        1008,
-        203,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "38 bytes · CRC32 verified",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        730,
-        250,
-        120,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "ArcForge accessibility audit fixture.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        730,
-        271,
-        264,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Path",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        466,
-        23,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Archive root",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        962,
-        466,
-        65,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Kind",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        488,
-        23,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Plain text",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        978,
-        488,
-        49,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Size",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        510,
-        20,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "38 bytes",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        983,
-        510,
-        44,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Compressed",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        532,
-        65,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "38 bytes",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        983,
-        532,
-        44,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Modified",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        554,
-        47,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "2026-01-15 10:30:00",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        919,
-        554,
-        108,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Attributes",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        576,
-        52,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Unknown",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        978,
-        576,
-        50,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Ratio",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        746,
-        598,
-        27,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "100%",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        999,
-        598,
-        29,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Filename and archive metadata",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "ExpandCollapse"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        730,
-        632,
-        190,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "expand_state": "Collapsed"
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Separator",
-      "localized_control_type": "separator",
-      "name": "Resize panel",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "RangeValue"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        715,
-        137,
-        6,
-        536
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Back",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        143,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Forward",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": false,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        258,
-        143,
-        29,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Accessibility audit.zip",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        307,
-        146,
-        112,
-        20
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Outline",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        672,
-        148,
-        39,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "column header",
-      "name": "Name",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        181,
-        144,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        366,
-        181,
-        8,
-        27
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "column header",
-      "name": "Modified",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        374,
-        181,
-        145,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        519,
-        181,
-        8,
-        27
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "column header",
-      "name": "Size",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        527,
-        181,
-        49,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        577,
-        181,
-        8,
-        27
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "column header",
-      "name": "Kind",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        585,
-        181,
-        66,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        651,
-        181,
-        8,
-        27
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "column header",
-      "name": "Ratio",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        659,
-        181,
-        48,
-        27
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        707,
-        181,
-        8,
-        27
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "row",
-      "name": "Docs",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        208,
-        490,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Expand folder",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        226,
-        208,
-        16,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "DataItem",
-      "localized_control_type": "row",
-      "name": "Guide.txt",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        232,
-        490,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Custom",
-      "localized_control_type": "region",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        256,
-        490,
-        411
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ]
-    },
-    {
-      "depth": 1,
-      "path": "Window “Accessibility audit.zip - ArcForge”",
-      "control_type": "Window",
-      "localized_control_type": "region",
-      "name": "Extract",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        287,
-        124,
-        514,
-        410
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Close window",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        777,
-        134,
-        14,
-        14
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Extract archive",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        164,
-        99,
-        20
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Scope",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        201,
-        32,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "RadioButton",
-      "localized_control_type": "radio button",
-      "name": "Selected (1)",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "SelectionItem"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        333,
-        199,
-        79,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "selected": false
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "RadioButton",
-      "localized_control_type": "radio button",
-      "name": "All entries (2)",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "SelectionItem"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        420,
-        199,
-        87,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "selected": true
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Selected folders include their descendants. Paths inside the archive are preserved.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        224,
-        394,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Where",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        258,
-        34,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "D:\\a\\_temp\\e41\\accessibility-tree\\files",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        335,
-        260,
-        200,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Choose…",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        706,
-        256,
-        64,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "RadioButton",
-      "localized_control_type": "radio button",
-      "name": "Directly in “files”",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "SelectionItem"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        291,
-        104,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "selected": false
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "RadioButton",
-      "localized_control_type": "radio button",
-      "name": "In a new folder",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "SelectionItem"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        316,
-        96,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "selected": true
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Edit",
-      "localized_control_type": "edit",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Value",
-        "Text"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        397,
-        316,
-        396,
-        24
-      ],
-      "interactive": true,
-      "findings": [
-        "unnamed"
-      ],
-      "value": "Accessibility audit-extracted",
-      "read_only": false
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "There are several top-level items; a new folder keeps them together.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        345,
-        329,
-        15
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Leave out the archive's folders",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        371,
-        177,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "CheckBox",
-      "localized_control_type": "check box",
-      "name": "Leave out empty folders",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        396,
-        145,
-        20
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new folder.",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke",
-        "Text"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        429,
-        453,
-        30
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Extraction limits",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "ExpandCollapse"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        294,
-        464,
-        109,
-        24
-      ],
-      "interactive": true,
-      "findings": [],
-      "expand_state": "Collapsed"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Continue…",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        721,
-        503,
-        72,
-        24
-      ],
-      "interactive": true,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Window “Extract”",
-      "control_type": "Button",
-      "localized_control_type": "button",
-      "name": "Cancel",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Invoke"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        663,
-        503,
-        51,
-        24
-      ],
-      "interactive": true,
-      "findings": []
     }
   ]
 }
