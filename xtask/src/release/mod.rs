@@ -380,13 +380,41 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
             )?;
         }
     }
+    let reports = match &options.conformance_reports {
+        Some(directory) => {
+            let manifest_digest = conformance::manifest_sha256(root)?;
+            let mut cases = 0;
+            let mut recording = 0;
+            for target in &manifest.targets {
+                let path = directory.join(format!("{}.json", target.target));
+                let report: Value = serde_json::from_slice(
+                    &read_small(&path, 64 * 1024 * 1024).map_err(|error| {
+                        format!("{}: no provider conformance report: {error}", target.target)
+                    })?,
+                )?;
+                cases += conformance::validate_core_report(
+                    &report,
+                    &target.target,
+                    commit,
+                    &manifest_digest,
+                )?;
+                // A dispatched run that records support evidence lets stale
+                // evidence through; the release workflow never records.
+                recording += usize::from(report["recording"] == true);
+            }
+            format!(
+                "{cases} provider conformance cases ({recording} reports from a run that records support evidence)"
+            )
+        }
+        None => "provider conformance reports not checked (no --conformance-reports)".to_owned(),
+    };
     let installers = manifest
         .targets
         .iter()
         .filter(|target| target.installer.is_some())
         .count();
     println!(
-        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, source {commit}",
+        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, {reports}, source {commit}",
         manifest.targets.len(),
     );
     Ok(())

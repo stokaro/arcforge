@@ -18,6 +18,10 @@ on:
         description: Only test Apple credentials and the signing helper with a small probe app
         type: boolean
         default: false
+      record_evidence:
+        description: Record support evidence from this run's conformance reports (docs/conformance.md)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       sign_macos:
@@ -199,6 +203,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}${{ steps.macos-sdk.outputs.cache-suffix }}
+      # Only a dispatched run that records support evidence sets this, so
+      # the stale-evidence tests let it through; push and PR runs never do.
+      - name: Record support evidence in this run
+        if: inputs.record_evidence
+        run: echo "ARCFORGE_RECORDING_EVIDENCE=1" >> "$GITHUB_ENV"
       - name: Format, layers, Clippy, tests and build
         run: cargo xtask check --target "$TARGET"
       # Official UnRAR 7.23, downloaded from RARLAB at run time and checked
@@ -250,6 +259,13 @@ jobs:
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
+      # The provider conformance harness on this target (#43), uploaded as
+      # the job's last step, so only from a leg that passed everything. The
+      # bundles job's verify-release requires every target's report.
+      - name: Record the provider conformance report
+        env:
+          ARCFORGE_CONFORMANCE_REPORT: ${{ runner.temp }}/arcforge-conformance-report/${{ matrix.target }}.json
+        run: cargo test --locked --target "$TARGET" -p arcforge-core --lib conformance
       - name: Test Linux native alert ownership and ZIP launch
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.
@@ -351,7 +367,7 @@ jobs:
       - name: Upload packaged conformance evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: conformance-evidence-${{ matrix.target }}
+          name: packaged-conformance-${{ matrix.target }}
           path: ${{ runner.temp }}/arcforge-conformance/
           if-no-files-found: error
           retention-days: 14
@@ -532,6 +548,13 @@ jobs:
       - name: Require the Windows native input checks
         if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure' || steps.windows-msi.outcome == 'failure')
         run: exit 1
+      - name: Upload the provider conformance report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-conformance-report/
+          if-no-files-found: error
+          retention-days: 30
   macos-current-capture:
     if: ${{ !inputs.macos_signing_smoke }}
     name: Native GUI macOS 26 ARM64
@@ -765,12 +788,51 @@ jobs:
           pattern: arcforge-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: conformance-*
+          path: conformance-reports
+          merge-multiple: true
       - name: Verify all targets, checksums, source revisions and native evidence
         env:
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
-          options=(--directory dist --commit "$(git rev-parse HEAD)")
+          options=(--directory dist --commit "$(git rev-parse HEAD)" --conformance-reports conformance-reports)
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then
             options+=(--sign-macos)
           fi
           cargo xtask verify-release "${options[@]}"
+  # Writes support/evidence.json from the reports of a dispatched run whose
+  # every leg and bundle check passed; a developer commits the artifact.
+  support-evidence:
+    name: Record support evidence
+    if: inputs.record_evidence
+    needs: [native, bundles]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: conformance-*
+          path: ${{ runner.temp }}/conformance-reports
+          merge-multiple: true
+      - name: Write and check evidence.json from the six reports
+        env:
+          REPORTS: ${{ runner.temp }}/conformance-reports
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          reports=("$REPORTS"/*.json)
+          test "${#reports[@]}" -eq 6
+          python3 -I scripts/update_support_evidence.py --run "$RUN_URL" "${reports[@]}"
+          python3 -I scripts/update_support_evidence.py --check --run "$RUN_URL" "${reports[@]}"
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: support-evidence
+          path: crates/core/src/archive/support/evidence.json
+          if-no-files-found: error
+          retention-days: 30

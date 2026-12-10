@@ -29,6 +29,31 @@ pub(crate) fn check(
     let rebuild = format!(
         "rebuild the bundle with `cargo xtask package --target {target}` from this checkout"
     );
+    // Each codec library checks itself at startup (arcforge-core
+    // archive::backends); a library that is absent or decodes wrongly
+    // makes the CLI not ready.
+    let codecs = doctor["data"]["backends"]
+        .as_array()
+        .filter(|rows| !rows.is_empty())
+        .ok_or_else(|| {
+            format!("the packaged CLI's doctor report lists no codec library checks; {rebuild}")
+        })?;
+    for codec in codecs {
+        if codec["state"] != "ok" {
+            return Err(format!(
+                "the packaged CLI's {} codec library failed its self-check: {}; {rebuild}",
+                codec["id"].as_str().unwrap_or("unnamed"),
+                codec["reason"].as_str().unwrap_or("no reason given")
+            )
+            .into());
+        }
+    }
+    if doctor["data"]["ready_for_archive_operations"] != true {
+        return Err(format!(
+            "the packaged CLI's doctor report is not ready for archive operations; {rebuild}"
+        )
+        .into());
+    }
     let registered: BTreeMap<&str, &str> = doctor["data"]["providers"]
         .as_array()
         .ok_or("the packaged CLI's doctor report lists no providers")?
@@ -361,7 +386,7 @@ pub(crate) struct Reports {
 }
 
 /// The faults [`inject_faults`] puts into copies of a verified bundle.
-pub(crate) const FAULTS: [&str; 8] = [
+pub(crate) const FAULTS: [&str; 9] = [
     "missing-component",
     "truncated-component",
     "wrong-architecture",
@@ -370,6 +395,7 @@ pub(crate) const FAULTS: [&str; 8] = [
     "tar-backend-not-compiled-in",
     "rar-backend-not-compiled-in",
     "provider-version-drift",
+    "codec-library-failed",
 ];
 
 /// Damage copies of the verified bundle's parts in one way each and
@@ -470,6 +496,22 @@ pub(crate) fn inject_faults(
         &target.target,
     )
     .map(|_| ());
+    let mut broken = reports.doctor.clone();
+    let codec = broken["data"]["backends"]
+        .as_array_mut()
+        .and_then(|codecs| codecs.first_mut())
+        .ok_or("the doctor report has no codec library checks")?;
+    let codec_name = codec["id"].as_str().unwrap_or("").to_owned();
+    codec["state"] = json!("failed");
+    codec["reason"] = json!("injected: decodes wrongly");
+    let codec_failed = check(
+        &broken,
+        &reports.formats,
+        &reports.lock,
+        &reports.dependencies,
+        &target.target,
+    )
+    .map(|_| ());
     let faults = [
         (missing, format!("the bundle lacks {extra}")),
         (truncated, "is truncated".to_owned()),
@@ -486,6 +528,10 @@ pub(crate) fn inject_faults(
             format!(
                 "version drift: the packaged stream-rs backend uses {drifted_crate} 0.0.0-drifted"
             ),
+        ),
+        (
+            codec_failed,
+            format!("{codec_name} codec library failed its self-check"),
         ),
     ];
     FAULTS
@@ -570,10 +616,14 @@ mod tests {
 
     fn healthy() -> Reports {
         Reports {
-            doctor: json!({"data": {"providers": [
-                {"name": "zip-rs", "version": "9.8.2"},
-                {"name": "tar-rs", "version": "0.1.0"},
-            ]}}),
+            doctor: json!({"data": {
+                "ready_for_archive_operations": true,
+                "backends": [{"id": "flate2", "codecs": ["deflate"], "state": "ok"}],
+                "providers": [
+                    {"name": "zip-rs", "version": "9.8.2"},
+                    {"name": "tar-rs", "version": "0.1.0"},
+                ],
+            }}),
             formats: json!({"data": {"schema": "arcforge.format-support", "providers": [
                 record("zip-rs", "9.8.2", "registered: a ZIP signature", &[("zip", "9.8.2")]),
                 record("zip-scan", "0.1.0", "explicit: Scan for Entries", &[]),
@@ -629,6 +679,22 @@ mod tests {
             .unwrap()
             .pop();
         rejected(&reports, "built without the tar-rs backend");
+    }
+
+    #[test]
+    fn a_codec_library_that_fails_its_self_check_fails_early() {
+        let mut reports = healthy();
+        reports.doctor["data"]["backends"][0] = json!({"id": "flate2", "codecs": ["deflate"], "state": "failed", "reason": "absent from this build"});
+        rejected(
+            &reports,
+            "flate2 codec library failed its self-check: absent from this build",
+        );
+        let mut reports = healthy();
+        reports.doctor["data"]["ready_for_archive_operations"] = json!(false);
+        rejected(&reports, "not ready for archive operations");
+        let mut reports = healthy();
+        reports.doctor["data"]["backends"] = json!([]);
+        rejected(&reports, "lists no codec library checks");
     }
 
     #[test]

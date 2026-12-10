@@ -172,9 +172,15 @@ says to rebuild with `cargo xtask package --target TARGET`:
   built for the target, and complete: the file holds every byte its ELF,
   Mach-O or PE headers place in it. These are the CLI, the GUI, the Linux
   alert helper, the Windows preview DLL and the macOS Quick Look extension.
+- Each of them loads only what every supported system provides. On Linux
+  that is glibc and libgcc, plus the GTK 4 and libadwaita libraries for
+  the alert helper ([prerequisites](development.md)), with no RPATH or
+  RUNPATH. On macOS it is system libraries under `/usr/lib` and
+  `/System/Library`. On Windows, the static C runtime: no Visual C++ runtime DLL.
 - The Linux helper starts.
 - The unpacked CLI, with an empty `PATH`, reports through `doctor --json`
-  the providers it registered and through `formats --json` each bundled
+  that every codec library passed its self-check and the CLI is ready for
+  archive operations, and the providers it registered and through `formats --json` each bundled
   provider record. Each provider built for the target must be available.
   Each provider opened by signature must be registered. A registered
   provider must have a record, with the same version. Each crate a record
@@ -190,13 +196,16 @@ copy in one way:
 | `missing-component` | No helper, DLL or Quick Look executable |
 | `truncated-component` | That component cut to half its length |
 | `wrong-architecture` | A CLI that claims the other CPU |
+| `runtime-dependency-gap` | A CLI that loads a library the system does not provide: `libzstd.so.1` on Linux, `/opt/lib/libSystem.B.dylib` on macOS, `MSVCR120.dll` on Windows |
+| `unexpected-license-input` | An extra file under `licenses/` in the unpacked bundle |
 | `tar-backend-not-compiled-in` | A `doctor` report without tar-rs |
 | `rar-backend-not-compiled-in` | A `doctor` report without rars |
 | `provider-version-drift` | A `formats` report whose stream-rs crate differs from `Cargo.lock` |
+| `codec-library-failed` | A `doctor` report whose first codec library failed its self-check |
 
 Every copy must fail with the expected message. The evidence records the
 providers and crates, and each fault with its message. `verify-release`
-requires all six faults to be detected.
+requires all nine faults to be detected.
 
 ### Packaged provider conformance
 
@@ -270,6 +279,40 @@ independent-reader outcomes:
   no UnRAR build.
 - `deferred`, with a reason naming the branch that covers it. This is
   allowed for RAR only.
+
+### Provider conformance reports
+
+Each native CI leg also runs the provider conformance harness,
+`cargo test -p arcforge-core --lib conformance`, with
+`ARCFORGE_CONFORMANCE_REPORT` set, and uploads `TARGET.json`
+([`arcforge.conformance-report`](conformance.md)) as the workflow
+artifact `conformance-TARGET`, as the job's last step, so only from a leg
+that passed every step. These reports are not release
+assets: the asset set stays as listed below. `verify-release
+--conformance-reports DIR` reads `DIR/TARGET.json` for every target. Each
+report must:
+
+- come from the release commit, from a checkout without changes;
+- have run this revision's `tests/fixtures/conformance-manifest.json`;
+- be made for its target;
+- have no failed case and no duplicate case id.
+
+A write's independent reader may be `unavailable` with a reason, or
+`deferred` with a reason for RAR only. In CI (`CI=true`) `verify-release`
+refuses to run without `--conformance-reports`. The bundles job and the
+release workflow pass it. A local run may omit the option and reports that
+the reports were not checked.
+
+The same reports record support evidence, as
+[Recording evidence again](conformance.md#recording-evidence-again)
+describes. A run dispatched with `record_evidence` sets
+`ARCFORGE_RECORDING_EVIDENCE=1` on every native leg. Push and pull request
+runs never set it. After all six legs and the bundles job pass, its
+`support-evidence` job writes `evidence.json` from the six reports with
+`scripts/update_support_evidence.py`. It checks the result with `--check`
+and uploads it as the `support-evidence` artifact. The job does not push.
+Main does not record evidence: a recording run there would let stale
+evidence through on every push.
 
 ### Performance report
 

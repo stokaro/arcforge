@@ -1414,3 +1414,78 @@ fn packaged_writes_need_an_independent_reader_or_a_recorded_reason() -> Result<(
     assert!(conformance::validate(&failed).is_err());
     Ok(())
 }
+
+fn core_report() -> Value {
+    json!({
+        "schema": "arcforge.conformance-report",
+        "version": 1,
+        "manifest": "tests/fixtures/conformance-manifest.json",
+        "manifest_sha256": "m".repeat(64),
+        "source": {"revision": COMMIT, "dirty": false},
+        "target": "x86_64-unknown-linux-gnu",
+        "os": "linux",
+        "arch": "x86_64",
+        "passed": 3,
+        "failed": 0,
+        "cases": [
+            {"id": "tar-pax/pax.tar/list", "format": "tar-pax", "case_sha256": "a".repeat(64), "outcome": "passed"},
+            {"id": "gzip/manifest-inputs/create", "format": "gzip", "case_sha256": "b".repeat(64), "outcome": "passed",
+             "independent_reader": {"name": "CPython gzip", "version": "3.12", "outcome": "passed"}},
+            {"id": "rar/manifest-inputs/create", "format": "rar", "case_sha256": "c".repeat(64), "outcome": "passed",
+             "independent_reader": {"name": "UnRAR", "version": "", "outcome": "deferred", "reason": "feat/rar-wave3"}},
+        ],
+    })
+}
+
+#[test]
+fn release_conformance_reports_must_come_from_this_revision_and_pass() -> Result<()> {
+    let target = "x86_64-unknown-linux-gnu";
+    let manifest = "m".repeat(64);
+    let check =
+        |report: &Value| conformance::validate_core_report(report, target, COMMIT, &manifest);
+    assert_eq!(check(&core_report())?, 3);
+    let broken: [(&str, Value); 9] = [
+        ("/target", json!("aarch64-unknown-linux-gnu")),
+        ("/source/revision", json!("0".repeat(40))),
+        ("/source/dirty", json!(true)),
+        ("/manifest_sha256", json!("n".repeat(64))),
+        ("/failed", json!(1)),
+        ("/cases/0/outcome", json!("failed")),
+        ("/cases/1/id", json!("tar-pax/pax.tar/list")),
+        ("/cases/1/independent_reader/outcome", json!("deferred")),
+        ("/cases/2/independent_reader/reason", json!("")),
+    ];
+    for (pointer, value) in broken {
+        let mut report = core_report();
+        *report.pointer_mut(pointer).ok_or(pointer)? = value;
+        let error = check(&report).expect_err(pointer).to_string();
+        assert!(error.starts_with(target), "{pointer}: {error}");
+    }
+    let mut unavailable = core_report();
+    unavailable["cases"][1]["independent_reader"] =
+        json!({"name": "zstd", "version": "", "outcome": "unavailable", "reason": "not installed"});
+    check(&unavailable)?;
+    Ok(())
+}
+
+/// Checks a report the core harness wrote, named by
+/// `ARCFORGE_CORE_CONFORMANCE_REPORT`, against this checkout's commit and
+/// manifest for the host target. Without the variable the test has
+/// nothing to check.
+#[test]
+fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
+    let Some(path) = std::env::var_os("ARCFORGE_CORE_CONFORMANCE_REPORT") else {
+        return Ok(());
+    };
+    let root = crate::workspace_root()?;
+    let report: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let (commit, _) = source_state(&root)?;
+    let cases = conformance::validate_core_report(
+        &report,
+        &crate::package::host_target(&root)?,
+        &commit.ok_or("no commit")?,
+        &conformance::manifest_sha256(&root)?,
+    )?;
+    println!("{cases} cases");
+    Ok(())
+}

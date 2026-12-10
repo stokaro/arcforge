@@ -52,6 +52,8 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
 bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
 verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
+                [--conformance-reports DIR] (each target's TARGET.json from the provider
+                                             conformance harness; required in CI)
 verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
             [--opengl OPENGL32_DLL] (a software OpenGL 2.0 driver for the window checks;
                                      without it they use the machine's own driver)
@@ -76,6 +78,7 @@ struct Options {
     zip_write_evidence: Option<PathBuf>,
     sevenz_write_evidence: Option<PathBuf>,
     conformance_evidence: Option<PathBuf>,
+    conformance_reports: Option<PathBuf>,
     report: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
@@ -195,6 +198,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
                     .ok_or("--sevenz-write-evidence requires a new output directory")?;
                 options.sevenz_write_evidence = Some(PathBuf::from(path));
+            }
+            Some("--conformance-reports") => {
+                if options.conformance_reports.is_some() {
+                    return Err("--conformance-reports may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--conformance-reports requires a directory")?;
+                options.conformance_reports = Some(PathBuf::from(path));
             }
             Some("--report") => {
                 if options.report.is_some() {
@@ -322,6 +335,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
             && command != "verify-msi")
         || (options.report.is_some() && command != "bench-package")
+        || (options.conformance_reports.is_some() && command != "verify-release")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
@@ -331,6 +345,12 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     if command == "bench-package" && options.report.is_none() {
         return Err("bench-package requires --report NEW_DIR".into());
     }
+    if command == "verify-release"
+        && options.conformance_reports.is_none()
+        && reports_required(std::env::var("CI").ok().as_deref())
+    {
+        return Err("in CI, verify-release requires --conformance-reports DIR with every target's provider conformance report".into());
+    }
     if command == "verify-release" && options.commit.is_none() {
         return Err("verify-release requires --commit FULL_SHA".into());
     }
@@ -338,6 +358,12 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         return Err("--large-zip64 requires --zip-write-evidence NEW_DIR".into());
     }
     Ok(())
+}
+
+/// Whether verify-release must check the provider conformance reports:
+/// always in CI, where every native leg uploads one; optional locally.
+fn reports_required(ci: Option<&str>) -> bool {
+    ci.is_some_and(|value| value.eq_ignore_ascii_case("true"))
 }
 
 fn workspace_root() -> Result<PathBuf> {
@@ -422,6 +448,19 @@ fn metadata(root: &Path, resolve_dependencies: bool) -> Result<serde_json::Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conformance_reports_are_required_in_ci_only() {
+        assert!(reports_required(Some("true")));
+        assert!(!reports_required(None));
+        assert!(!reports_required(Some("")));
+        let reports = Options {
+            conformance_reports: Some(PathBuf::from("reports")),
+            ..Options::default()
+        };
+        assert!(validate_options("verify-package", &reports).is_err());
+        assert!(validate_options("bench-package", &reports).is_err());
+    }
 
     #[test]
     fn rejects_incomplete_or_ambiguous_targets() {
