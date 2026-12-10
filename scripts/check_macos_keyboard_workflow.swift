@@ -505,31 +505,34 @@ do {
     }
 
     try step("return to the archive rows") {
-        var tried: [String] = []
-        let selectionBefore = (isSelected(guide), isSelected(notes))
-        // Leave the search field the way a keyboard user would try first.
+        // After Escape, try Down at once, then the keys a keyboard user
+        // would try next, recording where focus is after each.
+        var attempts: [[String: Any]] = []
+        var reached = false
         for (code, flags, name) in [
-            (Key.escape, CGEventFlags(), "Escape"),
+            (nil, CGEventFlags(), "none"),
             (Key.tab, CGEventFlags(), "Tab"),
             (Key.tab, CGEventFlags(), "Tab"),
             (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
-        ] as [(CGKeyCode, CGEventFlags, String)] {
-            if !focusIsTextField() { break }
-            try key(code, flags, name: name)
-            tried.append(name)
-            pause(0.2)
+            (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
+        ] as [(CGKeyCode?, CGEventFlags, String)] {
+            if let code { try key(code, flags, name: name) }
+            let focus = describe(focused())
+            let before = (isSelected(guide), isSelected(notes))
+            try key(Key.down, name: "Down")
+            let moved = (try? awaitState("selection change", timeout: 2) { () -> Bool? in
+                let now = (isSelected(guide), isSelected(notes))
+                return now != before && (now.0 || now.1) ? true : nil
+            }) != nil
+            attempts.append(["key": name, "focus_before_down": focus, "down_moved_selection": moved])
+            if moved { reached = true; break }
         }
-        try require(!focusIsTextField(), "Focus stayed in the search field after \(tried)")
-        try key(Key.down, name: "Down")
-        let moved = try awaitState("Down did not move the archive selection after leaving search") {
-            let now = (isSelected(guide), isSelected(notes))
-            return now != selectionBefore && (now.0 || now.1) ? now : nil
-        }
-        if !moved.1 {
+        try require(reached, "Down never moved the archive selection after leaving search: \(attempts)")
+        if !isSelected(notes) {
             try key(Key.down, name: "Down")
         }
         _ = try awaitState("Notes.txt was not selected") { isSelected(notes) && !isSelected(guide) ? true : nil }
-        return ["keys_to_leave_search": tried, "focus": describe(focused())]
+        return ["attempts": attempts, "focus": describe(focused())]
     }
 
     try step("rename with Return") {
