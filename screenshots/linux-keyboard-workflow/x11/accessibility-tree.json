@@ -1,11 +1,11 @@
 {
-  "source_commit": "7e6a3cdc409506377df27cb4b63a8c945cacfdee",
+  "source_commit": "b00812913c4b56cc05772a8f9f509fe31f260f27",
   "session": "x11",
-  "findings": 0,
+  "findings": 1,
   "scopes": [
     {
       "scope": "main window with the Inspector",
-      "interactive_nodes": 34,
+      "interactive_nodes": 37,
       "findings": [],
       "nodes": [
         {
@@ -552,6 +552,24 @@
           ]
         },
         {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
           "role": "toggle button",
           "name": "Filename and archive metadata",
           "description": "",
@@ -561,6 +579,24 @@
           "states": [
             "enabled",
             "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
             "sensitive",
             "showing"
           ],
@@ -683,13 +719,51 @@
             "panel",
             "tree table:Archive contents"
           ]
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
         }
       ]
     },
     {
       "scope": "File menu with the Extract submenu",
-      "interactive_nodes": 69,
-      "findings": [],
+      "interactive_nodes": 71,
+      "findings": [
+        {
+          "problem": "interactive node without a name",
+          "role": "scroll bar",
+          "name": "",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu bar",
+            "menu item:File",
+            "menu:File"
+          ]
+        }
+      ],
       "nodes": [
         {
           "role": "menu bar",
@@ -1333,6 +1407,24 @@
           ]
         },
         {
+          "role": "scroll bar",
+          "name": "",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu bar",
+            "menu item:File",
+            "menu:File"
+          ]
+        },
+        {
           "role": "menu item",
           "name": "Edit",
           "description": "",
@@ -2009,12 +2101,30 @@
             "panel",
             "tree table:Archive contents"
           ]
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
         }
       ]
     },
     {
       "scope": "drawn Extract window",
-      "interactive_nodes": 47,
+      "interactive_nodes": 48,
       "findings": [],
       "nodes": [
         {
@@ -2707,6 +2817,24 @@
             "frame",
             "panel",
             "tree table:Archive contents"
+          ]
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
           ]
         },
         {
