@@ -370,7 +370,11 @@ $rowTypes = [System.Windows.Automation.OrCondition]::new([System.Windows.Automat
         [System.Windows.Automation.PropertyCondition]::new(
             $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
     }))
-$contentsName = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
+# The rows' container; since #703 the list's Tab stop is a Pane with the same name.
+$contentsName = [System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents'),
+    [System.Windows.Automation.NotCondition]::new([System.Windows.Automation.PropertyCondition]::new(
+        $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Pane)))
 $alpha = 'Alpha.txt'
 $beta = 'Beta.txt'
 $folder = 'Docs'

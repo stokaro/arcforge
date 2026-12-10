@@ -68,7 +68,8 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     $contents = $null
     for ($i = 0; $i -lt $elements.Count -and -not $contents; $i++) {
         $node = $elements[$i]
-        if ($node.framework_id -ne 'AccessKit' -or $node.name -cne 'Archive contents') { continue }
+        # Since #703 a Pane of the same name is the list's Tab stop.
+        if ($node.framework_id -ne 'AccessKit' -or $node.name -cne 'Archive contents' -or $node.control_type -eq 'Pane') { continue }
         $children = [Collections.Generic.List[object]]::new()
         for ($j = $i + 1; $j -lt $elements.Count -and $elements[$j].depth -gt $node.depth; $j++) {
             $child = $elements[$j]
@@ -187,12 +188,18 @@ try {
     $trip.info_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
     Press 'Space'
     Start-Sleep -Milliseconds 600
+    # One Tab cycle from the Info tab: the archive list is one stop after the
+    # location bar's archive name, and no header, row or disclosure button
+    # is a stop (#703).
+    $trip.tab_cycle = @(Get-TabCycle $app.Id 80)
+    $trip.tab_problems = @(Test-ListTabStop $trip.tab_cycle 'Accessibility audit.zip')
     $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
     $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
     $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
     $report.round_trip = $trip
+    if ($trip.tab_problems.Count) { throw "The archive list is not one Tab stop: $($trip.tab_problems -join ' ')" }
     if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
@@ -266,7 +273,8 @@ try {
     $report.stage = 'unsaved changes alert'
     # Delete acts in the pane that last had keyboard focus. The Inspector
     # tabs had it, so Tab to the archive row first.
-    $rowTrail = Move-FocusTo $app.Id @('Guide.txt') -Maximum 120
+    # The list is one Tab stop whose focus is the selected row (#703).
+    $rowTrail = (Select-ArchiveRow $app.Id 'Guide.txt' -Maximum 120).trail
     if (-not (Test-Selected $workspace 'Guide.txt')) { throw 'Guide.txt is not selected before Delete.' }
     Press 'Delete'
     $null = Wait-Workspace "*$title"

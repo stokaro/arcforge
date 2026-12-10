@@ -54,6 +54,11 @@ function Save-Frame([IntPtr]$Window, [string]$Name) {
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
 
+# Archive row names from top to bottom.
+function Get-RowOrder {
+    @(Get-Rows $workspace | Sort-Object { $_.Current.BoundingRectangle.Y } | ForEach-Object { $_.Current.Name })
+}
+
 function Title-Is([string]$Expected) {
     $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
     if ($handle -ne [IntPtr]::Zero -and $handle -eq $workspace -and
@@ -305,6 +310,40 @@ try {
     $null = Wait-For 'the workspace focused after the report' { Title-Is $copyTitle }
     Add-Step 'extract' @('Tab until Extract', 'Enter', 'Tab until Done', 'Enter') ([ordered]@{
         confirmation_focus_trail = $trail; written = $written; report_focus_trail = $reportTrail })
+
+    # The column headers are not Tab stops (#703), so the keyboard sorts
+    # from View > Sort by in the native menu. Recorded, not required.
+    $report.stage = 'sort by size from the View menu'
+    $sort = [ordered]@{ rows_before = @(Get-RowOrder) }
+    try {
+        Press 'Alt+V'
+        $null = Wait-For 'the native View menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Sort by') }
+        $sort.view_menu = [ArcForgeDesktop]::Popups($app.Id)
+        Move-MenuTo $app.Id 'Sort by'
+        Press 'Right'
+        $null = Wait-For 'the Sort by submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Archive order') }
+        Move-MenuTo $app.Id 'Size'
+        $sort.popups = [ArcForgeDesktop]::Popups($app.Id)
+        Save-Frame $workspace '11-sort-by-size-menu'
+        Press 'Enter'
+        # Notes renamed.txt (26 bytes) comes before Guide.txt (36 bytes).
+        $null = Wait-For 'the rows in size order' {
+            $names = @(Get-RowOrder)
+            $names.Count -eq 2 -and (Test-RowName $names[0] 'Notes renamed.txt') -and (Test-RowName $names[1] 'Guide.txt')
+        } 8
+        $sort.rows_after = @(Get-RowOrder)
+        $sort.reordered = $true
+        Save-Frame $workspace '11-sorted-by-size'
+    } catch {
+        $sort.error = $_.Exception.GetBaseException().Message
+        $sort.rows_after = @(Get-RowOrder)
+        $sort.popups_on_error = [ArcForgeDesktop]::Popups($app.Id)
+        for ($i = 0; $i -lt 3 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
+            Press 'Escape'
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    Add-Step 'sort by size' @('Alt+V', 'Down until Sort by', 'Right', 'Down until Size', 'Enter') $sort
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'

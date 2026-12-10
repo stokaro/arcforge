@@ -464,10 +464,20 @@ function Get-RowSet($Row) {
     $set
 }
 
-# The "Archive contents" container's control type: Tree in the Outline, List
-# in the List view (#688).
+# The "Archive contents" container of the rows: Tree in the Outline, List in
+# the List view (#688). Since #703 the list's Tab stop is a Pane with the
+# same name, which holds no rows.
+function Find-ArchiveContents([IntPtr]$Window) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents'),
+        [System.Windows.Automation.NotCondition]::new([System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Pane)))
+    (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
 function Get-ContentsType([IntPtr]$Window) {
-    $list = Find-Named $Window 'Archive contents'
+    $list = Find-ArchiveContents $Window
     if ($list) { $list.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '' }
 }
 
@@ -568,8 +578,7 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
 # as in "Notes renamed.txt, renamed".
 function Get-Rows([IntPtr]$Window) {
     $automation = [System.Windows.Automation.AutomationElement]
-    $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
-    $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+    $list = Find-ArchiveContents $Window
     if (-not $list) { return @() }
     # The column headers are data items in the same container, so data
     # items count as rows only when there are no list or tree items, as in
@@ -636,6 +645,94 @@ function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [in
         }
     }
     throw "Could not reach $($Names -join ' or ') with $Chord. Focus trail: $($trail -join ' > ')"
+}
+
+# Tab to the archive list, one stop since #703, then move to the row with
+# the arrow keys: Up to the top first, then Down. UI Automation focus at the
+# stop is the selected row (the list's active descendant) or the "Archive
+# contents" pane. Returns the focus trail and the element at the stop.
+function Select-ArchiveRow([int]$AppId, [string]$Row, [int]$Maximum = 80, [scriptblock]$BeforeKey = $null,
+    [int]$Settle = 0) {
+    $result = [ordered]@{ trail = [Collections.Generic.List[string]]::new(); stop = $null; stop_set = $null }
+    for ($i = 0; -not $result.stop; $i++) {
+        $focused = Get-Focused $AppId
+        $name = if ($focused) { $focused.Current.Name } else { '' }
+        $result.trail.Add($name)
+        if ($focused -and ($name -ceq 'Archive contents' -or
+                $focused.Current.ControlType -in @([System.Windows.Automation.ControlType]::TreeItem,
+                    [System.Windows.Automation.ControlType]::ListItem))) {
+            $result.stop = Describe-Element $focused
+            $result.stop_set = Get-FocusedSet
+            break
+        }
+        if ($i -ge $Maximum) { throw "Could not reach the archive list with Tab. Focus trail: $($result.trail -join ' > ')" }
+        if ($BeforeKey) { & $BeforeKey }
+        Send-Chord $AppId 'Tab'
+        Start-Sleep -Milliseconds 150
+    }
+    if ($Settle) { Start-Sleep -Milliseconds $Settle }
+    foreach ($chord in @('Up', 'Down')) {
+        $previous = $null
+        for ($i = 0; $i -lt 40; $i++) {
+            $focused = Get-Focused $AppId
+            $name = if ($focused) { $focused.Current.Name } else { '' }
+            if (Test-RowName $name $Row) { return $result }
+            if ($i -gt 0 -and $name -ceq $previous) { break }
+            $previous = $name
+            if ($BeforeKey) { & $BeforeKey }
+            Send-Chord $AppId $chord
+            Start-Sleep -Milliseconds 250
+            $result.trail.Add($chord)
+        }
+    }
+    throw "Could not reach the archive row $Row with the arrow keys. Focus trail: $($result.trail -join ' > ')"
+}
+
+# Tab once around the window from the focused element, until that element
+# has focus again or $Maximum keys, and record each stop's name and control
+# type. Start from an element whose name and type are unique.
+function Get-TabCycle([int]$AppId, [int]$Maximum = 80, [scriptblock]$BeforeKey = $null) {
+    $stops = [Collections.Generic.List[object]]::new()
+    $first = $null
+    for ($i = 0; $i -le $Maximum; $i++) {
+        $focused = Get-Focused $AppId
+        $stop = [ordered]@{ name = ''; control_type = '' }
+        if ($focused) {
+            $stop.name = $focused.Current.Name
+            $stop.control_type = $focused.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+        }
+        $key = "$($stop.control_type)|$($stop.name)"
+        if ($i -eq 0) { $first = $key } elseif ($key -ceq $first) { return $stops.ToArray() }
+        $stops.Add($stop)
+        if ($i -lt $Maximum) {
+            if ($BeforeKey) { & $BeforeKey }
+            Send-Chord $AppId 'Tab'
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    throw "Tab did not return to $first within $Maximum keys."
+}
+
+# Problems with the archive list as one Tab stop (#703) in a Tab cycle: the
+# list is one stop right after the location bar's archive name, which is
+# itself one stop, and no column header, row or disclosure button is a stop.
+# UI Automation focus at the list stop is the selected row (its active
+# descendant) or the "Archive contents" pane.
+function Test-ListTabStop([object[]]$Stops, [string]$ArchiveName) {
+    $problems = [Collections.Generic.List[string]]::new()
+    $isList = { param($stop) $stop.name -ceq 'Archive contents' -or $stop.control_type -in @('TreeItem', 'ListItem') }
+    $list = @(for ($i = 0; $i -lt $Stops.Count; $i++) { if (& $isList $Stops[$i]) { $i } })
+    $archive = @(for ($i = 0; $i -lt $Stops.Count; $i++) { if ($Stops[$i].name -ceq $ArchiveName) { $i } })
+    if ($list.Count -ne 1) { $problems.Add("The archive list is $($list.Count) Tab stops.") }
+    if ($archive.Count -ne 1) { $problems.Add("$ArchiveName is $($archive.Count) Tab stops.") }
+    if ($list.Count -ge 1 -and $archive.Count -ge 1 -and $list[0] -ne $archive[0] + 1) {
+        $problems.Add("The archive list does not follow $ArchiveName in the Tab order.")
+    }
+    foreach ($stop in $Stops) {
+        if ($stop.control_type -eq 'DataItem') { $problems.Add("The column header or data item $($stop.name) is a Tab stop.") }
+        if ($stop.name -match '^(Expand|Collapse) ') { $problems.Add("The disclosure button $($stop.name) is a Tab stop.") }
+    }
+    $problems.ToArray()
 }
 
 # Open popup items with the arrow keys until the label is highlighted.

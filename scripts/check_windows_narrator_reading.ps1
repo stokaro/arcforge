@@ -205,12 +205,27 @@ try {
         $report.checksum_error = $_.Exception.GetBaseException().Message
     }
 
+    # One Tab cycle from the checksum pop-up button: the archive list is one
+    # stop after the location bar's archive name (#703).
+    $report.stage = 'Tab around the window'
+    try {
+        $report.tab_cycle = @(Get-TabCycle $app.Id 80 { Clear-NarratorWindows })
+        $report.tab_problems = @(Test-ListTabStop $report.tab_cycle 'Narrator reading.zip')
+    } catch {
+        $report.tab_cycle_error = $_.Exception.GetBaseException().Message
+    }
+
     # The List view (Ctrl+1) reports the same row as a list item. It is
     # recorded, not required, and Ctrl+2 returns to the Outline.
     $report.stage = 'read the row in the List view'
     $list = [ordered]@{}
     try {
-        $list.trail = Move-FocusTo $app.Id @($rowName) -Maximum 80 -BeforeKey { Clear-NarratorWindows }
+        # Tab reaches the list as one stop; UI Automation focus there is the
+        # selected row, the list's active descendant (#681, #703).
+        $reached = Select-ArchiveRow $app.Id $rowName -Maximum 80 -BeforeKey { Clear-NarratorWindows } -Settle 2500
+        $list.trail = $reached.trail
+        $report.list_stop = $reached.stop
+        $report.list_stop_set = $reached.stop_set
         Press 'Ctrl+1'
         $list.container = Wait-For 'the List view' { if ((Get-ContentsType $workspace) -eq 'List') { 'List' } } 8
         Start-Sleep -Milliseconds 1200
@@ -238,7 +253,7 @@ try {
     $report.stage = 'return to the Outline'
     $trip = [ordered]@{}
     try {
-        $trip.row_trail = Move-FocusTo $app.Id @($rowName) -Maximum 80 -BeforeKey { Clear-NarratorWindows }
+        $trip.row_trail = (Select-ArchiveRow $app.Id $rowName -Maximum 80 -BeforeKey { Clear-NarratorWindows }).trail
         $trip.row_focus = Describe-Element (Get-Focused $app.Id)
         $trip.row_set = Get-FocusedSet
         Start-Sleep -Milliseconds 1200
@@ -295,6 +310,13 @@ try {
     $position = '\b' + [regex]::Escape($report.expected.row_position) + '\b'
     $checksumLines = @($utterances | Where-Object { $_.Contains('Checksum algorithm', [StringComparison]::OrdinalIgnoreCase) } |
         Select-Object -Unique)
+    # What Narrator says as Tab leaves the location bar's archive name for
+    # the list (#703): the next utterance after that button.
+    $listStopLines = @(@(for ($i = 1; $i -lt $utterances.Count; $i++) {
+        if ($utterances[$i - 1] -cmatch '^Narrator reading\.zip, button$' -and $utterances[$i] -cne $utterances[$i - 1]) {
+            $utterances[$i]
+        }
+    }) | Select-Object -Unique)
     $report.heard = [ordered]@{
         title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
         row = [bool]$rowLines.Count
@@ -310,6 +332,11 @@ try {
             Select-Object -Last 1)
         list_row_position = [bool]@($rowLines | Where-Object {
             $_ -match $selectedWord -and $_ -match $position -and $_ -notmatch '\blevel \d+\b' }).Count
+        # #703, #681: as Tab enters the list, Narrator reads the selected row
+        # with its position.
+        list_stop_lines = $listStopLines
+        list_stop_row = [bool]@($listStopLines | Where-Object {
+            $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and $_ -match $selectedWord -and $_ -match $position }).Count
         # #665: the checksum pop-up button is read with its purpose, its value
         # and its collapsed state, as a native combo box.
         checksum_lines = $checksumLines
@@ -338,6 +365,11 @@ try {
     if ($report.Contains('checksum_error')) { throw "The checksum algorithm control was not reached: $($report.checksum_error)" }
     if (-not $report.heard.checksum_value) { throw 'Speech recap does not read the checksum algorithm with its value CRC32.' }
     if (-not $report.heard.checksum_collapsed) { throw 'Speech recap does not read the checksum algorithm as collapsed.' }
+    if ($report.Contains('tab_cycle_error')) { throw "The Tab cycle failed: $($report.tab_cycle_error)" }
+    if ($report.tab_problems.Count) { throw "The archive list is not one Tab stop: $($report.tab_problems -join ' ')" }
+    if (-not $report.heard.list_stop_row) {
+        throw "As Tab entered the list Narrator did not read the row as $($report.expected.row_position) and selected: '$($listStopLines -join "' / '")'."
+    }
     if ($trip.Contains('error')) { throw "The round trip through the List view failed: $($trip.error)" }
     if (-not $trip.info_checksum.Count) { throw 'After the round trip the Info tab has no checksum pop-up button.' }
     if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the File tab asks to select an item.' }
