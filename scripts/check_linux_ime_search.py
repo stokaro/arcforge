@@ -1,0 +1,287 @@
+"""Compose archive search text with input methods on Linux.
+
+Run it through run_linux_desktop_replay.sh with ARCFORGE_REPLAY_IME=mozc.
+On Openbox X11 the session also sets the us intl keymap, and the replay
+first composes café from a dead key through IBus, then 日本 through the
+Mozc candidate window. On GNOME Shell Wayland it composes 日本 through
+the shell's IBus integration and the text-input protocol. Only keyboard
+input is sent. AT-SPI reads the search field and the archive rows.
+"""
+
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import time
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_go import editor_values, keys, walk
+from check_wayland_window_captions import window_state
+from check_x11_archive_open_scroll import xdotool
+
+
+ARCHIVE = "Input methods.zip"
+JAPANESE = "日本-guide.txt"
+ACCENTED = "café-menu.txt"
+PLAIN = "cafe-plain.txt"
+OTHER = "notes.txt"
+NAMES = (JAPANESE, ACCENTED, PLAIN, OTHER)
+
+
+def wait(description, predicate, timeout=16):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        try:
+            if result := predicate():
+                return result
+        except (LookupError, RuntimeError):
+            pass
+        time.sleep(0.10)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def mapped_popups():
+    """Small mapped top-level X11 windows, such as a candidate window."""
+    from Xlib import X, display, error
+
+    connection = display.Display()
+    try:
+        found = set()
+        for window in connection.screen().root.query_tree().children:
+            try:
+                geometry = window.get_geometry()
+                if (window.get_attributes().map_state == X.IsViewable
+                        and 40 <= geometry.width <= 600 and 16 <= geometry.height <= 500):
+                    found.add(window.id)
+            except (error.BadWindow, error.BadDrawable):
+                continue
+        return found
+    finally:
+        connection.close()
+
+
+def run(application, output, source):
+    session = os.environ["ARCFORGE_REPLAY_SESSION"]
+    wayland = session != "x11"
+    output.mkdir()
+    portable = output / "settings"
+    portable.mkdir()
+    (portable / "settings.json").write_text(json.dumps({
+        "appearance": "light", "window": {"width": 1040, "height": 700},
+        "pane_sizes": {"favorites": 180, "inspector": 300},
+    }) + "\n")
+    fixture = output / ARCHIVE
+    with zipfile.ZipFile(fixture, "x") as archive:
+        for name in NAMES:
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name}\n".encode())
+    original = fixture.read_bytes()
+    trace = output / ("wayland-client.log" if wayland else "application.log")
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable)}
+    if wayland:
+        env["WAYLAND_DEBUG"] = "client"
+        env.pop("DISPLAY", None)
+    desktop = pyatspi.Registry.getDesktop(0)
+    report = {"source_commit": source, "session": session, "desktop": env.get("XDG_CURRENT_DESKTOP"),
+              "platform": platform.platform(), "input": "XTEST keyboard events only",
+              "status": "failed", "steps": [], "frames": [], "checks": {}}
+    checks = report["checks"]
+    title = f"{ARCHIVE} — ArcForge"
+
+    def press(*chords):
+        report["steps"].append({"keys": chords})
+        keys(*chords)
+
+    def type_keys(*names):
+        # One key per event, as a person types into an input method.
+        report["steps"].append({"keys": names})
+        subprocess.run(["xdotool", "key", "--delay", "120", *names], check=True, timeout=10)
+
+    def workspace():
+        return next((app for app in desktop if app.name == "arcforge"), None)
+
+    def rows():
+        app = workspace()
+        if not app:
+            return set()
+        return {node.name for node in walk(app) if node.getRoleName() == "table row" and node.name}
+
+    def windows():
+        app = workspace()
+        return [node.name for node in app if node.getRoleName() in ("frame", "window")] if app else []
+
+    def search_text():
+        app = workspace()
+        values = list(editor_values(app, focused_only=True)) if app else []
+        return values[0] if values else None
+
+    def focused_window():
+        if wayland:
+            window = window_state(trace).get(title)
+            return bool(window and window["keyboard_focus"])
+        try:
+            active = xdotool("getactivewindow")
+            return xdotool("getwindowname", active) == title
+        except subprocess.CalledProcessError:
+            return False
+
+    def frame(name):
+        subprocess.run(["import", "-window", "root", str(output / f"{name}.png")], check=True, timeout=8)
+        report["frames"].append(name)
+
+    def ibus(*arguments):
+        return subprocess.run(["ibus", *arguments], capture_output=True, text=True, timeout=8)
+
+    def unchanged_state(stage):
+        assert focused_window(), f"{stage}: the archive window lost keyboard focus or its title changed"
+        assert windows() == window_count, f"{stage}: a window opened or closed: {windows()}"
+        assert fixture.read_bytes() == original, f"{stage}: the archive changed on disk"
+
+    def select_candidate(expected):
+        """Convert, open the candidate window, and move to the expected candidate.
+
+        The first Space converts and the second opens the candidate window
+        on the next candidate, so Up and then Down walk back to the one
+        expected while the window stays open.
+        """
+        seen = []
+        before = mapped_popups() if not wayland else set()
+
+        def step(key):
+            press(key)
+            time.sleep(0.35)
+            seen.append(search_text())
+            return seen[-1]
+
+        step("space")
+        wait("a converted composition", lambda: search_text() not in (None, "にほん"))
+        step("space")
+        popups = None
+        if not wayland:
+            popups = wait("the mapped candidate window", lambda: mapped_popups() - before or None)
+        for key, limit in (("Up", 3), ("Down", 20)):
+            for _ in range(limit):
+                if search_text() == expected:
+                    return seen, popups
+                step(key)
+        if search_text() == expected:
+            return seen, popups
+        raise AssertionError(f"Candidate {expected!r} not reached; preedit values {seen}")
+
+    with trace.open("wb") as stream:
+        process = subprocess.Popen([application, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            wait("all archive rows and a focused archive window",
+                 lambda: rows() >= set(NAMES) and focused_window())
+            window_count = windows()
+            press("Down")
+            time.sleep(0.4)
+            press("ctrl+f")
+            wait("the focused empty search field", lambda: search_text() == "")
+
+            if session == "x11":
+                # Dead key: the us intl layout sends dead_acute, IBus composes é.
+                engine = "xkb:us:intl:eng"
+                if ibus("engine", engine).returncode != 0:
+                    engine = "xkb:us::eng"
+                    ibus("engine", engine)
+                checks["dead_key_engine"] = ibus("engine").stdout.strip()
+                type_keys("c", "a", "f")
+                wait("the ASCII prefix caf", lambda: search_text() == "caf")
+                press("dead_acute")
+                time.sleep(0.5)
+                checks["after_dead_key"] = search_text()
+                unchanged_state("pending dead key")
+                press("e")
+                wait("the composed query café", lambda: search_text() == "café")
+                filtered = wait("only the accented row", lambda: (
+                    rows() if ACCENTED in rows() and PLAIN not in rows() and JAPANESE not in rows() else None
+                ))
+                checks["dead_key_rows"] = sorted(filtered)
+                unchanged_state("composed dead key")
+                frame("01-dead-key-search")
+                press("ctrl+a", "BackSpace")
+                wait("all rows after clearing the query", lambda: search_text() == "" and rows() >= set(NAMES))
+                ibus("engine", "mozc-jp")
+                wait("Mozc as the active IBus engine", lambda: ibus("engine").stdout.strip() == "mozc-jp")
+            checks["japanese_engine"] = ibus("engine").stdout.strip() or "selected by GNOME Shell input sources"
+
+            # Japanese: type nihon, convert, pick 日本 in the candidate window.
+            type_keys("n", "i", "h", "o", "n")
+            wait("the Hiragana composition にほん", lambda: search_text() == "にほん")
+            checks["rows_during_composition"] = sorted(rows())
+            unchanged_state("Hiragana composition")
+            frame("02-composition")
+            seen, popups = select_candidate("日本")
+            checks["candidate_preedit_values"] = seen
+            if popups is not None:
+                checks["candidate_windows"] = len(popups)
+            checks["rows_during_conversion"] = sorted(rows())
+            unchanged_state("candidate selection")
+            frame("03-candidates")
+            press("Return")
+            wait("the committed query 日本", lambda: search_text() == "日本")
+            filtered = wait("only the Japanese row", lambda: (
+                rows() if JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER} else None
+            ))
+            checks["committed_rows"] = sorted(filtered)
+            if popups:
+                wait("the candidate window to close", lambda: popups.isdisjoint(mapped_popups()))
+            unchanged_state("committed composition")
+            frame("04-committed-search")
+
+            # Escape while composing cancels only the composition.
+            type_keys("k", "a", "n", "a")
+            wait("a second composition after the committed text", lambda: search_text() == "日本かな")
+            press("Escape")
+            wait("the composition canceled and the query kept in the focused field",
+                 lambda: search_text() == "日本")
+            time.sleep(0.4)
+            assert search_text() == "日本", "Escape during composition left the search field"
+            unchanged_state("Escape during composition")
+            frame("05-escape-cancels-composition")
+
+            # A second Escape leaves the field and keeps the query.
+            press("Escape")
+            wait("the search field released focus", lambda: search_text() is None)
+            kept = rows()
+            assert JAPANESE in kept and not kept & {ACCENTED, PLAIN, OTHER}, kept
+            checks["after_second_escape_rows"] = sorted(kept)
+            unchanged_state("second Escape")
+            frame("06-escape-leaves-search")
+            if wayland:
+                text = trace.read_text(errors="replace")
+                checks["text_input_v3"] = {
+                    "preedit_events": len(re.findall(r"zwp_text_input_v3[@#]\d+\.preedit_string\(", text)),
+                    "commit_strings": re.findall(r'zwp_text_input_v3[@#]\d+\.commit_string\("([^"]*)"\)', text),
+                }
+            report.update(status="passed", source_unchanged=True, pointer_events=0)
+        except Exception as error:
+            report["reason"] = f"{type(error).__name__}: {error}"
+            report["last_search_text"] = search_text()
+            report["last_rows"] = sorted(rows())
+            report["last_engine"] = ibus("engine").stdout.strip()
+            try:
+                frame("failure")
+            except Exception:
+                pass
+            raise
+        finally:
+            (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Run only on a disposable hosted runner"
+    assert os.environ.get("ARCFORGE_REPLAY_SESSION") in ("x11", "gnome")
+    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
