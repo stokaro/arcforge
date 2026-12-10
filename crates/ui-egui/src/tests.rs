@@ -2563,11 +2563,11 @@ fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
     assert!(!workspace.auto_size_columns);
     assert!(workspace.list_order.sort.is_none());
-    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleAutoSizeColumns, &context);
     let automatic = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
     let (heading, _) = painted_text_rect(&automatic, "Modified").expect("automatic heading");
     assert!((heading.left() - modified.left()).abs() < 2.0);
-    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleAutoSizeColumns, &context);
     let manual = native_workspace_frame(&context, &mut workspace, size, 7, vec![]);
     let (heading, _) = painted_text_rect(&manual, "Modified").expect("restored manual heading");
     assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
@@ -2986,7 +2986,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         matches!(
             line,
             MenuEntry::Item {
-                command: MenuCommand::ToggleColumn(Column::Name),
+                command: MenuCommand::Workspace(WorkspaceCommand::ToggleColumn(Column::Name)),
                 ..
             }
         )
@@ -3003,7 +3003,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         matches!(
             line,
             MenuEntry::Item {
-                command: MenuCommand::ToggleColumn(Column::Packed),
+                command: MenuCommand::Workspace(WorkspaceCommand::ToggleColumn(Column::Packed)),
                 ..
             }
         )
@@ -7081,6 +7081,113 @@ fn compact_inspector_heading_leaves_room_for_the_preview_action() {
         );
     }
     assert!(workspace.preview_window_title().is_some());
+}
+
+#[test]
+fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
+    // The checked item of a View submenu, matched by its command.
+    fn checked(menus: &[MenuEntry], submenu: &str) -> Vec<WorkspaceCommand> {
+        let view = menus
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu { title, entries, .. } if title == "View" => Some(entries),
+                _ => None,
+            })
+            .expect("View menu");
+        let entries = view
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu { title, entries, .. }
+                    if title.eq_ignore_ascii_case(submenu) =>
+                {
+                    Some(entries)
+                }
+                _ => None,
+            })
+            .expect("View submenu");
+        entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    checked: Some(true),
+                    command: MenuCommand::Workspace(command),
+                    ..
+                } => Some(command.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"b.txt", b"short"), (b"a.txt", b"much longer")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    let names = |workspace: &ArchiveWorkspace| {
+        let document = workspace.document.as_ref().unwrap();
+        workspace
+            .rows
+            .iter()
+            .map(|row| {
+                document.snapshot.entries[row.entry.unwrap()]
+                    .name
+                    .display
+                    .clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        checked(&workspace.desktop_menus(), "Sort by"),
+        [WorkspaceCommand::SortBy(None)]
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::SortBy(Some(Column::Size)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
+    assert_eq!(
+        checked(&workspace.desktop_menus(), "Sort by"),
+        [
+            WorkspaceCommand::SortBy(Some(Column::Size)),
+            WorkspaceCommand::SortDescending(false)
+        ]
+    );
+    workspace.dispatch_command(WorkspaceCommand::SortDescending(true), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["a.txt", "b.txt"]);
+    workspace.dispatch_command(WorkspaceCommand::SortBy(Some(Column::Name)), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["a.txt", "b.txt"]);
+    assert_eq!(
+        workspace.list_order.sort.map(|sort| sort.descending),
+        Some(false),
+        "another column starts ascending"
+    );
+    workspace.dispatch_command(WorkspaceCommand::SortBy(None), &context);
+    finish_job(&mut workspace);
+    assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
+
+    let columns = workspace.column_mask;
+    assert!(
+        !checked(&workspace.desktop_menus(), "Columns")
+            .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Packed), &context);
+    assert_eq!(workspace.column_mask, columns ^ Column::Packed.bit());
+    assert!(
+        checked(&workspace.desktop_menus(), "Columns")
+            .contains(&WorkspaceCommand::ToggleColumn(Column::Packed))
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleColumn(Column::Name), &context);
+    assert_eq!(
+        workspace.column_mask,
+        columns ^ Column::Packed.bit(),
+        "Name stays"
+    );
 }
 
 #[test]
@@ -12458,6 +12565,114 @@ fn the_flat_archive_list_reports_row_positions_and_selection() {
     if !cfg!(target_os = "linux") {
         assert_ne!(row_role, Role::Row, "UI Automation selects no Row");
     }
+}
+
+#[test]
+fn the_archive_list_is_one_tab_stop_with_the_selected_row_inside() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Docs/Guide.txt", b"guide"),
+            (b"first.txt", b"one"),
+            (b"second.txt", b"two"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.show_inspector = true;
+    let size = egui::vec2(1100.0, 700.0);
+    let tab = egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let first = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry.is_some() && row.depth == 0)
+        .expect("a file row");
+    workspace.select_row(first, egui::Modifiers::NONE);
+    // Each Tab stop: the focused node's role and name, and the role and
+    // name of the node a screen reader follows inside it.
+    let mut stops = Vec::new();
+    for frame in 0..60 {
+        let events = if frame % 2 == 0 {
+            vec![tab.clone()]
+        } else {
+            Vec::new()
+        };
+        let output = native_workspace_frame(&context, &mut workspace, size, 2 + frame, events);
+        if frame % 2 == 0 {
+            continue;
+        }
+        let update = output.platform_output.accesskit_update.unwrap();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+        };
+        let Some(focus) = node(update.focus) else {
+            continue;
+        };
+        let inside = focus
+            .active_descendant()
+            .and_then(node)
+            .map(|inside| (inside.role(), inside.label().unwrap_or_default().to_owned()));
+        stops.push((
+            focus.role(),
+            focus.label().unwrap_or_default().to_owned(),
+            inside,
+        ));
+    }
+    let (_, row_role) = super::archive_list_roles(true);
+    assert!(
+        !stops.iter().any(|(role, _, _)| matches!(
+            role,
+            Role::Row | Role::TreeItem | Role::ListBoxOption | Role::ColumnHeader
+        ) || *role == row_role),
+        "rows and column headers are not Tab stops: {stops:?}"
+    );
+    assert!(
+        !stops
+            .iter()
+            .any(|(_, name, _)| name.starts_with("Expand ") || name.starts_with("Collapse ")),
+        "disclosure buttons are not Tab stops: {stops:?}"
+    );
+    let list = stops
+        .iter()
+        .filter(|(role, name, _)| *role == Role::Pane && name == "Archive contents")
+        .collect::<Vec<_>>();
+    assert!(!list.is_empty(), "the list is a Tab stop: {stops:?}");
+    assert!(
+        list.iter().all(|(_, _, inside)| inside
+            .as_ref()
+            .is_some_and(|(role, name)| *role == row_role && name.starts_with("first.txt"))),
+        "a reader follows the selected row inside the list (#681): {list:?}"
+    );
+    // The location bar's archive name leads to the list; the path bar
+    // below the list is not a second stop with the same name.
+    let location = stops
+        .iter()
+        .position(|(role, name, _)| *role == Role::Button && name == "fixture.zip")
+        .expect("the location bar");
+    assert_eq!(stops[location + 1].1, "Archive contents", "{stops:?}");
+    assert!(
+        location == 0 || stops[location - 1].1 != "fixture.zip",
+        "{stops:?}"
+    );
 }
 
 #[test]

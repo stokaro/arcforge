@@ -68,17 +68,23 @@ the folder hierarchy and each row shows its own name. A folder's
 directory record shares the folder's row, also when the format names
 the folder without a trailing slash, as RAR does.
 
-Click a column heading to sort. Click it again to reverse the order. Turn on
+Click a column heading to sort. Click it again to reverse the order. From
+the keyboard, choose a column, **Archive Order**, **Ascending** or
+**Descending** in **View > Sort By**. Turn on
 **Folders First** from **View** or the column header menu to put folders
 ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
-Columns**. On Windows and Linux, Tab to a column heading and press
-**Shift+F10** or the **Menu** key to open the same menu. Use the arrow keys
-and Enter to choose an option. Escape closes the menu and returns focus
-to the heading. The file selection stays in place. Drag a heading's right
+Columns**; **View > Columns** offers the same choices from the keyboard.
+The archive list is one Tab stop, as a native list or outline view is: Tab
+moves into it after the location bar and out of it to the next control,
+and the arrow keys move the selection inside it (#703). The rows, the
+column headings, the folder disclosure triangles and the path bar below
+the list are not Tab stops. A screen reader can still focus a heading;
+**Shift+F10** or the **Menu** key then opens its menu, and Escape returns
+focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
 turned back on. **Name** always stays visible. Auto sizing samples the
 filtered list and holds widths steady while you scroll.

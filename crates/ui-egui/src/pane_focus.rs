@@ -157,7 +157,11 @@ impl ArchiveWorkspace {
     pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
         let rect = ui.max_rect().intersect(ui.clip_rect());
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
-        let focusable = request || ui.memory(|memory| memory.has_focus(pane.id()));
+        // The archive list is a Tab stop of its own, as a native list or
+        // outline view is; its rows are not (#703).
+        let focusable = request
+            || ui.memory(|memory| memory.has_focus(pane.id()))
+            || (pane == Pane::Archive && self.document.is_some());
         let sense = if focusable {
             Sense::focusable_noninteractive()
         } else {

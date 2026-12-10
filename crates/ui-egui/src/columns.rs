@@ -71,7 +71,9 @@ pub enum Column {
 }
 
 impl Column {
-    pub(super) const ALL: [Self; 14] = [
+    /// Every column in its default order. The macOS shell lists their
+    /// titles in View > Sort By and View > Columns in this order.
+    pub const ALL: [Self; 14] = [
         Self::Name,
         Self::Modified,
         Self::Size,
@@ -97,7 +99,7 @@ impl Column {
         1 << (self as u16)
     }
 
-    pub(super) fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Self::Name => "Name",
             Self::Modified => "Modified",
@@ -356,45 +358,114 @@ pub(super) fn cell(document: &PreparedDocument, row: ViewRow, column: Column) ->
     value(document, row, column).map_or_else(|| "—".into(), Value::display)
 }
 
+/// A menu item with a check mark, or a radio mark when `radio`. Windows
+/// writes the menu in sentence case (#502).
+fn marked(
+    title: &str,
+    enabled: bool,
+    checked: bool,
+    radio: bool,
+    command: super::WorkspaceCommand,
+) -> MenuEntry {
+    MenuEntry::Item {
+        title: super::new_archive::platform_case(title),
+        enabled,
+        checked: Some(checked),
+        radio,
+        shortcut: None,
+        command: MenuCommand::Workspace(command),
+    }
+}
+
+/// The column header menu.
 pub(super) fn menu(
     mask: u16,
     auto_size: bool,
     folders_first: bool,
     can_sort: bool,
 ) -> Vec<MenuEntry> {
-    // Windows writes the menu in sentence case (#502).
-    let item = |title: &str, enabled, checked, command| MenuEntry::Item {
-        title: super::new_archive::platform_case(title),
-        enabled,
-        checked: Some(checked),
-        radio: false,
-        shortcut: None,
-        command,
-    };
     let mut entries = vec![
-        item(
+        marked(
             "Folders First",
             can_sort,
             folders_first,
-            MenuCommand::Workspace(super::WorkspaceCommand::ToggleFoldersFirst),
+            false,
+            super::WorkspaceCommand::ToggleFoldersFirst,
         ),
         MenuEntry::Separator,
-        item(
+    ];
+    entries.extend(visibility_menu(mask, auto_size));
+    entries
+}
+
+/// View > Columns and the lower part of the column header menu.
+pub(super) fn visibility_menu(mask: u16, auto_size: bool) -> Vec<MenuEntry> {
+    use super::WorkspaceCommand::{ToggleAutoSizeColumns, ToggleColumn};
+
+    let mut entries = vec![
+        marked(
             "Auto Size Columns",
             true,
             auto_size,
-            MenuCommand::ToggleAutoSizeColumns,
+            false,
+            ToggleAutoSizeColumns,
         ),
         MenuEntry::Separator,
     ];
     entries.extend(Column::ALL.map(|column| {
-        item(
+        marked(
             column.title(),
             column != Column::Name,
             mask & column.bit() != 0,
-            MenuCommand::ToggleColumn(column),
+            false,
+            ToggleColumn(column),
         )
     }));
+    entries
+}
+
+/// View > Sort By: the archive's own order, each shown column, and the
+/// direction. The column headers sort with the pointer but are not Tab
+/// stops, so this is the keyboard's way to sort (#703).
+pub(super) fn sort_menu(sort: Option<(Column, bool)>, mask: u16, can_sort: bool) -> Vec<MenuEntry> {
+    use super::WorkspaceCommand::{SortBy, SortDescending};
+
+    let mut entries = vec![
+        marked(
+            "Archive Order",
+            can_sort,
+            sort.is_none(),
+            true,
+            SortBy(None),
+        ),
+        MenuEntry::Separator,
+    ];
+    entries.extend(
+        Column::ALL
+            .into_iter()
+            .filter(|column| {
+                mask & column.bit() != 0 || sort.is_some_and(|(sorted, _)| sorted == *column)
+            })
+            .map(|column| {
+                marked(
+                    column.title(),
+                    can_sort,
+                    sort.is_some_and(|(sorted, _)| sorted == column),
+                    true,
+                    SortBy(Some(column)),
+                )
+            }),
+    );
+    entries.push(MenuEntry::Separator);
+    for (title, descending) in [("Ascending", false), ("Descending", true)] {
+        entries.push(marked(
+            title,
+            can_sort && sort.is_some(),
+            sort.is_some_and(|(_, sorted)| sorted == descending),
+            true,
+            SortDescending(descending),
+        ));
+    }
     entries
 }
 

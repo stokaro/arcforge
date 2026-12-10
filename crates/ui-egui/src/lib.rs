@@ -236,6 +236,14 @@ pub enum WorkspaceCommand {
     ViewFlatList,
     ToggleLargeListIcons,
     ToggleFoldersFirst,
+    /// View > Sort By: a column, or `None` for the archive's own order.
+    /// The column headers are not Tab stops, so the keyboard sorts here
+    /// (#703).
+    SortBy(Option<Column>),
+    SortDescending(bool),
+    /// View > Columns and the column header menu.
+    ToggleColumn(Column),
+    ToggleAutoSizeColumns,
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
     ToggleStagedChanges,
@@ -353,6 +361,11 @@ pub struct ToolbarState {
     pub large_list_icons: bool,
     pub can_change_folder_order: bool,
     pub folders_first: bool,
+    /// The sorted column and direction; `None` keeps the archive order.
+    pub sort: Option<(Column, bool)>,
+    /// The visible archive columns, one bit for each in [`Column::ALL`].
+    pub column_mask: u16,
+    pub auto_size_columns: bool,
     /// Show Staged Changes is available: some row has a staged change, or
     /// the filter is on.
     pub can_show_changes: bool,
@@ -1474,6 +1487,12 @@ impl ArchiveWorkspace {
             large_list_icons: self.large_list_icons,
             can_change_folder_order: self.can_change_folder_order(),
             folders_first: self.applied_list_order.folders_first,
+            sort: self
+                .applied_list_order
+                .sort
+                .map(|sort| (sort.column, sort.descending)),
+            column_mask: self.column_mask,
+            auto_size_columns: self.auto_size_columns,
             can_show_changes: idle
                 && self
                     .document
@@ -2149,6 +2168,37 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ToggleFoldersFirst if self.can_change_folder_order() => {
                 self.list_order.folders_first = !self.list_order.folders_first;
                 self.filter(context);
+            }
+            WorkspaceCommand::SortBy(column) if self.can_change_folder_order() => {
+                let sort = column.map(|column| columns::Sort {
+                    column,
+                    // Another column starts ascending, as a header click does.
+                    descending: self
+                        .list_order
+                        .sort
+                        .is_some_and(|sort| sort.column == column && sort.descending),
+                });
+                if sort != self.list_order.sort {
+                    self.list_order.sort = sort;
+                    self.filter(context);
+                }
+            }
+            WorkspaceCommand::SortDescending(descending) if self.can_change_folder_order() => {
+                if let Some(sort) = &mut self.list_order.sort
+                    && sort.descending != descending
+                {
+                    sort.descending = descending;
+                    self.filter(context);
+                }
+            }
+            WorkspaceCommand::ToggleColumn(column) if column != Column::Name => {
+                self.column_mask ^= column.bit();
+                self.save_archive_columns(context);
+            }
+            WorkspaceCommand::ToggleAutoSizeColumns => {
+                self.column_resize = None;
+                self.auto_size_columns = !self.auto_size_columns;
+                self.save_archive_columns(context);
             }
             WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
                 self.show_changes = !self.show_changes;
@@ -7905,11 +7955,14 @@ impl ArchiveWorkspace {
         let button = |ui: &mut egui::Ui, label: &str| {
             ui.scope(|ui| {
                 ui.set_max_width(max_crumb_width);
+                // The location bar above the list is the keyboard's
+                // breadcrumb; this path is not a second Tab stop (#703).
                 ui.add_enabled(
                     can_navigate,
                     egui::Button::new(egui::RichText::new(label).small())
                         .frame(false)
-                        .truncate(),
+                        .truncate()
+                        .sense(egui::Sense::CLICK),
                 )
             })
             .inner
@@ -8056,8 +8109,8 @@ impl ArchiveWorkspace {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6))
             .show(ui, |ui| {
-                self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                 let Some(document) = document else {
+                    self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                     self.marquee = None;
                     self.empty_workspace(ui);
                     return;
@@ -8070,6 +8123,8 @@ impl ArchiveWorkspace {
                 let row_scope = ui.make_persistent_id("archive-table-rows");
                 self.navigation_bar(ui, &document);
                 horizontal_hairline(ui);
+                // The list is one Tab stop, after the location bar (#703).
+                self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                 if self.applied_view_mode == ViewMode::Icons
                     || (self.applied_view_mode == ViewMode::Columns
                         && self.applied_query.is_empty()
@@ -8167,11 +8222,8 @@ impl ArchiveWorkspace {
                         let mut sort_rect = rect;
                         sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
                         sort_rect.max.x -= RESIZE_HANDLE;
-                        let response = ui.interact(
-                            sort_rect,
-                            ui.scope_id().with(("archive-column", column as u8)),
-                            egui::Sense::click(),
-                        );
+                        let id = ui.scope_id().with(("archive-column", column as u8));
+                        let response = interact_focusable_on_request(ui, sort_rect, id);
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::ColumnHeader,
@@ -8335,14 +8387,7 @@ impl ArchiveWorkspace {
                                         // The row keeps its ID while the document
                                         // generation changes under a pressed button.
                                         let id = row_scope.with(&key);
-                                        (
-                                            rect,
-                                            row_widgets.interact(
-                                                rect,
-                                                id,
-                                                egui::Sense::click_and_drag(),
-                                            ),
-                                        )
+                                        (rect, row_widgets.interact(rect, id, ARCHIVE_ITEM_SENSE))
                                     };
                                     response.widget_info(|| {
                                         let label = mark.as_ref().map_or_else(
@@ -8463,10 +8508,12 @@ impl ArchiveWorkspace {
                                             self.native_disclosure_icons.as_ref(),
                                         );
                                         if !always_open {
+                                            // Right and Left disclose from the
+                                            // keyboard, as in a native outline.
                                             let disclosure = ui.interact(
                                                 disclosure_rect,
                                                 response.id.with("disclosure"),
-                                                egui::Sense::click(),
+                                                egui::Sense::CLICK,
                                             );
                                             disclosure.widget_info(|| {
                                                 let label = if expanded {
@@ -11053,6 +11100,39 @@ fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
 /// A pointer target with no keyboard equivalent of its own, such as a column
 /// divider or the space below the rows: kept out of the Tab order and out of
 /// the accessibility tree, where it would be an unnamed stop (#676).
+/// Archive rows and items take clicks and drags but are not Tab stops. The
+/// archive list is one stop, its pane, and the arrow keys move within it,
+/// as in a native list or outline view (#703).
+const ARCHIVE_ITEM_SENSE: egui::Sense = egui::Sense::CLICK.union(egui::Sense::DRAG);
+
+/// A control that assistive technology can focus but Tab passes over, as
+/// a native column header: it is focusable only while it has focus or an
+/// accessibility client asks to focus it (#703).
+fn interact_focusable_on_request(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
+    let node = id.accesskit_id();
+    let requested = ui.input(|input| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::AccessKitActionRequest(request)
+                    if request.action == egui::accesskit::Action::Focus
+                        && request.target_node == node
+            )
+        })
+    });
+    if requested {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    if requested || ui.memory(|memory| memory.has_focus(id)) {
+        return ui.interact(rect, id, egui::Sense::click());
+    }
+    let response = ui.interact(rect, id, egui::Sense::CLICK);
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.add_action(egui::accesskit::Action::Focus);
+    });
+    response
+}
+
 fn pointer_only(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
     let response = ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG);
     ui.ctx()

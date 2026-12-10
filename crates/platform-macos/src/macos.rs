@@ -408,9 +408,41 @@ enum Action {
     PreviousPane,
     NextPane,
     MacMetadata,
+    SortArchiveOrder,
+    /// A View > Sort By column; its item's tag is
+    /// `SORT_COLUMN_TAG` plus the column's index in `ARCHIVE_COLUMNS`.
+    SortColumn,
+    SortAscending,
+    SortDescending,
+    /// A View > Columns column; its tag is `TOGGLE_COLUMN_TAG` plus the
+    /// column's index.
+    ToggleColumn,
+    AutoSizeColumns,
+}
+
+/// The tags of the View > Sort By and View > Columns items for each
+/// column, above every other action's tag.
+const SORT_COLUMN_TAG: isize = 1000;
+const TOGGLE_COLUMN_TAG: isize = 1100;
+
+/// The index into `ARCHIVE_COLUMNS` of a column item with this tag.
+fn column_index(tag: isize, base: isize) -> Option<u8> {
+    let index = u8::try_from(tag.checked_sub(base)?).ok()?;
+    (usize::from(index) < crate::ARCHIVE_COLUMNS.len()).then_some(index)
 }
 
 impl Action {
+    /// The command of a column item, which its tag names.
+    fn column_command(self, tag: isize) -> Option<Command> {
+        match self {
+            Self::SortColumn => Some(Command::SortBy(Some(column_index(tag, SORT_COLUMN_TAG)?))),
+            Self::ToggleColumn => {
+                Some(Command::ToggleColumn(column_index(tag, TOGGLE_COLUMN_TAG)?))
+            }
+            _ => None,
+        }
+    }
+
     fn from_tag(tag: isize) -> Option<Self> {
         Some(match tag {
             0 => Self::Unavailable,
@@ -499,6 +531,14 @@ impl Action {
             83 => Self::PreviousPane,
             84 => Self::NextPane,
             85 => Self::MacMetadata,
+            86 => Self::SortArchiveOrder,
+            87 => Self::SortColumn,
+            88 => Self::SortAscending,
+            89 => Self::SortDescending,
+            90 => Self::ToggleColumn,
+            91 => Self::AutoSizeColumns,
+            tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
+            tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             _ => return None,
         })
     }
@@ -551,7 +591,13 @@ impl Action {
                 state.can_change_view
             }
             Self::LargeListIcons => true,
-            Self::FoldersFirst => state.can_change_folder_order,
+            Self::FoldersFirst | Self::SortArchiveOrder | Self::SortColumn => {
+                state.can_change_folder_order
+            }
+            Self::SortAscending | Self::SortDescending => {
+                state.can_change_folder_order && state.sort.is_some()
+            }
+            Self::ToggleColumn | Self::AutoSizeColumns => true,
             Self::Search => state.can_search,
             Self::FilesSearch => state.can_search_files,
             Self::PreviousPane | Self::NextPane => state.can_cycle_panes,
@@ -644,6 +690,12 @@ impl Action {
             Self::FlatList => Command::ViewFlatList,
             Self::LargeListIcons => Command::ToggleLargeListIcons,
             Self::FoldersFirst => Command::ToggleFoldersFirst,
+            Self::SortArchiveOrder => Command::SortBy(None),
+            Self::SortAscending => Command::SortDescending(false),
+            Self::SortDescending => Command::SortDescending(true),
+            Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
+            // The column comes from the item's tag; see `column_command`.
+            Self::SortColumn | Self::ToggleColumn => return None,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -921,6 +973,12 @@ define_class!(
                 }
                 // NSWindow can claim Undo and Redo even when the list is
                 // focused and its undo manager has no archive operations.
+            }
+            if let Some(command) = action.column_command(sender.tag()) {
+                if self.action_enabled(action, &self.ivars().state.borrow()) {
+                    self.enqueue(command);
+                }
+                return;
             }
             self.perform(action);
         }
@@ -1872,6 +1930,29 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
+    // The column headers are not in the key view loop, as NSTableView's
+    // are not, so the keyboard sorts and picks columns here (#703).
+    let sort = new_menu(mtm, "Sort By");
+    target.add_menu_item(&sort, "Archive Order", "", Action::SortArchiveOrder);
+    sort.addItem(&NSMenuItem::separatorItem(mtm));
+    for (index, title) in (0..).zip(crate::ARCHIVE_COLUMNS) {
+        target
+            .add_menu_item(&sort, title, "", Action::SortColumn)
+            .setTag(SORT_COLUMN_TAG + index);
+    }
+    sort.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&sort, "Ascending", "", Action::SortAscending);
+    target.add_menu_item(&sort, "Descending", "", Action::SortDescending);
+    add_submenu(&view, "Sort By", &sort, mtm);
+    let columns = new_menu(mtm, "Columns");
+    target.add_menu_item(&columns, "Auto Size Columns", "", Action::AutoSizeColumns);
+    columns.addItem(&NSMenuItem::separatorItem(mtm));
+    for (index, title) in (0..).zip(crate::ARCHIVE_COLUMNS) {
+        target
+            .add_menu_item(&columns, title, "", Action::ToggleColumn)
+            .setTag(TOGGLE_COLUMN_TAG + index);
+    }
+    add_submenu(&view, "Columns", &columns, mtm);
     target.add_menu_item(&view, "Large List Icons", "", Action::LargeListIcons);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
@@ -3149,6 +3230,15 @@ impl NativeShell {
                 Action::FlatList => state.archive_view == crate::ArchiveView::FlatList,
                 Action::LargeListIcons => state.large_list_icons,
                 Action::FoldersFirst => state.folders_first,
+                Action::SortArchiveOrder => state.sort.is_none(),
+                Action::SortColumn => state.sort.is_some_and(|(column, _)| {
+                    column_index(item.tag(), SORT_COLUMN_TAG) == Some(column)
+                }),
+                Action::SortAscending => state.sort.is_some_and(|(_, descending)| !descending),
+                Action::SortDescending => state.sort.is_some_and(|(_, descending)| descending),
+                Action::ToggleColumn => column_index(item.tag(), TOGGLE_COLUMN_TAG)
+                    .is_some_and(|column| state.column_mask & (1 << column) != 0),
+                Action::AutoSizeColumns => state.auto_size_columns,
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
@@ -3164,6 +3254,19 @@ impl NativeShell {
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });
+            match action {
+                // Sort By lists the shown columns and the sorted one.
+                Action::SortColumn => item.setHidden(
+                    !checked
+                        && !column_index(item.tag(), SORT_COLUMN_TAG)
+                            .is_some_and(|column| state.column_mask & (1 << column) != 0),
+                ),
+                // The Name column is always shown.
+                Action::ToggleColumn if column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0) => {
+                    item.setEnabled(false)
+                }
+                _ => {}
+            }
             match action {
                 Action::Favorites => {
                     item.setTitle(&NSString::from_str(if state.favorites_visible {

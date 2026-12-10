@@ -2103,7 +2103,7 @@ fn workspace_command(
         FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
     };
     use arcforge_platform_macos::Command as Native;
-    use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
+    use arcforge_ui_egui::{Column, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
         | Native::OpenPathAnswered { .. }
@@ -2202,6 +2202,15 @@ fn workspace_command(
         Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
         Native::ToggleFoldersFirst => Workspace::ToggleFoldersFirst,
+        Native::SortBy(column) => Workspace::SortBy(match column {
+            Some(index) => Some(*Column::ALL.get(usize::from(index))?),
+            None => None,
+        }),
+        Native::SortDescending(descending) => Workspace::SortDescending(descending),
+        Native::ToggleColumn(index) => {
+            Workspace::ToggleColumn(*Column::ALL.get(usize::from(index))?)
+        }
+        Native::ToggleAutoSizeColumns => Workspace::ToggleAutoSizeColumns,
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
@@ -2375,6 +2384,14 @@ fn native_state(
         large_list_icons: state.large_list_icons,
         can_change_folder_order: state.can_change_folder_order,
         folders_first: state.folders_first,
+        sort: state.sort.and_then(|(column, descending)| {
+            let index = arcforge_ui_egui::Column::ALL
+                .iter()
+                .position(|shown| *shown == column)?;
+            Some((u8::try_from(index).ok()?, descending))
+        }),
+        column_mask: state.column_mask,
+        auto_size_columns: state.auto_size_columns,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

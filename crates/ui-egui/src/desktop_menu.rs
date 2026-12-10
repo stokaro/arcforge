@@ -1285,6 +1285,16 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             false,
             Command::ToggleFoldersFirst,
         ),
+        submenu(
+            "Sort by",
+            true,
+            super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
+        ),
+        submenu(
+            "Columns",
+            true,
+            super::columns::visibility_menu(state.column_mask, state.auto_size_columns),
+        ),
         marked(
             "Only staged changes",
             state.can_show_changes,

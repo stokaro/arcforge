@@ -162,7 +162,7 @@ impl ArchiveWorkspace {
                                         for index in range {
                                             let (rect, response) = ui.allocate_exact_size(
                                                 vec2(ui.available_width(), row_height),
-                                                Sense::click_and_drag(),
+                                                super::ARCHIVE_ITEM_SENSE,
                                             );
                                             content_bottom = rect.bottom();
                                             self.spatial_item(
@@ -264,7 +264,7 @@ impl ArchiveWorkspace {
                         let response = ui.interact(
                             bounds,
                             ui.scope_id().with(("icon", index)),
-                            Sense::click_and_drag(),
+                            super::ARCHIVE_ITEM_SENSE,
                         );
                         self.spatial_item(ui, document, index, bounds, response, true);
                     } else {
