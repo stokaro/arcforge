@@ -145,6 +145,8 @@ enum Key {
     static let right: CGKeyCode = 124
     static let down: CGKeyCode = 125
     static let up: CGKeyCode = 126
+    static let home: CGKeyCode = 115
+    static let end: CGKeyCode = 119
     static let comma: CGKeyCode = 43
     static let f: CGKeyCode = 3
     static let g: CGKeyCode = 5
@@ -239,10 +241,31 @@ func foreground() -> Bool {
     application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
 
+let eventSource = CGEventSource(stateID: .hidSystemState)
+let modifierKeys: [(CGEventFlags, CGKeyCode)] = [
+    (.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55),
+]
+
+/// Press or release the modifiers as key events of their own.
+func postModifiers(_ flags: CGEventFlags, down: Bool) {
+    let held = modifierKeys.filter { flags.contains($0.0) }
+    var state: CGEventFlags = down ? [] : CGEventFlags(held.map { $0.0 })
+    for (flag, key) in down ? held : held.reversed() {
+        if down { state.insert(flag) } else { state.remove(flag) }
+        let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down)
+        event?.type = .flagsChanged
+        event?.flags = state
+        event?.post(tap: .cghidEventTap)
+        pause(0.02)
+    }
+}
+
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil) throws {
     try require(foreground(), "ArcForge lost foreground focus before keyboard input")
+    postModifiers(flags, down: true)
+    defer { postModifiers(flags, down: false) }
     for down in [true, false] {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+        guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down) else {
             throw Failure("Could not construct a Quartz keyboard event")
         }
         event.flags = flags
@@ -325,10 +348,15 @@ func sheet(withButton names: Set<String>) -> AXUIElement? {
 }
 
 /// The names of the archive rows the outline exposes, with their AX state.
+/// The rows of the archive list. Files has rows of its own (#707).
+func archiveRows() -> [AXUIElement] {
+    guard let list = contentsList() else { return [] }
+    return descendants(list).filter { text($0, "AXRole") == "AXRow" }
+}
+
 func rows() -> [String: [String: Any]] {
-    guard let window = mainWindow() else { return [:] }
     var found: [String: [String: Any]] = [:]
-    for node in descendants(window) where text(node, "AXRole") == "AXRow" {
+    for node in archiveRows() {
         guard let name = label(node) else { continue }
         found[name] = describe(node).merging([
             "selected": text(node, "AXSelected") ?? "unknown",
@@ -360,8 +388,7 @@ func popUps() -> [[String: Any]] {
 /// AXOutlineRow inside the "Archive contents" outline, and keyboard focus
 /// should follow the selection.
 func selectedRowState() -> [String: Any] {
-    guard let window = mainWindow() else { return [:] }
-    for node in descendants(window) where text(node, "AXRole") == "AXRow" && text(node, "AXSelected") == "true" {
+    for node in archiveRows() where text(node, "AXSelected") == "true" {
         var entry = describe(node)
         entry["subrole"] = text(node, "AXSubrole") ?? ""
         entry["selected"] = true
@@ -391,11 +418,102 @@ func archiveContents(containing node: AXUIElement) -> AXUIElement? {
     return nil
 }
 
+func nodesNamed(_ name: String) -> [AXUIElement] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { label($0) == name }
+}
+
+/// The archive list: the element named "Archive contents" that has a size.
 func contentsList() -> AXUIElement? {
-    guard let window = mainWindow() else { return nil }
-    return descendants(window).first {
-        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && label($0) == "Archive contents"
+    nodesNamed("Archive contents").first {
+        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && bounds($0) != nil
     }
+}
+
+func filesTree() -> AXUIElement? { nodesNamed("Files").first { text($0, "AXRole") == "AXOutline" } }
+
+func isInside(_ container: AXUIElement?, _ node: AXUIElement?) -> Bool {
+    guard let container else { return false }
+    var current = node
+    for _ in 0..<12 {
+        guard let item = current else { return false }
+        if CFEqual(item, container) { return true }
+        current = element(item, "AXParent")
+    }
+    return false
+}
+
+/// The Files rows from top to bottom with what a screen reader gets.
+func filesRows() -> [[String: Any]] {
+    guard let tree = filesTree() else { return [] }
+    return descendants(tree).filter { text($0, "AXRole") == "AXRow" }
+        .sorted { (bounds($0)?.minY ?? 0) < (bounds($1)?.minY ?? 0) }
+        .map { row in
+            var entry = describe(row)
+            for (key, name) in [("selected", "AXSelected"), ("level", "AXDisclosureLevel"), ("expanded", "AXDisclosing")] {
+                entry[key] = text(row, name) ?? "none"
+            }
+            return entry
+        }
+}
+
+/// Where keyboard focus is, in the terms of the Tab checks.
+func focusPlace() -> String {
+    guard let node = focused() else { return "none" }
+    if isInside(contentsList(), node) { return "archive list" }
+    if isInside(filesTree(), node) { return "Files tree" }
+    if text(node, "AXSubrole") == "AXSearchField" || text(node, "AXRole") == "AXTextField" {
+        return label(node) == "Search Files" ? "Search Files" : "toolbar search"
+    }
+    if isArchiveNameButton(node) { return "archive name" }
+    return "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")"
+}
+
+/// A trace of ArcForge's file system calls, to show whether a folder is read.
+final class FileTrace {
+    private let process = Process()
+    private let file: URL
+
+    init(_ file: URL, pid: pid_t) throws {
+        self.file = file
+        // script gives fs_usage a terminal, so that it writes each line at once.
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        process.arguments = ["-q", "-t", "0", file.path, "/usr/bin/sudo", "-n", "/usr/bin/fs_usage", "-w", "-f", "filesys", String(pid)]
+        process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+        process.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+        try process.run()
+        pause(3)
+    }
+
+    /// The calls so far on one of the home folders or below it.
+    func lines(naming folders: [String]) -> [String] {
+        let paths = folders.map { NSHomeDirectory() + "/" + $0 }
+        let data = (try? Data(contentsOf: file)) ?? Data()
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
+            .filter { line in paths.contains { line.contains($0) } }
+    }
+
+    /// Opening a folder comes before reading it. A stat alone lists nothing.
+    static func opens(_ lines: [String]) -> [String] {
+        lines.filter { $0.range(of: #"\s(open|openat|guarded_open_np)(_nocancel)?\s"#, options: .regularExpression) != nil }
+    }
+
+    func stop() {
+        let kill = Process()
+        kill.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        kill.arguments = ["-n", "/usr/bin/pkill", "-INT", "fs_usage"]
+        try? kill.run()
+        kill.waitUntilExit()
+        pause(0.5)
+        if process.isRunning { process.terminate() }
+    }
+}
+
+/// Windows of other processes that could be a permission prompt.
+func promptWindows() -> [String] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { $0[kCGWindowOwnerName as String] as? String }
+        .filter { ["UserNotificationCenter", "CoreServicesUIAgent", "SecurityAgent", "universalAccessAuthWarn"].contains($0) }
 }
 
 /// The location bar's button named after the open archive, above the list.
@@ -419,6 +537,7 @@ func focusStop(_ key: String) -> [String: Any] {
     entry["in_archive_contents"] = archiveContents(containing: node) != nil
     entry["is_selected_row"] = role == "AXRow" && text(node, "AXSelected") == "true"
     entry["is_archive_name"] = isArchiveNameButton(node)
+    entry["place"] = focusPlace()
     if let parent = element(node, "AXParent") {
         entry["parent"] = describe(parent)
     }
@@ -427,8 +546,7 @@ func focusStop(_ key: String) -> [String: Any] {
 
 /// Row names from top to bottom.
 func rowOrder() -> [String] {
-    guard let window = mainWindow() else { return [] }
-    return descendants(window).filter { text($0, "AXRole") == "AXRow" }
+    return archiveRows()
         .compactMap { node in label(node).map { ($0, bounds(node)?.minY ?? 0) } }
         .sorted { $0.1 < $1.1 }
         .map { $0.0 }
@@ -480,10 +598,11 @@ func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum:
 /// and Right opens it.
 func openViewSubmenu(_ title: String) throws -> [String: Any] {
     var shortcut = ""
-    for (flags, name) in [(CGEventFlags.maskControl, "Control-F2"),
-                          ([.maskControl, .maskSecondaryFn], "Control-F2 with Fn")] as [(CGEventFlags, String)] {
+    // A keyboard marks function keys with the Fn flag.
+    for (flags, name) in [(CGEventFlags([.maskControl, .maskSecondaryFn]), "Control-F2"),
+                          ([.maskControl, .maskSecondaryFn], "Control-F2 (second try)")] as [(CGEventFlags, String)] {
         try key(Key.f2, flags, name: name)
-        if (try? awaitState("menu bar focus", timeout: 2) { highlighted(menuBarItems()) }) != nil {
+        if (try? awaitState("menu bar focus", timeout: 3) { highlighted(menuBarItems()) }) != nil {
             shortcut = name
             break
         }
@@ -556,14 +675,8 @@ func appKitControls() -> [String: Any] {
         }
         result["page_control"] = found
     }
-    // NSPathControl: by its role, or else the window child below the list.
-    let list = contentsList().flatMap(bounds)
-    let below = children(window).first { node in
-        guard let frame = bounds(node), let list, !["AXGroup", "AXToolbar"].contains(text(node, "AXRole") ?? ""),
-              !["Search Files", "Refresh Folder", "Open Preview Window"].contains(label(node) ?? "") else { return false }
-        return frame.minY >= list.maxY - 4 && frame.midX > list.minX && frame.midX < list.maxX
-    }
-    if let path = nodes.first(where: { (text($0, "AXRole") ?? "").contains("Path") }) ?? below {
+    // NSPathControl is an AXList among the window's own children.
+    if let path = children(window).first(where: { text($0, "AXRole") == "AXList" }) {
         var found = entry(path)
         found["items"] = children(path).map { describe($0) }
         result["path_bar"] = found
@@ -756,6 +869,7 @@ do {
         // Shift-Tab from the selected row back to the archive-name button
         // in the location bar, then Tab once around the key view loop.
         var back: [[String: Any]] = []
+        try require(focusPlace() == "archive list", "The trail does not start in the archive list: \(focusPlace())")
         for _ in 0..<6 where !isArchiveNameButton(focused()) {
             try key(Key.tab, .maskShift, name: "Shift-Tab")
             pause(0.3)
@@ -783,7 +897,7 @@ do {
         let stops = Array(trail.dropFirst())
         let inList = stops.filter { $0["in_archive_contents"] as? Bool == true }
         let names = stops.filter { $0["is_archive_name"] as? Bool == true }
-        let cells = stops.filter { ["AXRow", "AXCell", "AXDisclosureTriangle", "AXColumn"].contains($0["role"] as? String ?? "") }
+        let cells = stops.filter { $0["place"] as? String != "Files tree" && ["AXRow", "AXCell", "AXDisclosureTriangle", "AXColumn"].contains($0["role"] as? String ?? "") }
         let detail: [String: Any] = [
             "shift_tab": back, "trail": trail, "loop_closed": loopClosed, "stuck": stuck,
             "list_stops": inList.count, "archive_name_stops": names.count,
@@ -795,9 +909,94 @@ do {
         try require(inList.count == 1, "The archive list was a Tab stop \(inList.count) times: \(detail)")
         try require(cells.count <= 1 && (cells.isEmpty || stops.first?["is_selected_row"] as? Bool == true),
                     "A row, cell or heading was a Tab stop: \(detail)")
+        try require(back.count == 1, "Shift-Tab took \(back.count) presses to leave the archive list: \(detail)")
+        let places = stops.compactMap { $0["place"] as? String }
+        try require(places.filter { $0 == "Files tree" }.count == 1, "The Files tree is not one Tab stop: \(places)")
+        try require(!stops.contains { ($0["label"] as? String)?.hasPrefix("No archives") == true },
+                    "The empty-folder text is a Tab stop: \(places)")
+        try require(Array(places.prefix(3)) == ["archive list", "Search Files", "Files tree"],
+                    "Tab does not go from the list to Search Files and the Files tree: \(places)")
         try require(names.count <= 1 && (names.isEmpty || stops.last?["is_archive_name"] as? Bool == true),
                     "The archive name was a Tab stop twice: \(detail)")
         return detail.merging(["first_stop_is_selected_row": stops.first?["is_selected_row"] as? Bool ?? false]) { _, new in new }
+    }
+
+    try step("Files tree from the keyboard", recover: {}) {
+        for _ in 0..<8 where focusPlace() != "Files tree" { try key(Key.tab, name: "Tab") }
+        try require(focusPlace() == "Files tree", "Tab did not reach the Files tree: \(focusPlace())")
+        // One element per list: no second, empty element with the same name.
+        var named: [String: Any] = [:]
+        for name in ["Archive contents", "Files"] {
+            let nodes = nodesNamed(name).filter { text($0, "AXRole") != "AXStaticText" }
+            named[name] = nodes.map { describe($0) }
+            try require(nodes.count == 1 && text(nodes[0], "AXRole") == "AXOutline",
+                        "\(name) is not one AXOutline: \(named[name] ?? "")")
+        }
+        let folders = ["Desktop", "Documents", "Downloads"]
+        let names = { filesRows().compactMap { $0["label"] as? String } }
+        func current() -> String? {
+            isInside(filesTree(), focused()) ? label(focused()!) : nil
+        }
+        let before = filesRows()
+        let beforeNames = names()
+        try require(folders.allSatisfy { folder in beforeNames.contains { $0.hasPrefix(folder) } },
+                    "The Files tree does not show the home folders: \(beforeNames)")
+        try require(!beforeNames.contains { $0.hasPrefix("No archives") }, "The empty-folder text is a row")
+
+        let trace = try FileTrace(output.appendingPathComponent("files-tree-fs-usage.log"), pid: application.processIdentifier)
+        defer { trace.stop() }
+        let idleStart = trace.lines(naming: folders).count
+        pause(3)
+        let whileIdle = Array(trace.lines(naming: folders).dropFirst(idleStart))
+        let quietStart = trace.lines(naming: folders).count
+        var moves: [[String: Any]] = []
+        for (code, name, expected) in [
+            (Key.home, "Home", beforeNames.first), (Key.down, "Down", beforeNames.dropFirst().first),
+            (Key.down, "Down", beforeNames.dropFirst(2).first), (Key.up, "Up", beforeNames.dropFirst().first),
+            (Key.end, "End", beforeNames.last), (Key.home, "Home", beforeNames.first),
+        ] as [(CGKeyCode, String, String?)] {
+            try key(code, name: "\(name) (Files)")
+            let reached = (try? awaitState("Files row", timeout: 3) { current() == expected ? true : nil }) != nil
+            pause(0.6)
+            let prompts = promptWindows()
+            moves.append(["key": name, "expected": expected ?? "none", "focus": current() ?? focusPlace(),
+                          "reached": reached, "rows_unchanged": names() == beforeNames, "prompts": prompts])
+        }
+        let whileMoving = Array(trace.lines(naming: folders).dropFirst(quietStart))
+        capture("06-files-tree")
+        var detail: [String: Any] = ["elements": named, "rows": before, "moves": moves,
+                                     "folder_calls_while_idle": whileIdle, "folder_calls_while_moving": whileMoving]
+        try require(!moves.contains { $0["reached"] as? Bool != true || $0["rows_unchanged"] as? Bool != true },
+                    "A key did not move as in a tree view, or changed the rows: \(detail)")
+        try require(!moves.contains { !($0["prompts"] as? [String] ?? []).isEmpty }, "A prompt appeared: \(detail)")
+
+        // The control: closing and opening Downloads must show up in the trace.
+        for _ in 0..<beforeNames.count where current()?.hasPrefix("Downloads") != true {
+            try key(Key.down, name: "Down (to Downloads)")
+        }
+        try require(current()?.hasPrefix("Downloads") == true, "Down did not reach Downloads: \(detail)")
+        func notice() -> Bool { filesTree().map { tree in
+            descendants(mainWindow() ?? tree).contains { label($0)?.hasPrefix("No archives") == true } } ?? false }
+        let controlStart = trace.lines(naming: folders).count
+        var toggles: [[String: Any]] = [["key": "none", "notice_shown": notice(), "rows": names()]]
+        for (code, name, open) in [(Key.left, "Left", false), (Key.right, "Right", true),
+                                   (Key.returnKey, "Return", false), (Key.returnKey, "Return", true)] as [(CGKeyCode, String, Bool)] {
+            try key(code, name: "\(name) (Files)")
+            let changed = (try? awaitState("Downloads toggle", timeout: 4) { notice() == open ? true : nil }) != nil
+            toggles.append(["key": name, "expected_open": open, "changed": changed, "rows": names(), "prompts": promptWindows()])
+        }
+        pause(0.6)
+        let whileOpening = Array(trace.lines(naming: folders).dropFirst(controlStart))
+        detail["toggles"] = toggles
+        detail["folder_calls_while_opening"] = Array(whileOpening.prefix(40))
+        let opened = FileTrace.opens(whileMoving)
+        let control = FileTrace.opens(whileOpening)
+        detail["trace_proves_no_listing"] = opened.isEmpty && !control.isEmpty
+        try require(!toggles.dropFirst().contains { $0["changed"] as? Bool != true },
+                    "Left, Right or Return did not close and open Downloads: \(detail)")
+        try require(opened.isEmpty, "Moving over the folders opened one of them: \(detail)")
+        try require(!control.isEmpty, "The trace shows no call for opening Downloads, so it proves nothing: \(detail)")
+        return detail
     }
 
     try step("AppKit controls in the window's AX tree", recover: {}) {
@@ -819,7 +1018,7 @@ do {
         try require(selectedPage(controls) == "Information",
                     "The page control is not on Information: \(controls["page_control"] ?? "missing")")
         pause(0.3)
-        capture("06-inspector-information")
+        capture("07-inspector-information")
         audit("workspace-information")
         detail["checksum_pop_up"] = popUp
         detail["page_control"] = controls["page_control"]
@@ -837,10 +1036,12 @@ do {
         _ = try awaitState("The search did not filter the outline to Notes.txt") {
             shown(notes) && !shown(guide) ? true : nil
         }
-        capture("07-search")
+        capture("08-search")
         try key(Key.escape, name: "Escape (clear)")
         _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
-        return ["field": field, "focus_after_escape": describe(focused())]
+        let place = (try? awaitState("focus in the list", timeout: 3) { focusPlace() == "archive list" ? focusPlace() : nil })
+            ?? focusPlace()
+        return ["field": field, "focus_after_escape": describe(focused()), "place_after_escape": place]
     }
 
     try step("return to the archive rows") {
@@ -873,10 +1074,37 @@ do {
             try key(Key.down, name: "Down")
         }
         _ = try awaitState("Notes.txt was not selected") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        report["down_works_right_after_search_escape"] = attempts.count == 1
         return ["attempts": attempts, "focus": describe(focused())]
     }
 
+    try step("Escape and Tab leave the search fields", recover: {}) {
+        func lands(_ code: CGKeyCode, _ flags: CGEventFlags, _ name: String, on expected: String) throws -> [String: Any] {
+            let from = focusPlace()
+            try key(code, flags, name: name)
+            let reached = (try? awaitState("focus move", timeout: 3) { focusPlace() == expected ? true : nil }) != nil
+            return ["key": name, "from": from, "expected": expected, "to": focusPlace(), "ok": reached]
+        }
+        var moves: [[String: Any]] = []
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "archive list"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.tab, .maskShift, "Shift-Tab", on: "archive list"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
+        moves.append(try lands(Key.tab, .maskShift, "Shift-Tab", on: "archive list"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "Files tree"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
+        try require(!moves.contains { $0["ok"] as? Bool != true }, "A key left a search field for the wrong place: \(moves)")
+        return ["moves": moves]
+    }
+
     try step("rename with Return") {
+        if !isSelected(notes) { try key(Key.down, name: "Down (select Notes.txt)") }
+        _ = try awaitState("Notes.txt is not selected before the rename") { isSelected(notes) && !isSelected(guide) ? true : nil }
         try key(Key.returnKey, name: "Return (rename)")
         let editor = try awaitState("Return did not open the inline rename field") {
             focusIsTextField() && (describe(focused())["value"] as? String)?.hasPrefix("Notes") == true
@@ -888,14 +1116,14 @@ do {
         let typed = try awaitState("The rename field did not show the new name") {
             describe(focused())["value"] as? String == renamed ? renamed : nil
         }
-        capture("08-rename-field")
+        capture("09-rename-field")
         try key(Key.returnKey, name: "Return (confirm)")
         _ = try awaitState("The rename was not staged in the outline") {
             !focusIsTextField() && shown(renamed) && !shown(notes) && shown(guide) ? true : nil
         }
         try require(try Data(contentsOf: original) == originalBytes, "Staging the rename changed the source ZIP")
         pause(0.3)
-        capture("09-rename-staged")
+        capture("10-rename-staged")
         return ["editor": editor, "typed": typed, "rows": rows()]
     }
     audit("workspace-staged-rename")
@@ -912,7 +1140,7 @@ do {
         let title = text(settings, "AXTitle") ?? ""
         pause(0.4)
         audit("settings")
-        capture("10-settings", frame: bounds(settings))
+        capture("11-settings", frame: bounds(settings))
         try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
         _ = try awaitState("Command-W did not close Settings and return to the archive") {
             focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
@@ -930,7 +1158,7 @@ do {
         let choices = buttons(alert)
         pause(0.3)
         audit("unsaved-changes-alert")
-        capture("11-unsaved-changes-alert")
+        capture("12-unsaved-changes-alert")
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not keep the archive open with its staged rename") {
             sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
@@ -944,7 +1172,7 @@ do {
         let panelButtons = buttons(panel)
         pause(0.4)
         let field = describe(focused())
-        capture("12-save-as-panel")
+        capture("13-save-as-panel")
         try key(Key.right, .maskCommand, name: "Command-Right")
         try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
         try type(savedName, name: savedName)
@@ -959,7 +1187,7 @@ do {
         try require(try Data(contentsOf: original) == originalBytes && (try zipEntries(original)) == originalEntries,
                     "Save As changed the source ZIP")
         pause(0.3)
-        capture("13-saved-copy")
+        capture("14-saved-copy")
         return ["panel_buttons": panelButtons, "name_field": field, "saved_entries": entries]
     }
 
@@ -974,7 +1202,7 @@ do {
         let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
         let panelButtons = buttons(panel)
         pause(0.4)
-        capture("14-extract-folder-panel")
+        capture("15-extract-folder-panel")
         try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
         pause(0.5)
         try paste(destination.path, name: "destination path")
@@ -998,7 +1226,7 @@ do {
         let formFocus = describe(focused())
         pause(0.4)
         audit("extraction-options")
-        capture("15-extraction-options")
+        capture("16-extraction-options")
         var order: [String] = []
         if nativeForm {
             try key(Key.returnKey, name: "Return (\(start))")
@@ -1017,7 +1245,7 @@ do {
             review = buttons(alert)
             pause(0.3)
             audit("extraction-review")
-            capture("16-extraction-review")
+            capture("17-extraction-review")
             try key(Key.returnKey, name: "Return (default button)")
         }
         let written = try awaitState("The extraction did not write both files", timeout: 20) { () -> [String: URL]? in
@@ -1036,7 +1264,7 @@ do {
         }
         pause(0.3)
         audit("extraction-report")
-        capture("17-extraction-report")
+        capture("18-extraction-report")
         for (name, url) in written {
             let expected = name == guide ? contents[guide]! : contents[notes]!
             try require(try Data(contentsOf: url) == Data(expected.utf8), "\(name) has the wrong bytes")
@@ -1067,7 +1295,7 @@ do {
         detail["marks_before"] = marks(sortByItems())
         _ = try moveHighlight(to: "Size", key: Key.down, name: "Down") { sortByItems() }
         pause(0.3)
-        capture("18-sort-by-menu", frame: display)
+        capture("19-sort-by-menu", frame: display)
         try key(Key.returnKey, name: "Return (Size)")
         let after = try awaitState("The rows did not reorder by size") { () -> [String]? in
             let order = rowOrder()
@@ -1079,7 +1307,7 @@ do {
         detail["reopen"] = try openSortBy()
         let openMarks = marks(sortByItems())
         pause(0.3)
-        capture("19-sorted-by-size", frame: display)
+        capture("20-sorted-by-size", frame: display)
         try closeMenus()
         try require(openMarks["Size"] == "\u{2713}", "Size is not checked in Sort By: \(openMarks)")
         try require(openMarks["Ascending"] == "\u{2713}" && openMarks["Descending"] != "\u{2713}",
@@ -1099,7 +1327,7 @@ do {
         }
         try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
         pause(0.4)
-        capture("20-closed")
+        capture("21-closed")
         return ["title": windowTitle(), "extraction_recovered": extractionRecovered]
     }
     report["status"] = failures.isEmpty ? "passed" : "failed"

@@ -149,10 +149,29 @@ func foreground() -> Bool {
     application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
 
+let eventSource = CGEventSource(stateID: .hidSystemState)
+
+/// Press or release the modifiers as key events of their own.
+func postModifiers(_ flags: CGEventFlags, down: Bool) {
+    let keys: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
+    let held = keys.filter { flags.contains($0.0) }
+    var state: CGEventFlags = down ? [] : CGEventFlags(held.map { $0.0 })
+    for (flag, key) in down ? held : held.reversed() {
+        if down { state.insert(flag) } else { state.remove(flag) }
+        let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down)
+        event?.type = .flagsChanged
+        event?.flags = state
+        event?.post(tap: .cghidEventTap)
+        pause(0.02)
+    }
+}
+
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = [], unicode: String? = nil) throws {
     try require(foreground(), "ArcForge lost foreground focus before keyboard input")
+    postModifiers(flags, down: true)
+    defer { postModifiers(flags, down: false) }
     for down in [true, false] {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+        guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down) else {
             throw Failure("Could not construct a Quartz keyboard event")
         }
         event.flags = flags
@@ -227,14 +246,10 @@ func findControls() -> Controls {
     found.refresh = nodes.first { text($0, "AXRole") == "AXButton" && label($0) == "Refresh Folder" }
     found.page = nodes.first { node in pageNames.allSatisfy(children(node).compactMap(label).contains) }
     found.list = nodes.first {
-        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && label($0) == "Archive contents"
+        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && label($0) == "Archive contents" && bounds($0) != nil
     }
-    let listFrame = found.list.flatMap(bounds)
-    found.path = nodes.first { (text($0, "AXRole") ?? "").contains("Path") } ?? children(window).first { node in
-        guard let frame = bounds(node), let listFrame, !["AXGroup", "AXToolbar"].contains(text(node, "AXRole") ?? ""),
-              !["Search Files", "Refresh Folder", "Open Preview Window"].contains(label(node) ?? "") else { return false }
-        return frame.minY >= listFrame.maxY - 4 && frame.midX > listFrame.minX && frame.midX < listFrame.maxX
-    }
+    // NSPathControl is an AXList among the window's own children.
+    found.path = children(window).first { text($0, "AXRole") == "AXList" }
     return found
 }
 
@@ -247,9 +262,10 @@ func selectedSegment(_ page: AXUIElement?) -> String? {
     return children(page).first { text($0, "AXSelected") == "true" || text($0, "AXValue") == "1" }.flatMap(label)
 }
 
+/// The rows of the archive list. Files has rows of its own (#707).
 func rows() -> [(String, AXUIElement)] {
-    guard let window = mainWindow() else { return [] }
-    return descendants(window).filter { text($0, "AXRole") == "AXRow" }.compactMap { node in label(node).map { ($0, node) } }
+    guard let list = findControls().list else { return [] }
+    return descendants(list).filter { text($0, "AXRole") == "AXRow" }.compactMap { node in label(node).map { ($0, node) } }
 }
 
 /// The topmost Inspector text, below which the page control must sit.
@@ -443,6 +459,64 @@ func record(_ name: String, operateControls: Bool = true, baseline: [String: Any
     return entry
 }
 
+func menuTitles(_ menu: String) -> [String] {
+    guard let bar = element(appElement, "AXMenuBar"),
+          let item = children(bar).first(where: { text($0, "AXTitle") == menu }) else { return [] }
+    return children(item).flatMap(children).compactMap { text($0, "AXTitle") }
+}
+
+/// Enter or leave full screen: Control-Command-F, else the window's own
+/// AXFullScreen. Returns which one worked.
+func setFullScreen(_ on: Bool) throws -> String {
+    let done = { () -> Bool? in
+        guard let window = mainWindow(), let frame = bounds(window) else { return nil }
+        return text(window, "AXFullScreen") == (on ? "true" : "false")
+            && (frame.width >= display.width - 1) == on ? true : nil
+    }
+    try key(3, [.maskControl, .maskCommand])
+    if (try? awaitState("full screen", timeout: 6, done)) != nil { pause(1.5); return "Control-Command-F" }
+    capture("failure-full-screen-keys-\(on ? "enter" : "leave")")
+    guard let window = mainWindow() else { throw Failure("No window to set AXFullScreen on") }
+    let result = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, on as CFBoolean)
+    if (try? awaitState("full screen", timeout: 8, done)) != nil { pause(1.5); return "AXFullScreen" }
+    throw Failure("Neither Control-Command-F nor AXFullScreen (result \(result.rawValue)) "
+        + "\(on ? "entered" : "left") full screen: window \(rect(bounds(window))), "
+        + "AXFullScreen \(text(window, "AXFullScreen") ?? "missing"), View menu \(menuTitles("View"))")
+}
+
+/// A request to focus a row, as VoiceOver makes it, with three rows
+/// selected before: what is selected and focused after it (#712).
+func rowFocusRequest() throws -> [String: Any] {
+    let selection = { rows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 } }
+    try key(0, .maskCommand)
+    _ = try awaitState("Command-A did not select every row") { selection().count == rows().count ? true : nil }
+    var entry: [String: Any] = ["selected_before": selection()]
+    guard let (name, row) = rows().last else { throw Failure("No row to focus") }
+    var settable = DarwinBoolean(false)
+    AXUIElementIsAttributeSettable(row, "AXFocused" as CFString, &settable)
+    entry["row"] = name
+    entry["focus_settable"] = settable.boolValue
+    entry["result"] = AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue).rawValue
+    pause(0.6)
+    entry["selected_after"] = selection()
+    entry["focus_after"] = describe(element(appElement, "AXFocusedUIElement"))
+    capture("08-row-focus-request")
+    // From another pane: the request must bring the keyboard to the list.
+    if let search = findControls().search, let frame = bounds(search), let first = rows().first {
+        click(CGPoint(x: frame.midX, y: frame.midY))
+        entry["focus_in_search_files"] = describe(element(appElement, "AXFocusedUIElement"))
+        AXUIElementSetAttributeValue(first.1, "AXFocused" as CFString, kCFBooleanTrue)
+        pause(0.6)
+        entry["focus_from_search_files"] = describe(element(appElement, "AXFocusedUIElement"))
+        entry["selected_from_search_files"] = selection()
+        try require(selection() == [first.0] && label(element(appElement, "AXFocusedUIElement") ?? first.1) == first.0,
+                    "A focus request on \(first.0) from Search Files did not select and focus it: \(entry)")
+    }
+    try require(settable.boolValue && (entry["selected_after"] as? [String])?.contains(name) == true,
+                "A focus request on \(name) did not select it: \(entry)")
+    return entry
+}
+
 func stableFrame(_ check: (CGRect) -> Bool) throws -> CGRect {
     var last: CGRect?
     return try awaitState("The window frame did not settle", timeout: 15) { () -> CGRect? in
@@ -458,7 +532,7 @@ do {
     try python("""
     import sys, zipfile
     with zipfile.ZipFile(sys.argv[1], "w") as archive:
-        for name in ("Guide.txt", "Notes.txt"):
+        for name in ("Guide.txt", "Notes.txt", "Plan.txt"):
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
     """, [fixture.path])
     let preferences = output.appendingPathComponent("settings", isDirectory: true)
@@ -471,7 +545,7 @@ do {
     try application.run()
     appElement = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(appElement, 0.8)
-    _ = try awaitState("ArcForge did not list the archive", timeout: 30) { rows().count >= 2 ? true : nil }
+    _ = try awaitState("ArcForge did not list the archive", timeout: 30) { rows().count >= 3 ? true : nil }
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
     pause(1)
@@ -482,16 +556,19 @@ do {
     capture("01-ordinary")
 
     // Full screen with Control-Command-F, then back.
-    try key(3, [.maskControl, .maskCommand])
-    _ = try stableFrame { $0.width >= display.width - 1 }
-    pause(1.5)
-    capture("02-full-screen")
-    _ = record("full screen", baseline: ordinary)
-    try key(3, [.maskControl, .maskCommand])
-    _ = try stableFrame { $0.width < display.width - 1 }
-    pause(1.5)
-    capture("03-after-full-screen")
-    _ = record("after full screen", baseline: ordinary)
+    report["view_menu"] = menuTitles("View")
+    do {
+        let entered = try setFullScreen(true)
+        capture("02-full-screen")
+        _ = record("full screen", baseline: ordinary)
+        let left = try setFullScreen(false)
+        report["full_screen"] = ["entered_by": entered, "left_by": left]
+        capture("03-after-full-screen")
+        _ = record("after full screen", baseline: ordinary)
+    } catch {
+        // The other window states can still be checked.
+        failures.append(String(describing: error))
+    }
 
     // A live resize: drag the right window edge with the button held, and
     // check the controls in the middle of the drag.
@@ -541,6 +618,7 @@ do {
     pause(1)
     capture("07-toolbar-shown")
     _ = record("toolbar shown again", baseline: ordinary)
+    do { report["row_focus_request"] = try rowFocusRequest() } catch { failures.append(String(describing: error)) }
     report["status"] = failures.isEmpty ? "passed" : "failed"
 } catch {
     failures.append(String(describing: error))
