@@ -418,12 +418,30 @@ enum Action {
     /// column's index.
     ToggleColumn,
     AutoSizeColumns,
+    /// A View > Inspector page; its tag is `INSPECTOR_PAGE_TAG` plus the
+    /// page's index in `INSPECTOR_PAGES`.
+    InspectorPage,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
-/// column, above every other action's tag.
+/// column, and of the View > Inspector pages, above every other action's
+/// tag.
 const SORT_COLUMN_TAG: isize = 1000;
 const TOGGLE_COLUMN_TAG: isize = 1100;
+const INSPECTOR_PAGE_TAG: isize = 1200;
+
+/// The Inspector's pages: the segment's symbol and the page's name.
+const INSPECTOR_PAGES: [(&str, &str); 3] = [
+    ("doc", "Overview"),
+    ("info", "Information"),
+    ("number", "Hex"),
+];
+
+/// The Inspector page of a View > Inspector item with this tag.
+fn inspector_page(tag: isize) -> Option<u8> {
+    let page = u8::try_from(tag.checked_sub(INSPECTOR_PAGE_TAG)?).ok()?;
+    (usize::from(page) < INSPECTOR_PAGES.len()).then_some(page)
+}
 
 /// The index into `ARCHIVE_COLUMNS` of a column item with this tag.
 fn column_index(tag: isize, base: isize) -> Option<u8> {
@@ -432,13 +450,14 @@ fn column_index(tag: isize, base: isize) -> Option<u8> {
 }
 
 impl Action {
-    /// The command of a column item, which its tag names.
-    fn column_command(self, tag: isize) -> Option<Command> {
+    /// The command of a column or Inspector page item, which its tag names.
+    fn tagged_command(self, tag: isize) -> Option<Command> {
         match self {
             Self::SortColumn => Some(Command::SortBy(Some(column_index(tag, SORT_COLUMN_TAG)?))),
             Self::ToggleColumn => {
                 Some(Command::ToggleColumn(column_index(tag, TOGGLE_COLUMN_TAG)?))
             }
+            Self::InspectorPage => Some(Command::SelectInspectorTab(inspector_page(tag)?)),
             _ => None,
         }
     }
@@ -537,8 +556,10 @@ impl Action {
             89 => Self::SortDescending,
             90 => Self::ToggleColumn,
             91 => Self::AutoSizeColumns,
+            92 => Self::InspectorPage,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
+            tag if inspector_page(tag).is_some() => Self::InspectorPage,
             _ => return None,
         })
     }
@@ -598,6 +619,7 @@ impl Action {
                 state.can_change_folder_order && state.sort.is_some()
             }
             Self::ToggleColumn | Self::AutoSizeColumns => true,
+            Self::InspectorPage => state.inspector_has_archive && !state.inspector_in_titlebar,
             Self::Search => state.can_search,
             Self::FilesSearch => state.can_search_files,
             Self::PreviousPane | Self::NextPane => state.can_cycle_panes,
@@ -694,8 +716,8 @@ impl Action {
             Self::SortAscending => Command::SortDescending(false),
             Self::SortDescending => Command::SortDescending(true),
             Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
-            // The column comes from the item's tag; see `column_command`.
-            Self::SortColumn | Self::ToggleColumn => return None,
+            // The column or page comes from the item's tag; see `tagged_command`.
+            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage => return None,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -974,7 +996,7 @@ define_class!(
                 // NSWindow can claim Undo and Redo even when the list is
                 // focused and its undo manager has no archive operations.
             }
-            if let Some(command) = action.column_command(sender.tag()) {
+            if let Some(command) = action.tagged_command(sender.tag()) {
                 if self.action_enabled(action, &self.ivars().state.borrow()) {
                     self.enqueue(command);
                 }
@@ -1959,6 +1981,16 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Show Sidebar", "b", Action::Favorites);
     target.add_menu_item(&view, "Show Inspector", "i", Action::Inspector);
+    // Keynote names its inspector panes in View > Inspector. The segmented
+    // control is a Tab stop only with Keyboard navigation on, so these
+    // items are the keyboard's way to each page (#705).
+    let inspector = new_menu(mtm, "Inspector");
+    for (page, (_, title)) in (0..).zip(INSPECTOR_PAGES) {
+        target
+            .add_menu_item(&inspector, title, "", Action::InspectorPage)
+            .setTag(INSPECTOR_PAGE_TAG + page);
+    }
+    add_submenu(&view, "Inspector", &inspector, mtm);
     for (title, key, action) in [
         ("Focus Previous Pane", "\u{f702}", Action::PreviousPane),
         ("Focus Next Pane", "\u{f703}", Action::NextPane),
@@ -2371,14 +2403,7 @@ impl NativeShell {
         // AppKit selects the shape from the control size. Large draws a 28-point
         // pill on modern macOS, while regular draws a 24-point rounded rectangle.
         inspector_tabs.setControlSize(NSControlSize::Large);
-        for (segment, (symbol, description)) in [
-            ("doc", "Overview"),
-            ("info", "Information"),
-            ("number", "Hex"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (segment, (symbol, description)) in INSPECTOR_PAGES.into_iter().enumerate() {
             let description = NSString::from_str(description);
             if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 &NSString::from_str(symbol),
@@ -2401,7 +2426,6 @@ impl NativeShell {
             inspector_tabs.setAction(Some(sel!(selectInspectorTab:)));
         }
         inspector_tabs.setHidden(true);
-        render_view.addSubview(&inspector_tabs);
         let inspector_preview = NSButton::new(mtm);
         let preview_label = NSString::from_str("Open Preview Window");
         let preview_image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
@@ -2433,15 +2457,6 @@ impl NativeShell {
                 Action::NewArchive,
             ),
         ];
-        // AccessKit owns the WinitView's accessibility children. Siblings
-        // expose the native controls to the window's AppKit accessibility tree.
-        for button in std::iter::once(&inspector_preview).chain(&startup_buttons) {
-            frame_view.addSubview_positioned_relativeTo(
-                button,
-                NSWindowOrderingMode::Above,
-                Some(&render_view),
-            );
-        }
         let files_search = NSSearchField::new(mtm);
         let search_label = NSString::from_str("Search Files");
         files_search.setPlaceholderString(Some(&search_label));
@@ -2473,8 +2488,6 @@ impl NativeShell {
             let _: () = msg_send![&*files_search, setAccessibilityLabel: &*search_label];
             let _: () = msg_send![&*files_refresh, setAccessibilityLabel: &*refresh_label];
         }
-        render_view.addSubview(&files_search);
-        render_view.addSubview(&files_refresh);
         // NSPathControl's standard style includes container overflow handling.
         let archive_path: Retained<NSControl> = unsafe {
             let class = objc2::runtime::AnyClass::get(c"NSPathControl")
@@ -2486,7 +2499,31 @@ impl NativeShell {
             control
         };
         archive_path.setHidden(true);
-        render_view.addSubview(&archive_path);
+        // AccessKit answers the WinitView's AXChildren and hit tests from its
+        // own tree alone, so VoiceOver never reaches a subview of the content
+        // view (#705). Each AppKit control is a sibling of the content view
+        // in the window's frame view instead, just above it and in reading
+        // order: Files, the archive path, then the Inspector. No class is
+        // changed, so AccessKit's subclass and key-value observing of the
+        // first responder are left as they are.
+        let controls: [&NSView; 7] = [
+            &files_search,
+            &files_refresh,
+            &archive_path,
+            &inspector_tabs,
+            &inspector_preview,
+            &startup_buttons[0],
+            &startup_buttons[1],
+        ];
+        let mut below: &NSView = &render_view;
+        for view in controls {
+            frame_view.addSubview_positioned_relativeTo(
+                view,
+                NSWindowOrderingMode::Above,
+                Some(below),
+            );
+            below = view;
+        }
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
             // Version the autosaved layout so the Preview-style grouping is
@@ -2737,18 +2774,21 @@ impl NativeShell {
         } else {
             width
         };
-        self.files_search.setFrame(NSRect::new(
-            NSPoint::new(x, bottom),
-            NSSize::new(search_width, height),
-        ));
+        self.place_over_workspace(
+            &self.files_search,
+            NSRect::new(NSPoint::new(x, bottom), NSSize::new(search_width, height)),
+        );
         if self.files_search.isHidden() && self.files_search.stringValue().to_string() != query {
             self.files_search.setStringValue(&NSString::from_str(query));
         }
         self.files_search.setHidden(false);
-        self.files_refresh.setFrame(NSRect::new(
-            NSPoint::new(x + width - BUTTON_WIDTH, bottom),
-            NSSize::new(BUTTON_WIDTH, height),
-        ));
+        self.place_over_workspace(
+            &self.files_refresh,
+            NSRect::new(
+                NSPoint::new(x + width - BUTTON_WIDTH, bottom),
+                NSSize::new(BUTTON_WIDTH, height),
+            ),
+        );
         self.files_refresh.setEnabled(refresh_enabled);
         self.files_refresh.setHidden(!show_refresh);
     }
@@ -2841,10 +2881,31 @@ impl NativeShell {
                 self.render_view.bounds().size.height - y - height
             };
             let rect = NSRect::new(NSPoint::new(x, origin), NSSize::new(width, height));
-            // SAFETY: The installed button and its parent share the retained window.
-            let parent = unsafe { button.superview() };
-            button.setFrame(self.render_view.convertRect_toView(rect, parent.as_deref()));
+            self.place_over_workspace(button, rect);
         }
+    }
+
+    /// Places an AppKit control at a rectangle in the content view's
+    /// coordinates. The controls are the content view's siblings (#705).
+    fn place_over_workspace(&self, control: &NSView, rect: NSRect) {
+        // SAFETY: The installed control and its parent share the retained window.
+        let parent = unsafe { control.superview() };
+        control.setFrame(self.render_view.convertRect_toView(rect, parent.as_deref()));
+    }
+
+    /// Whether `view` is the workspace or one of its AppKit controls, so
+    /// that the selection keeps its emphasized color while one is focused.
+    fn is_workspace_view(&self, view: &NSView) -> bool {
+        let workspace: [&NSView; 5] = [
+            &self.render_view,
+            &self.files_search,
+            &self.files_refresh,
+            &self.archive_path,
+            &self.inspector_tabs,
+        ];
+        workspace
+            .into_iter()
+            .any(|parent| view.isDescendantOf(parent))
     }
 
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
@@ -2864,10 +2925,13 @@ impl NativeShell {
         } else {
             rect.size.height - y - height
         };
-        self.archive_path.setFrame(NSRect::new(
-            NSPoint::new(x + 6.0, bottom),
-            NSSize::new((width - 12.0).max(0.0), height),
-        ));
+        self.place_over_workspace(
+            &self.archive_path,
+            NSRect::new(
+                NSPoint::new(x + 6.0, bottom),
+                NSSize::new((width - 12.0).max(0.0), height),
+            ),
+        );
         let mut previous = self.path_items.borrow_mut();
         if previous.0 == folders && previous.1 == file {
             return;
@@ -2932,9 +2996,9 @@ impl NativeShell {
         let key = self.window.isKeyWindow();
         let emphasized = key
             && self.window.firstResponder().is_some_and(|responder| {
-                responder.downcast_ref::<NSView>().is_some_and(|view| {
-                    std::ptr::eq(view, &*self.render_view) || view.isDescendantOf(&self.render_view)
-                })
+                responder
+                    .downcast_ref::<NSView>()
+                    .is_some_and(|view| self.is_workspace_view(view))
             });
         let result = Cell::new(None);
         let draws = RcBlock::new(|| {
@@ -3239,6 +3303,7 @@ impl NativeShell {
                 Action::ToggleColumn => column_index(item.tag(), TOGGLE_COLUMN_TAG)
                     .is_some_and(|column| state.column_mask & (1 << column) != 0),
                 Action::AutoSizeColumns => state.auto_size_columns,
+                Action::InspectorPage => inspector_page(item.tag()) == Some(state.inspector_tab),
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
@@ -3390,7 +3455,8 @@ impl NativeShell {
                 ),
                 NSSize::new((inspector_bounds.size.width - 20.0).max(60.0), 28.0),
             );
-            self.inspector_tabs.setFrame(
+            self.place_over_workspace(
+                &self.inspector_tabs,
                 self.render_view
                     .convertRect_fromView(tabs_rect, Some(&inspector_view)),
             );
@@ -4099,4 +4165,28 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
             .collect();
         Ok(applications)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tagged_menu_items_name_their_column_or_inspector_page() {
+        let command = |tag| Action::from_tag(tag).and_then(|action| action.tagged_command(tag));
+        let columns = isize::try_from(crate::ARCHIVE_COLUMNS.len()).unwrap();
+        assert_eq!(command(SORT_COLUMN_TAG + 2), Some(Command::SortBy(Some(2))));
+        assert_eq!(command(SORT_COLUMN_TAG + columns), None);
+        assert_eq!(
+            command(TOGGLE_COLUMN_TAG + columns - 1),
+            Some(Command::ToggleColumn(13))
+        );
+        for page in 0..3 {
+            assert_eq!(
+                command(INSPECTOR_PAGE_TAG + isize::from(page)),
+                Some(Command::SelectInspectorTab(page))
+            );
+        }
+        assert_eq!(command(INSPECTOR_PAGE_TAG + 3), None);
+    }
 }

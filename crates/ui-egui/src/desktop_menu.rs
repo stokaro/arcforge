@@ -1316,6 +1316,23 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             false,
             Command::ToggleInspector,
         ),
+        // The keyboard reaches each page without Tab, and a hidden Inspector
+        // opens on the chosen page (#705).
+        submenu(
+            "Inspector tab",
+            state.inspector_has_archive,
+            [(0, "File"), (1, "Info"), (2, "Hex")]
+                .map(|(tab, title)| {
+                    marked(
+                        title,
+                        state.inspector_has_archive,
+                        state.inspector_tab == tab,
+                        true,
+                        Command::SelectInspectorTab(tab),
+                    )
+                })
+                .into(),
+        ),
         marked(
             "Hidden items",
             true,

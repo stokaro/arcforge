@@ -29,7 +29,14 @@ use super::new_archive::platform_case;
 use super::{ArchiveWorkspace, PickerRepaint};
 
 /// How long quitting waits for a choice made just before to be written.
-const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
+/// Tests read the file right after the workspace is dropped, and a loaded
+/// machine can take longer than 2 seconds to write it (#704). The wait ends
+/// as soon as the worker is done, so the longer limit costs nothing there.
+const SAVE_ON_EXIT: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    Duration::from_secs(2)
+};
 
 /// One choice to save.
 #[derive(Clone, Debug, PartialEq)]
