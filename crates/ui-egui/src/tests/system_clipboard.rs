@@ -66,6 +66,9 @@ impl SystemClipboard for FakeClipboard {
 
 /// Far more attempts than any limit in these tests allows.
 const FOREVER: usize = usize::MAX;
+/// For the tests in which the clipboard is free again after a few attempts.
+const PATIENT: Duration = Duration::from_secs(20);
+const SHORT: Duration = Duration::from_millis(20);
 
 fn context_with(clipboard: &FakeClipboard, limit: Duration) -> egui::Context {
     let context = egui::Context::default();
@@ -73,33 +76,27 @@ fn context_with(clipboard: &FakeClipboard, limit: Duration) -> egui::Context {
     context
 }
 
-fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+/// What the command key sends on this system.
+fn command() -> egui::Modifiers {
+    if cfg!(target_os = "macos") {
+        egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+    }
+}
+
+fn shortcut(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers,
+        modifiers: command(),
     }
 }
 
-/// Draw frames until `done`, as the repaint after a clipboard reply does.
-fn frames_until(
-    frames: &mut Frames<'_>,
-    workspace: &mut ArchiveWorkspace,
-    what: &str,
-    mut done: impl FnMut(&ArchiveWorkspace) -> bool,
-) {
-    let started = std::time::Instant::now();
-    while !done(workspace) {
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "{what}: {}",
-            workspace.status
-        );
-        std::thread::sleep(Duration::from_millis(5));
-        frames.send(workspace, vec![]);
-    }
+fn typed(text: &str) -> egui::Event {
+    egui::Event::Text(text.into())
 }
 
 fn select_notes(workspace: &mut ArchiveWorkspace) {
@@ -119,13 +116,54 @@ fn copied(workspace: &ArchiveWorkspace) -> Vec<String> {
     copied.map(|path| path.to_string()).collect()
 }
 
+/// Two text fields, one of them for a password.
+struct Fields<'a> {
+    context: &'a egui::Context,
+    text: String,
+    password: String,
+}
+
+impl<'a> Fields<'a> {
+    fn new(context: &'a egui::Context, text: &str) -> Self {
+        let mut fields = Self {
+            context,
+            text: text.into(),
+            password: String::new(),
+        };
+        fields.focus("text");
+        fields.send(vec![]);
+        fields.send(vec![shortcut(egui::Key::A)]);
+        fields
+    }
+
+    fn focus(&self, field: &'static str) {
+        self.context
+            .memory_mut(|memory| memory.request_focus(egui::Id::unique(field)));
+    }
+
+    fn send(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = self.context.run_ui(input, |ui| {
+            let text = egui::TextEdit::singleline(&mut self.text);
+            ui.add(text.id(egui::Id::unique("text")));
+            let password = egui::TextEdit::singleline(&mut self.password).password(true);
+            ui.add(password.id(egui::Id::unique("password")));
+        });
+        output.textures_delta.clear();
+        output
+    }
+}
+
 /// A clipboard listener opens the clipboard right after the Copy and keeps
 /// it longer than the window layer waits. The Paste has to arrive anyway.
 #[test]
 fn paste_waits_for_a_clipboard_that_is_open_in_another_process() {
     let fixture = Fixture::new(b"unused.txt");
     let clipboard = FakeClipboard::default();
-    let context = context_with(&clipboard, Duration::from_secs(20));
+    let context = context_with(&clipboard, PATIENT);
     let mut workspace = moving_workspace(&fixture, &context);
     let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
     select_notes(&mut workspace);
@@ -133,6 +171,7 @@ fn paste_waits_for_a_clipboard_that_is_open_in_another_process() {
     workspace.dispatch_command(WorkspaceCommand::Copy, &context);
     frames.send(&mut workspace, vec![]);
     select_archive_folder(&mut workspace);
+    clipboard.keep_busy(12);
     workspace.dispatch_command(WorkspaceCommand::Paste, &context);
     let output = frames.send(&mut workspace, vec![]);
     let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
@@ -140,9 +179,7 @@ fn paste_waits_for_a_clipboard_that_is_open_in_another_process() {
         !commands.contains(&egui::ViewportCommand::RequestPaste),
         "the window layer must not read the clipboard as well"
     );
-    frames_until(&mut frames, &mut workspace, "the copy", |workspace| {
-        !copied(workspace).is_empty()
-    });
+    frames.send(&mut workspace, vec![]);
     finish_job(&mut workspace);
     assert_eq!(copied(&workspace), ["Archive/notes.txt"]);
     assert_eq!(clipboard.log(), ["write notes.txt", "read"]);
@@ -152,114 +189,172 @@ fn paste_waits_for_a_clipboard_that_is_open_in_another_process() {
 fn a_paste_that_cannot_read_the_clipboard_says_so_and_can_be_repeated() {
     let fixture = Fixture::new(b"unused.txt");
     let clipboard = FakeClipboard::default();
-    let context = context_with(&clipboard, Duration::from_millis(50));
+    let context = context_with(&clipboard, SHORT);
     let mut workspace = moving_workspace(&fixture, &context);
     let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
     select_notes(&mut workspace);
-    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
-    frames.send(&mut workspace, vec![]);
-    let started = std::time::Instant::now();
-    while clipboard.text().is_none() {
-        assert!(started.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    clipboard.keep_busy(FOREVER);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::C)]);
     select_archive_folder(&mut workspace);
-    frames.send(&mut workspace, vec![key(egui::Key::V, command())]);
-    frames_until(&mut frames, &mut workspace, "the reason", |workspace| {
-        workspace.status
-            == "Paste did nothing: another application is using the clipboard. Try again."
-    });
+    let reason = "Paste did nothing: another application is using the clipboard. Try again.";
+    clipboard.keep_busy(FOREVER);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::V)]);
+    assert_eq!(workspace.status, reason);
+    workspace.status.clear();
+    // From the menu the window asks for the paste after the frame.
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    frames.send(&mut workspace, vec![]);
+    frames.send(&mut workspace, vec![]);
+    assert_eq!(workspace.status, reason);
     assert!(copied(&workspace).is_empty());
     clipboard.keep_busy(0);
-    frames.send(&mut workspace, vec![key(egui::Key::V, command())]);
-    frames_until(&mut frames, &mut workspace, "the copy", |workspace| {
-        !copied(workspace).is_empty()
-    });
+    frames.send(&mut workspace, vec![shortcut(egui::Key::V)]);
+    finish_job(&mut workspace);
+    assert_eq!(copied(&workspace), ["Archive/notes.txt"]);
 }
 
 #[test]
 fn a_copy_or_cut_that_cannot_reach_the_clipboard_says_so_and_is_forgotten() {
-    for (shortcut, verb) in [(egui::Key::C, "Copy"), (egui::Key::X, "Cut")] {
+    for (key, verb) in [(egui::Key::C, "Copy"), (egui::Key::X, "Cut")] {
         let fixture = Fixture::new(b"unused.txt");
         let clipboard = FakeClipboard::with_text("Previous text");
         clipboard.keep_busy(FOREVER);
-        let context = context_with(&clipboard, Duration::from_millis(50));
+        let context = context_with(&clipboard, SHORT);
         let mut workspace = moving_workspace(&fixture, &context);
         let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
         select_notes(&mut workspace);
-        frames.send(&mut workspace, vec![key(shortcut, command())]);
-        assert!(workspace.has_clipboard_items());
+        frames.send(&mut workspace, vec![shortcut(key)]);
+        frames.send(&mut workspace, vec![]);
         let reason =
             format!("{verb} did nothing: another application is using the clipboard. Try again.");
-        frames_until(&mut frames, &mut workspace, "the reason", |workspace| {
-            workspace.status == reason
-        });
+        assert_eq!(workspace.status, reason);
         assert!(!workspace.has_clipboard_items());
         assert_eq!(clipboard.text().as_deref(), Some("Previous text"));
     }
 }
 
-/// Text fields use the same clipboard, in the order of the key presses.
+/// The clipboard still holds the text from before the copy that failed. A
+/// paste pressed before the user could see that must not bring it back.
 #[test]
-fn text_fields_cut_and_paste_through_the_clipboard_in_order() {
-    let clipboard = FakeClipboard::with_text("Previous text");
-    clipboard.keep_busy(3);
-    let context = context_with(&clipboard, Duration::from_secs(20));
-    let field = egui::Id::unique("field");
-    let mut text = "guide".to_owned();
-    let frame = |text: &mut String, events: Vec<egui::Event>| {
-        let output = context.run_ui(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                ui.add(egui::TextEdit::singleline(text).id(field));
-                ui.memory_mut(|memory| memory.request_focus(field));
-            },
-        );
-        output.drop_without_applying_deltas();
-    };
-    frame(&mut text, vec![]);
-    frame(&mut text, vec![key(egui::Key::A, command())]);
-    frame(
-        &mut text,
-        vec![
-            key(egui::Key::X, command()),
-            key(egui::Key::V, command()),
-            key(egui::Key::V, command()),
-        ],
+fn a_paste_right_after_a_failed_copy_does_not_paste_the_old_text() {
+    let fixture = Fixture::new(b"unused.txt");
+    let clipboard = FakeClipboard::with_text("notes.txt");
+    let context = context_with(&clipboard, SHORT);
+    let mut workspace = moving_workspace(&fixture, &context);
+    let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+    select_notes(&mut workspace);
+    clipboard.keep_busy(FOREVER);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::C)]);
+    clipboard.keep_busy(0);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::V)]);
+    assert_eq!(
+        workspace.status,
+        "Copy did nothing: another application is using the clipboard. Try again. \
+         Nothing was pasted."
     );
-    assert_eq!(text, "");
-    let started = std::time::Instant::now();
-    while text != "guideguide" {
-        assert!(started.elapsed() < Duration::from_secs(20), "{text}");
-        std::thread::sleep(Duration::from_millis(5));
-        frame(&mut text, vec![]);
-    }
-    assert_eq!(clipboard.log(), ["write guide", "read", "read"]);
+    assert!(!workspace.has_staged_edits());
+    assert!(clipboard.log().is_empty());
 }
 
 #[test]
-fn text_copied_just_before_the_window_closes_reaches_the_clipboard() {
+fn typing_right_after_a_paste_stays_behind_the_pasted_text() {
+    let clipboard = FakeClipboard::with_text("pasted ");
+    clipboard.keep_busy(12);
+    let context = context_with(&clipboard, PATIENT);
+    let mut fields = Fields::new(&context, "");
+    fields.send(vec![
+        typed("before "),
+        shortcut(egui::Key::V),
+        typed("after"),
+    ]);
+    fields.send(vec![typed(" it")]);
+    assert_eq!(fields.text, "before pasted after it");
+}
+
+/// All of it in one frame, as after a frame that took long to draw.
+#[test]
+fn a_paste_sees_the_last_copy_or_cut_before_it() {
+    let clipboard = FakeClipboard::with_text("Previous text");
+    clipboard.keep_busy(12);
+    let context = context_with(&clipboard, PATIENT);
+    let mut fields = Fields::new(&context, "guide");
+    fields.send(vec![
+        shortcut(egui::Key::X),
+        shortcut(egui::Key::V),
+        typed("-"),
+        shortcut(egui::Key::V),
+        typed("."),
+    ]);
+    fields.send(vec![typed("txt")]);
+    assert_eq!(fields.text, "guide-guide.txt");
+    fields.send(vec![shortcut(egui::Key::A)]);
+    fields.send(vec![shortcut(egui::Key::C)]);
+    assert_eq!(clipboard.text().as_deref(), Some("guide-guide.txt"));
+    assert_eq!(
+        clipboard.log(),
+        ["write guide", "read", "read", "write guide-guide.txt"]
+    );
+}
+
+/// The menus ask for a paste after the frame, so a new archive can be open
+/// when the text arrives.
+#[test]
+fn a_paste_stays_out_of_an_archive_opened_after_it_was_asked_for() {
+    let fixture = Fixture::new(b"unused.txt");
     let clipboard = FakeClipboard::default();
-    clipboard.keep_busy(3);
-    let context = context_with(&clipboard, Duration::from_secs(20));
-    context
-        .run_ui(egui::RawInput::default(), |ui| {
-            ui.ctx().copy_text("last words".into());
-        })
-        .drop_without_applying_deltas();
-    context.on_exit();
+    let context = context_with(&clipboard, SHORT);
+    let mut workspace = moving_workspace(&fixture, &context);
+    let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+    select_notes(&mut workspace);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::C)]);
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    frames.send(&mut workspace, vec![]);
+    let other = opened_workspace(&fixture, &context);
+    workspace.document = other.document;
+    frames.send(&mut workspace, vec![]);
+    assert!(!workspace.has_staged_edits());
+    assert!(
+        workspace
+            .status
+            .starts_with("This archive was opened after the items were cut or copied."),
+        "{}",
+        workspace.status
+    );
+}
+
+/// Nothing of the copy is left for after the frame, so quitting in the next
+/// one cannot lose it.
+#[test]
+fn text_copied_just_before_quitting_is_on_the_clipboard() {
+    let clipboard = FakeClipboard::default();
+    clipboard.keep_busy(12);
+    let context = context_with(&clipboard, PATIENT);
+    let mut fields = Fields::new(&context, "last words");
+    let output = fields.send(vec![shortcut(egui::Key::C)]);
+    assert!(output.platform_output.commands.is_empty());
     assert_eq!(clipboard.text().as_deref(), Some("last words"));
 }
 
-/// What the command key sends on this system.
-fn command() -> egui::Modifiers {
-    if cfg!(target_os = "macos") {
-        egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND
-    } else {
-        egui::Modifiers::CTRL | egui::Modifiers::COMMAND
-    }
+#[test]
+fn a_pasted_password_stays_out_of_the_status_line() {
+    let fixture = Fixture::new(b"unused.txt");
+    let clipboard = FakeClipboard::with_text("correct horse");
+    let context = context_with(&clipboard, SHORT);
+    let mut workspace = moving_workspace(&fixture, &context);
+    let mut fields = Fields::new(&context, "");
+    fields.focus("password");
+    fields.send(vec![]);
+    clipboard.keep_busy(FOREVER);
+    fields.send(vec![shortcut(egui::Key::V)]);
+    workspace.report_clipboard_failures(&context);
+    assert_eq!(
+        workspace.status,
+        "Paste did nothing: another application is using the clipboard. Try again."
+    );
+    clipboard.keep_busy(0);
+    let output = fields.send(vec![shortcut(egui::Key::V)]);
+    workspace.report_clipboard_failures(&context);
+    assert_eq!(fields.password, "correct horse");
+    assert!(!workspace.status.contains("correct horse"));
+    // What screen readers are told about the field.
+    assert!(!format!("{:?}", output.platform_output.events).contains("correct horse"));
 }

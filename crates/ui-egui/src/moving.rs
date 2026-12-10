@@ -482,7 +482,11 @@ impl ArchiveWorkspace {
     /// paths cut or copied from this archive.
     pub(super) fn paste_items(&mut self, text: Option<&str>, context: &egui::Context) -> bool {
         if !self.has_clipboard_items() {
-            self.clipboard = None;
+            if self.clipboard.take().is_some() && self.document.is_some() {
+                self.status = "This archive was opened after the items were cut or copied. \
+                    Cut or copy them again to paste them."
+                    .into();
+            }
             return false;
         }
         if self

@@ -24,10 +24,9 @@ impl SystemClipboard for WindowsClipboard {
 fn reason(error: &Error) -> ClipboardError {
     match error {
         Error::ClipboardOccupied => ClipboardError::Busy,
-        // The text completes a sentence in the status line.
         Error::ConversionFailure => {
-            ClipboardError::Failed("the text on the clipboard could not be read".into())
+            ClipboardError::Failed("the text on the clipboard could not be read")
         }
-        _ => ClipboardError::Failed("Windows refused access to the clipboard".into()),
+        _ => ClipboardError::Failed("Windows refused access to the clipboard"),
     }
 }
