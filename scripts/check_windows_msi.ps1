@@ -370,21 +370,53 @@ public static class ArcForgeWindows
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string className, string title);
 
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
+
+    // Every name in the raw UI Automation tree under an element.
+    static void Walk(AutomationElement element, List<string> texts, int depth) {
+        if (element == null || depth > 40 || texts.Count > 2000) return;
+        try {
+            string name = element.Current.Name;
+            if (!string.IsNullOrEmpty(name)) texts.Add(name);
+        } catch (ElementNotAvailableException) { return; }
+        AutomationElement child = null;
+        try { child = TreeWalker.RawViewWalker.GetFirstChild(element); } catch (ElementNotAvailableException) { }
+        while (child != null) {
+            Walk(child, texts, depth + 1);
+            try { child = TreeWalker.RawViewWalker.GetNextSibling(child); } catch (ElementNotAvailableException) { child = null; }
+        }
+    }
+
     static List<string> TextsOf(AutomationElement root) {
         var texts = new List<string>();
-        try {
-            if (!string.IsNullOrEmpty(root.Current.Name)) texts.Add(root.Current.Name);
-            foreach (AutomationElement element in root.FindAll(TreeScope.Descendants, Condition.TrueCondition)) {
-                string name = element.Current.Name;
-                if (!string.IsNullOrEmpty(name)) texts.Add(name);
+        Walk(root, texts, 0);
+        return texts;
+    }
+
+    // The texts of a window and of each child window, such as the XAML
+    // island of the Windows 11 Open with dialog, which has its own UI
+    // Automation provider; and the child windows' classes.
+    static List<string> TextsOfWindow(IntPtr window, List<string> classes) {
+        var handles = new List<IntPtr> { window };
+        EnumChildWindows(window, (child, data) => { handles.Add(child); return true; }, IntPtr.Zero);
+        var texts = new List<string>();
+        foreach (IntPtr handle in handles) {
+            if (handle != window) {
+                var name = new StringBuilder(256);
+                GetClassNameW(handle, name, name.Capacity);
+                classes.Add(name.ToString());
             }
-        } catch (ElementNotAvailableException) { }
+            try { Walk(AutomationElement.FromHandle(handle), texts, 0); }
+            catch (ElementNotAvailableException) { }
+            catch (ArgumentException) { }
+        }
         return texts;
     }
 
     // The largest visible top-level window of one of the processes, with
     // its texts: handle (zero when only UI Automation knows it), process,
-    // class, title, how it was found, left, top, width, height, texts.
+    // class, title, how it was found, left, top, width, height, texts and
+    // the classes of its child windows.
     // FindWindowEx walks every top-level window, also those EnumWindows
     // leaves out, such as the Windows 11 Open with dialog; UI Automation
     // is the last resort.
@@ -403,10 +435,10 @@ public static class ArcForgeWindows
             GetClassNameW(window, name, name.Capacity);
             var title = new StringBuilder(512);
             GetWindowTextW(window, title, title.Capacity);
-            List<string> texts;
-            try { texts = TextsOf(AutomationElement.FromHandle(window)); } catch (ElementNotAvailableException) { texts = new List<string>(); }
+            var classes = new List<string>();
+            List<string> texts = TextsOfWindow(window, classes);
             best = new object[] { window, (int)process, name.ToString(), title.ToString(), "FindWindowEx",
-                rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, texts };
+                rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, texts, classes };
             bestArea = area;
         }
         if (best != null) return best;
@@ -416,7 +448,8 @@ public static class ArcForgeWindows
                 System.Windows.Rect bounds = element.Current.BoundingRectangle;
                 if (bounds.IsEmpty || bounds.Width * bounds.Height <= bestArea) continue;
                 best = new object[] { new IntPtr(element.Current.NativeWindowHandle), element.Current.ProcessId, element.Current.ClassName,
-                    element.Current.Name, "UI Automation", (int)bounds.Left, (int)bounds.Top, (int)bounds.Width, (int)bounds.Height, TextsOf(element) };
+                    element.Current.Name, "UI Automation", (int)bounds.Left, (int)bounds.Top, (int)bounds.Width, (int)bounds.Height,
+                    TextsOf(element), new List<string>() };
                 bestArea = (long)(bounds.Width * bounds.Height);
             } catch (ElementNotAvailableException) { }
         }
@@ -1116,16 +1149,26 @@ Invoke-Check 'open-with-dialog' {
         Start-Sleep -Seconds 4
         $found = [ArcForgeWindows]::FindDialog([int[]]@($found[1])) ?? $found
         $process = (Get-Process -Id $found[1] -ErrorAction SilentlyContinue).Name
-        $texts = @($found[9])
+        $texts = @($found[9] | Select-Object -Unique)
+        $children = @($found[10] | Select-Object -Unique)
         $size = [ArcForgeWindows]::CaptureArea($found[5], $found[6], $found[7], $found[8], $file)
         $Report.screenshots.Add([ordered]@{ file = '06-open-with-dialog.png'; size = $size; method = "screen copy of the dialog's frame, found by $($found[4])"; description = 'How do you want to open this file, from OpenAs_RunDLL, after installation' })
-        Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | ')"
+        # Where UI Automation reads the list, it must offer ArcForge. The
+        # caption buttons alone mean it could not read the dialog's XAML
+        # content; the capture and the shell's list (open-with-lists-arcforge)
+        # then stand for it.
+        $listed = @($texts | Where-Object { $_ -notin @('Minimize', 'Maximize', 'Restore', 'Close', 'Context help', $found[3]) })
+        if ($listed.Count -gt 0) {
+            Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | ')"
+        } else {
+            Note "UI Automation read only the caption of the Open with dialog ($($texts -join ', ')); child windows: $($children -join ', ')."
+        }
     } finally {
         Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
-    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; texts = $texts }
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; list_read = $listed.Count -gt 0; texts = $texts }
 } -KeepInstalled
 
 Invoke-Check 'per-user-uninstall' {
