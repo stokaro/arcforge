@@ -1,5 +1,6 @@
 # Audit what UI Automation clients, such as Narrator, reach in ArcForge (#41).
-# The replay moves between scenes with keyboard input only. In each scene it
+# The replay moves between scenes with keyboard input, except in the stage
+# that checks what a pointer click does to the focus. In each scene it
 # records every element of the window's control view: its control type,
 # name, patterns, keyboard focusability and enabled state. Interactive
 # elements without a name or without an action pattern are findings; the
@@ -268,6 +269,61 @@ try {
     foreach ($problem in $trip.tab_problems) { $report.problems.Add("Tab cycle: $problem") }
     if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
+
+    # After a click on a row no control has the focus, yet Tab and Shift+Tab
+    # leave from the list (#703): one Shift+Tab reaches the archive name and
+    # one Tab the stop that follows the list in the Tab cycle.
+    $report.stage = 'focus after a click'
+    $click = [ordered]@{}
+    $report.pointer_focus = $click
+    $cycle = @($trip.tab_cycle)
+    $after = $null
+    for ($i = 0; $i -lt $cycle.Count; $i++) {
+        if ($cycle[$i].list -eq 'archive') { $after = $cycle[($i + 1) % $cycle.Count] }
+    }
+    $rect = (Find-Row $workspace 'Guide.txt').Current.BoundingRectangle
+    $rowX = [int]($rect.X + $rect.Width / 2)
+    $rowY = [int]($rect.Y + $rect.Height / 2)
+    foreach ($step in @(@('Shift+Tab', 'Button', 'Accessibility audit.zip'), @('Tab', $after.control_type, $after.name))) {
+        [ArcForgeDesktop]::ClickAt($workspace, $rowX, $rowY)
+        # Longer than a double click, which would open the preview.
+        Start-Sleep -Milliseconds 1200
+        $clicked = Describe-Element (Get-Focused $app.Id)
+        if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('A click on Guide.txt did not select it.') }
+        Press $step[0]
+        Start-Sleep -Milliseconds 400
+        $reached = Describe-Element (Get-Focused $app.Id)
+        $click["after_click_$($step[0])"] = [ordered]@{ focus_after_click = $clicked; expected = "$($step[1]) $($step[2])"; reached = $reached }
+        if (-not $reached -or $reached.control_type -ne $step[1] -or $reached.name -cne $step[2]) {
+            $report.problems.Add("After a click on a row, $($step[0]) reached $($reached.control_type) $($reached.name), not $($step[1]) $($step[2]).")
+        }
+    }
+
+    # A click gives the Files tree the focus without a focus ring, and the
+    # next key press shows it. Home keeps the first item, so both readings
+    # compare the same row. The pointer moves off it, away from its tooltip.
+    $first = Get-FilesItems $workspace | Select-Object -First 1
+    $rect = $first.Current.BoundingRectangle
+    $click.files_item = $first.Current.Name
+    [ArcForgeDesktop]::ClickAt($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    [ArcForgeDesktop]::MovePointer($rowX, $rowY + 150)
+    Start-Sleep -Milliseconds 1500
+    $click.files_after_click = Get-FocusedFilesItem $app.Id
+    $click.ring_pixels_after_click = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+    $click.frame_after_click = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-clicked.png'))
+    Press 'Home'
+    Start-Sleep -Milliseconds 500
+    $click.files_after_key = Get-FocusedFilesItem $app.Id
+    $click.ring_pixels_after_key = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+    $click.frame_after_key = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-key.png'))
+    foreach ($key in 'files_after_click', 'files_after_key') {
+        if (-not $click[$key] -or $click[$key].name -cne $click.files_item) {
+            $report.problems.Add("${key}: the focus is not on the Files item $($click.files_item).")
+        }
+    }
+    # The ring is one pixel wide around a row of about 160 x 26 pixels.
+    if ($click.ring_pixels_after_click -gt 20) { $report.problems.Add("A click on a Files item shows a focus ring ($($click.ring_pixels_after_click) blue pixels).") }
+    if ($click.ring_pixels_after_key -lt 150) { $report.problems.Add("A key press after the click shows no focus ring ($($click.ring_pixels_after_key) blue pixels).") }
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'

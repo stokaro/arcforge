@@ -244,6 +244,51 @@ public static class ArcForgeDesktop
         Thread.Sleep(90);
     }
 
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+
+    static void Button(uint flags)
+    {
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
+    }
+
+    public static void MovePointer(int x, int y)
+    {
+        if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos");
+        Thread.Sleep(60);
+    }
+
+    // Click the primary button at a screen point that the window must own.
+    public static void ClickAt(IntPtr hwnd, int x, int y)
+    {
+        MovePointer(x, y);
+        if (GetForegroundWindow() != hwnd || WindowFromPoint(new Point(x, y)) != hwnd)
+            throw new InvalidOperationException("The window is not in the foreground under the pointer.");
+        Button(0x0002);
+        try { Thread.Sleep(45); }
+        finally { Button(0x0004); }
+        Thread.Sleep(90);
+    }
+
+    // Pixels on the screen in the accent blue of selections and focus rings.
+    public static int BluePixels(int x, int y, int width, int height)
+    {
+        DwmFlush();
+        Thread.Sleep(120);
+        DwmFlush();
+        using var bitmap = new Bitmap(width, height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(new Point(x, y), Point.Empty, new Size(width, height));
+        int count = 0;
+        for (int row = 0; row < height; row++)
+            for (int column = 0; column < width; column++)
+            {
+                var color = bitmap.GetPixel(column, row);
+                if (color.B - color.R > 70) count++;
+            }
+        return count;
+    }
+
     static void ForPopups(int pid, Func<IntPtr, IntPtr, bool> visitor)
     {
         EnumWindows((hwnd, state) => {
