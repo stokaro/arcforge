@@ -25,6 +25,8 @@ const UNVERIFIED_EXIT: i32 = 11;
 /// The class of the optional workflow artifact with the created archives.
 pub(crate) const WRITE_EVIDENCE_CLASS: &str = "native-packaged-write-conformance";
 
+const MANIFEST_PATH: &str = "tests/fixtures/conformance-manifest.json";
+const MANIFEST: &str = include_str!("../../../tests/fixtures/conformance-manifest.json");
 const TAR_CORPUS_PATH: &str = "tests/fixtures/tar-reference-corpus.txt";
 const TAR_CORPUS: &str = include_str!("../../../tests/fixtures/tar-reference-corpus.txt");
 const STREAM_CORPUS_PATH: &str = "tests/fixtures/stream-corpus.txt";
@@ -81,8 +83,8 @@ pub(crate) struct Reference {
     pub bytes: Vec<u8>,
     pub provider: &'static str,
     pub format: String,
-    /// The program that wrote it, and its version line.
-    pub creator_name: String,
+    /// The program that wrote it, with its version, as the provider
+    /// conformance manifest names it.
     pub creator: String,
     pub tree: Tree,
     pub check: Check,
@@ -436,17 +438,9 @@ fn tar_references() -> Result<Vec<Reference>> {
             } else {
                 (*creator).to_owned()
             };
-            let creator_name = if name.starts_with("pax") {
-                "bsdtar"
-            } else if name.ends_with(".xz") {
-                "GNU tar and XZ Utils"
-            } else {
-                "GNU tar"
-            };
             Ok(Reference {
                 name: (*name).to_owned(),
                 label: (*name).to_owned(),
-                creator_name: creator_name.to_owned(),
                 source: format!("{TAR_CORPUS_PATH}#{name}"),
                 bytes: decode_hex(hex)?,
                 provider: "tar-rs",
@@ -519,7 +513,6 @@ fn stream_references() -> Result<Vec<Reference>> {
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
-                creator_name: tool.to_owned(),
                 creator: (*corpus
                     .tools
                     .get(tool)
@@ -591,7 +584,6 @@ fn rar_references() -> Result<Vec<Reference>> {
         Reference {
             name: "field-notes.rar".into(),
             label: "rar-6.24-field-notes".into(),
-            creator_name: "RAR".into(),
             source: RAR5_PATH.into(),
             bytes: decode_hex(RAR5_HEX)?,
             provider: "rars",
@@ -604,7 +596,6 @@ fn rar_references() -> Result<Vec<Reference>> {
         Reference {
             name: "rar7-solid.rar".into(),
             label: "rar-7.23-solid".into(),
-            creator_name: "RAR".into(),
             source: RAR7_PATH.into(),
             bytes: decode_hex(RAR7_HEX)?,
             provider: "rars",
@@ -621,6 +612,32 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     let mut references = tar_references()?;
     references.extend(stream_references()?);
     references.extend(rar_references()?);
+    // Every packaged read is a fixture of the provider conformance
+    // manifest: same bytes, and the creator as the manifest names it.
+    let manifest: Value = serde_json::from_str(MANIFEST)?;
+    for reference in &mut references {
+        let id = format!("{}/{}", reference.format, reference.label);
+        let entry = manifest["fixtures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["id"] == id.as_str())
+            .ok_or_else(|| format!("{MANIFEST_PATH} has no fixture {id}"))?;
+        if entry["input_sha256"] != sha256(&reference.bytes).as_str() {
+            return Err(format!(
+                "{id}: the bytes from {} differ from {MANIFEST_PATH}",
+                reference.source
+            )
+            .into());
+        }
+        let (Some(name), Some(version)) = (
+            entry["creator"]["name"].as_str(),
+            entry["creator"]["version"].as_str(),
+        ) else {
+            return Err(format!("{MANIFEST_PATH}: {id} names no creator").into());
+        };
+        reference.creator = format!("{name} {version}");
+    }
     Ok(references)
 }
 
@@ -790,8 +807,8 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
         let input = sha256(&reference.bytes);
         let context = |operation: &str| {
             format!(
-                "{} ({}, made by {} {}): packaged {operation}",
-                reference.label, reference.source, reference.creator_name, reference.creator
+                "{} ({}, made by {}): packaged {operation}",
+                reference.label, reference.source, reference.creator
             )
         };
         for operation in READ_OPERATIONS {
@@ -821,13 +838,7 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
             if sha256(&super::read_small(&path, reference.bytes.len() as u64)?) != input {
                 return Err(format!("{}: the fixture changed", context(operation)).into());
             }
-            cases.push(case_record(
-                case,
-                &arguments,
-                &output,
-                &reference.creator_name,
-                &reference.creator,
-            ));
+            cases.push(case_record(case, &arguments, &output, &reference.creator));
         }
     }
     let mut created = Vec::new();
@@ -889,8 +900,7 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
             case,
             &arguments,
             &output,
-            "packaged arcforge-cli",
-            super::VERSION,
+            &format!("packaged arcforge-cli {}", super::VERSION),
         );
         record["created_sha256"] = json!(sha256(&bytes));
         record["created_bytes"] = json!(bytes.len());
@@ -911,13 +921,7 @@ fn case_slug(id: &str) -> String {
     digest[..12].to_owned()
 }
 
-fn case_record(
-    case: &Planned,
-    arguments: &[&str],
-    output: &Output,
-    creator: &str,
-    version: &str,
-) -> Value {
+fn case_record(case: &Planned, arguments: &[&str], output: &Output, creator: &str) -> Value {
     json!({
         "id": case.id,
         "provider": case.provider,
@@ -926,7 +930,7 @@ fn case_record(
         "fixture": case.fixture,
         "input_sha256": case.input_sha256,
         "case_sha256": case.case_sha256(),
-        "creator": {"name": creator, "version": version},
+        "creator": creator,
         "arguments": arguments,
         "empty_path": true,
         "exit_code": output.code,
@@ -1352,4 +1356,96 @@ pub(crate) fn passing_section() -> Result<Value> {
         })
         .collect();
     Ok(section(cases))
+}
+
+/// The report of the provider conformance harness in arcforge-core
+/// (`ARCFORGE_CONFORMANCE_REPORT`, docs/conformance.md).
+const CORE_REPORT: &str = "arcforge.conformance-report";
+
+/// The digest the harness records for the manifest: SHA-256 of its text
+/// with LF line ends.
+pub(crate) fn manifest_sha256(root: &Path) -> Result<String> {
+    let text = fs::read_to_string(root.join(MANIFEST_PATH))?;
+    Ok(sha256(text.replace("\r\n", "\n").as_bytes()))
+}
+
+/// Check one target's harness report: this revision from a clean
+/// checkout, this manifest, built for `target`, and every case passed.
+/// A write's reader may be unavailable or, for RAR only, deferred, each
+/// with a reason. Returns the number of cases.
+pub(crate) fn validate_core_report(
+    report: &Value,
+    target: &str,
+    commit: &str,
+    manifest: &str,
+) -> Result<usize> {
+    let rerun = format!(
+        "rerun `cargo test -p arcforge-core --lib conformance` with ARCFORGE_CONFORMANCE_REPORT on {target} at {commit}"
+    );
+    if report["schema"] != CORE_REPORT || report["version"] != 1 {
+        return Err(format!("{target}: not a {CORE_REPORT} version 1; {rerun}").into());
+    }
+    if report["target"] != target {
+        return Err(format!(
+            "{target}: the conformance report was made for {}; {rerun}",
+            report["target"]
+        )
+        .into());
+    }
+    if report["source"]["revision"] != commit || report["source"]["dirty"] != false {
+        return Err(format!(
+            "{target}: the conformance report comes from {} (modified: {}); {rerun}",
+            report["source"]["revision"], report["source"]["dirty"]
+        )
+        .into());
+    }
+    if report["manifest_sha256"] != manifest {
+        return Err(format!(
+            "{target}: the conformance report ran another {MANIFEST_PATH}; {rerun}"
+        )
+        .into());
+    }
+    let cases = report["cases"]
+        .as_array()
+        .filter(|cases| !cases.is_empty())
+        .ok_or_else(|| format!("{target}: the conformance report has no cases"))?;
+    if report["failed"] != 0 || report["passed"] != cases.len() {
+        return Err(format!(
+            "{target}: the conformance report has {} failed cases",
+            report["failed"]
+        )
+        .into());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for case in cases {
+        let id = case["id"].as_str().unwrap_or("");
+        let hash = case["case_sha256"].as_str().unwrap_or("");
+        if id.is_empty()
+            || !ids.insert(id)
+            || case["outcome"] != "passed"
+            || hash.len() != 64
+            || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(format!("{target}: invalid conformance case {id:?}").into());
+        }
+        if let Some(reader) = case.get("independent_reader") {
+            let reason = reader["reason"]
+                .as_str()
+                .is_some_and(|reason| !reason.is_empty());
+            let accepted = match reader["outcome"].as_str() {
+                Some("passed") => true,
+                Some("unavailable") => reason,
+                Some("deferred") => reason && case["format"] == "rar",
+                _ => false,
+            };
+            if !accepted {
+                return Err(format!(
+                    "{target}: {id}: independent reader outcome {} is not accepted",
+                    reader["outcome"]
+                )
+                .into());
+            }
+        }
+    }
+    Ok(cases.len())
 }

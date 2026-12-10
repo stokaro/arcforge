@@ -271,6 +271,28 @@ independent-reader outcomes:
 - `deferred`, with a reason naming the branch that covers it. This is
   allowed for RAR only.
 
+### Provider conformance reports
+
+Each native CI leg also runs the provider conformance harness,
+`cargo test -p arcforge-core --lib conformance`, with
+`ARCFORGE_CONFORMANCE_REPORT` set, and uploads `TARGET.json`
+([`arcforge.conformance-report`](conformance.md)) as the workflow
+artifact `conformance-report-TARGET`. These reports are not release
+assets: the asset set stays as listed below. `verify-release
+--conformance-reports DIR` reads `DIR/TARGET.json` for every target. Each
+report must:
+
+- come from the release commit, from a checkout without changes;
+- have run this revision's `tests/fixtures/conformance-manifest.json`;
+- be made for its target;
+- have no failed case and no duplicate case id.
+
+A write's independent reader may be `unavailable` with a reason, or
+`deferred` with a reason for RAR only. In CI (`CI=true`) `verify-release`
+refuses to run without `--conformance-reports`. The bundles job and the
+release workflow pass it. A local run may omit the option and reports that
+the reports were not checked.
+
 ### Performance report
 
 `cargo xtask bench-package --report NEW_DIR` unpacks the verified package
