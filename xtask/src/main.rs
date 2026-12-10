@@ -2,6 +2,7 @@
 //!
 //! The workspace/xtask split follows ArtCraft; see THIRD_PARTY_NOTICES.md.
 
+mod baselines;
 mod cargo_env;
 mod gui_capture;
 mod layers;
@@ -21,9 +22,11 @@ const HELP: &str = "ArcForge workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check    Check formatting, skills, dependency layers, notices, Clippy, tests and builds
+  check    Check formatting, skills, dependency layers, notices, baselines, Clippy, tests and builds
   layers   Check workspace layering and headless core/CLI dependencies
   notices  Verify license notice snapshot hashes match the committed inputs
+  baselines  Check release/tested-baselines.json and its generated docs page
+  baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -104,6 +107,7 @@ fn execute() -> Result<()> {
             skills::check(&root)?;
             layers::run(&root)?;
             notices::run(&root)?;
+            baselines::check(&root)?;
             let mut clippy = cargo(&root);
             clippy.args([
                 "clippy",
@@ -120,6 +124,8 @@ fn execute() -> Result<()> {
         }
         Some("layers") => layers::run(&root),
         Some("notices") => notices::run(&root),
+        Some("baselines") => baselines::check(&root),
+        Some("baselines-sync") => baselines::sync(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),

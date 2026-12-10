@@ -27,6 +27,10 @@ use percent_encoding::percent_decode_str;
 
 use crate::WindowExport;
 
+mod diagnosis;
+
+use diagnosis::{HelperFailure, PortalFailure};
+
 #[derive(Clone, Debug)]
 pub enum ChooserMode {
     Files { multiple: bool },
@@ -127,12 +131,14 @@ impl ChooserRequest {
     }
 }
 
-/// Keep the parent export alive through both presentation routes.
+/// Keep the parent export alive through both presentation routes. Without
+/// the GTK helper, a failed portal request is reported with what to install.
 pub fn choose_files(
     request: ChooserRequest,
     parent: Option<WindowExport>,
-    helper: PathBuf,
+    helper: impl Into<Option<PathBuf>>,
 ) -> ChooserFuture {
+    let helper: Option<PathBuf> = helper.into();
     if let Some(formats) = &request.formats
         && (formats.selected >= formats.formats.len()
             || !matches!(request.mode, ChooserMode::Save { .. }))
@@ -147,8 +153,9 @@ pub fn choose_files(
         .spawn(move || {
             let portal = async_io::block_on(pick_on_portal(&request, parent.as_ref()));
             let selection = finish(portal, || {
+                let helper = helper.as_deref().ok_or(HelperFailure::Missing)?;
                 let identifier = parent.as_ref().map(WindowExport::identifier);
-                pick_with_gtk(&request, identifier.as_deref(), &helper)
+                pick_with_gtk(&request, identifier.as_deref(), helper)
             });
             let _ = send.send(selection);
         });
@@ -162,9 +169,11 @@ pub fn choose_files(
     }
 }
 
+/// The portal's answer, or after a portal failure the GTK helper's. When
+/// both fail, the error names each failure and what to install.
 fn finish(
     portal: Result<Selection, ashpd::Error>,
-    fallback: impl FnOnce() -> Selection,
+    fallback: impl FnOnce() -> Result<Option<Chosen>, HelperFailure>,
 ) -> Selection {
     match portal {
         Ok(selection) => selection,
@@ -172,7 +181,7 @@ fn finish(
             Ok(None)
         }
         Err(portal_error) => fallback().map_err(|helper_error| {
-            format!("Desktop portal: {portal_error}. GTK chooser: {helper_error}")
+            diagnosis::unavailable(&PortalFailure::of(&portal_error), &helper_error)
         }),
     }
 }
@@ -435,7 +444,11 @@ fn local_path(uri: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(OsString::from_vec(bytes)))
 }
 
-fn pick_with_gtk(request: &ChooserRequest, parent: Option<&str>, helper: &Path) -> Selection {
+fn pick_with_gtk(
+    request: &ChooserRequest,
+    parent: Option<&str>,
+    helper: &Path,
+) -> Result<Option<Chosen>, HelperFailure> {
     let (kind, name) = match &request.mode {
         ChooserMode::Files { multiple: false } => ("file", ""),
         ChooserMode::Files { multiple: true } => ("files", ""),
@@ -458,16 +471,17 @@ fn pick_with_gtk(request: &ChooserRequest, parent: Option<&str>, helper: &Path) 
     if let Some(backend) = parent.and_then(|id| id.split_once(':').map(|(backend, _)| backend)) {
         command.env("GDK_BACKEND", backend);
     }
-    let output = command.output().map_err(|error| error.to_string())?;
+    let output = command
+        .output()
+        .map_err(|error| HelperFailure::of_start(&error))?;
     if !output.status.success() {
-        let diagnostic = String::from_utf8_lossy(&output.stderr);
-        let detail = diagnostic.lines().last().unwrap_or_default();
-        return Err(format!("{} {detail}", output.status));
+        return Err(HelperFailure::of_exit(output.status, &output.stderr));
     }
     gtk_selection(
         &output.stdout,
         request.typed().map(|(_, formats)| formats.formats.len()),
     )
+    .map_err(HelperFailure::Answer)
 }
 
 /// The helper's filter arguments: none, one filter's name and pattern, or
@@ -573,6 +587,48 @@ mod tests {
             finish(Err(ashpd::Error::NoResponse), || Ok(picked.clone())),
             Ok(picked)
         );
+    }
+
+    /// A failed portal without a usable GTK helper used to read like a
+    /// dismissal or a raw D-Bus error; it now names both failures and the
+    /// package that fixes each (#41).
+    #[test]
+    fn a_failed_portal_and_helper_say_what_to_install() {
+        let no_bus = || Err(ashpd::Error::Zbus(zbus::Error::Address("unset".into())));
+        let report = finish(no_bus(), || Err(HelperFailure::Missing)).unwrap_err();
+        assert!(
+            report.starts_with("No D-Bus session bus is running"),
+            "{report}"
+        );
+        assert!(
+            report.contains("arcforge-alert-gtk, is missing"),
+            "{report}"
+        );
+        assert!(
+            report.ends_with("reinstall ArcForge, or start ArcForge from a desktop session."),
+            "{report}"
+        );
+
+        let request = ChooserRequest {
+            title: "Open Archive".into(),
+            directory: None,
+            mode: ChooserMode::Files { multiple: false },
+            filter: None,
+            formats: None,
+        };
+        let missing = Path::new("/nonexistent/arcforge-alert-gtk");
+        assert_eq!(
+            pick_with_gtk(&request, None, missing),
+            Err(HelperFailure::Missing)
+        );
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-chooser-diagnosis-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let helper = directory.join("arcforge-alert-gtk");
+        std::fs::write(&helper, "#!/bin/sh\nexit 0\n").unwrap();
+        let refused = pick_with_gtk(&request, None, &helper);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(refused, Err(HelperFailure::NotExecutable));
     }
 
     #[test]
