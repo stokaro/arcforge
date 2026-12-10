@@ -647,6 +647,19 @@ function Move-FocusTo([int]$AppId, [string[]]$Names, [string]$Chord = 'Tab', [in
     throw "Could not reach $($Names -join ' or ') with $Chord. Focus trail: $($trail -join ' > ')"
 }
 
+# Whether the element is inside the rows' "Archive contents" Tree or List,
+# not elsewhere, such as the Files pane's location items.
+function Test-InArchiveList($Element) {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $node = $Element
+    for ($depth = 0; $node -and $depth -lt 12; $depth++) {
+        $node = $walker.GetParent($node)
+        if ($node -and $node.Current.Name -ceq 'Archive contents' -and
+            $node.Current.ControlType -ne [System.Windows.Automation.ControlType]::Pane) { return $true }
+    }
+    $false
+}
+
 # Tab to the archive list, one stop since #703, then move to the row with
 # the arrow keys: Up to the top first, then Down. UI Automation focus at the
 # stop is the selected row (the list's active descendant) or the "Archive
@@ -658,9 +671,7 @@ function Select-ArchiveRow([int]$AppId, [string]$Row, [int]$Maximum = 80, [scrip
         $focused = Get-Focused $AppId
         $name = if ($focused) { $focused.Current.Name } else { '' }
         $result.trail.Add($name)
-        if ($focused -and ($name -ceq 'Archive contents' -or
-                $focused.Current.ControlType -in @([System.Windows.Automation.ControlType]::TreeItem,
-                    [System.Windows.Automation.ControlType]::ListItem))) {
+        if ($focused -and ($name -ceq 'Archive contents' -or (Test-InArchiveList $focused))) {
             $result.stop = Describe-Element $focused
             $result.stop_set = Get-FocusedSet
             break
@@ -696,10 +707,11 @@ function Get-TabCycle([int]$AppId, [int]$Maximum = 80, [scriptblock]$BeforeKey =
     $first = $null
     for ($i = 0; $i -le $Maximum; $i++) {
         $focused = Get-Focused $AppId
-        $stop = [ordered]@{ name = ''; control_type = '' }
+        $stop = [ordered]@{ name = ''; control_type = ''; archive_row = $false }
         if ($focused) {
             $stop.name = $focused.Current.Name
             $stop.control_type = $focused.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+            $stop.archive_row = [bool](Test-InArchiveList $focused)
         }
         $key = "$($stop.control_type)|$($stop.name)"
         if ($i -eq 0) { $first = $key } elseif ($key -ceq $first) { return $stops.ToArray() }
@@ -720,7 +732,7 @@ function Get-TabCycle([int]$AppId, [int]$Maximum = 80, [scriptblock]$BeforeKey =
 # descendant) or the "Archive contents" pane.
 function Test-ListTabStop([object[]]$Stops, [string]$ArchiveName) {
     $problems = [Collections.Generic.List[string]]::new()
-    $isList = { param($stop) $stop.name -ceq 'Archive contents' -or $stop.control_type -in @('TreeItem', 'ListItem') }
+    $isList = { param($stop) $stop.name -ceq 'Archive contents' -or $stop.archive_row }
     $list = @(for ($i = 0; $i -lt $Stops.Count; $i++) { if (& $isList $Stops[$i]) { $i } })
     $archive = @(for ($i = 0; $i -lt $Stops.Count; $i++) { if ($Stops[$i].name -ceq $ArchiveName) { $i } })
     if ($list.Count -ne 1) { $problems.Add("The archive list is $($list.Count) Tab stops.") }
