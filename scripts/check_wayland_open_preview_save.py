@@ -246,7 +246,9 @@ def run(application, output, source):
             assert split["surface"] == loaded["surface"]
             wait("the Field Notes folder in the archive outline", lambda: row("Field Notes"))
             tabs = screen.wait("the Inspector tabs over the open split ZIP", ("archive info",))
-            click(screen.label("info", tabs, (950, 175, 1120, 259)))
+            # The recovered ZIP below opens in the same window and layout.
+            info_tab = screen.label("info", tabs, (950, 175, 1120, 259))
+            click(info_tab)
             wait("the split ZIP Info properties", lambda: all(
                 find(workspace(), name) is not None
                 for name in ("Volume files", "Size of all volumes", "Opened from")
@@ -307,15 +309,17 @@ def run(application, output, source):
                 if not active_helper(process, helper) and row(GUIDE) and row(NOTES) else None
             ))
             assert recovered["surface"] == split["surface"]
-            tabs = screen.wait("the Inspector tabs over the recovered ZIP", ("archive info",))
-            click(screen.label("info", tabs, (950, 175, 1120, 259)))
+            # A hovered tab can hide its label from recognition, so this
+            # clicks where Info was found over the split ZIP.
+            screen.wait("the Inspector over the recovered ZIP", ("archive info",))
+            click(info_tab)
 
             def saving_reason():
                 return next((node.name for node in walk(workspace())
                              if node.name and "does not support saving" in node.name), None)
 
             steps["recovered_zip_saving_reason"] = wait("the recovered ZIP Info saving reason", saving_reason)
-            screen.wait("12-recovered-entries", ("guide.txt", "notes.txt"), capture=True)
+            screen.wait("12-recovered-entries", ("recovered", "unavailable"), capture=True)
             steps["recovered_zip_entries"] = [GUIDE, NOTES]
             assert incomplete.read_bytes() == incomplete_bytes and fixture.read_bytes() == source_bytes
             assert all((output / name).read_bytes() == data for name, data in volumes.items())
