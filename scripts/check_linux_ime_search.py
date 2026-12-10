@@ -316,9 +316,26 @@ def run(application, output, source):
             checks["rows_during_second_composition"] = sorted(rows())
             expect(JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER},
                    f"the second reading changed the filtered rows: {sorted(rows())}")
+            if not wayland:
+                checks["windows_before_escape"] = popup_frames(mapped_popups())
             press("Escape")
-            wait("the composition canceled and the query kept in the focused field",
-                 lambda: search_text() == "日本")
+            try:
+                wait("the composition canceled and the query kept in the focused field",
+                     lambda: search_text() == "日本", timeout=5)
+            except AssertionError:
+                # Record what the first Escape did, then whether a second one
+                # cancels the reading, as Mozc does when it first closes its
+                # suggestion window.
+                checks["after_first_escape"] = search_text()
+                if not wayland:
+                    checks["windows_after_first_escape"] = popup_frames(mapped_popups())
+                expect(False, f"Escape during the second composition left {search_text()!r} in the field")
+                frame("05-escape-left-reading")
+                press("Escape")
+                time.sleep(1.5)
+                checks["after_another_escape"] = search_text()
+                if search_text() != "日本":
+                    raise
             time.sleep(0.4)
             assert search_text() == "日本", "Escape during composition left the search field"
             unchanged_state("Escape during composition")
