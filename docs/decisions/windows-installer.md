@@ -91,8 +91,12 @@ Contract: [Windows installer](../release.md#windows-installer).
     refuses older builds.
 11. **The desktop never opens a console.** `arcforge.exe` is a Windows-
     subsystem executable; when its window cannot start it shows a task
-    dialog with the reason and the error, and exits with code 1. The CLI
-    stays a console executable with its streams and exit codes.
+    dialog with the reason and the error, and exits with code 1. The
+    dialog names the Arm graphics package whenever Windows runs on Arm,
+    also for the x64 build under emulation. A process without a visible
+    window station, such as a service, shows nothing and exits with code 1
+    at once. The CLI stays a console executable with its streams and exit
+    codes.
 12. **The Explorer preview handler is installed but not registered.**
     `arcforge_preview.dll` is part of the payload, as in the ZIP. #98 adds its
     registration as a separate component in the same feature.

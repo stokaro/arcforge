@@ -67,6 +67,20 @@ pub(crate) fn install_file_icons(
     let _ = (workspace, context);
 }
 
+/// The operating system runs on Arm. On Windows this holds for the x64
+/// build too when Windows emulates it, so a startup failure there can name
+/// the Arm graphics package.
+pub(crate) fn runs_on_arm() -> bool {
+    #[cfg(windows)]
+    {
+        arcforge_platform_windows::runs_on_arm()
+    }
+    #[cfg(not(windows))]
+    {
+        cfg!(target_arch = "aarch64")
+    }
+}
+
 /// Show why the window did not start: the Windows desktop has no console
 /// for stderr (#59). On macOS and Linux the message stays on stderr.
 pub(crate) fn report_startup_failure(report: &crate::startup_failure::Report) {
@@ -83,7 +97,7 @@ pub(crate) fn report_startup_failure(report: &crate::startup_failure::Report) {
             details: Some(report.details.clone()),
         };
         if let arcforge_platform_windows::Answer::Unavailable(reason) =
-            arcforge_platform_windows::show_alert(&alert, None, None)
+            arcforge_platform_windows::show_report(&alert)
         {
             eprintln!("arcforge: the startup failure dialog failed: {reason}");
         }

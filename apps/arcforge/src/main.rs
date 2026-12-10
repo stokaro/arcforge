@@ -153,7 +153,7 @@ fn main() -> ExitCode {
             let report = startup_failure::report(
                 startup_failure::cause(&error),
                 error.to_string(),
-                cfg!(target_arch = "aarch64"),
+                platform::runs_on_arm(),
             );
             platform::report_startup_failure(&report);
             ExitCode::FAILURE
