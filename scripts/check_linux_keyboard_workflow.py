@@ -148,6 +148,14 @@ def run(application, output, source):
         # of its helper PID. The main workspace is the separate arcforge root.
         return next((app for app in applications if app.name == "org.stokaro.arcforge"), None)
 
+    def chooser_has_x11_focus():
+        dialog = chooser(save_title, whole_app=True)
+        try:
+            active = xdotool("getactivewindow")
+            return dialog is not None and xdotool("getwindowpid", active) == str(dialog.get_process_id())
+        except subprocess.CalledProcessError:
+            return False
+
     def focus_choice(scope, choices, *, navigation="Tab", maximum=30):
         for _ in range(maximum):
             current = focused_names(scope())
@@ -335,8 +343,18 @@ def run(application, output, source):
             # Save As a copy
             press("ctrl+shift+s")
             wait("the native Save As chooser", lambda: chooser(save_title))
-            mark("06-system-save-as")
-            activate(lambda: chooser(save_title), {"save"})
+            if wayland:
+                mark("06-system-save-as")
+                activate(lambda: chooser(save_title), {"save"})
+            else:
+                # The X11 GTK dialog focuses the prefilled name field, which
+                # reports no named focus; Return is the dialog's default Save.
+                wait("the proposed copy name in the GTK Save As field", lambda: (
+                    (dialog := chooser(save_title)) and target.name in tuple(editor_values(dialog))
+                ))
+                wait("the Save As dialog with X11 keyboard focus", chooser_has_x11_focus)
+                mark("06-system-save-as")
+                press("Return")
             saved = wait("the saved copy open and focused", lambda: target.is_file() and state(target.name))
             assert saved["surface"] == opened["surface"]
             with zipfile.ZipFile(target) as copy:
@@ -375,12 +393,16 @@ def run(application, output, source):
             mark("11-native-extract-confirmation")
             record_tree("native Extract confirmation (GTK helper)", gtk_alert())
             activate(gtk_alert, {"extract"})
-            written = {name: destination / name for name in (GUIDE, RENAMED)}
-
             def extracted():
-                return all(path.is_file() and not path.is_symlink() for path in written.values())
+                found = {path.relative_to(destination).as_posix(): path
+                         for path in destination.rglob("*") if path.is_file() and not path.is_symlink()}
+                names = {Path(relative).name for relative in found}
+                return found if names == {GUIDE, RENAMED} and len(found) == 2 else None
 
-            wait("selected folder contains both extracted files", extracted)
+            layout = wait("selected folder contains both extracted files", extracted)
+            report["extracted_paths"] = sorted(layout)
+            assert len({Path(relative).parent for relative in layout}) == 1, layout
+            written = {path.name: path for path in layout.values()}
             assert written[GUIDE].read_bytes() == CONTENTS[GUIDE]
             assert written[RENAMED].read_bytes() == CONTENTS[NOTES]
             wait("the native extraction report helper", gtk_alert)
@@ -396,7 +418,7 @@ def run(application, output, source):
                 state() if not row(GUIDE) else None
             ))
             assert closed["surface"] == opened["surface"]
-            assert sorted(path.name for path in destination.iterdir()) == sorted(written)
+            assert extracted() == layout, "Files in the destination changed after extraction"
             assert fixture.read_bytes() == original and target.read_bytes() == saved_bytes
             mark("13-closed")
             report.update(status="passed", source_unchanged=True, saved_copy_verified=True,
@@ -430,6 +452,13 @@ def run(application, output, source):
             }
             if wayland:
                 report["visible_windows"] = window_state(trace)
+            else:
+                try:
+                    active = xdotool("getactivewindow")
+                    report["x11_active_window"] = [xdotool("getwindowname", active),
+                                                   xdotool("getwindowpid", active)]
+                except subprocess.CalledProcessError as failure:
+                    report["x11_active_window"] = str(failure)
             try:
                 mark("failure", settle=False)
             except Exception:

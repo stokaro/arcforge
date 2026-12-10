@@ -112,6 +112,8 @@ EOF
     openbox --sm-disable > "$output/openbox.log" 2>&1 &
     processes+=("$!")
     timeout 20 bash -c 'until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; do sleep .1; done'
+    # Openbox focuses new windows itself; keep the pointer off them.
+    xdotool mousemove 1590 990
     /usr/libexec/xdg-desktop-portal-gtk > "$output/portal-gtk.log" 2>&1 &
     processes+=("$!")
     gdbus wait --session --timeout 20 org.freedesktop.impl.portal.desktop.gtk
@@ -171,7 +173,24 @@ EOF
     timeout 45 bash -c 'until wayland-info > "$1" 2>&1; do kill -0 "$2" || exit 1; sleep .2; done' \
         bash "$output/wayland-info.txt" "${processes[0]}"
     timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.IsSessionRunning 2>/dev/null | grep -q true; do sleep .2; done'
-    xdotool mousemove 550 320 key Escape
+    # The nested compositor takes keyboard input while the outer pointer is
+    # over it. Park the pointer in its lower right corner, clear of ArcForge,
+    # before any window opens; the replays send no pointer input.
+    xdotool mousemove 1430 890
+    # GNOME Shell starts in the Activities overview; leave it before ArcForge
+    # opens, or the new window does not receive keyboard focus.
+    overview() {
+        gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+            --method org.freedesktop.DBus.Properties.Get org.gnome.Shell OverviewActive 2>/dev/null
+    }
+    for _ in $(seq 1 30); do
+        xdotool key Escape
+        sleep .5
+        state=$(overview || true)
+        [[ $state == *false* ]] && break
+    done
+    overview > "$output/overview-state.txt" || true
+    grep -q false "$output/overview-state.txt" || echo "GNOME overview state unknown or still active" >&2
     dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR \
         XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
     gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig \

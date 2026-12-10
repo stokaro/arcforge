@@ -149,7 +149,6 @@ def run(application, output, source):
         expected while the window stays open.
         """
         seen = []
-        before = mapped_popups() if not wayland else set()
 
         def step(key):
             press(key)
@@ -162,7 +161,8 @@ def run(application, output, source):
         step("space")
         popups = None
         if not wayland:
-            popups = wait("the mapped candidate window", lambda: mapped_popups() - before or None)
+            # Mozc shows suggestions and candidates in the same popup window.
+            popups = wait("the mapped candidate window", lambda: mapped_popups() or None)
         for key, limit in (("Up", 3), ("Down", 20)):
             for _ in range(limit):
                 if search_text() == expected:
