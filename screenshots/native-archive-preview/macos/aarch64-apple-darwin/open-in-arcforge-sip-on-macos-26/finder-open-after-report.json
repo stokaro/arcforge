@@ -1,0 +1,91 @@
+{
+ "cases": [
+  {
+   "name": "ArcForge-finder-warm",
+   "reset": 0,
+   "running_before": [
+    6688
+   ],
+   "prompts_at_start": [
+    {
+     "windows": [
+      {
+       "process": "CoreServicesUIAgent",
+       "texts": "Do you want all documents with the extensions \u201c.gz\u201d and \u201c.gzip\u201d to open with \u201cArcForge\u201d, or to keep using \u201cArchive Utility\u201d?,",
+       "buttons": "Use \u201cArcForge\u201d, Keep \u201cArchive Utility\u201d"
+      }
+     ],
+     "capture": "ArcForge-finder-warm-start-prompt-1.png",
+     "answered": "Use \u201cArcForge\u201d"
+    }
+   ],
+   "sent": "finder keystroke 0 ",
+   "prompts": [],
+   "tcc": [
+    ""
+   ],
+   "windows": "ArcForge-finder-warm.tar.gz"
+  },
+  {
+   "name": "ArcForge-finder-cold",
+   "reset": 0,
+   "sent": "finder keystroke 0 ",
+   "prompts": [],
+   "tcc": [
+    ""
+   ],
+   "windows": "ArcForge-finder-cold.tar.gz"
+  },
+  {
+   "name": "ArcForge-launchd-warm",
+   "reset": 0,
+   "running_before": [
+    6756
+   ],
+   "prompts_at_start": [],
+   "sent": "bootstrap 0 ",
+   "prompts": [
+    {
+     "windows": [
+      {
+       "process": "UserNotificationCenter",
+       "texts": "\u201cArcForge\u201d would like to access files in your Downloads folder.,",
+       "buttons": "missing value, Don\u2019t Allow, Allow"
+      }
+     ],
+     "capture": "ArcForge-launchd-warm-prompt-1.png",
+     "answered": "Don\u2019t Allow"
+    }
+   ],
+   "tcc": [
+    "kTCCServiceSystemPolicyDownloadsFolder|com.stokaro.arcforge|0|2"
+   ],
+   "windows": "Untitled"
+  },
+  {
+   "name": "ArcForge-launchd-cold",
+   "reset": 0,
+   "sent": "bootstrap 0 ",
+   "prompts": [
+    {
+     "windows": [
+      {
+       "process": "UserNotificationCenter",
+       "texts": "\u201cArcForge\u201d would like to access files in your Downloads folder.,",
+       "buttons": "missing value, Don\u2019t Allow, Allow"
+      }
+     ],
+     "capture": "ArcForge-launchd-cold-prompt-1.png",
+     "answered": "Don\u2019t Allow"
+    }
+   ],
+   "tcc": [
+    "kTCCServiceSystemPolicyDownloadsFolder|com.stokaro.arcforge|0|2"
+   ],
+   "windows": "Untitled"
+  }
+ ],
+ "setdefault": {
+  "com.stokaro.arcforge": "status 0, default now com.stokaro.arcforge"
+ }
+}

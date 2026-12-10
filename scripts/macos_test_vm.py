@@ -25,7 +25,8 @@ Example, after `cargo xtask package --target aarch64-apple-darwin`:
     python3 scripts/macos_test_vm.py run 26 --screenshot \\
       --put dist/arcforge-0.1.0-dev-aarch64-apple-darwin.zip --put scripts \\
       --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \\
-      'ditto -x -k arcforge-*.zip bundle && python3 -B scripts/check_macos_quicklook.py \\
+      'ditto -x -k arcforge-*.zip bundle && GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \\
+         python3 -B scripts/check_macos_quicklook.py \\
          --app bundle/arcforge-*/ArcForge.app --output out --automation --open-in-app'
 
 The command runs as the guest's `admin` user in a login zsh in its home

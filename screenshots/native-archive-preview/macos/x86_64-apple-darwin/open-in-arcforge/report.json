@@ -1,0 +1,3474 @@
+{
+  "capture_helper": "scripts/capture_macos_window.swift",
+  "cleanup": {
+    "app_removed": true,
+    "launch_services": "still registered after 20.0 s",
+    "still_registered": []
+  },
+  "extension": {
+    "architectures": [
+      "x86_64"
+    ],
+    "bundle_id": "com.stokaro.arcforge.quicklook",
+    "declared_types": [
+      "public.zip-archive",
+      "com.pkware.zip-archive",
+      "org.7-zip.7-zip-archive",
+      "public.tar-archive",
+      "org.gnu.gnu-zip-archive",
+      "org.gnu.gnu-zip-tar-archive",
+      "public.bzip2-archive",
+      "public.tar-bzip2-archive",
+      "org.tukaani.xz-archive",
+      "org.tukaani.tar-xz-archive",
+      "public.z-archive",
+      "com.rarlab.rar-archive",
+      "com.facebook.zst-archive",
+      "com.facebook.tar-zst-archive",
+      "com.google.br-archive",
+      "org.nongnu.lzip-archive",
+      "org.tukaani.lzma-archive",
+      "net.zlib.zlib-archive"
+    ],
+    "pluginkit": [
+      {
+        "Display Name": "ArcForge Quick Look",
+        "Parent Bundle": "~/Applications/ArcForge.app",
+        "Parent Name": "ArcForge",
+        "Path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+        "Platform": "macOS",
+        "SDK": "com.apple.quicklook.preview",
+        "Short Name": "ArcForge Quick Look",
+        "Timestamp": "2026-12-10 00:14:15 +0000",
+        "UUID": "1CEE9545-1C55-4DEC-A5C6-794FB1A4B774",
+        "election": "+",
+        "id": "com.stokaro.arcforge.quicklook"
+      }
+    ],
+    "providers_by_type": {
+      "com.facebook.tar-zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.facebook.zst-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.google.br-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.pkware.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "com.rarlab.rar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "net.zlib.zlib-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.7-zip.7-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.gnu.gnu-zip-tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.nongnu.lzip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.lzma-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.tar-xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "org.tukaani.xz-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.tar-bzip2-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.z-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ],
+      "public.zip-archive": [
+        {
+          "election": "+",
+          "id": "com.stokaro.arcforge.quicklook",
+          "path": "~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex"
+        }
+      ]
+    },
+    "registered_once_from_installed_copy": true,
+    "sdk": {
+      "build": "25C58",
+      "name": "macosx26.2"
+    },
+    "signature": [
+      "Executable=~/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
+      "Identifier=com.stokaro.arcforge.quicklook",
+      "Format=bundle with Mach-O thin (x86_64)",
+      "CodeDirectory v=20500 size=96927 flags=0x10002(adhoc,runtime) hashes=3018+7 location=embedded",
+      "Signature=adhoc",
+      "Info.plist entries=14",
+      "TeamIdentifier=not set",
+      "Runtime Version=26.2.0",
+      "Sealed Resources version=2 rules=13 files=0",
+      "Internal requirements count=0 size=12"
+    ],
+    "version": "0.1.0 (0.1.0)"
+  },
+  "host": {
+    "machine": "x86_64",
+    "os": "macOS",
+    "os_build": "24G830",
+    "os_version": "15.7.9",
+    "screen": {
+      "console_is_this_user": true,
+      "locked": false
+    }
+  },
+  "open_in_app": {
+    "bundle_id": "com.stokaro.arcforge",
+    "cold": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 442
+        },
+        "accessibility_rects": [
+          [
+            1219,
+            745,
+            110,
+            18
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-cold-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "3 \u2022 Cold Open.zip",
+          "Name",
+          "Trip Photos",
+          "> _ empty",
+          "Readme.txt",
+          "7 items, 26 bytes, 4 hidden",
+          "Date Modified",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Uncompress",
+          "Size",
+          "--",
+          "--",
+          "4 bytes",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1222.2,
+          749.4,
+          97.9,
+          11.6
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1222.2,
+          749.4,
+          97.9,
+          11.6
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 347
+        },
+        "hit_test": {
+          "button_frame": [
+            1219,
+            745,
+            110,
+            18
+          ],
+          "button_level": 0,
+          "frame": [
+            1219,
+            745,
+            110,
+            18
+          ],
+          "pid": 347,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.2,
+          755.2
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 8,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 342
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 31,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 347
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/0_0/functions.list",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/0_0/functions.data",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-501/session-a08ce43427ec40e8761518465bf72753/session.lock",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Cold Open.zip",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Cold Open.zip",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Cold Open.zip"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 31,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 347
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 00:21:59",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Cold Open.zip",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "cold",
+      "log": [
+        "2026-12-10 00:22:01.556 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+        "2026-12-10 00:22:01.594 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:22:01.596 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 1 ms, focus outline",
+        "2026-12-10 00:22:08.417 Df arcforge-quicklook[4059:9d32] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 00:22:15.823 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 12077,
+      "problems": [],
+      "seconds_to_open": 2.85,
+      "step": "cold",
+      "window_names": [
+        "Cold Open.zip"
+      ]
+    },
+    "forged": [
+      {
+        "case": "URL from another process",
+        "held": false,
+        "launch": "warm",
+        "open_exit": 0,
+        "pid": 12077,
+        "problems": [],
+        "processes": [
+          12077
+        ],
+        "window_names": [
+          "Warm Open.tar.gz"
+        ]
+      },
+      {
+        "case": "URL from another process, starting ArcForge",
+        "held": false,
+        "launch": "cold",
+        "open_exit": 0,
+        "pid": 12851,
+        "problems": [],
+        "processes": [
+          12851
+        ],
+        "window_names": [
+          "Untitled"
+        ]
+      }
+    ],
+    "passed": true,
+    "quit": "quit (asked)",
+    "quit_last": "quit (asked)",
+    "settings_removed": true,
+    "warm": {
+      "active": "true",
+      "after_open_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "button": {
+        "accessibility": {
+          "reason": null,
+          "status": "observed",
+          "trusted": true,
+          "visited": 431
+        },
+        "accessibility_rects": [
+          [
+            1219,
+            745,
+            110,
+            18
+          ]
+        ],
+        "agree": true,
+        "capture": "open-in-arcforge-warm-before.png",
+        "method": "text recognition",
+        "recognized": [
+          "0 @ Warm Open.tar.gz",
+          "Name",
+          "Trip",
+          "Date Modified",
+          "Dec 10, 2026 at 12:12 AM",
+          "Uncompress",
+          "Size",
+          "--",
+          "7 items, 6 KB, 1 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ],
+        "rect": [
+          1222.2,
+          749.4,
+          97.9,
+          11.6
+        ],
+        "region": [
+          575,
+          248,
+          770,
+          523
+        ],
+        "text_rect": [
+          1222.2,
+          749.4,
+          97.9,
+          11.6
+        ]
+      },
+      "click": {
+        "front_before_click": {
+          "bundle_id": "com.apple.finder",
+          "pid": 347
+        },
+        "hit_test": {
+          "button_frame": [
+            1219,
+            745,
+            110,
+            18
+          ],
+          "button_level": 0,
+          "frame": [
+            1219,
+            745,
+            110,
+            18
+          ],
+          "pid": 347,
+          "role": "AXButton",
+          "status": 0,
+          "title": "Open in ArcForge"
+        },
+        "point": [
+          1271.2,
+          755.2
+        ],
+        "status": "clicked",
+        "windows_at_point": [
+          {
+            "alpha": 1,
+            "bounds": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "id": 8,
+            "layer": 20,
+            "owner": "Dock",
+            "pid": 342
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              575,
+              248,
+              770,
+              523
+            ],
+            "id": 31,
+            "layer": 3,
+            "owner": "Finder",
+            "pid": 347
+          },
+          {
+            "alpha": 1,
+            "bounds": [
+              320,
+              68,
+              1280,
+              800
+            ],
+            "id": 262,
+            "layer": 0,
+            "owner": "ArcForge",
+            "pid": 12077
+          }
+        ]
+      },
+      "closed_logged": true,
+      "descriptors": [
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.list",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/32023/libraries.data",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/0_0/functions.list",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/C/com.stokaro.arcforge/com.apple.metal/0_0/functions.data",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-501/session-a08ce43427ec40e8761518465bf72753/session.lock",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Warm Open.tar.gz",
+        "/private/var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/arcforge-quicklook-fzoxhbj0/open-in-arcforge/Warm Open.tar.gz"
+      ],
+      "finder": {
+        "panel": {
+          "alpha": 1,
+          "bounds": [
+            575,
+            248,
+            770,
+            523
+          ],
+          "id": 31,
+          "layer": 3,
+          "owner": "Finder",
+          "pid": 347
+        },
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 4,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "since": "2026-12-10 00:22:18",
+        "status": "shown"
+      },
+      "finder_front_capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "finder_in_front_again": true,
+      "fixture": "Warm Open.tar.gz",
+      "frontmost": "com.stokaro.arcforge",
+      "handed_over_logged": true,
+      "launch": "warm",
+      "log": [
+        "2026-12-10 00:22:21.155 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+        "2026-12-10 00:22:21.200 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:22:21.205 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 4 ms, focus outline",
+        "2026-12-10 00:22:27.734 Df arcforge-quicklook[4059:9d32] ArcForge Quick Look: handed the archive to ArcForge",
+        "2026-12-10 00:22:32.942 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+      ],
+      "panel_after_escape": false,
+      "panel_after_finder_front": true,
+      "panel_after_open": true,
+      "pid": 12077,
+      "problems": [],
+      "seconds_to_open": 1.1,
+      "step": "warm",
+      "window_names": [
+        "Warm Open.tar.gz"
+      ]
+    }
+  },
+  "reselect": {
+    "first": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 11400,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.44004242500000146,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 241,
+        "window_layer": 0
+      },
+      "closed_logged": true,
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    "in_panel": {
+      "before_key": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 11698,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.42708842600006847,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 245,
+          "window_layer": 0
+        },
+        "status": "observed",
+        "texts": [
+          "[DEBUG] Trip Photos.zip",
+          "88",
+          "Name",
+          "> Trip Photos",
+          ">[ empty|",
+          "- Readme.txt|",
+          "Date Modified",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Jan 2, 2024 at 3:04 AM",
+          "Size",
+          "-=",
+          "4 bytes",
+          "7 items, 26 bytes, 4 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ]
+      },
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 11698,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4003402980000601,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 245,
+        "window_layer": 0
+      },
+      "log": [
+        "2026-12-10 00:21:44.028 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:44.119 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:44.137 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 17 ms, focus outline",
+        "2026-12-10 00:21:44.317 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:44.355 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:44.358 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+        "2026-12-10 00:21:52.292 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: preview closed",
+        "2026-12-10 00:21:52.330 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: building the view",
+        "2026-12-10 00:21:52.373 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:21:52.375 Df arcforge-quicklook[11700:9a3d] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 1 ms, focus outline"
+      ],
+      "moved": true,
+      "next_key": {
+        "status": "pressed"
+      },
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 17,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        },
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        },
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "titles": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 11698,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3754062420000537,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 245,
+          "window_layer": 0
+        },
+        "shows": true,
+        "status": "observed",
+        "texts": [
+          "8 < > [DEBUG] Sample.7z",
+          "Name",
+          "> Trip",
+          "Date Modified",
+          "Dec 10, 2026 at 12:12 AM|",
+          "Size",
+          "7 items, 6 KB, 1 hidden",
+          "Show Hidden Items",
+          "Open in ArcForge"
+        ]
+      }
+    },
+    "passed": true,
+    "second": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 11548,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4056732499999498,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 243,
+        "window_layer": 0
+      },
+      "closed_logged": true,
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:15:08.375 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:08.434 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:08.438 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 3 ms, focus outline",
+          "2026-12-10 00:15:11.089 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.06,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 11,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.05,
+        "since": "2026-12-10 00:15:05",
+        "status": "ran"
+      },
+      "fixture": "Trip Photos.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 4225,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.6053765280000221,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 38,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:15:00.499 Df arcforge-quicklook[4237:3ffd] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:00.663 Df arcforge-quicklook[4237:3ffd] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:00.681 Df arcforge-quicklook[4237:3ffd] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 17 ms, focus outline"
+        ],
+        "preparing_after_seconds": 1.48,
+        "shown_after_seconds": 1.5,
+        "since": "2026-12-10 00:14:58"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 17,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:15:22.423 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:22.479 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:22.483 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 3 ms, focus outline",
+          "2026-12-10 00:15:25.307 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.05,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 3,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.05,
+        "since": "2026-12-10 00:15:20",
+        "status": "ran"
+      },
+      "fixture": "Encrypted Entries.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 4446,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4756994200000122,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 45,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:15:15.106 Df arcforge-quicklook[4467:42ec] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:15.548 Df arcforge-quicklook[4467:42ec] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:15.553 Df arcforge-quicklook[4467:42ec] ArcForge Quick Look: showing request 1: state Complete, 3 rows, 4 ms, focus outline"
+        ],
+        "preparing_after_seconds": 1.64,
+        "shown_after_seconds": 1.64,
+        "since": "2026-12-10 00:15:12"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 3,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Corrupt)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:15:36.387 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:36.457 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:36.462 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 2 ms, focus none (message shown)",
+          "2026-12-10 00:15:39.408 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": 0.02,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 2,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(Corrupt)"
+          }
+        ],
+        "shown_after_seconds": 0.02,
+        "since": "2026-12-10 00:15:34",
+        "status": "ran"
+      },
+      "fixture": "Truncated.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 4710,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.37994856900002105,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 52,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:15:29.062 Df arcforge-quicklook[4789:4679] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:29.193 Df arcforge-quicklook[4789:4679] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:29.199 Df arcforge-quicklook[4789:4679] ArcForge Quick Look: showing request 1: state Unavailable(Corrupt), 0 rows, 5 ms, focus none (message shown)",
+          "2026-12-10 00:15:32.307 Df arcforge-quicklook[4789:4679] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 1.05,
+        "shown_after_seconds": 1.05,
+        "since": "2026-12-10 00:15:27"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 5,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Empty",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:15:50.341 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:50.384 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:50.386 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-10 00:15:53.178 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.11,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Empty"
+          }
+        ],
+        "shown_after_seconds": -0.11,
+        "since": "2026-12-10 00:15:48",
+        "status": "ran"
+      },
+      "fixture": "Empty.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 5045,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.508066145999976,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 59,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:15:43.235 Df arcforge-quicklook[5050:495f] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:43.371 Df arcforge-quicklook[5050:495f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:15:43.376 Df arcforge-quicklook[5050:495f] ArcForge Quick Look: showing request 1: state Empty, 0 rows, 5 ms, focus none (message shown)",
+          "2026-12-10 00:15:46.480 Df arcforge-quicklook[5050:495f] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 1.06,
+        "shown_after_seconds": 1.07,
+        "since": "2026-12-10 00:15:41"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 5,
+          "request": 1,
+          "rows": 0,
+          "state": "Empty"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Partial(Limit(Nodes))",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:16:07.226 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:07.276 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:09.755 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 2478 ms, focus outline",
+          "2026-12-10 00:16:13.868 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.1,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2478,
+            "request": 1,
+            "rows": 110000,
+            "state": "Partial(Limit(Nodes))"
+          }
+        ],
+        "shown_after_seconds": 2.38,
+        "since": "2026-12-10 00:16:05",
+        "status": "ran"
+      },
+      "fixture": "Partial.zip",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 5247,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4675095860000056,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 66,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:15:57.088 Df arcforge-quicklook[5255:4bc0] ArcForge Quick Look: building the view",
+          "2026-12-10 00:15:57.240 Df arcforge-quicklook[5255:4bc0] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:00.400 Df arcforge-quicklook[5255:4bc0] ArcForge Quick Look: showing request 1: state Partial(Limit(Nodes)), 110000 rows, 3159 ms, focus outline"
+        ],
+        "preparing_after_seconds": 1.39,
+        "shown_after_seconds": 4.55,
+        "since": "2026-12-10 00:15:54"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3159,
+          "request": 1,
+          "rows": 110000,
+          "state": "Partial(Limit(Nodes))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.zip-archive",
+      "declared": true,
+      "expected_state": "Unavailable(Limit(Source))",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:16:24.187 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:24.233 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:24.235 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-10 00:16:27.082 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.12,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(Limit(Source))"
+          }
+        ],
+        "shown_after_seconds": -0.12,
+        "since": "2026-12-10 00:16:22",
+        "status": "ran"
+      },
+      "fixture": "Too Many.zip",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 5623,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4978734169999939,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 73,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:16:17.096 Df arcforge-quicklook[5625:5005] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:17.255 Df arcforge-quicklook[5625:5005] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:17.262 Df arcforge-quicklook[5625:5005] ArcForge Quick Look: showing request 1: state Unavailable(Limit(Source)), 0 rows, 6 ms, focus none (message shown)",
+          "2026-12-10 00:16:20.470 Df arcforge-quicklook[5625:5005] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.83,
+        "shown_after_seconds": 0.84,
+        "since": "2026-12-10 00:16:15"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 6,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Limit(Source))"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.7-zip.7-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:16:37.505 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:37.544 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:37.545 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-10 00:16:40.339 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.14,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.13,
+        "since": "2026-12-10 00:16:35",
+        "status": "ran"
+      },
+      "fixture": "Sample.7z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 5835,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3914206260000128,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 80,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:16:30.617 Df arcforge-quicklook[5843:52e9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:30.744 Df arcforge-quicklook[5843:52e9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:30.752 Df arcforge-quicklook[5843:52e9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:16:33.878 Df arcforge-quicklook[5843:52e9] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.87,
+        "shown_after_seconds": 0.88,
+        "since": "2026-12-10 00:16:28"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:16:50.674 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:50.710 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:50.713 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-10 00:16:53.434 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.15,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.14,
+        "since": "2026-12-10 00:16:49",
+        "status": "ran"
+      },
+      "fixture": "Sample RAR5.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 6118,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.41257546600002115,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 87,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:16:44.026 Df arcforge-quicklook[6120:5629] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:44.161 Df arcforge-quicklook[6120:5629] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:44.168 Df arcforge-quicklook[6120:5629] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:16:47.184 Df arcforge-quicklook[6120:5629] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.76,
+        "shown_after_seconds": 0.76,
+        "since": "2026-12-10 00:16:42"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:17:03.794 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:03.828 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:03.830 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 1 ms, focus outline",
+          "2026-12-10 00:17:06.573 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.16,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.16,
+        "since": "2026-12-10 00:17:02",
+        "status": "ran"
+      },
+      "fixture": "Sample RAR4.rar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 6334,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3971267709999893,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 94,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:16:57.105 Df arcforge-quicklook[6344:593e] ArcForge Quick Look: building the view",
+          "2026-12-10 00:16:57.251 Df arcforge-quicklook[6344:593e] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:16:57.258 Df arcforge-quicklook[6344:593e] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:17:00.021 Df arcforge-quicklook[6344:593e] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.94,
+        "shown_after_seconds": 0.95,
+        "since": "2026-12-10 00:16:55"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(PasswordRequired)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:17:17.046 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:17.089 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:17.091 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-10 00:17:19.802 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.16,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(PasswordRequired)"
+          }
+        ],
+        "shown_after_seconds": -0.16,
+        "since": "2026-12-10 00:17:15",
+        "status": "ran"
+      },
+      "fixture": "Encrypted Names.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 6582,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.42839229899993825,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 101,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:17:10.046 Df arcforge-quicklook[6588:5cb6] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:10.150 Df arcforge-quicklook[6588:5cb6] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:10.155 Df arcforge-quicklook[6588:5cb6] ArcForge Quick Look: showing request 1: state Unavailable(PasswordRequired), 0 rows, 5 ms, focus none (message shown)",
+          "2026-12-10 00:17:13.287 Df arcforge-quicklook[6588:5cb6] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.71,
+        "shown_after_seconds": 0.72,
+        "since": "2026-12-10 00:17:08"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 5,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(PasswordRequired)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:17:29.914 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:29.964 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:29.967 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 2 ms, focus none (message shown)",
+          "2026-12-10 00:17:32.767 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.16,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 2,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(VolumesUnavailable)"
+          }
+        ],
+        "shown_after_seconds": -0.15,
+        "since": "2026-12-10 00:17:28",
+        "status": "ran"
+      },
+      "fixture": "Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 6841,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4263814429999684,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 108,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:17:23.516 Df arcforge-quicklook[6899:60d4] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:23.659 Df arcforge-quicklook[6899:60d4] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:23.664 Df arcforge-quicklook[6899:60d4] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 5 ms, focus none (message shown)",
+          "2026-12-10 00:17:26.232 Df arcforge-quicklook[6899:60d4] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 1.1,
+        "shown_after_seconds": 1.1,
+        "since": "2026-12-10 00:17:21"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 5,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "com.rarlab.rar-archive",
+      "declared": true,
+      "expected_state": "Unavailable(VolumesUnavailable)",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:17:43.353 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:43.398 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:43.400 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 1 ms, focus none (message shown)",
+          "2026-12-10 00:17:46.068 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.16,
+        "shown": [
+          {
+            "focus": "none (message shown)",
+            "ms": 1,
+            "request": 1,
+            "rows": 0,
+            "state": "Unavailable(VolumesUnavailable)"
+          }
+        ],
+        "shown_after_seconds": -0.16,
+        "since": "2026-12-10 00:17:41",
+        "status": "ran"
+      },
+      "fixture": "First Part/Volumes.part01.rar",
+      "focus": "none (message shown)",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 7188,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.5075813280000148,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 115,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:17:36.950 Df arcforge-quicklook[7212:64f7] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:37.099 Df arcforge-quicklook[7212:64f7] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:37.107 Df arcforge-quicklook[7212:64f7] ArcForge Quick Look: showing request 1: state Unavailable(VolumesUnavailable), 0 rows, 8 ms, focus none (message shown)"
+        ],
+        "preparing_after_seconds": 1.52,
+        "shown_after_seconds": 1.53,
+        "since": "2026-12-10 00:17:34"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 8,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(VolumesUnavailable)"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:17:56.827 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:56.875 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:56.878 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-10 00:17:59.579 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.15,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.15,
+        "since": "2026-12-10 00:17:54",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 7448,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.42020813700003146,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 122,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:17:49.611 Df arcforge-quicklook[7461:6899] ArcForge Quick Look: building the view",
+          "2026-12-10 00:17:49.775 Df arcforge-quicklook[7461:6899] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:17:49.786 Df arcforge-quicklook[7461:6899] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 9 ms, focus outline",
+          "2026-12-10 00:17:52.662 Df arcforge-quicklook[7461:6899] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.98,
+        "shown_after_seconds": 0.99,
+        "since": "2026-12-10 00:17:47"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 9,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:18:10.420 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:10.460 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:10.462 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 2 ms, focus outline",
+          "2026-12-10 00:18:13.215 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.18,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.17,
+        "since": "2026-12-10 00:18:08",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 7774,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.5808931819999543,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 129,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:18:03.184 Df arcforge-quicklook[7780:6cc2] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:03.314 Df arcforge-quicklook[7780:6cc2] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:03.322 Df arcforge-quicklook[7780:6cc2] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:18:06.463 Df arcforge-quicklook[7780:6cc2] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.75,
+        "shown_after_seconds": 0.75,
+        "since": "2026-12-10 00:18:01"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-tar-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:18:23.191 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:23.213 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:23.234 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 20 ms, focus outline",
+          "2026-12-10 00:18:25.838 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.2,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 20,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.18,
+        "since": "2026-12-10 00:18:21",
+        "status": "ran"
+      },
+      "fixture": "Sample.tgz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 8027,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4531003750000764,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 136,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:18:16.439 Df arcforge-quicklook[8030:7055] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:16.550 Df arcforge-quicklook[8030:7055] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:16.559 Df arcforge-quicklook[8030:7055] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 7 ms, focus outline",
+          "2026-12-10 00:18:19.867 Df arcforge-quicklook[8030:7055] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.52,
+        "shown_after_seconds": 0.52,
+        "since": "2026-12-10 00:18:15"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 7,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:18:35.678 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:35.718 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:35.721 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 3 ms, focus outline",
+          "2026-12-10 00:18:38.371 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.19,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.19,
+        "since": "2026-12-10 00:18:34",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 8248,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.41227259400000094,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 143,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:18:28.996 Df arcforge-quicklook[8250:72ed] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:29.107 Df arcforge-quicklook[8250:72ed] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:29.114 Df arcforge-quicklook[8250:72ed] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:18:32.203 Df arcforge-quicklook[8250:72ed] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.62,
+        "shown_after_seconds": 0.63,
+        "since": "2026-12-10 00:18:27"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:18:48.727 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:48.769 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:48.790 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 21 ms, focus outline",
+          "2026-12-10 00:18:51.450 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.19,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 21,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.17,
+        "since": "2026-12-10 00:18:46",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 8473,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.38379715899998246,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 150,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:18:41.363 Df arcforge-quicklook[8475:757a] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:41.457 Df arcforge-quicklook[8475:757a] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:41.463 Df arcforge-quicklook[8475:757a] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 5 ms, focus outline",
+          "2026-12-10 00:18:44.590 Df arcforge-quicklook[8475:757a] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.45,
+        "shown_after_seconds": 0.45,
+        "since": "2026-12-10 00:18:39"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:19:01.373 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:01.428 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:01.452 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 22 ms, focus outline",
+          "2026-12-10 00:19:04.407 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.18,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 22,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.15,
+        "since": "2026-12-10 00:19:00",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 8743,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.47204500299994834,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 157,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:18:55.239 Df arcforge-quicklook[8797:78df] ArcForge Quick Look: building the view",
+          "2026-12-10 00:18:55.345 Df arcforge-quicklook[8797:78df] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:18:55.367 Df arcforge-quicklook[8797:78df] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 21 ms, focus outline"
+        ],
+        "preparing_after_seconds": 1.17,
+        "shown_after_seconds": 1.19,
+        "since": "2026-12-10 00:18:53"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 21,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:19:14.625 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:14.672 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:14.676 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 3 ms, focus outline",
+          "2026-12-10 00:19:17.672 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.2,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.2,
+        "since": "2026-12-10 00:19:13",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 9087,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.44031321900001785,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 164,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:19:07.779 Df arcforge-quicklook[9095:7c2c] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:07.897 Df arcforge-quicklook[9095:7c2c] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:07.904 Df arcforge-quicklook[9095:7c2c] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline"
+        ],
+        "preparing_after_seconds": 0.63,
+        "shown_after_seconds": 0.63,
+        "since": "2026-12-10 00:19:06"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:19:27.476 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:27.499 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:27.521 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 21 ms, focus outline",
+          "2026-12-10 00:19:30.381 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.23,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 21,
+            "request": 1,
+            "rows": 8,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.21,
+        "since": "2026-12-10 00:19:26",
+        "status": "ran"
+      },
+      "fixture": "Sample.tar.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 9270,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.42422158599993054,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 171,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:19:21.024 Df arcforge-quicklook[9278:7e66] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:21.141 Df arcforge-quicklook[9278:7e66] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:21.149 Df arcforge-quicklook[9278:7e66] ArcForge Quick Look: showing request 1: state Complete, 8 rows, 6 ms, focus outline",
+          "2026-12-10 00:19:24.075 Df arcforge-quicklook[9278:7e66] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.68,
+        "shown_after_seconds": 0.69,
+        "since": "2026-12-10 00:19:19"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.gnu.gnu-zip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:19:40.442 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:40.474 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:40.476 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-10 00:19:43.050 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.24,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.24,
+        "since": "2026-12-10 00:19:39",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.gz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 9455,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.5936330849999649,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 178,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:19:33.556 Df arcforge-quicklook[9457:80ab] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:33.642 Df arcforge-quicklook[9457:80ab] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:33.645 Df arcforge-quicklook[9457:80ab] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 2 ms, focus outline",
+          "2026-12-10 00:19:36.940 Df arcforge-quicklook[9457:80ab] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.52,
+        "shown_after_seconds": 0.52,
+        "since": "2026-12-10 00:19:32"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.bzip2-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:19:53.237 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:53.279 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:53.300 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 20 ms, focus outline",
+          "2026-12-10 00:19:56.016 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.23,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 20,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.21,
+        "since": "2026-12-10 00:19:51",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.bz2",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 9643,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3535591199999999,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 185,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:19:46.256 Df arcforge-quicklook[9645:82ef] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:46.401 Df arcforge-quicklook[9645:82ef] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:46.405 Df arcforge-quicklook[9645:82ef] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline",
+          "2026-12-10 00:19:49.461 Df arcforge-quicklook[9645:82ef] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.57,
+        "shown_after_seconds": 0.57,
+        "since": "2026-12-10 00:19:44"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.xz-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:20:05.793 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:05.834 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:05.836 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-10 00:20:09.008 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.24,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.23,
+        "since": "2026-12-10 00:20:04",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.xz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 9829,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3525001309999425,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 192,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:19:59.113 Df arcforge-quicklook[9834:8538] ArcForge Quick Look: building the view",
+          "2026-12-10 00:19:59.204 Df arcforge-quicklook[9834:8538] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:19:59.209 Df arcforge-quicklook[9834:8538] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline",
+          "2026-12-10 00:20:02.461 Df arcforge-quicklook[9834:8538] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.41,
+        "shown_after_seconds": 0.42,
+        "since": "2026-12-10 00:19:57"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "com.facebook.zst-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:20:19.189 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:19.244 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:19.247 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 2 ms, focus outline",
+          "2026-12-10 00:20:22.115 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.24,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 2,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.24,
+        "since": "2026-12-10 00:20:17",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.zst",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 10017,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.43193975999997747,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 199,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:20:12.379 Df arcforge-quicklook[10026:877f] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:12.502 Df arcforge-quicklook[10026:877f] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:12.545 Df arcforge-quicklook[10026:877f] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 42 ms, focus outline",
+          "2026-12-10 00:20:15.952 Df arcforge-quicklook[10026:877f] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.5,
+        "shown_after_seconds": 0.55,
+        "since": "2026-12-10 00:20:10"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 42,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": false,
+      "competing_providers": [],
+      "content_type": "com.google.br-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:20:31.970 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:32.010 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:32.012 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-10 00:20:34.748 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.25,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.25,
+        "since": "2026-12-10 00:20:30",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.br",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 10370,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.44759289199998875,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 206,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:20:25.286 Df arcforge-quicklook[10374:8b15] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:25.392 Df arcforge-quicklook[10374:8b15] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:25.397 Df arcforge-quicklook[10374:8b15] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline"
+        ],
+        "preparing_after_seconds": 0.48,
+        "shown_after_seconds": 0.49,
+        "since": "2026-12-10 00:20:23"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.nongnu.lzip-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:20:45.225 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:45.278 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:45.282 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline",
+          "2026-12-10 00:20:48.011 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.24,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.24,
+        "since": "2026-12-10 00:20:43",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.lz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 10563,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4589467800000193,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 213,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:20:38.202 Df arcforge-quicklook[10570:8d75] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:38.334 Df arcforge-quicklook[10570:8d75] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:38.341 Df arcforge-quicklook[10570:8d75] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+          "2026-12-10 00:20:41.444 Df arcforge-quicklook[10570:8d75] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.59,
+        "shown_after_seconds": 0.6,
+        "since": "2026-12-10 00:20:36"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "org.tukaani.lzma-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:20:58.120 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:58.178 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:58.180 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-10 00:21:00.979 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.22,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.21,
+        "since": "2026-12-10 00:20:56",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.lzma",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 10752,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.4367909369999552,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 220,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:20:51.181 Df arcforge-quicklook[10760:8fba] ArcForge Quick Look: building the view",
+          "2026-12-10 00:20:51.295 Df arcforge-quicklook[10760:8fba] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:20:51.300 Df arcforge-quicklook[10760:8fba] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-10 00:20:54.400 Df arcforge-quicklook[10760:8fba] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.47,
+        "shown_after_seconds": 0.47,
+        "since": "2026-12-10 00:20:49"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "net.zlib.zlib-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:21:11.239 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:11.286 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:11.289 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline",
+          "2026-12-10 00:21:13.957 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.25,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 3,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.25,
+        "since": "2026-12-10 00:21:09",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.zz",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 10942,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.5733419080000886,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 227,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:21:04.353 Df arcforge-quicklook[10950:91f5] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:04.490 Df arcforge-quicklook[10950:91f5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:04.497 Df arcforge-quicklook[10950:91f5] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 5 ms, focus outline",
+          "2026-12-10 00:21:07.725 Df arcforge-quicklook[10950:91f5] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.73,
+        "shown_after_seconds": 0.74,
+        "since": "2026-12-10 00:21:02"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    },
+    {
+      "closed_logged": true,
+      "competing_providers": [],
+      "content_type": "public.z-archive",
+      "declared": true,
+      "expected_state": "Complete",
+      "finder": {
+        "capture": {
+          "capture_kind": "full-screen",
+          "native_window_chrome": true,
+          "status": "captured"
+        },
+        "closed_logged": true,
+        "log": [
+          "2026-12-10 00:21:24.560 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:24.615 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:24.617 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 1 ms, focus outline",
+          "2026-12-10 00:21:27.483 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+        ],
+        "matches_expected": true,
+        "passed": true,
+        "preparing_after_seconds": -0.24,
+        "shown": [
+          {
+            "focus": "outline",
+            "ms": 1,
+            "request": 1,
+            "rows": 1,
+            "state": "Complete"
+          }
+        ],
+        "shown_after_seconds": -0.24,
+        "since": "2026-12-10 00:21:22",
+        "status": "ran"
+      },
+      "fixture": "Readme.txt.Z",
+      "focus": "outline",
+      "focus_ok": true,
+      "matches_expected": true,
+      "qlmanage": {
+        "capture": {
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "capture_kind": "native-window",
+          "capture_presentation": "window",
+          "capture_region": null,
+          "native_window_chrome": true,
+          "process_id": 11139,
+          "screen_recording_permission": "already granted; unchanged",
+          "selection": "single-ordinary-window",
+          "shadow_included": false,
+          "status": "captured",
+          "visibility_wait_seconds": 0.3716464530000394,
+          "visible_sheet_id": null,
+          "visible_stable_bounds_seconds": 0.15,
+          "window_bounds": {
+            "Height": 523,
+            "Width": 770,
+            "X": 575,
+            "Y": 248
+          },
+          "window_id": 234,
+          "window_layer": 0
+        },
+        "log": [
+          "2026-12-10 00:21:17.233 Df arcforge-quicklook[11141:9433] ArcForge Quick Look: building the view",
+          "2026-12-10 00:21:17.337 Df arcforge-quicklook[11141:9433] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+          "2026-12-10 00:21:17.343 Df arcforge-quicklook[11141:9433] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 4 ms, focus outline",
+          "2026-12-10 00:21:20.563 Df arcforge-quicklook[11141:9433] ArcForge Quick Look: preview closed"
+        ],
+        "preparing_after_seconds": 0.49,
+        "shown_after_seconds": 0.5,
+        "since": "2026-12-10 00:21:15"
+      },
+      "served_by_arcforge": true,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "version_matches": true,
+      "versions": [
+        "0.1.0 (0.1.0)"
+      ]
+    }
+  ],
+  "warm_up": {
+    "finder": {
+      "capture": {
+        "capture_kind": "full-screen",
+        "native_window_chrome": true,
+        "status": "captured"
+      },
+      "closed_logged": true,
+      "log": [
+        "2026-12-10 00:14:50.207 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: building the view",
+        "2026-12-10 00:14:50.358 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:14:50.364 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 3 ms, focus outline",
+        "2026-12-10 00:14:54.897 Df arcforge-quicklook[4059:3dc9] ArcForge Quick Look: preview closed"
+      ],
+      "preparing_after_seconds": 0.98,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "shown_after_seconds": 0.98,
+      "since": "2026-12-10 00:14:41",
+      "status": "ran"
+    },
+    "fixture": "Warm Up.zip",
+    "qlmanage": {
+      "capture": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "process_id": 3800,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-ordinary-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5334099930000207,
+        "visible_sheet_id": null,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 523,
+          "Width": 770,
+          "X": 575,
+          "Y": 248
+        },
+        "window_id": 28,
+        "window_layer": 0
+      },
+      "diagnosis": {
+        "crash_reports": [],
+        "extension_launched": true,
+        "system_log": "warm-up-qlmanage.system.log",
+        "system_log_lines": 1497
+      },
+      "log": [
+        "2026-12-10 00:14:34.388 Df arcforge-quicklook[3858:3ada] ArcForge Quick Look: building the view",
+        "2026-12-10 00:14:34.860 Df arcforge-quicklook[3858:3ada] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)",
+        "2026-12-10 00:14:34.935 Df arcforge-quicklook[3858:3ada] ArcForge Quick Look: showing request 1: state Complete, 11 rows, 24 ms, focus outline"
+      ],
+      "preparing_after_seconds": 5.92,
+      "shown_after_seconds": 5.99,
+      "since": "2026-12-10 00:14:27"
+    },
+    "shown": true
+  }
+}

@@ -10788,6 +10788,46 @@ mod new_folder {
     }
 }
 
+/// Files lists the place it selects at start, unless the macOS rule keeps
+/// a protected place closed until the user opens it (#671).
+#[test]
+fn files_lists_its_start_place_unless_macos_protects_it() {
+    for macos in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let downloads = home.path().join("Downloads");
+        fs::create_dir(&downloads).unwrap();
+        let place = filesystem::Place {
+            path: downloads.clone(),
+            label: "Downloads".into(),
+            custom: false,
+            status: filesystem::PlaceStatus::Available,
+        };
+        let browser = FilesystemBrowser::with_places(egui::Context::default(), vec![place]);
+        let mut workspace = ArchiveWorkspace {
+            filesystem: Some(browser.unwrap()),
+            filesystem_initialized: true,
+            ..Default::default()
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !workspace.filesystem_startup_expanded {
+            assert!(std::time::Instant::now() < deadline, "Files did not start");
+            workspace.poll_filesystem_favorites_with(|places| {
+                filesystem::startup_place_for(places, Some(home.path()), macos)
+            });
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let browser = workspace.filesystem.as_ref().unwrap();
+        let listed = browser.pending(&downloads) || browser.listing(&downloads).is_some();
+        assert_eq!(workspace.selected_place.as_ref(), Some(&downloads));
+        assert_eq!(
+            workspace.expanded_places.contains(&downloads),
+            !macos,
+            "macOS: {macos}"
+        );
+        assert_eq!(listed, !macos, "macOS: {macos}");
+    }
+}
+
 mod add_inputs;
 mod appearance;
 mod apple_double;
