@@ -17,7 +17,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Bundle ID | `com.stokaro.arcforge.quicklook` (the app is `com.stokaro.arcforge`) |
 | Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
-| Minimum system | macOS 11, the app's minimum until #58 publishes one |
+| Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
 | Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has. No network and no writes; Quick Look grants read access to the previewed file only |
 | Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
 | Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |

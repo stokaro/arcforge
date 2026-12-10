@@ -132,6 +132,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS metadata in archives](macos-archive-metadata/README.md) | Extraction review and report, the metadata choice, and Finder metadata in the Inspector on macOS, Windows, and Linux |
 | [Archives inside an archive](nested-archives/README.md) | The copy of an inner ZIP with its progress and Stop, the inner ZIP in the same window with its chain in the title and path bar and its read-only Info, and Back to the parent with the entry selected, on macOS 26, Windows and Linux |
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
+| [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
