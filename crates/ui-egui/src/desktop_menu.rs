@@ -867,7 +867,8 @@ impl ArchiveWorkspace {
             data.insert_temp(wheel_id, enabled);
             enabled
         });
-        egui::ScrollArea::vertical()
+        super::row_menu::show_menu_scroll_bar(ui);
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(scroll_id)
             .max_height(scroll_height)
             .min_scrolled_height(0.0)
@@ -876,8 +877,9 @@ impl ArchiveWorkspace {
                 ..ScrollSource::SCROLL_BAR
             })
             .animated(false)
-            .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height))
-            .inner
+            .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height));
+        crate::appearance::name_scroll_bars(ui.ctx(), scroll.id);
+        scroll.inner
     }
 
     fn desktop_menu_rows(
@@ -1402,6 +1404,46 @@ mod tests {
                 .any(|(_, node)| node.role() == Role::Menu && node.label().is_none()),
             "no unnamed menu"
         );
+    }
+
+    #[test]
+    fn a_menu_taller_than_the_window_names_its_scroll_bar() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::default();
+        let mut frame = |events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 240.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        frame(Vec::new());
+        frame(vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        frame(Vec::new());
+        let update = frame(Vec::new());
+        let bars: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::ScrollBar)
+            .map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert_eq!(bars, [Some("Vertical scroll bar".to_owned())]);
     }
 
     #[test]

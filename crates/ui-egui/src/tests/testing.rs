@@ -472,7 +472,11 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
         .nodes
         .into_iter()
         .find(|(_, node)| {
-            node.role() == Role::ComboBox && node.label() == Some("Checksum algorithm, CRC32")
+            node.role() == Role::ComboBox
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Checksum algorithm"))
+                && node.value() == Some("CRC32")
         })
         .expect("focusable checksum picker")
         .0;
@@ -549,9 +553,14 @@ fn inspector_checksum_button_names_its_purpose_and_pop_up_role() {
             .into_iter()
             .filter_map(|(_, node)| {
                 let label = node.label()?;
-                label
-                    .starts_with("Checksum algorithm")
-                    .then(|| (node.role(), label.to_owned(), node.is_disabled()))
+                label.starts_with("Checksum algorithm").then(|| {
+                    (
+                        node.role(),
+                        label.to_owned(),
+                        node.value().map(str::to_owned),
+                        node.is_disabled(),
+                    )
+                })
             })
             .collect::<Vec<_>>()
     };
@@ -562,7 +571,8 @@ fn inspector_checksum_button_names_its_purpose_and_pop_up_role() {
         checksum_controls(output),
         [(
             Role::ComboBox,
-            "Checksum algorithm, CRC32".to_owned(),
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "CRC32"),
+            Some("CRC32".to_owned()),
             false
         )],
         "the pop-up button says what it chooses, its value and that it opens a menu",
@@ -577,7 +587,8 @@ fn inspector_checksum_button_names_its_purpose_and_pop_up_role() {
         checksum_controls(output),
         [(
             Role::ComboBox,
-            "Checksum algorithm, SHA-256".to_owned(),
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "SHA-256"),
+            Some("SHA-256".to_owned()),
             false
         )],
     );

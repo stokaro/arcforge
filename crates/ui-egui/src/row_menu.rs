@@ -48,8 +48,9 @@ pub(super) fn native_choice_button(
 /// opens a menu of the choices with [`ArchiveWorkspace::open_context_menu`],
 /// the platform's own menu where the shell shows menus, with a check mark on
 /// the current one. Screen readers hear the purpose, the value and the
-/// pop-up role, "Checksum algorithm, CRC32, pop-up button" (#665), rather
-/// than the value alone. A fixed `width` cuts a long value at its end.
+/// pop-up role (#665), for example "CRC32, pop-up button, Checksum
+/// algorithm" in VoiceOver, rather than the value alone. A fixed `width`
+/// cuts a long value at its end.
 pub(super) fn popup_button(
     ui: &mut egui::Ui,
     enabled: bool,
@@ -79,14 +80,34 @@ pub(super) fn popup_button(
         }
         None => ui.add_enabled(enabled, egui::Button::new(value).right_text(disclosure)),
     };
-    button.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::ComboBox,
-            button.enabled(),
-            format!("{name}, {value}"),
-        )
-    });
+    let label = popup_name(ui.ctx().os(), name, value);
     button
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, button.enabled(), &label));
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_value(value));
+    button
+}
+
+/// Keep the scroll bar of a drawn menu visible, so a menu taller than the
+/// window shows that it scrolls, as GTK's scroll arrows do (#697).
+pub(super) fn show_menu_scroll_bar(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        dormant_handle_opacity: 0.6,
+        ..egui::style::ScrollStyle::solid()
+    };
+}
+
+/// The accessible name of a pop-up button that chooses `name` and shows
+/// `value`. As in native pop-up buttons, the name is the purpose and the
+/// value is the choice: AppKit reads the value as AXValue and UI
+/// Automation through the Value pattern. AT-SPI gives a combo box no text
+/// value, so Linux readers hear the choice only when the name carries it.
+pub(super) fn popup_name(os: egui::os::OperatingSystem, name: &str, value: &str) -> String {
+    if os == egui::os::OperatingSystem::Nix {
+        format!("{name}, {value}")
+    } else {
+        name.to_owned()
+    }
 }
 
 /// The encoding pop-up button a [`MenuCommand::ChooseEncoding`] came from.
@@ -1731,10 +1752,7 @@ impl ArchiveWorkspace {
                     // come from a short popup or submenu.
                     ui.set_max_height(scroll_height);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                        dormant_handle_opacity: 0.6,
-                        ..egui::style::ScrollStyle::solid()
-                    };
+                    show_menu_scroll_bar(ui);
                     // One width for the menu and its submenus, so a page
                     // that slides in keeps the menu's edges.
                     let layout = DrawnLayout::measure(
@@ -1775,6 +1793,7 @@ impl ArchiveWorkspace {
                                 }
                             }
                         });
+                    crate::appearance::name_scroll_bars(ui.ctx(), scroll.id);
                     pending.scroll_offsets[page] = scroll.state.clamped_offset().y;
                 });
             });

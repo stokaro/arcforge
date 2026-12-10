@@ -24,7 +24,7 @@ separate evidence from a running screen reader.
 | Control | Keyboard replay | Screen reader evidence |
 | --- | --- | --- |
 | File row and empty-area menus | Open each context menu from its focused workspace item or pane. Move by arrow keys and close with Escape. | The menu items, their enabled state, and focus returned to the file list. |
-| Inspector checksum algorithm | Focus the algorithm control, open it, choose SHA-256, reopen it, and cancel. | The control reads "Checksum algorithm, CRC32" as a pop-up button. CRC32 and SHA-256 are separate choices. The selected algorithm and the unavailable state when there is no suitable file are distinguishable. |
+| Inspector checksum algorithm | Focus the algorithm control, open it, choose SHA-256, reopen it, and cancel. | The control reads as a pop-up button named "Checksum algorithm" with the value "CRC32" (on Linux, named "Checksum algorithm, CRC32"). CRC32 and SHA-256 are separate choices. The selected algorithm and the unavailable state when there is no suitable file are distinguishable. |
 | Inspector filename encoding | Focus the encoding control and open it. Move to a different encoding, open the review, and cancel. | The current mode, alternative modes, and cancel action. The original filename remains in the archive. |
 | Appearance | Open View > Appearance, select a different appearance, restore the original appearance, and close the menu. | The three modes, the selected mode and the restored selection. |
 | Windows menu bar | Access the bar from the keyboard, open File and View, expand a submenu, and press Escape to return. | The top-level menus, submenu relationship and current menu item. |

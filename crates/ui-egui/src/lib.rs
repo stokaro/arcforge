@@ -8109,10 +8109,12 @@ impl ArchiveWorkspace {
                         node.set_role(table_role);
                         node.set_label("Archive contents");
                         node.set_multiselectable();
-                        // A flat list reads "3 of 120" across its virtualized rows.
-                        if display_mode != ViewMode::Outline {
-                            node.set_size_of_set(row_count);
-                        }
+                        // Readers say "3 of 120" across the virtualized rows. AccessKit
+                        // takes the set size from the container, so the Outline counts
+                        // its visible rows of every level, as an outline view's rows
+                        // are counted. Without a count, Narrator also counted the
+                        // column headers and the disclosure button (#698).
+                        node.set_size_of_set(row_count);
                     });
                     let viewport_width = ui.available_width();
                     let mut columns = table_columns(
@@ -8344,10 +8346,9 @@ impl ArchiveWorkspace {
                                     });
                                     ui.ctx().accesskit_node_builder(response.id, |node| {
                                         node.set_selected(selected);
+                                        node.set_position_in_set(index);
                                         if display_mode == ViewMode::Outline {
                                             node.set_level(row.depth);
-                                        } else {
-                                            node.set_position_in_set(index);
                                         }
                                     });
                                     if let Some((holder, active)) = &active_row
