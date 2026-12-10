@@ -2806,6 +2806,27 @@ fn a_folder_replaced_before_the_resolver_looks_there_is_not_followed() {
     );
 }
 
+/// Listing a replaced folder fails as reading from it does, so a caller
+/// does not take the planted folder's names, or none, for the set's.
+#[cfg(unix)]
+#[test]
+fn a_folder_replaced_before_the_resolver_lists_it_is_not_listed() {
+    let folder = Folder::new();
+    let set = folder.0.join("set");
+    fs::create_dir(&set).unwrap();
+    let first = set.join("set.part1.rar");
+    fs::write(&first, b"first").unwrap();
+    let resolver = SidecarResolver::new(SidecarPolicy::siblings_of(&first));
+    fs::rename(&set, folder.0.join("moved")).unwrap();
+    fs::create_dir(&set).unwrap();
+    fs::write(set.join("set.part2.rar"), b"planted").unwrap();
+    let result = resolver.names(&budget());
+    assert!(
+        matches!(result, Err(ArchiveError::SourceChanged)),
+        "{result:?}"
+    );
+}
+
 // Measurement.
 
 /// Tells a measurement's child process which fixture to open. The parent

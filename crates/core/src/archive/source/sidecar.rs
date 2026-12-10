@@ -433,7 +433,9 @@ impl SidecarResolver {
 
     /// The names of the files in the policy's folders, and the names the
     /// user chose files for: to tell a set that ends from one with a part
-    /// missing in the middle. A folder that cannot be read lists nothing.
+    /// missing in the middle. A folder that cannot be read lists nothing; a
+    /// folder replaced since the resolver was made fails with
+    /// `SourceChanged`, as reading from it does.
     pub fn names(&self, budget: &TraversalBudget) -> Result<Vec<OsString>, ArchiveError> {
         #[cfg(test)]
         LISTINGS.with(|count| count.set(count.get() + 1));
@@ -443,7 +445,13 @@ impl SidecarResolver {
             .iter()
             .map(|(name, _)| name.clone())
             .collect();
-        for dir in self.roots.iter().filter_map(|root| root.dir().ok()) {
+        for root in &self.roots {
+            let dir = match root.dir() {
+                Ok(dir) => dir,
+                Err(RootError::Io(_)) => continue,
+                #[cfg(unix)]
+                Err(RootError::Replaced) => return Err(ArchiveError::SourceChanged),
+            };
             let Ok(entries) = dir.entries() else {
                 continue;
             };
