@@ -80,7 +80,7 @@ availability…** through the native menu, checks ownership and read-only
 text through UI Automation, scrolls with Ctrl+End, moves focus to Close
 with Tab, and returns to the same archive with Escape.
 
-On Windows, scenes 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
+On Windows, scenes 00, 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
 foreground window capture. The observer verifies the process, title, stable
 DWM bounds, and whether the caption is integrated or has the attached fallback
 menu. It records the display DPI and caption button hit codes. Review the title row
@@ -98,6 +98,7 @@ macOS-specific.
 
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
+| `client/00-fresh-start.png` (all OSes) | None | The window of the new process before anything is opened: Files with its places scanned, the drop target, Open Archive… and New Archive… enabled (AppKit buttons on macOS), and the empty Inspector. No archive was opened in the process. Scene 01 then opens `workspace-demo.zip` from this window; only the separate macOS outline scroll launch starts with its archive open |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
 | `01-text-preview-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
