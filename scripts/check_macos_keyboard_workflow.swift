@@ -641,18 +641,38 @@ do {
         try key(Key.returnKey, name: "Return (go to the folder)")
         pause(0.6)
         try key(Key.returnKey, name: "Return (choose the folder)")
-        let start = try awaitState("The extraction options did not appear") { () -> String? in
+        // The options are a native AppKit sheet on the archive window, whose
+        // Return key equivalent is Continue; an older build drew them in egui.
+        let starts: Set<String> = ["Continue…", "Continue...", "Extract"]
+        let options = try awaitState("The extraction options did not appear") { () -> (String, Bool)? in
+            if let form = sheets().first(where: { !Set(buttons($0)).isDisjoint(with: starts) }) {
+                return (buttons(form).first { starts.contains($0) }!, true)
+            }
             guard sheets().isEmpty, let window = mainWindow() else { return nil }
-            return buttons(window).first { ["Continue…", "Continue...", "Extract"].contains($0) }
+            return buttons(window).first { starts.contains($0) }.map { ($0, false) }
         }
+        let start = options.0
+        let nativeForm = options.1
+        let formButtons = sheets().first.map(buttons) ?? []
+        let formFocus = describe(focused())
         pause(0.4)
         audit("extraction-options")
         capture("13-extraction-options")
-        let order = try tabTo(["Continue…", "Continue...", "Extract"])
-        try key(Key.space, name: "Space (\(start))")
+        var order: [String] = []
+        if nativeForm {
+            try key(Key.returnKey, name: "Return (\(start))")
+        } else {
+            order = try tabTo(starts)
+            try key(Key.space, name: "Space (\(start))")
+        }
         var review: [String] = []
         if start != "Extract" {
-            let alert = try awaitState("Continue did not show the extraction review") { sheets().first }
+            let alert = try awaitState("Continue did not show the extraction review") {
+                sheets().first { sheet in
+                    let names = Set(buttons(sheet))
+                    return !names.contains("Continue…") && !names.isDisjoint(with: ["Extract", "Review Metadata…"])
+                }
+            }
             review = buttons(alert)
             pause(0.3)
             audit("extraction-review")
@@ -669,7 +689,7 @@ do {
             return found.count == 2 ? found : nil
         }
         let reportButtons = try awaitState("No extraction report appeared", timeout: 20) { () -> [String]? in
-            if let alert = sheets().first { return buttons(alert) }
+            if let alert = sheets().first(where: { buttons($0).contains("Done") }) { return buttons(alert) }
             if let window = mainWindow(), buttons(window).contains("Done") { return ["Done"] }
             return nil
         }
@@ -691,7 +711,8 @@ do {
                 ? true : nil
         }
         let relative = written.mapValues { String($0.path.dropFirst(destination.path.count + 1)) }
-        return ["panel_buttons": panelButtons, "start": start, "tab_order": order, "review_buttons": review,
+        return ["panel_buttons": panelButtons, "start": start, "native_form": nativeForm,
+                "form_buttons": formButtons, "form_focus": formFocus, "tab_order": order, "review_buttons": review,
                 "report_buttons": reportButtons, "written": relative]
     }
 

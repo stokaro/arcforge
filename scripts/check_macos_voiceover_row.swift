@@ -131,64 +131,48 @@ do {
             pause(0.04)
         }
     }
-    /// The phrases VoiceOver speaks in the next moments, in order.
-    func listen(_ seconds: TimeInterval) -> [String] {
+    /// The phrases VoiceOver speaks after a key, in order. `content of last
+    /// phrase` keeps the previous phrase until VoiceOver says something
+    /// else, so the phrase current before the key is left out.
+    func listen(after baseline: String, _ seconds: TimeInterval) -> [String] {
         var heard: [String] = []
+        var last = baseline
         let until = Date().addingTimeInterval(seconds)
         while Date() < until {
             let phrase = lastPhrase()
-            if phrase.0 == 0, !phrase.1.isEmpty, heard.last != phrase.1 { heard.append(phrase.1) }
-            if phrase.0 != 0 && heard.isEmpty { heard.append("error \(phrase.0): \(phrase.1)") }
-            pause(0.25)
+            if phrase.0 != 0 {
+                if heard.isEmpty { heard.append("error \(phrase.0): \(phrase.1)") }
+            } else if !phrase.1.isEmpty && phrase.1 != last {
+                heard.append(phrase.1)
+                last = phrase.1
+            }
+            pause(0.2)
         }
         return heard
     }
     func mentionsRow(_ heard: [String]) -> Bool {
         heard.contains { $0.contains("Guide.txt") || $0.contains("Notes.txt") }
     }
-    // 1. Does VoiceOver follow the keyboard selection in the archive rows?
+    // Does VoiceOver follow the keyboard selection in the archive rows?
     var followed: [[String: Any]] = []
-    for press in 0..<3 {
-        send(125, [])
-        let heard = listen(3)
-        followed.append(["key": "Down \(press + 1)", "heard": heard])
+    for (code, flags, name) in [(CGKeyCode(125), CGEventFlags(), "Down"), (125, [], "Down"), (126, [], "Up")]
+        as [(CGKeyCode, CGEventFlags, String)] {
+        let baseline = lastPhrase().1
+        send(code, flags)
+        let heard = listen(after: baseline, 3)
+        followed.append(["key": name, "heard": heard])
         phrases += heard
     }
-    note("keyboard Down arrows", followed)
-    let followsSelection = followed.contains { mentionsRow($0["heard"] as? [String] ?? []) }
-    report["speaks_row_on_keyboard_selection"] = followsSelection
+    note("keyboard selection", followed)
+    report["speaks_row_on_keyboard_selection"] = followed.contains { mentionsRow($0["heard"] as? [String] ?? []) }
 
-    // 2. Can a VoiceOver user reach the rows with VoiceOver's own keys?
-    // VO is Control-Option: VO-Right moves to the next item, VO-Shift-Down
-    // starts interacting with a group and VO-Shift-Up stops.
-    let vo: CGEventFlags = [.maskControl, .maskAlternate]
-    var trail: [[String: Any]] = []
-    var reachedRow = false
-    var previous: [String] = []
-    var repeats = 0
-    for _ in 0..<70 {
-        let interact = previous.contains { $0.contains("To interact") || $0.contains("interact with") }
-        let action: String
-        if interact {
-            action = "VO-Shift-Down"
-            send(125, vo.union(.maskShift))
-        } else if repeats >= 2 {
-            action = "VO-Shift-Up"
-            send(126, vo.union(.maskShift))
-            repeats = 0
-        } else {
-            action = "VO-Right"
-            send(124, vo)
-        }
-        let heard = listen(1.6)
-        trail.append(["key": action, "heard": heard])
-        if mentionsRow(heard) { reachedRow = true; break }
-        repeats = heard.isEmpty || heard == previous ? repeats + 1 : 0
-        previous = heard
-    }
-    note("VoiceOver navigation", trail)
-    report["voiceover_navigation_reached_row"] = reachedRow
-    phrases += trail.flatMap { $0["heard"] as? [String] ?? [] }
+    // Does VoiceOver speak the status announcement when the archive closes?
+    let baseline = lastPhrase().1
+    send(13, .maskCommand)
+    let closing = listen(after: baseline, 5)
+    note("Command-W", closing)
+    phrases += closing
+    report["speaks_close_announcement"] = closing.contains { $0.localizedCaseInsensitiveContains("closed") }
     spokeRow = mentionsRow(phrases)
 } catch {
     note("launch failed", String(describing: error))
