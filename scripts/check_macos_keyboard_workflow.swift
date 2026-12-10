@@ -459,6 +459,7 @@ do {
     try step("open with Command-O and the AppKit panel") {
         try key(Key.o, .maskCommand, name: "Command-O")
         let panel = try awaitState("Command-O did not show the owned Open panel") { sheet(withButton: ["Open"]) }
+        let panelButtons = buttons(panel)
         capture("02-open-panel")
         try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
         pause(0.5)
@@ -473,7 +474,7 @@ do {
         }
         pause(0.4)
         capture("03-opened")
-        return ["panel_buttons": buttons(panel)]
+        return ["panel_buttons": panelButtons]
     }
     audit("workspace-opened")
 
@@ -596,6 +597,7 @@ do {
     try step("Save As with Command-Shift-S") {
         try key(Key.s, [.maskCommand, .maskShift], name: "Command-Shift-S")
         let panel = try awaitState("Command-Shift-S did not show the owned Save panel") { sheet(withButton: ["Save"]) }
+        let panelButtons = buttons(panel)
         pause(0.4)
         let field = describe(focused())
         capture("10-save-as-panel")
@@ -614,7 +616,7 @@ do {
                     "Save As changed the source ZIP")
         pause(0.3)
         capture("11-saved-copy")
-        return ["panel_buttons": buttons(panel), "name_field": field, "saved_entries": entries]
+        return ["panel_buttons": panelButtons, "name_field": field, "saved_entries": entries]
     }
 
     var extractionRecovered = false
@@ -626,6 +628,7 @@ do {
     }) {
         try key(Key.r, .maskCommand, name: "Command-R")
         let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        let panelButtons = buttons(panel)
         pause(0.4)
         capture("12-extract-folder-panel")
         try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
@@ -685,7 +688,7 @@ do {
                 ? true : nil
         }
         let relative = written.mapValues { String($0.path.dropFirst(destination.path.count + 1)) }
-        return ["panel_buttons": buttons(panel), "start": start, "tab_order": order, "review_buttons": review,
+        return ["panel_buttons": panelButtons, "start": start, "tab_order": order, "review_buttons": review,
                 "report_buttons": reportButtons, "written": relative]
     }
 

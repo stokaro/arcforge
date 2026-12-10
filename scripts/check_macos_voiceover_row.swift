@@ -87,9 +87,6 @@ func note(_ what: String, _ detail: Any) {
     events.append(["t": String(format: "%.2f", Date().timeIntervalSince1970), "what": what, "detail": detail])
 }
 
-let before = lastPhrase()
-note("AppleScript before VoiceOver started", ["status": before.0, "output": before.1])
-
 let application = Process()
 application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
 application.arguments = [CommandLine.arguments[2]]

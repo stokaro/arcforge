@@ -113,6 +113,12 @@ func label(_ node: AXUIElement, role: String) -> (String, String)? {
         return (value, "AXValue")
     }
     if role == "AXRow", let child = descendantText(node) { return (child, "descendant") }
+    // VoiceOver names AppKit's own title-bar buttons by their role
+    // description, such as "close button".
+    if ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
+        .contains(string(node, "AXSubrole") ?? ""), let name = string(node, "AXRoleDescription") {
+        return (name, "AXRoleDescription")
+    }
     if let placeholder = string(node, "AXPlaceholderValue") { return (placeholder, "AXPlaceholderValue") }
     if let help = string(node, "AXHelp") { return (help, "AXHelp") }
     return nil
