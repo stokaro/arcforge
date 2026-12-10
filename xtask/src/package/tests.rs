@@ -484,9 +484,12 @@ fn elf_with_libraries(needed: &[&str], search: &[&str]) -> Vec<u8> {
     bytes[0x36..0x38].copy_from_slice(&56_u16.to_le_bytes());
     bytes[0x38..0x3a].copy_from_slice(&2_u16.to_le_bytes());
     let length = bytes.len() as u64;
-    for (index, (kind, file, size)) in [(1_u32, 0_u64, length), (2, dynamic_at as u64, (entries.len() * 16) as u64)]
-        .into_iter()
-        .enumerate()
+    for (index, (kind, file, size)) in [
+        (1_u32, 0_u64, length),
+        (2, dynamic_at as u64, (entries.len() * 16) as u64),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let header = 64 + index * 56;
         bytes[header..header + 4].copy_from_slice(&kind.to_le_bytes());
@@ -508,7 +511,12 @@ fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
     let directory = TestDirectory::new();
     let cli = directory.0.join("arcforge-cli");
     let helper = directory.0.join("arcforge-alert-gtk");
-    let glibc = ["libgcc_s.so.1", "libm.so.6", "libc.so.6", "ld-linux-x86-64.so.2"];
+    let glibc = [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2",
+    ];
     fs::write(&cli, elf_with_libraries(&glibc, &[]))?;
     assert_eq!(elf_dynamic(&fs::read(&cli)?)?.0, glibc);
     verify_linux_libraries(&cli)?;
@@ -519,11 +527,17 @@ fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
     fs::write(&cli, elf_with_libraries(&gtk, &[]))?;
     let error = verify_linux_libraries(&cli).expect_err("GTK accepted for the CLI");
     assert!(error.to_string().contains("loads libgtk-4.so.1"), "{error}");
-    fs::write(&cli, elf_with_libraries(&["libzstd.so.1", "libc.so.6"], &[]))?;
+    fs::write(
+        &cli,
+        elf_with_libraries(&["libzstd.so.1", "libc.so.6"], &[]),
+    )?;
     let error = verify_linux_libraries(&cli).expect_err("an undocumented library accepted");
     assert!(error.to_string().contains("loads libzstd.so.1"), "{error}");
     fs::write(&cli, elf_with_libraries(&glibc, &["/home/runner/work/lib"]))?;
     let error = verify_linux_libraries(&cli).expect_err("a build-time search path accepted");
-    assert!(error.to_string().contains("searches /home/runner/work/lib"), "{error}");
+    assert!(
+        error.to_string().contains("searches /home/runner/work/lib"),
+        "{error}"
+    );
     Ok(())
 }

@@ -169,6 +169,14 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         crate::release::macos_signing::sign(root, &staging)?;
     }
 
+    // Fail before writing the archive on a missing, damaged or foreign
+    // component, and, where this host runs the target, on a backend that
+    // was not compiled in or a crate that drifted from Cargo.lock.
+    crate::release::backends::check_components(&staging, delivery)?;
+    if execution(&host_target(root)?, &target).is_some() {
+        crate::release::backends::probe(root, &staging, delivery)?;
+    }
+
     let dist = root.join("dist");
     fs::create_dir_all(&dist)?;
     let extension = delivery.archive.as_str();
