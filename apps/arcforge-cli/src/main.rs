@@ -3986,7 +3986,7 @@ fn render_text(result: CommandResult) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         CommandResult::Doctor(report) => format!(
-            "ArcForge {} ({})\nReady for archive operations: {}\nArchive providers: {}\nSupported archive formats: {}\nFormat records: {} ({} offered, {} pending; see formats)\n{}",
+            "ArcForge {} ({})\nReady for archive operations: {}\nArchive providers: {}\nSupported archive formats: {}\nFormat records: {} ({} offered, {} pending; see formats)\nCodec libraries: {}\n{}",
             report.application.version,
             report.application.stage,
             report.ready_for_archive_operations,
@@ -3995,6 +3995,7 @@ fn render_text(result: CommandResult) -> String {
             report.format_support.records,
             report.format_support.offered.len(),
             report.format_support.pending,
+            backend_summary(&report.backends),
             report.scope
         ),
         CommandResult::Formats(report) => render_formats(&report),
@@ -4003,6 +4004,24 @@ fn render_text(result: CommandResult) -> String {
 
 /// One line per format record: its summary status, provider and either
 /// the operations it offers here or the issues that own it.
+/// The codec libraries' self-checks in one line: those that failed, with
+/// the reason, or that every one passed.
+fn backend_summary(backends: &[arcforge_core::archive::backends::BackendStatus]) -> String {
+    use arcforge_core::archive::backends::BackendState;
+    let failed: Vec<String> = backends
+        .iter()
+        .filter_map(|backend| match &backend.state {
+            BackendState::Ok => None,
+            BackendState::Failed(reason) => Some(format!("{} failed ({reason})", backend.id)),
+        })
+        .collect();
+    if failed.is_empty() {
+        format!("{} checked, all passed", backends.len())
+    } else {
+        failed.join("; ")
+    }
+}
+
 fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> String {
     use std::fmt::Write;
     let mut text = format!(

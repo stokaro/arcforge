@@ -6,17 +6,24 @@
 //!
 //! A record states what is shipped, not what a backend could do. A status
 //! other than planned, unsupported or unavailable needs a registered
-//! provider; a verified status also needs fixtures, tests, targets and the
-//! source revision they ran on. [`validate`] rejects a record that breaks
-//! these rules or contradicts a compiled provider descriptor.
+//! provider; a verified status also needs evidence: fixtures, tests or
+//! conformance cases, and the CI record in `support/evidence.json` of the
+//! revision and targets they passed on. A partial or experimental status
+//! may carry evidence for what it does cover. [`validate`] rejects a record
+//! that breaks these rules or contradicts a compiled provider descriptor;
+//! the tests also reject evidence whose inputs changed after CI recorded it
+//! (docs/conformance.md).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{ArchiveCapability, FormatCapabilities, ProviderDescriptor};
 
+#[cfg(test)]
+pub(crate) mod inputs;
 mod records;
 
 pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PREVIEW_HOSTS, PROVIDERS, RECORDS};
@@ -257,16 +264,122 @@ pub struct ProviderRecord {
     pub entry_point: &'static str,
 }
 
-/// What shows that a verified status holds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+/// What shows that a status holds: the inputs that prove it here, and,
+/// in `support/evidence.json`, the CI runs that passed with them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Evidence {
+    /// The set's name in `support/evidence.json`.
+    pub id: &'static str,
     /// Independent inputs, relative to the repository root.
     pub fixtures: &'static [&'static str],
     /// Tests as `path::function`, relative to the repository root.
     pub tests: &'static [&'static str],
-    pub targets: &'static [&'static str],
-    /// The source commit whose CI ran the tests on every target.
-    pub revision: &'static str,
+    /// Conformance cases (docs/conformance.md), by ID or by a prefix that
+    /// ends in `/`.
+    pub cases: &'static [&'static str],
+}
+
+impl Evidence {
+    /// What CI recorded for this set.
+    pub fn recorded(&self) -> Option<&'static RecordedEvidence> {
+        recorded_evidence().iter().find(|set| set.id == self.id)
+    }
+
+    /// Whether the set's inputs changed after CI recorded it, as the last
+    /// regeneration of `docs/formats.md` found (`support/stale-evidence.json`).
+    pub fn is_stale(&self) -> bool {
+        stale_evidence().iter().any(|id| id == self.id)
+    }
+}
+
+/// The revision and targets come from the CI record, so a report never
+/// shows a revision typed by hand.
+impl Serialize for Evidence {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let recorded = self.recorded();
+        let mut state = serializer.serialize_struct("Evidence", 7)?;
+        state.serialize_field("id", self.id)?;
+        state.serialize_field("fixtures", self.fixtures)?;
+        state.serialize_field("tests", self.tests)?;
+        state.serialize_field("cases", self.cases)?;
+        state.serialize_field(
+            "targets",
+            recorded.map_or(&[][..], |set| set.targets.as_slice()),
+        )?;
+        state.serialize_field("revision", &recorded.map(|set| set.revision.as_str()))?;
+        state.serialize_field("stale", &self.is_stale())?;
+        state.end()
+    }
+}
+
+/// Schema identifier of `support/evidence.json`.
+pub const EVIDENCE_SCHEMA: &str = "arcforge.support-evidence";
+pub const EVIDENCE_SCHEMA_VERSION: u32 = 1;
+
+/// One evidence set as CI recorded it: written by
+/// `scripts/update_support_evidence.py` from the conformance reports of
+/// passing runs, never by hand.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedEvidence {
+    pub id: String,
+    /// The source commit every report came from.
+    pub revision: String,
+    /// The digest of the set's inputs, as the reports computed it at
+    /// `revision`.
+    pub inputs_sha256: String,
+    /// The release targets whose reports passed.
+    pub targets: Vec<String>,
+    /// Where the reports came from, such as CI run addresses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecordedEvidenceFile {
+    pub schema: String,
+    pub version: u32,
+    pub sets: Vec<RecordedEvidence>,
+}
+
+pub(crate) const RECORDED_EVIDENCE: &str = include_str!("support/evidence.json");
+
+/// The sets whose inputs changed after their CI record, written with
+/// `docs/formats.md` by `ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p
+/// arcforge-core format_support_page`, which fails while it is out of date.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StaleEvidenceFile {
+    pub note: String,
+    pub stale: Vec<String>,
+}
+
+pub(crate) const STALE_EVIDENCE: &str = include_str!("support/stale-evidence.json");
+
+pub(crate) fn stale_evidence() -> &'static [String] {
+    static STALE: OnceLock<Vec<String>> = OnceLock::new();
+    STALE.get_or_init(|| {
+        serde_json::from_str::<StaleEvidenceFile>(STALE_EVIDENCE)
+            .map(|file| file.stale)
+            .unwrap_or_default()
+    })
+}
+
+/// The CI records, or none when the file does not parse, which leaves
+/// every verified claim without a record and so fails [`validate`].
+pub fn recorded_evidence() -> &'static [RecordedEvidence] {
+    static SETS: OnceLock<Vec<RecordedEvidence>> = OnceLock::new();
+    SETS.get_or_init(|| {
+        serde_json::from_str::<RecordedEvidenceFile>(RECORDED_EVIDENCE)
+            .ok()
+            .filter(|file| {
+                file.schema == EVIDENCE_SCHEMA && file.version == EVIDENCE_SCHEMA_VERSION
+            })
+            .map(|file| file.sets)
+            .unwrap_or_default()
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -503,6 +616,16 @@ fn current_target() -> Option<&'static str> {
     }
 }
 
+impl FormatRecord {
+    /// How many codecs the record offers in either direction.
+    fn codecs_offered(&self) -> usize {
+        self.codecs
+            .iter()
+            .filter(|codec| codec.decode.offered() || codec.encode.offered())
+            .count()
+    }
+}
+
 impl ProviderRecord {
     pub fn availability(&self) -> ProviderAvailability {
         self.availability_with(no_optional_probe, current_target())
@@ -556,6 +679,8 @@ pub struct SupportReport {
     pub formats: Vec<FormatReport>,
     /// Native preview host adapters (#13), by status.
     pub preview_hosts: &'static [PreviewHostRecord],
+    /// The codec libraries and their self-checks here (`archive::backends`).
+    pub backends: Vec<crate::archive::backends::BackendStatus>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -579,6 +704,15 @@ pub struct FormatReport {
     /// Offered operations that cannot run on this machine, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unavailable_here: Vec<UnavailableOperation>,
+    /// Offered codecs whose library failed its self-check here, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_codecs: Vec<UnavailableCodec>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UnavailableCodec {
+    pub codec: &'static str,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -588,6 +722,14 @@ pub struct UnavailableOperation {
 }
 
 pub fn support_report() -> SupportReport {
+    support_report_with(crate::archive::backends::backend_status())
+}
+
+/// [`support_report`] with the given backend statuses. A record whose
+/// every offered codec failed cannot run here, like one whose provider is
+/// missing; a record with another codec left reports the failed ones.
+pub fn support_report_with(backends: &[crate::archive::backends::BackendStatus]) -> SupportReport {
+    use crate::archive::backends::codec_failure;
     let providers: Vec<_> = PROVIDERS
         .iter()
         .map(|record| ProviderReport {
@@ -595,7 +737,7 @@ pub fn support_report() -> SupportReport {
             availability: record.availability(),
         })
         .collect();
-    let availability = |id: &str| {
+    let provider_availability = |id: &str| {
         providers
             .iter()
             .find(|provider| provider.record.id == id)
@@ -606,26 +748,48 @@ pub fn support_report() -> SupportReport {
     };
     let formats = RECORDS
         .iter()
-        .map(|record| FormatReport {
-            record,
-            summary: record.summary_with(availability),
-            unavailable_here: record
-                .operations
+        .map(|record| {
+            let unavailable_codecs: Vec<UnavailableCodec> = record
+                .codecs
                 .iter()
-                .filter_map(
-                    |operation| match effective_status(operation, availability) {
-                        (SupportStatus::Unavailable, Some(reason))
-                            if operation.status.offered() =>
-                        {
-                            Some(UnavailableOperation {
-                                operation: operation.operation,
-                                reason,
-                            })
-                        }
-                        _ => None,
-                    },
-                )
-                .collect(),
+                .filter(|codec| codec.decode.offered() || codec.encode.offered())
+                .filter_map(|codec| {
+                    codec_failure(backends, codec.id).map(|reason| UnavailableCodec {
+                        codec: codec.id,
+                        reason,
+                    })
+                })
+                .collect();
+            // A stream has one codec; ZIP and TAR still store without one.
+            let total = record.codecs_offered();
+            let blocked = (total > 0 && unavailable_codecs.len() == total)
+                .then(|| unavailable_codecs[0].reason.clone());
+            let availability = |id: &str| match &blocked {
+                Some(reason) => ProviderAvailability::Missing(reason.clone()),
+                None => provider_availability(id),
+            };
+            FormatReport {
+                record,
+                summary: record.summary_with(availability),
+                unavailable_here: record
+                    .operations
+                    .iter()
+                    .filter_map(
+                        |operation| match effective_status(operation, availability) {
+                            (SupportStatus::Unavailable, Some(reason))
+                                if operation.status.offered() =>
+                            {
+                                Some(UnavailableOperation {
+                                    operation: operation.operation,
+                                    reason,
+                                })
+                            }
+                            _ => None,
+                        },
+                    )
+                    .collect(),
+                unavailable_codecs,
+            }
         })
         .collect();
     SupportReport {
@@ -642,6 +806,7 @@ pub fn support_report() -> SupportReport {
         providers,
         formats,
         preview_hosts: PREVIEW_HOSTS,
+        backends: backends.to_vec(),
     }
 }
 
@@ -1027,26 +1192,12 @@ fn validate_record(
             ),
             (false, None) => {}
         }
-        check_evidence(
-            record.id,
-            name,
-            item.status == SupportStatus::Verified,
-            item.evidence,
-            provider,
-            fail,
-        );
+        check_evidence(record.id, name, item.status, item.evidence, provider, fail);
     }
     for item in record.features {
         let name = format!("feature {}", item.feature.name());
         check_status(record.id, &name, item.status, item.pending, item.note, fail);
-        check_evidence(
-            record.id,
-            &name,
-            item.status == SupportStatus::Verified,
-            item.evidence,
-            provider,
-            fail,
-        );
+        check_evidence(record.id, &name, item.status, item.evidence, provider, fail);
     }
     for codec in record.codecs {
         let name = format!("codec {}", codec.id);
@@ -1060,60 +1211,100 @@ fn validate_record(
                 fail,
             );
         }
-        check_evidence(
-            record.id,
-            &name,
-            codec.decode == SupportStatus::Verified || codec.encode == SupportStatus::Verified,
-            codec.evidence,
-            provider,
-            fail,
-        );
+        // The stronger direction decides what the evidence may back.
+        let status = [codec.decode, codec.encode]
+            .into_iter()
+            .min_by_key(|status| SupportStatus::ALL.iter().position(|item| item == status))
+            .unwrap_or(codec.decode);
+        check_evidence(record.id, &name, status, codec.evidence, provider, fail);
     }
 }
 
-/// A verified claim needs complete evidence; evidence on anything else is
-/// a contradiction.
+/// A verified claim needs evidence with a current CI record. A partial or
+/// experimental claim may name evidence; without a record, or with a stale
+/// one, the page says so and nothing fails. Evidence on anything else is a
+/// contradiction.
 fn check_evidence(
     record: &str,
     name: &str,
-    verified: bool,
+    status: SupportStatus,
     evidence: Option<&Evidence>,
     provider: Option<&ProviderRecord>,
     fail: &mut impl FnMut(&str, String),
 ) {
-    match (verified, evidence) {
-        (true, None) => fail(record, format!("{name} is verified without evidence")),
-        (true, Some(evidence)) => {
-            if evidence.fixtures.is_empty()
-                || evidence.tests.is_empty()
-                || evidence.targets.is_empty()
-                || evidence.revision.len() != 40
-                || !evidence
-                    .revision
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-            {
-                fail(
-                    record,
-                    format!(
-                        "{name} evidence needs fixtures, tests, targets and a full lowercase hexadecimal revision"
-                    ),
-                );
-            }
-            if let Some(target) = provider.and_then(|provider| {
-                evidence
-                    .targets
-                    .iter()
-                    .find(|target| !provider.targets.contains(target))
-            }) {
-                fail(
-                    record,
-                    format!("{name} evidence names {target}, which the provider does not build"),
-                );
-            }
+    let Some(evidence) = evidence else {
+        if status == SupportStatus::Verified {
+            fail(record, format!("{name} is verified without evidence"));
         }
-        (false, Some(_)) => fail(record, format!("{name} has evidence but is not verified")),
-        (false, None) => {}
+        return;
+    };
+    if !matches!(
+        status,
+        SupportStatus::Verified | SupportStatus::Partial | SupportStatus::Experimental
+    ) {
+        fail(
+            record,
+            format!("{name} has evidence but is {}", status.name()),
+        );
+    }
+    if evidence.id.is_empty()
+        || (evidence.fixtures.is_empty() && evidence.cases.is_empty())
+        || (evidence.tests.is_empty() && evidence.cases.is_empty())
+    {
+        fail(
+            record,
+            format!("{name} evidence needs an ID, and fixtures and tests or conformance cases"),
+        );
+    }
+    let Some(recorded) = evidence.recorded() else {
+        if status == SupportStatus::Verified {
+            fail(
+                record,
+                format!(
+                    "{name} evidence {} has no CI record in support/evidence.json",
+                    evidence.id
+                ),
+            );
+        }
+        return;
+    };
+    if status == SupportStatus::Verified && evidence.is_stale() {
+        fail(
+            record,
+            format!(
+                "{name} evidence {} is stale since {}; record it again (docs/conformance.md)",
+                evidence.id, recorded.revision
+            ),
+        );
+    }
+    let hex = |text: &str, length: usize| {
+        text.len() == length
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    if recorded.targets.is_empty()
+        || !hex(&recorded.revision, 40)
+        || !hex(&recorded.inputs_sha256, 64)
+    {
+        fail(
+            record,
+            format!(
+                "{name} evidence {} needs targets, a full lowercase hexadecimal revision and an inputs digest",
+                evidence.id
+            ),
+        );
+    }
+    if let Some(target) = provider.and_then(|provider| {
+        recorded
+            .targets
+            .iter()
+            .find(|target| !provider.targets.contains(&target.as_str()))
+    }) {
+        fail(
+            record,
+            format!("{name} evidence names {target}, which the provider does not build"),
+        );
     }
 }
 
@@ -1264,6 +1455,12 @@ fn compare_descriptor(
 /// The generated format support page. A test keeps `docs/formats.md`
 /// equal to this text.
 pub fn render_markdown() -> String {
+    render_markdown_with(&Evidence::is_stale)
+}
+
+/// [`render_markdown`] with the stale sets `stale` names; the page test
+/// passes the sets whose inputs it found changed.
+pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -1332,7 +1529,7 @@ pub fn render_markdown() -> String {
         .iter()
         .filter(|record| !record.operations.is_empty())
     {
-        render_record(&mut out, record);
+        render_record(&mut out, record, stale);
     }
     let _ = writeln!(
         out,
@@ -1381,6 +1578,10 @@ pub fn render_markdown() -> String {
     out
 }
 
+fn short(revision: &str) -> &str {
+    revision.get(..12).unwrap_or(revision)
+}
+
 fn issues(pending: &[u32]) -> String {
     pending
         .iter()
@@ -1389,7 +1590,7 @@ fn issues(pending: &[u32]) -> String {
         .join(", ")
 }
 
-fn render_record(out: &mut String, record: &FormatRecord) {
+fn render_record(out: &mut String, record: &FormatRecord, stale: &dyn Fn(&Evidence) -> bool) {
     let _ = writeln!(
         out,
         "### {} (`{}`)\n\nEpic #6 row: {}. Provider: `{}`.{}\n",
@@ -1410,14 +1611,21 @@ fn render_record(out: &mut String, record: &FormatRecord) {
     for item in record.operations {
         let evidence = item.evidence.map_or_else(
             || issues(item.pending),
-            |evidence| {
-                format!(
-                    "{} fixture(s), {} test(s), {} target(s) at `{}`",
+            |evidence| match evidence.recorded() {
+                Some(recorded) if stale(evidence) => format!(
+                    "`{}`, stale since `{}`",
+                    evidence.id,
+                    short(&recorded.revision)
+                ),
+                Some(recorded) => format!(
+                    "{} fixture(s), {} test(s), {} case(s), {} target(s) at `{}`",
                     evidence.fixtures.len(),
                     evidence.tests.len(),
-                    evidence.targets.len(),
-                    evidence.revision.get(..12).unwrap_or(evidence.revision)
-                )
+                    evidence.cases.len(),
+                    recorded.targets.len(),
+                    short(&recorded.revision)
+                ),
+                None => format!("`{}`, not recorded by CI", evidence.id),
             },
         );
         let _ = writeln!(
@@ -1480,13 +1688,29 @@ fn render_record(out: &mut String, record: &FormatRecord) {
             .join(", ")
     };
     for item in evidence {
+        let none = |text: String| if text.is_empty() { "none".into() } else { text };
+        let (targets, revision) = item.recorded().map_or_else(
+            || ("none".to_owned(), "not recorded".to_owned()),
+            |recorded| {
+                (
+                    recorded.targets.join(", "),
+                    if stale(item) {
+                        format!("`{}`, stale: its inputs changed since", recorded.revision)
+                    } else {
+                        format!("`{}`", recorded.revision)
+                    },
+                )
+            },
+        );
         let _ = writeln!(
             out,
-            "\nEvidence: fixtures {}; tests {}; targets {}; source `{}`.",
-            quoted(item.fixtures),
-            quoted(item.tests),
-            item.targets.join(", "),
-            item.revision
+            "\nEvidence `{}`: fixtures {}; tests {}; conformance cases {}; targets {}; source {}.",
+            item.id,
+            none(quoted(item.fixtures)),
+            none(quoted(item.tests)),
+            none(quoted(item.cases)),
+            targets,
+            revision
         );
     }
     out.push('\n');
