@@ -28,8 +28,18 @@ developer Mac. The script
 6. closes a preview and opens another, and with --automation also moves
    to the next file inside one panel, reading the panel's title from its
    capture with text recognition, and presses Space on a file in Finder;
-7. with --open-in-app, opens a fixture with `open -a` and records whether
-   the app shows it, or why that was not observed;
+7. with --open-in-app and --automation, clicks Open in ArcForge in
+   Finder's panel with a posted mouse event, found by text recognition in
+   a capture of the panel and in its accessibility tree: on a ZIP while
+   ArcForge is not running, then on a gzip TAR while it runs. ArcForge
+   must hold the file open, matched by device and inode, for two seconds,
+   have let go of the one before, and be in front. The check records
+   whether the panel stays on screen after the click and after Finder
+   comes back, presses Escape, and asks ArcForge to quit as the Dock's
+   Quit does. A failed step keeps a screenshot (on CI only), the button's
+   rectangle, the front application and ArcForge's open files. The
+   button opens the file itself, so the check also requires that the
+   installed ArcForge declares no URL scheme;
 8. writes report.json next to the PNG files;
 9. unregisters and deletes what it installed, also after a failure.
 
@@ -44,7 +54,10 @@ not take the keyboard focus, the second preview of the reselect check
 did not show, or, with --automation, a Finder preview did not show its
 expected state, the extension did not log its close after Escape, or the
 panel named the first file before the right arrow key and not the next
-one after it.
+one after it, or, with --open-in-app, a click on Open in ArcForge did
+not open its file in ArcForge in front, Escape did not close the panel
+afterward, ArcForge declares a URL scheme, or ArcForge did not quit when
+asked.
 
 The extension logs "preview closed" when Quick Look takes its view away.
 Finder does that when Escape closes the panel. The qlmanage panels here
@@ -76,6 +89,8 @@ import tempfile
 import time
 import zipfile
 
+import check_macos_open_documents as open_documents
+
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ID = "com.stokaro.arcforge.quicklook"
 EXTENSION_PROCESS = "arcforge-quicklook"
@@ -87,6 +102,8 @@ LSREGISTER = (
     "LaunchServices.framework/Support/lsregister"
 )
 LOG_PREFIX = "ArcForge Quick Look:"
+# The title of the extension's button that hands the file to the app.
+OPEN_LABEL = "Open in ArcForge"
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
 PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
@@ -623,59 +640,373 @@ def finder_quick_look(path: Path, png: Path, options) -> dict:
     }
 
 
-def app_processes(executable: Path) -> set:
-    listing = run("ps", "-axo", "pid=,command=").stdout
-    found = set()
-    for line in listing.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        command = command.strip()
-        if command == str(executable) or command.startswith(f"{executable} "):
-            found.add(int(pid))
-    return found
+def helper_json(helper: Path | None, *arguments, timeout: float = 60) -> dict:
+    """What a mode of the capture helper printed, or why it printed nothing."""
+    if helper is None:
+        return {"status": "unavailable", "reason": "the capture helper did not build"}
+    result = run(helper, *arguments, check=False, timeout=timeout)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return {"status": "unavailable", "reason": result.stderr.strip() or f"the helper exited {result.returncode}"}
 
 
-def open_in_app(installed: Path, fixture: Path, helper: Path | None, timeout: float) -> dict:
-    """Open `fixture` with `open -a`, which delivers an open-documents Apple
-    event, and look for an app window that names it."""
-    executable = installed / "Contents/MacOS/arcforge"
-    before = app_processes(executable)
-    opened = run("open", "-a", installed, fixture, check=False, timeout=60)
-    if opened.returncode != 0:
-        return {"status": "failed", "reason": opened.stderr.strip()}
-    deadline = time.monotonic() + timeout
-    names = {}
-    started = set()
-    while time.monotonic() < deadline:
-        started = app_processes(executable) - before
-        for pid in started:
-            names = window_names(helper, pid)
-            if any(fixture.name in name for name in names.get("names", [])):
-                break
-        else:
-            time.sleep(1)
+def screen_windows(helper: Path | None) -> list:
+    """On-screen windows from front to back: ID, owner, layer and bounds."""
+    return helper_json(helper, "--windows").get("windows", [])
+
+
+def panel_window(before: list, after: list) -> dict | None:
+    """The Quick Look panel among the on-screen windows after Space: the
+    frontmost one that was not on screen before, below the layers of the
+    cursor and screen savers, at least 320 by 200 points."""
+    known = {window.get("id") for window in before}
+    for window in after:
+        bounds = window.get("bounds")
+        if (
+            window.get("id") in known or not bounds or window.get("layer", 0) >= 1000
+            or window.get("alpha", 0) <= 0
+        ):
             continue
-        break
-    for pid in started:
-        subprocess.run(["kill", "-TERM", str(pid)], check=False)
-    for _ in range(10):
-        if not app_processes(executable) - before:
-            break
-        time.sleep(0.5)
-    for pid in app_processes(executable) - before:
-        subprocess.run(["kill", "-KILL", str(pid)], check=False)
-    result = {"fixture": fixture.name, "app_started": bool(started), "windows": names}
-    if any(fixture.name in name for name in names.get("names", [])):
-        return {**result, "status": "opened"}
-    if not started:
-        reason = "the app did not start"
-    elif names.get("windows") and not names.get("screen_recording"):
-        reason = "window titles need screen-recording permission, so the opened file could not be seen"
+        if bounds[2] >= 320 and bounds[3] >= 200:
+            return window
+    return None
+
+
+def spelled(text: str) -> str:
+    """`text` without spaces and case, which text recognition can drop or
+    add around a control's label."""
+    return "".join(text.split()).casefold()
+
+
+def label_box(found: dict, label: str) -> list | None:
+    """Where the recognized text spells `label`: a rectangle relative to
+    the image, origin at the top left. Text recognition can read
+    neighboring controls as one line, so the label is found as a run of
+    words, whose boxes are joined."""
+    wanted = spelled(label)
+    for observation in found.get("observations", []):
+        words = observation.get("words") or []
+        for start in range(len(words)):
+            joined = ""
+            for end in range(start, len(words)):
+                joined += spelled(words[end]["text"])
+                if joined == wanted:
+                    boxes = [word["box"] for word in words[start:end + 1]]
+                    left = min(box[0] for box in boxes)
+                    top = min(box[1] for box in boxes)
+                    right = max(box[0] + box[2] for box in boxes)
+                    bottom = max(box[1] + box[3] for box in boxes)
+                    return [left, top, right - left, bottom - top]
+                if not wanted.startswith(joined):
+                    break
+        if not words and spelled(observation.get("text", "")) == wanted:
+            return observation["box"]
+    return None
+
+
+def on_screen(box: list, region: list) -> list:
+    """A rectangle relative to a capture of `region` (x, y, width and
+    height in screen points), in screen points."""
+    x, y, width, height = region
+    return [
+        round(x + box[0] * width, 1), round(y + box[1] * height, 1),
+        round(box[2] * width, 1), round(box[3] * height, 1),
+    ]
+
+
+def inside(rect: list, region: list) -> bool:
+    return (
+        rect[0] >= region[0] and rect[1] >= region[1]
+        and rect[0] + rect[2] <= region[0] + region[2]
+        and rect[1] + rect[3] <= region[1] + region[3]
+    )
+
+
+def center(rect: list) -> list:
+    return [round(rect[0] + rect[2] / 2, 1), round(rect[1] + rect[3] / 2, 1)]
+
+
+# Files of the system that every application holds; the evidence lists the rest.
+SYSTEM_FILES = ("/System/", "/usr/", "/Library/", "/private/var/db/", "/dev/")
+
+
+def regular_files(listing: str) -> list:
+    """The regular files in `lsof -F ftn` output that the process holds
+    through a descriptor, without mapped code ("txt") and system files."""
+    files = []
+    record = {}
+    for line in listing.splitlines() + ["f"]:
+        if not line:
+            continue
+        if line[0] in "pf":
+            name = record.get("n", "")
+            if record.get("t") == "REG" and record.get("f", "").isdigit() and not name.startswith(SYSTEM_FILES):
+                files.append(name)
+            record = {}
+        if line[0] != "p":
+            record[line[0]] = line[1:]
+    return files
+
+
+def descriptors(pid: int) -> list:
+    return regular_files(run("/usr/sbin/lsof", "-n", "-P", "-p", pid, "-Fftn", check=False).stdout)
+
+
+def show_in_finder(path: Path, helper: Path | None, options) -> dict:
+    """Select `path` in Finder and press Space, wait for ArcForge's preview,
+    and find Quick Look's panel among the windows that appeared."""
+    since = now_for_log()
+    time.sleep(1)
+    selected = run("osascript", "-e", f'''
+        tell application "Finder"
+            activate
+            reveal POSIX file "{path}"
+            select POSIX file "{path}"
+        end tell
+    ''', check=False, timeout=60)
+    if selected.returncode != 0:
+        return {"since": since, "status": "unavailable", "reason": selected.stderr.strip()}
+    time.sleep(1)
+    before = screen_windows(helper)
+    pressed = run("osascript", "-e", 'tell application "System Events" to keystroke space', check=False, timeout=30)
+    if pressed.returncode != 0:
+        return {"since": since, "status": "unavailable", "reason": pressed.stderr.strip()}
+    lines = wait_for_shown(since, 1, options.timeout)
+    time.sleep(options.settle)
+    shown = shown_requests(lines)
+    return {
+        "since": since,
+        "status": "shown" if shown else "not-shown",
+        "shown": shown,
+        "panel": panel_window(before, screen_windows(helper)),
+    }
+
+
+def find_button(panel: dict, png: Path, helper: Path | None) -> dict:
+    """Find Open in ArcForge in the panel: by text recognition in a capture
+    of the panel's bounds, and in the accessibility tree of the panel's
+    process. The click goes to the recognized label, or else to the
+    accessibility frame; the helper posts it only when the accessibility
+    hit test at that point finds the button."""
+    region = [round(value) for value in panel["bounds"]]
+    shot = run("/usr/sbin/screencapture", "-x", "-R", ",".join(map(str, region)), png, check=False, timeout=30)
+    if shot.returncode == 0 and png.exists():
+        found = helper_json(helper, "--find-text", png)
     else:
-        reason = (
-            f"no app window named the archive within {timeout:.0f} s: the desktop does not "
-            "handle open-documents events yet (#56), or does not name the file in its title"
+        found = {"status": "unavailable", "reason": shot.stderr.strip() or f"screencapture exited {shot.returncode}"}
+    box = label_box(found, OPEN_LABEL)
+    accessible = helper_json(helper, "--find-button", OPEN_LABEL, panel["pid"], timeout=120)
+    frames = [
+        button["frame"] for button in accessible.get("buttons", [])
+        if button.get("frame") and button["frame"][2] > 0 and inside(button["frame"], region)
+    ]
+    result = {
+        "region": region,
+        "capture": png.name if png.exists() else None,
+        "recognized": [observation["text"] for observation in found.get("observations", [])]
+        if found.get("status") == "observed" else found,
+        "text_rect": on_screen(box, region) if box else None,
+        "accessibility": {key: accessible.get(key) for key in ("status", "reason", "trusted", "visited")},
+        "accessibility_rects": frames,
+    }
+    result["rect"] = result["text_rect"] or (frames[0] if frames else None)
+    result["method"] = "text recognition" if result["text_rect"] else ("accessibility" if frames else None)
+    # Whether the recognized label's center lies in the accessibility frame.
+    result["agree"] = bool(result["text_rect"] and frames) and inside(center(result["text_rect"]) + [0, 0], frames[0])
+    return result
+
+
+def failure_screenshot(png: Path) -> str:
+    """A screenshot of the moment a step failed, on a CI runner only, where
+    no one's screen is recorded."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return "not taken outside CI"
+    result = run("/usr/sbin/screencapture", "-x", png, check=False, timeout=30)
+    return png.name if result.returncode == 0 and png.exists() else f"screencapture exited {result.returncode}"
+
+
+def open_problems(step: dict, bundle_id: str) -> list:
+    """What a click on Open in ArcForge did not do: open the file in ArcForge,
+    bring ArcForge to the front, and leave a panel that Escape closes as
+    usual."""
+    if step.get("error"):
+        return [step["error"]]
+    problems = []
+    if step.get("active") != "true":
+        problems.append("ArcForge is not the active application after the click")
+    if step.get("frontmost") != bundle_id:
+        problems.append(f"{step.get('frontmost')} is in front after the click, not ArcForge")
+    if step.get("panel_after_escape") is not False:
+        problems.append("Quick Look's panel is still on screen after Escape")
+    if not step.get("closed_logged"):
+        problems.append("the extension did not log that its preview closed")
+    return problems
+
+
+def open_from_panel(
+    step: str, path: Path, replaced: list, pid: int | None, installed: Path,
+    helper: Path | None, output: Path, options,
+) -> tuple:
+    """Preview `path` in Finder, click Open in ArcForge with a real mouse
+    event and check that ArcForge holds that file open, matched by device
+    and inode, for two seconds and has let go of `replaced`. With no `pid`
+    ArcForge must start (a cold open); with one, that process must take
+    the file (a warm open). Then bring Finder back and press Escape, and
+    record whether the panel stayed on screen at each moment."""
+    executable = installed / "Contents/MacOS/arcforge"
+    bundle_id = open_documents.bundle_identifier(installed)
+    stem = f"open-in-arcforge-{step}"
+    record = {"step": step, "launch": "warm" if pid else "cold", "fixture": path.name}
+    since = now_for_log()
+    panel = None
+    try:
+        running = open_documents.executable_processes(executable)
+        if running != ([pid] if pid else []):
+            raise open_documents.CheckFailed(f"ArcForge processes before the click: {running}")
+        finder = show_in_finder(path, helper, options)
+        record["finder"] = finder
+        if finder["status"] != "shown":
+            raise open_documents.CheckFailed(
+                f"Finder's Quick Look did not show {path.name}: {finder.get('reason', finder['status'])}"
+            )
+        panel = finder["panel"]
+        if panel is None:
+            raise open_documents.CheckFailed("no Quick Look panel window appeared after Space")
+        record["button"] = button = find_button(panel, output / f"{stem}-before.png", helper)
+        if button["rect"] is None:
+            raise open_documents.CheckFailed("Open in ArcForge was found neither by text recognition nor by accessibility")
+        clicked = time.monotonic()
+        record["click"] = helper_json(helper, "--click", *center(button["rect"]), panel["id"], OPEN_LABEL)
+        if record["click"].get("status") != "clicked":
+            raise open_documents.CheckFailed(f"the click was not posted: {record['click'].get('reason')}")
+        if pid is None:
+            pid = open_documents.wait_for(
+                "ArcForge to start", lambda: open_documents.executable_processes(executable), options.timeout,
+            )[0]
+        record["pid"] = pid
+        want = open_documents.identity(path)
+        gone = [open_documents.identity(old) for old in replaced]
+
+        def opened():
+            held = open_documents.open_files(pid)
+            return want in held and not any(old in held for old in gone)
+
+        open_documents.wait_steadily(
+            f"ArcForge to keep {path.name} open", opened, open_documents.HOLD_SECONDS, options.timeout,
         )
-    return {**result, "status": "skipped", "reason": reason}
+        record["seconds_to_open"] = round(time.monotonic() - clicked - open_documents.HOLD_SECONDS, 2)
+        if open_documents.executable_processes(executable) != [pid]:
+            raise open_documents.CheckFailed("a second ArcForge process started")
+        record["active"] = open_documents.running_application(pid, "app.active")
+        front = open_documents.frontmost()
+        record["frontmost"] = front[1] if front else None
+        record["window_names"] = window_names(helper, pid).get("names")
+        record["descriptors"] = descriptors(pid)
+        record["panel_after_open"] = any(window.get("id") == panel["id"] for window in screen_windows(helper))
+        record["after_open_capture"] = capture(output / f"{stem}-after.png", None, None)
+        run("osascript", "-e", 'tell application "Finder" to activate', check=False, timeout=30)
+        finder_pid = open_documents.finder_pid()
+        record["finder_in_front_again"] = finder_pid is not None and open_documents.bring_to_front(finder_pid, 10.0)
+        time.sleep(1)
+        record["panel_after_finder_front"] = any(
+            window.get("id") == panel["id"] for window in screen_windows(helper)
+        )
+        record["finder_front_capture"] = capture(output / f"{stem}-finder-again.png", None, None)
+        run("osascript", "-e", 'tell application "System Events" to key code 53', check=False, timeout=30)
+        time.sleep(1)
+        record["panel_after_escape"] = any(window.get("id") == panel["id"] for window in screen_windows(helper))
+    except (open_documents.CheckFailed, subprocess.TimeoutExpired) as error:
+        record["error"] = str(error)
+        front = open_documents.frontmost()
+        record["diagnosis"] = {
+            "screenshot": failure_screenshot(output / f"{stem}-failure.png"),
+            "front": list(front) if front else None,
+            "windows": screen_windows(helper),
+            "arcforge_processes": open_documents.executable_processes(executable),
+        }
+        if pid is not None and open_documents.process_exists(pid):
+            record["diagnosis"]["descriptors"] = descriptors(pid)
+            record["diagnosis"]["held_fixtures"] = sorted(
+                old.name for old in [path, *replaced] if open_documents.identity(old) in open_documents.open_files(pid)
+            )
+            record["diagnosis"]["application"] = open_documents.running_application(
+                pid, "JSON.stringify({active: app.active, hidden: app.hidden, finishedLaunching: app.finishedLaunching})",
+            )
+        # Leave Finder without a panel for whatever runs next.
+        run("osascript", "-e", 'tell application "Finder" to activate', check=False, timeout=30)
+        time.sleep(1)
+        run("osascript", "-e", 'tell application "System Events" to key code 53', check=False, timeout=30)
+    finally:
+        run("osascript", "-e", 'tell application "Finder" to close every window', check=False, timeout=30)
+        time.sleep(1)
+        record["log"] = log_lines(since)
+    record["handed_over_logged"] = any("handed the archive to ArcForge" in line for line in record["log"])
+    record["closed_logged"] = any("preview closed" in line for line in record["log"])
+    record["problems"] = open_problems(record, bundle_id)
+    return record, pid
+
+
+def url_types(app: Path) -> list:
+    """The URL types `app` declares in its Info.plist. Open in ArcForge
+    opens the previewed file itself, so ArcForge declares none, and no web
+    page or other application can send it a URL that names a file."""
+    text = run("plutil", "-convert", "json", "-o", "-", app / "Contents/Info.plist").stdout
+    return json.loads(text).get("CFBundleURLTypes") or []
+
+
+def declared_url_types(app: Path) -> dict:
+    """`url_types` for the report, or why it could not be read."""
+    try:
+        return {"url_types": url_types(app)}
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return {"url_types": None, "url_types_error": str(error)}
+
+
+def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Path, helper: Path | None, options) -> dict:
+    """Click Open in ArcForge in Finder's Quick Look panel twice: on a ZIP
+    while ArcForge is not running, then on a gzip TAR, which ArcForge
+    reads through a private copy of the decompressed TAR, while it runs
+    with the ZIP open. The installed ArcForge must declare no URL scheme.
+    ArcForge is asked to quit as the Dock's Quit does. Launch Services
+    starts it with the system's environment, so it uses the account's
+    settings folder; the check removes that folder if this check created
+    it."""
+    folder = scratch / "open-in-arcforge"
+    folder.mkdir()
+    cold = folder / "Cold Open.zip"
+    warm = folder / "Warm Open.tar.gz"
+    shutil.copyfile(fixtures / "Trip Photos.zip", cold)
+    shutil.copyfile(fixtures / "Sample.tar.gz", warm)
+    executable = installed / "Contents/MacOS/arcforge"
+    settings = Path.home() / "Library/Application Support/ArcForge"
+    settings_existed = settings.exists()
+    result = {"bundle_id": open_documents.bundle_identifier(installed)}
+    pid = None
+    try:
+        result.update(declared_url_types(installed))
+        result["cold"], pid = open_from_panel("cold", cold, [], None, installed, helper, output, options)
+        if pid is not None and "error" not in result["cold"]:
+            result["warm"], pid = open_from_panel("warm", warm, [cold], pid, installed, helper, output, options)
+        else:
+            result["warm"] = {"problems": ["not run: the cold open did not open the file"]}
+        if pid is not None and "error" not in result["warm"]:
+            result["quit"] = open_documents.quit_application(pid, options.timeout)
+    finally:
+        if pid is not None and open_documents.process_exists(pid):
+            result["quit_last"] = open_documents.quit_application(pid, options.timeout)
+        for other in open_documents.executable_processes(executable):
+            result.setdefault("killed", []).append(other)
+            os.kill(other, 9)
+        if not settings_existed and settings.exists():
+            shutil.rmtree(settings, ignore_errors=True)
+            result["settings_removed"] = not settings.exists()
+    result["passed"] = (
+        not result["cold"]["problems"] and not result["warm"]["problems"]
+        and result.get("url_types") == []
+        and str(result.get("quit", "")).startswith("quit") and not result.get("killed")
+    )
+    return result
 
 
 def build_helper(directory: Path) -> Path | None:
@@ -857,19 +1188,23 @@ def check(options, source: Path, output: Path) -> dict:
                 report["scenes"].append(scene)
             report["reselect"] = reselect(fixtures, output, helper, options, report["extension"]["version"])
             if options.open_in_app:
-                report["open_in_app"] = open_in_app(
-                    installed, fixtures / "Trip Photos.zip", helper, options.timeout,
-                )
+                report["open_in_app"] = open_in_arcforge(installed, fixtures, scratch, output, helper, options)
         finally:
             subprocess.run(["pkill", "-x", "qlmanage"], check=False)
+            unregistered = None
             if installed.exists():
                 subprocess.run(["pluginkit", "-r", str(installed / APPEX)], check=False)
-                subprocess.run([LSREGISTER, "-u", str(installed)], check=False)
+                # Launch Services registers a bundle again while it counts
+                # the application as running, as it can for a moment after
+                # the Open in ArcForge check quits ArcForge, so this asks
+                # until the bundle stays out of its database.
+                unregistered = open_documents.unregister(installed)
                 shutil.rmtree(installed)
             if created_applications and applications.exists() and not any(applications.iterdir()):
                 applications.rmdir()
             report["cleanup"] = {
                 "app_removed": not installed.exists(),
+                "launch_services": unregistered,
                 "still_registered": [entry for entry in providers() if entry["id"] == BUNDLE_ID],
             }
     return report
@@ -887,11 +1222,14 @@ def main() -> int:
     )
     parser.add_argument(
         "--open-in-app", action="store_true",
-        help="also open a fixture with `open -a` and record whether the app shows it",
+        help="with --automation, also click Open in ArcForge in Finder's panel with a mouse event "
+        "and check that ArcForge opens the file; posts the click on a GitHub-hosted runner only",
     )
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for a preview to show")
     parser.add_argument("--settle", type=float, default=1.0, help="seconds to let a shown preview draw before a capture")
     options = parser.parse_args()
+    if options.open_in_app and not options.automation:
+        parser.error("--open-in-app clicks in Finder's panel and needs --automation")
 
     source = options.app.resolve()
     if source.name != APP_NAME or not (source / APPEX).is_dir():
@@ -955,6 +1293,31 @@ def main() -> int:
         scene["fixture"] for scene in report["scenes"]
         if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
     ]
+    clicked = report.get("open_in_app")
+    opened = "not-run" if clicked is None else {
+        "passed": clicked.get("passed"),
+        **{
+            step: {
+                "problems": clicked.get(step, {}).get("problems"),
+                "button": clicked.get(step, {}).get("button", {}).get("method"),
+                "seconds_to_open": clicked.get(step, {}).get("seconds_to_open"),
+                "panel_after_open": clicked.get(step, {}).get("panel_after_open"),
+                "panel_after_finder_front": clicked.get(step, {}).get("panel_after_finder_front"),
+            }
+            for step in ("cold", "warm")
+        },
+        "url_types": clicked.get("url_types"),
+        "url_types_error": clicked.get("url_types_error"),
+        "quit": clicked.get("quit"),
+        "quit_last": clicked.get("quit_last"),
+    }
+    for step in ("cold", "warm"):
+        for problem in (clicked or {}).get(step, {}).get("problems") or []:
+            print(f"Open in ArcForge, {step} open: {problem}.", file=sys.stderr)
+    if (clicked or {}).get("url_types"):
+        print(f"ArcForge declares URL types: {clicked['url_types']}.", file=sys.stderr)
+    if (clicked or {}).get("url_types_error"):
+        print(f"ArcForge's URL types could not be read: {clicked['url_types_error']}.", file=sys.stderr)
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
         "sdk": report["extension"].get("sdk"),
@@ -974,7 +1337,7 @@ def main() -> int:
         },
         "qlmanage_stalls_started_again": stalls,
         "slowest_scene_shown_after_seconds": max(measured, default=None),
-        "open_in_app": report.get("open_in_app", {}).get("status", "not-run"),
+        "open_in_arcforge": opened,
         "captures": sum(
             scene["qlmanage"]["capture"].get("status") == "captured" for scene in report["scenes"]
         ),
@@ -982,7 +1345,7 @@ def main() -> int:
     }))
     passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
         not_served or unexpected or versions or focus or finder_failed
-    )
+    ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed")))
     return 0 if passed else 1
 
 

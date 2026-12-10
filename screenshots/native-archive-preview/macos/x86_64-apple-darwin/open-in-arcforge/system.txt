@@ -1,0 +1,10 @@
+ProductName:		macOS
+ProductVersion:		15.7.9
+BuildVersion:		24G830
+x86_64
+Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz
+csrutil: System Integrity Protection status: disabled.
+authenticated-root: Authenticated Root status: disabled
+xcode-select: /Applications/Xcode_26.3.app/Contents/Developer
+DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+ImageOS: macos15 ImageVersion: 20260824.0482.1

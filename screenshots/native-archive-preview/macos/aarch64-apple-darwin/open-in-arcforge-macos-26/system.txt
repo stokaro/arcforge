@@ -1,0 +1,10 @@
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+arm64
+Apple M1 (Virtual)
+csrutil: System Integrity Protection status: disabled.
+authenticated-root: Authenticated Root status: enabled
+xcode-select: /Applications/Xcode_26.6.app/Contents/Developer
+DEVELOPER_DIR: 
+ImageOS: macos26 ImageVersion: 20261207.0551.1

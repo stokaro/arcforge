@@ -120,8 +120,10 @@ The adapter delivers the outcome to its UI thread and applies it only if
 
 - **macOS:** the extension runs in its own process under App Sandbox. It
   has no network entitlement and no file access beyond the file Quick Look
-  grants. It never writes, extracts or launches archive content. "Open in
-  ArcForge" hands the original file URL to the app through `NSWorkspace`.
+  grants. It never writes, extracts or launches archive content. Open in
+  ArcForge asks Launch Services to open the previewed file with the app;
+  the direct edition's extension has one temporary exception, Launch
+  Services opens, for that button; see [Open in ArcForge](#open-in-arcforge).
 - **Windows:** the handler runs in Explorer's preview host process
   (`prevhost.exe`), out of process and at low integrity. ArcForge does not
   set `DisableLowILProcessIsolation`. The handler reads only the lent
@@ -131,6 +133,121 @@ The adapter delivers the outcome to its UI thread and applies it only if
 FFI stays in one private module per adapter crate, as in the existing
 platform crates: `unsafe_code` is denied crate-wide and allowed only there,
 with each call documented. The core gains no AppKit or COM dependency.
+
+## Open in ArcForge
+
+Status: accepted by the owner, 2026-12-09, for the direct (Developer ID)
+edition. Issue: #96. Revised 2026-12-10: the button opens the file itself,
+not a request URL; see [Rejected: a request URL](#rejected-a-request-url).
+
+**Diagnosis.** A Quick Look extension's sandbox denies the `lsopen`
+operation. Every `NSWorkspace` open from the extension failed with
+`NSCocoaErrorDomain` 256 over `NSOSStatusErrorDomain` -54, and the kernel
+logged `Sandbox: arcforge-quicklook deny(1) lsopen`. The extension
+context's `openURL:` returns NO at once. Probes on GitHub-hosted macOS 15
+runners, Apple silicon and Intel, with the exception below in place showed
+the rest: Launch Services opens a document from a sandboxed caller only
+with an application that claims its type, so opening the archive with
+ArcForge, by URL or by an open-documents event, failed with -10820
+(`kLSAppDoesNotClaimTypeErr`) and CoreServicesUIAgent showed "The
+application ArcForge cannot open the specified document or URL". ArcForge
+declared no document types at the time, so the button first opened a URL
+of a scheme ArcForge registered, which worked. Since #58 ArcForge declares
+its types at rank Alternate. On 2026-12-10 the direct open was tried again
+in the macOS 15 and 26 test VMs with SIP on: no -10820, and ArcForge opened
+the file and came to the front, cold and warm.
+
+**Decision.** The direct edition's extension carries exactly one temporary
+exception:
+
+```xml
+<key>com.apple.security.temporary-exception.sbpl</key>
+<string>(allow lsopen)</string>
+```
+
+The button opens the previewed file with the ArcForge.app around the
+extension (`openURLs:withApplicationAtURL:configuration:completionHandler:`
+with the file's URL), as Open With in the Finder does, so that no other
+copy of ArcForge receives it. It turns off Launch Services' own alerts, so
+a failure shows only under the outline. ArcForge receives an ordinary
+open-documents event and handles it as one from the Finder. The event
+names the file with a bookmark that carries the extension's access to it,
+so ArcForge reads a file in a protected folder such as Downloads without
+asking for the folder. ArcForge declares no URL scheme. The
+[extension's README](../../crates/quicklook-macos/README.md#open-in-arcforge)
+has the details. `cargo xtask package` and `verify-package` require this
+exception and fail on any other temporary exception, so a broader one
+cannot ship by accident. xtask's tests require that the app's Info.plist
+declares no URL type, and the CI check requires it of the installed app.
+
+**Risk.** The exception lets the extension, a process that parses
+untrusted archives, ask Launch Services to open any URL or file it can
+name, with the application Launch Services picks. It grants no file access:
+files still open in the receiving application under its own rights, and
+the extension still reads only the file Quick Look grants. A compromised
+extension could launch applications, open web pages or start another app's
+URL handlers, which an ordinary sandboxed app may do anyway. It could make
+ArcForge open an archive the user can read, read-only, in a window, as
+`open -a ArcForge` from any process does; it gains no access to the
+content. The sandbox profile language
+(`sbpl`) is undocumented, so a macOS update could change what the rule
+means. CI clicks the button on every run on macOS 15, in the Apple
+silicon leg and in the x86_64 leg under Rosetta 2. On main it also clicks
+it on macOS 26 with the Apple silicon package, in the Quick Look macOS 26
+ARM64 job. That job waits for the slowest native leg and adds about eight
+minutes, so pull requests skip it.
+
+<a id="rejected-a-request-url"></a>
+**Rejected: a request URL.** From 2026-12-09 to 2026-12-10 the button
+opened `com.stokaro.arcforge://quick-look-open?path=<path>`, with the
+file's path percent-encoded byte by byte, of a scheme ArcForge registered
+(`CFBundleURLTypes`), because the direct open had failed with -10820.
+ArcForge accepted the URL only when the event's sender audit token named a
+process of its own extension (valid code with the extension's identifier,
+ArcForge's Team ID under Developer ID, at the extension's path in the
+running app, with its code directory hash), then parsed it strictly and
+opened the path itself. CI clicked the button and forged the URL from
+another process on every run; probe run
+[48435462977](https://github.com/stokaro/arcforge/actions/runs/48435462977)
+passed 16 times on macOS 15 and 26, Apple silicon, Intel and Rosetta 2.
+It lost to the direct open for two reasons:
+
+- A path carries no access. With SIP on, Open in ArcForge on a file in a
+  protected folder such as Downloads made macOS ask for the whole folder
+  ("“ArcForge” would like to access files in your Downloads folder") at
+  the first click, and Don't Allow left the archive unopened ("Operation
+  not permitted"). The direct open's event carries the access to the one
+  file, and the same opens asked nothing, once #685 stopped ArcForge from
+  reading the archive's folder when no file beside it is needed.
+- It needed a URL scheme that any web page or application can open, a
+  sender check against the Security framework and a parser, all of it
+  attack surface in ArcForge. The direct open needs none of them.
+
+The direct open was not slower: in the same VMs it took 1.08 to 1.57 s
+cold and 0.86 to 0.98 s warm, against 1.14 to 1.66 s and 0.97 to 1.09 s
+for the URL. The
+[SIP-on evidence](../../screenshots/native-archive-preview/macos/README.md#with-system-integrity-protection-on)
+has both runs. An earlier form of the URL named a one-time request file in
+the extension's container, which App Data protection on macOS 14 and later
+can guard when the Team IDs differ, as for ad hoc builds; the path moved
+into the URL before the direct open replaced it.
+
+**Precedent.** Apparency's Quick Look extension carries the same
+`com.apple.security.temporary-exception.sbpl` entitlement with
+`(allow lsopen)` for its "Open With Apparency" button, which opens a
+custom URL, and ships outside the App Store with Developer ID. Notarization
+checks the signature, the hardened runtime and malware, not sandbox
+exceptions. A Developer ID run of ArcForge's own release has not been
+notarized with the exception yet.
+
+**App Store rule.** The Mac App Store edition (#571) has neither the
+exception nor the button. App Review asks for a justification of every
+temporary exception, and `sbpl` is not a documented entitlement, so the
+store edition does not depend on it being accepted. Until the
+packager builds that edition, [release](../release.md#quick-look-extension)
+and the [App Store setup](../mac-app-store-setup.md) record the rule; the
+edition's packaging must sign the extension without the exception and hide
+the button, and its verification must fail on any temporary exception.
 
 ## Why no extra worker process
 
