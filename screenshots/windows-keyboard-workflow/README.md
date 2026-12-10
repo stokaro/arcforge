@@ -1,6 +1,6 @@
 # Keyboard-only archive workflow on Windows
 
-The [native replay](https://github.com/stokaro/arcforge/actions/runs/48567708641)
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/48587259166)
 drove the whole archive workflow with `SendInput` keyboard events on
 Windows Server 2025 Datacenter 24H2 build 26100.33828 x64 (runner image
 `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build 26200.9974 ARM64
@@ -11,10 +11,10 @@ restored on exit. UI Automation, Win32 window queries and the files on disk
 observed every step; the replay never invoked a control.
 
 The application is a debug build (`cargo build --locked -p arcforge`) of
-`p1/accessibility` at `cfad2ae943e9a408bb0c32fcb077620820ce1ab5`. The job
+`p1/accessibility` at `8b1c658cd66aebc01d6ada32303efff354cd10f4`. The job
 checked that the product sources (`crates`, `apps`, `vendor`, the Cargo
 manifest and lock, the toolchain file) match that commit before building.
-The probe branch commit `04dae075` ran the
+The probe branch commit `a1b276ea` ran the
 [replay script](../../scripts/check_windows_keyboard_workflow.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow`, with the
 CI-only Mesa llvmpipe OpenGL driver.
@@ -29,7 +29,9 @@ The script writes `Desktop smoke.zip` with stored `Guide.txt` and
    The File name box has focus; Ctrl+A, the typed path and Enter open the
    archive.
 2. Down, Down and Up move the selection between the two rows. UI Automation
-   focus follows the selected row each time.
+   focus follows the selected row each time. The rows are `TreeItem`s of the
+   "Archive contents" tree in the default Outline view, and the focused row
+   reports `IsSelected` through SelectionItem.
 3. Ctrl+F focuses Search. Typing `notes` leaves only `Notes.txt`; Ctrl+A,
    Backspace and Escape restore both rows and return focus to the selected
    row.
@@ -77,8 +79,8 @@ menu frame is 922 × 696 because the submenu extends below the window.
 The [ARM64 report](windows-11-arm64/replay.json) and
 [x64 report](windows-server-2025-x64/replay.json) record each step's keys,
 the focused element, titles, typed values and focus trails. See the
-[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415683428)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48567708641/artifacts/16415979606)
+[ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16425938601)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48587259166/artifacts/16426061146)
 for the original files and desktop logs.
 
 Every step passed on both architectures. An earlier replay of `ae347448`
@@ -86,6 +88,16 @@ Every step passed on both architectures. An earlier replay of `ae347448`
 found that arrow keys left UI Automation focus on the window, that the
 drawn Extract window opened without keyboard focus (52 Tab presses to
 Continue…), and that Search and Rename had no accessible name. This
-snapshot fixes all three.
+snapshot fixes all three. The `cfad2ae9` replay ([run 48567708641](https://github.com/stokaro/arcforge/actions/runs/48567708641))
+also passed; its rows were `DataItem`s without a selection item (#688).
+
+The same job ran the archive pointer check
+(`scripts/run_windows_native_desktop.ps1 -Check ArchivePointer`, described in
+[archive context menu](../archive-context-menu/README.md)) as a regression
+check for #688, which changed how it finds rows and reads their selection.
+On both architectures a secondary click opened the native context menu,
+Preview opened a separate window, a primary click replaced the selection
+(read through SelectionItem), and a drag staged `Docs/Alpha.txt` with the
+source ZIP unchanged. Its report and frames are in the artifacts only.
 
 Consumer Windows 11 x64, other scales and dark appearance were not run.

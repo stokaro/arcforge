@@ -2,9 +2,9 @@
   "status": "audited",
   "stage": "unsaved changes alert",
   "product": {
-    "application_sha256": "526e31a3f0a90fe0de95d821668336f87e5f94be1a08e23209404ec3db342208",
-    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
-    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+    "application_sha256": "764e7b69a0006b3d65df938329ec2e8deefe708a18cb51cc8dc6ff4009297d02",
+    "driver_commit": "a1b276eaa3cc15385ae1d83f51ddbf060db4e2cf",
+    "product_commit": "8b1c658cd66aebc01d6ada32303efff354cd10f4"
   },
   "desktop": {
     "product": "Windows 10 Enterprise",
@@ -18,9 +18,7 @@
       768
     ]
   },
-  "known_issues": {
-    "665": "The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role."
-  },
+  "known_issues": {},
   "scenes": [
     {
       "scene": "01-main-window",
@@ -33,7 +31,7 @@
         681
       ],
       "tree": "01-main-window.json",
-      "elements": 87,
+      "elements": 90,
       "interactive_on_screen": 50,
       "interactive_by_type": {
         "MenuItem": 1,
@@ -43,7 +41,8 @@
         "ListItem": 4,
         "Separator": 2,
         "TabItem": 3,
-        "DataItem": 7
+        "DataItem": 5,
+        "TreeItem": 2
       },
       "text_with_invoke": 24,
       "arcforge_findings": 0,
@@ -109,12 +108,78 @@
           ]
         }
       ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          }
+        ]
+      },
       "focused": {
         "name": "Guide.txt",
-        "control_type": "DataItem",
+        "control_type": "TreeItem",
         "automation_id": "",
         "value": null,
-        "selected": null,
+        "selected": true,
         "keyboard_focus": true
       }
     },
@@ -129,7 +194,7 @@
         681
       ],
       "tree": "01-rename-editor.json",
-      "elements": 88,
+      "elements": 91,
       "interactive_on_screen": 51,
       "interactive_by_type": {
         "MenuItem": 1,
@@ -139,7 +204,8 @@
         "ListItem": 4,
         "Separator": 2,
         "TabItem": 3,
-        "DataItem": 7
+        "DataItem": 5,
+        "TreeItem": 2
       },
       "text_with_invoke": 24,
       "arcforge_findings": 0,
@@ -205,6 +271,80 @@
           ]
         }
       ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "Edit",
+            "name": "New name",
+            "patterns": [
+              "Value",
+              "Text"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          }
+        ]
+      },
       "focused": {
         "name": "New name",
         "control_type": "Edit",
@@ -225,17 +365,19 @@
         681
       ],
       "tree": "02-inspector-info.json",
-      "elements": 84,
+      "elements": 87,
       "interactive_on_screen": 51,
       "interactive_by_type": {
         "MenuItem": 1,
-        "Button": 29,
+        "Button": 28,
         "CheckBox": 3,
         "Edit": 2,
         "ListItem": 4,
         "Separator": 2,
         "TabItem": 3,
-        "DataItem": 7
+        "ComboBox": 1,
+        "DataItem": 5,
+        "TreeItem": 2
       },
       "text_with_invoke": 20,
       "arcforge_findings": 0,
@@ -301,6 +443,72 @@
           ]
         }
       ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          }
+        ]
+      },
       "focused": {
         "name": "Info",
         "control_type": "TabItem",
@@ -349,7 +557,7 @@
         681
       ],
       "tree": "02-inspector-hex.json",
-      "elements": 73,
+      "elements": 76,
       "interactive_on_screen": 49,
       "interactive_by_type": {
         "MenuItem": 1,
@@ -360,10 +568,11 @@
         "Separator": 2,
         "TabItem": 3,
         "ScrollBar": 1,
-        "DataItem": 7
+        "DataItem": 5,
+        "TreeItem": 2
       },
       "text_with_invoke": 11,
-      "arcforge_findings": 1,
+      "arcforge_findings": 0,
       "findings": [
         {
           "owner": "Windows",
@@ -424,28 +633,74 @@
           "findings": [
             "not keyboard focusable"
           ]
-        },
-        {
-          "owner": "ArcForge",
-          "control_type": "ScrollBar",
-          "name": "",
-          "patterns": [
-            "Invoke"
-          ],
-          "bounds": [
-            730,
-            296,
-            313,
-            6
-          ],
-          "framework_id": "AccessKit",
-          "class_name": null,
-          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-          "findings": [
-            "unnamed"
-          ]
         }
       ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ]
+          }
+        ]
+      },
       "focused": {
         "name": "Hex",
         "control_type": "TabItem",
@@ -523,6 +778,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "",
         "control_type": "Pane",
@@ -923,6 +1179,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "",
         "control_type": "Pane",
@@ -1016,6 +1273,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "All entries (2)",
         "control_type": "Pane",
@@ -1066,6 +1324,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "Extract",
         "control_type": "Pane",
@@ -1116,6 +1375,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "Done",
         "control_type": "Pane",
@@ -1166,6 +1426,7 @@
           ]
         }
       ],
+      "archive_contents": null,
       "focused": {
         "name": "Save",
         "control_type": "Pane",
@@ -1189,7 +1450,7 @@
         "Kind",
         "Ratio",
         "Docs",
-        "Expand folder",
+        "Expand Docs",
         "Guide.txt"
       ]
     }
@@ -1201,6 +1462,14 @@
   ],
   "source_unchanged": true,
   "extracted": [],
-  "finding_count": 39,
-  "arcforge_finding_count": 1
+  "checksum_control": {
+    "control_type": "ComboBox",
+    "name": "Checksum algorithm, CRC32",
+    "patterns": [
+      "Selection",
+      "ExpandCollapse"
+    ]
+  },
+  "finding_count": 38,
+  "arcforge_finding_count": 0
 }

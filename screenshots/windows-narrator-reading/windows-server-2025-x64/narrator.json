@@ -2,9 +2,9 @@
   "status": "passed",
   "stage": "open Speech recap",
   "product": {
-    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
-    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
-    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+    "application_sha256": "b25065c4f8f5070b083f1a1e98078dadc6d370a0805bfc5d4e75e4fe73761a8b",
+    "driver_commit": "a1b276eaa3cc15385ae1d83f51ddbf060db4e2cf",
+    "product_commit": "8b1c658cd66aebc01d6ada32303efff354cd10f4"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -39,10 +39,10 @@
   "row_focused": true,
   "row_focus": {
     "name": "Workspace speech proof.txt",
-    "control_type": "DataItem",
+    "control_type": "TreeItem",
     "automation_id": "",
     "value": null,
-    "selected": null,
+    "selected": true,
     "keyboard_focus": true
   },
   "settings_focus": {
@@ -56,12 +56,19 @@
   "recap": {
     "recap_window": "Speech recap",
     "text": [
-      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rPreviewed 39 bytes · CRC32 verified, \rNarrator reading.zip - ArcForge region, Workspace speech proof.txt, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, \r,\rWorkspace speech proof.txt disabled.\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, "
+      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region\rPreviewed 39 bytes · CRC32 verified, \rArchive contents tree, Workspace speech proof.txt, 6 of 7 level 1, selected, \rWorkspace speech proof.txt, 6 of 7 level 1, selected, \rNarrator updates window, Done, button, \rpage 1 of 1\rReview Narrator's spoken output with new Speech recap\rNarrator reading.zip - ArcForge region, Archive contents tree, Workspace speech proof.txt, 6 of 7 level 1, selected, \r,\rWorkspace speech proof.txt disabled.\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, "
     ]
   },
   "heard": {
     "title": true,
     "row": true,
+    "row_lines": [
+      "Archive contents tree, Workspace speech proof.txt, 6 of 7 level 1, selected",
+      "Workspace speech proof.txt, 6 of 7 level 1, selected",
+      "Narrator reading.zip - ArcForge region, Archive contents tree, Workspace speech proof.txt, 6 of 7 level 1, selected",
+      "Workspace speech proof.txt disabled."
+    ],
+    "row_selected": true,
     "settings_control": true
   },
   "dismissed_narrator_windows": [

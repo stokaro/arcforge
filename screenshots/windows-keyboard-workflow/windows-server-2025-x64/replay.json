@@ -3,9 +3,9 @@
   "stage": "close with Ctrl+W",
   "input": "SendInput keyboard events only",
   "product": {
-    "application_sha256": "5cec812167f70dd7b9fe7bd5a4b3a107dcb20a241d88e7e0f55dcad43beef49c",
-    "driver_commit": "04dae07552c485996ebc01d6a7ff3a86c8aa8ea2",
-    "product_commit": "cfad2ae943e9a408bb0c32fcb077620820ce1ab5"
+    "application_sha256": "b25065c4f8f5070b083f1a1e98078dadc6d370a0805bfc5d4e75e4fe73761a8b",
+    "driver_commit": "a1b276eaa3cc15385ae1d83f51ddbf060db4e2cf",
+    "product_commit": "8b1c658cd66aebc01d6ada32303efff354cd10f4"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -81,26 +81,26 @@
       "observed": {
         "after_first_down": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         },
         "after_second_down": {
           "name": "Notes.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         },
         "focused": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         }
       }
@@ -119,10 +119,10 @@
         "filtered_rows": "Notes.txt",
         "focused_after_escape": {
           "name": "Guide.txt",
-          "control_type": "DataItem",
+          "control_type": "TreeItem",
           "automation_id": "",
           "value": null,
-          "selected": null,
+          "selected": true,
           "keyboard_focus": true
         }
       }
