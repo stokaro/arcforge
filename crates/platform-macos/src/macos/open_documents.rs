@@ -1,6 +1,6 @@
 //! Open-documents Apple events, which Finder, the Dock, `open -a` and
-//! `NSWorkspace` send instead of passing the files on the command line, and
-//! the URL event of the Quick Look extension's Open in ArcForge button.
+//! `NSWorkspace` (a Quick Look extension's Open button among them) send
+//! instead of passing the files on the command line.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,6 @@ use objc2_foundation::{
     NSNotificationCenter, NSObject, NSObjectProtocol, NSURL, NSURLBookmarkResolutionOptions,
 };
 
-use crate::quick_look_handoff;
 use crate::{ListenError, OpenRequest};
 
 /// A four-character code (`AEEventClass`, `AEEventID`, `AEKeyword`,
@@ -32,10 +31,6 @@ pub(super) const OPEN_DOCUMENTS: u32 = code(b"odoc");
 pub(super) const DIRECT_OBJECT: u32 = code(b"----");
 /// `typeAEList`.
 const LIST: u32 = code(b"list");
-/// `kInternetEventClass` and `kAEGetURL`: a URL of a scheme the application
-/// registers, which Launch Services sends to open it.
-const INTERNET_EVENT_CLASS: u32 = code(b"GURL");
-const GET_URL: u32 = code(b"GURL");
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -67,10 +62,6 @@ enum Item {
     Reference { kind: u32, data: Vec<u8> },
     /// A file URL that names no local file.
     Unresolved,
-    /// A URL event's URL, which may be the Quick Look extension's request,
-    /// and the audit token of the event's sender. The resolver thread checks
-    /// the sender, and reads the URL only if the extension sent it.
-    Url { url: String, sender: Vec<u8> },
 }
 
 /// The files of one event, on their way to the resolver thread.
@@ -127,44 +118,17 @@ define_class!(
                     "in the background"
                 }
             );
-            send(pending);
-        }
-
-        // SAFETY: NSAppleEventManager calls an event handler's selector with
-        // the event and its reply descriptor.
-        #[unsafe(method(handleGetURL:withReplyEvent:))]
-        fn get_url(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
-            // A web page or another application can open ArcForge's URLs
-            // too. Only a request ArcForge's own extension sent opens a
-            // file; anything else is refused without a word to the user,
-            // and the log counts it with the reason. The URL is not read
-            // here: the resolver thread checks the sender first.
-            let Some(url) = read_url_event(event) else {
-                log_refused(&["no URL".to_owned()]);
+            if pending.items.is_empty() {
                 return;
-            };
-            send(Pending {
-                items: vec![Item::Url {
-                    url,
-                    sender: sender_audit_token(event),
-                }],
-                activated: NSApplication::sharedApplication(self.mtm()).isActive(),
-            });
+            }
+            let resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(resolver) = resolver.as_ref() {
+                // The thread runs for the life of the process.
+                let _ = resolver.send(pending);
+            }
         }
     }
 );
-
-/// Queue an event's files for the resolver thread.
-fn send(pending: Pending) {
-    if pending.items.is_empty() {
-        return;
-    }
-    let resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(resolver) = resolver.as_ref() {
-        // The thread runs for the life of the process.
-        let _ = resolver.send(pending);
-    }
-}
 
 impl OpenDocumentsTarget {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
@@ -174,12 +138,11 @@ impl OpenDocumentsTarget {
         unsafe { msg_send![super(allocated), init] }
     }
 
-    /// Replace AppKit's handlers for open-documents and URL events with
-    /// this target.
+    /// Replace AppKit's handler for open-documents events with this target.
     fn install_handler(&self) {
         let manager = NSAppleEventManager::sharedAppleEventManager();
-        // SAFETY: The selectors are this class's handlers, which take the
-        // two descriptors the manager passes. The event classes and IDs are
+        // SAFETY: The selector is this class's handler, which takes the two
+        // descriptors the manager passes. The event class and ID are
         // four-character codes (`unsigned int`). The manager does not retain
         // the handler; `listen` never releases this target.
         unsafe {
@@ -189,13 +152,6 @@ impl OpenDocumentsTarget {
                 andSelector: sel!(handleOpenDocuments:withReplyEvent:),
                 forEventClass: CORE_EVENT_CLASS,
                 andEventID: OPEN_DOCUMENTS
-            ];
-            let _: () = msg_send![
-                &manager,
-                setEventHandler: self,
-                andSelector: sel!(handleGetURL:withReplyEvent:),
-                forEventClass: INTERNET_EVENT_CLASS,
-                andEventID: GET_URL
             ];
         }
     }
@@ -304,28 +260,6 @@ fn read_event(event: &NSAppleEventDescriptor) -> (Pending, usize) {
     (pending, not_files)
 }
 
-/// `keySenderAuditTokenAttr`: the sender's `audit_token_t`, which the
-/// system fills in. When Launch Services relays an open, it is the token of
-/// the process that asked for it.
-const SENDER_AUDIT_TOKEN: u32 = code(b"tokn");
-
-/// The bytes of an event's sender audit token, or none.
-fn sender_audit_token(event: &NSAppleEventDescriptor) -> Vec<u8> {
-    // SAFETY: attributeDescriptorForKeyword: takes an AEKeyword (`unsigned
-    // int`) and returns nil when the event has no such attribute.
-    let token: Option<Retained<NSAppleEventDescriptor>> =
-        unsafe { msg_send![event, attributeDescriptorForKeyword: SENDER_AUDIT_TOKEN] };
-    token.map(|token| token.data().to_vec()).unwrap_or_default()
-}
-
-/// The text of a URL event's URL, or `None` for an event without one.
-fn read_url_event(event: &NSAppleEventDescriptor) -> Option<String> {
-    // SAFETY: As in `read_event`.
-    let direct: Option<Retained<NSAppleEventDescriptor>> =
-        unsafe { msg_send![event, paramDescriptorForKeyword: DIRECT_OBJECT] };
-    Some(direct?.stringValue()?.to_string())
-}
-
 fn descriptor_type(descriptor: &NSAppleEventDescriptor) -> u32 {
     // SAFETY: descriptorType returns the descriptor's DescType, a
     // four-character code (`unsigned int`).
@@ -373,26 +307,9 @@ fn url_path(url: &NSURL) -> Option<PathBuf> {
     )))
 }
 
-/// The one log line of the refused URLs of an event: their count and the
-/// reason for each, never a URL or a path.
-fn log_refused(reasons: &[String]) {
-    eprintln!(
-        "arcforge: open request refused: {} URL(s): {}",
-        reasons.len(),
-        reasons.join("; ")
-    );
-}
-
 fn resolve_requests(requests: Receiver<Pending>) {
     for pending in requests {
-        let (request, refused) = objc2::rc::autoreleasepool(|_| resolve(pending));
-        if !refused.is_empty() {
-            log_refused(&refused);
-            if request.paths.is_empty() && request.unresolved == 0 {
-                // Only refused requests: nothing reaches the window.
-                continue;
-            }
-        }
+        let request = objc2::rc::autoreleasepool(|_| resolve(pending));
         eprintln!(
             "arcforge: open request resolved: {} file(s) found, {} not found",
             request.paths.len(),
@@ -404,13 +321,11 @@ fn resolve_requests(requests: Receiver<Pending>) {
     }
 }
 
-/// Resolve an event's file references, on the resolver thread, with the
-/// reason each URL was refused for.
-fn resolve(pending: Pending) -> (OpenRequest, Vec<String>) {
+/// Resolve an event's file references, on the resolver thread.
+fn resolve(pending: Pending) -> OpenRequest {
     let activated = pending.activated;
     let mut paths = Vec::new();
     let mut unresolved = 0;
-    let mut refused = Vec::new();
     for item in pending.items {
         match item {
             Item::Path(path) => paths.push(path),
@@ -419,32 +334,13 @@ fn resolve(pending: Pending) -> (OpenRequest, Vec<String>) {
                 None => unresolved += 1,
             },
             Item::Unresolved => unresolved += 1,
-            Item::Url { url, sender } => match quick_look_request(&url, &sender) {
-                Ok(path) => paths.push(path),
-                Err(reason) => refused.push(reason),
-            },
         }
     }
-    (
-        OpenRequest {
-            paths,
-            unresolved,
-            activated,
-        },
-        refused,
-    )
-}
-
-/// The file of a Quick Look request URL, or the reason it was refused; see
-/// `quick_look_handoff`. The sender is checked before the URL is read, so
-/// whatever path a URL from anyone else names, ArcForge does not look at it.
-fn quick_look_request(url: &str, sender: &[u8]) -> Result<PathBuf, String> {
-    if !super::request_sender::is_own_extension(sender) {
-        return Err("not sent by this ArcForge's Quick Look extension".to_owned());
+    OpenRequest {
+        paths,
+        unresolved,
+        activated,
     }
-    let path = quick_look_handoff::request_path(url).map_err(|refusal| refusal.to_string())?;
-    // As for a bookmark: the file system's own spelling of the file.
-    Ok(std::fs::canonicalize(&path).unwrap_or(path))
 }
 
 /// The `BOOL *` argument of `+[NSURL URLByResolvingBookmarkData:options:
@@ -566,9 +462,7 @@ mod tests {
     /// request, and the number of items that are not files.
     fn files_of(event: &NSAppleEventDescriptor) -> (OpenRequest, usize) {
         let (pending, not_files) = read_event(event);
-        let (request, refused) = resolve(pending);
-        assert!(refused.is_empty());
-        (request, not_files)
+        (resolve(pending), not_files)
     }
 
     fn request(paths: Vec<PathBuf>, unresolved: usize) -> OpenRequest {
@@ -664,7 +558,7 @@ mod tests {
             [Item::Reference { kind: BOOKMARK, .. }]
         ));
         // The bytes on disk, not Foundation's decomposed spelling.
-        assert_eq!(resolve(pending), (request(vec![on_disk], 0), Vec::new()));
+        assert_eq!(resolve(pending), request(vec![on_disk], 0));
     }
 
     #[test]
@@ -712,84 +606,5 @@ mod tests {
         );
         let empty = open_documents_event(Some(&list(&[])));
         assert_eq!(files_of(&empty), (request(vec![], 0), 0));
-    }
-
-    fn url_event(url: &str) -> Retained<NSAppleEventDescriptor> {
-        // SAFETY: As in `open_documents_event`, for kInternetEventClass and
-        // kAEGetURL.
-        let event: Retained<NSAppleEventDescriptor> = unsafe {
-            msg_send![
-                NSAppleEventDescriptor::class(),
-                appleEventWithEventClass: INTERNET_EVENT_CLASS,
-                eventID: GET_URL,
-                targetDescriptor: Option::<&NSAppleEventDescriptor>::None,
-                returnID: -1i16,
-                transactionID: 0i32
-            ]
-        };
-        let direct = NSAppleEventDescriptor::descriptorWithString(&NSString::from_str(url));
-        // SAFETY: As in `open_documents_event`.
-        let _: () =
-            unsafe { msg_send![&event, setParamDescriptor: &*direct, forKeyword: DIRECT_OBJECT] };
-        event
-    }
-
-    #[test]
-    fn a_url_event_is_read_as_its_text_and_nothing_more() {
-        let url = "com.stokaro.arcforge://quick-look-open?path=%2Ftmp%2Fa.zip";
-        assert_eq!(read_url_event(&url_event(url)).as_deref(), Some(url));
-        assert_eq!(
-            read_url_event(&url_event("https://example.com/")).as_deref(),
-            Some("https://example.com/")
-        );
-        assert_eq!(read_url_event(&open_documents_event(None)), None);
-        // An event this test built has no sender.
-        assert!(sender_audit_token(&url_event(url)).is_empty());
-    }
-
-    #[test]
-    fn a_request_from_another_sender_opens_nothing_whatever_it_names() {
-        let directory = tempfile::tempdir().expect("temporary directory");
-        let archive = std::fs::canonicalize(directory.path())
-            .expect("canonical directory")
-            .join("a b.zip");
-        std::fs::write(&archive, b"").expect("fixture");
-        let encoded: String = archive
-            .as_os_str()
-            .as_bytes()
-            .iter()
-            .map(|byte| format!("%{byte:02X}"))
-            .collect();
-        let named = format!("com.stokaro.arcforge://quick-look-open?path={encoded}");
-        assert_eq!(
-            quick_look_handoff::request_path(&named).as_ref(),
-            Ok(&archive),
-            "the URL names an archive that exists"
-        );
-        // A real file, a malformed URL and another URL: each is refused
-        // for its sender, before the URL is read.
-        for url in [
-            named.as_str(),
-            "com.stokaro.arcforge://quick-look-open?path=relative",
-            "https://example.com/",
-        ] {
-            for sender in [Vec::new(), vec![0; 32]] {
-                let pending = Pending {
-                    items: vec![Item::Url {
-                        url: url.to_owned(),
-                        sender,
-                    }],
-                    activated: true,
-                };
-                let (request, refused) = resolve(pending);
-                assert_eq!(
-                    refused,
-                    ["not sent by this ArcForge's Quick Look extension"],
-                    "{url}"
-                );
-                assert!(request.paths.is_empty());
-                assert_eq!(request.unresolved, 0, "a refusal is not a missing file");
-            }
-        }
     }
 }

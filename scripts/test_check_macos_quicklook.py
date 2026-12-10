@@ -250,54 +250,26 @@ class OpenInArcForgeTests(unittest.TestCase):
             "/private/var/folders/x/T/arcforge-session/spool/Warm Open.tar",
         ])
 
-    def test_a_forged_request_passes_only_when_it_opened_nothing(self):
-        refused = {
-            "case": "URL from another process", "held": False, "window_names": ["ArcForge"], "processes": [42],
-        }
-        self.assertEqual(check.forged_problems(refused, "Forged Open.zip"), [])
-        self.assertEqual(check.forged_problems({**refused, "error": "timed out"}, "Forged Open.zip"), ["timed out"])
-        for broken in (
-            {"held": True},
-            {"window_names": ["Forged Open.zip"]},
-            {"processes": [42, 43]},
-            {"processes": []},
-        ):
-            self.assertEqual(len(check.forged_problems({**refused, **broken}, "Forged Open.zip")), 1, broken)
+    def test_url_types_are_read_from_the_app_info_plist(self):
+        seen = []
 
-    def test_the_forged_url_is_the_one_the_extension_opens(self):
-        # The same pair as the extension's and ArcForge's tests.
+        def run(*arguments, check=True, timeout=120, stdin=None):
+            seen.append(arguments)
+            return completed(answers.pop(0))
+
+        answers = [
+            '{"CFBundleIdentifier": "com.stokaro.arcforge"}',
+            '{"CFBundleURLTypes": [{"CFBundleURLSchemes": ["com.stokaro.arcforge"]}]}',
+        ]
+        with patch.object(check, "run", run):
+            self.assertEqual(check.url_types(Path("/A/ArcForge.app")), [])
+            self.assertEqual(
+                check.url_types(Path("/A/ArcForge.app")),
+                [{"CFBundleURLSchemes": ["com.stokaro.arcforge"]}],
+            )
         self.assertEqual(
-            check.request_url(Path("/Users/someone/Zwölf café/a b.zip")),
-            "com.stokaro.arcforge://quick-look-open?path=%2FUsers%2Fsomeone%2FZw%C3%B6lf%20caf%C3%A9%2Fa%20b.zip",
+            seen[0], ("plutil", "-convert", "json", "-o", "-", Path("/A/ArcForge.app/Contents/Info.plist")),
         )
-        self.assertEqual(
-            check.request_url(Path("/tmp/A-z_0.9~&?#=+%/x.zip")),
-            "com.stokaro.arcforge://quick-look-open?path=%2Ftmp%2FA-z_0.9~%26%3F%23%3D%2B%25%2Fx.zip",
-        )
-
-    def test_a_forged_request_opens_the_url_for_the_real_archive(self):
-        with tempfile.TemporaryDirectory() as directory:
-            fixture = Path(directory) / "Forged Open.zip"
-            fixture.write_bytes(b"PK")
-            seen = []
-
-            def run(*arguments, check=True, timeout=120, stdin=None):
-                seen.append(arguments)
-                return subprocess.CompletedProcess(arguments, 0, "", "")
-
-            options = type("Options", (), {"timeout": 5})()
-            with (
-                patch.object(check, "FORGED_WATCH_SECONDS", 0.1),
-                patch.object(check, "run", run),
-                patch.object(check.open_documents, "open_files", lambda pid: set()),
-                patch.object(check.open_documents, "executable_processes", lambda executable: [42]),
-                patch.object(check, "window_names", lambda helper, pid: {"names": ["ArcForge"]}),
-            ):
-                record, pid = check.forged_request("running", fixture, 42, Path("/x"), None, options)
-                self.assertEqual((pid, record["launch"], record["problems"]), (42, "warm", []))
-                record, pid = check.forged_request("starting", fixture, None, Path("/x"), None, options)
-                self.assertEqual((pid, record["launch"], record["problems"]), (42, "cold", []))
-            self.assertEqual(seen, [("open", check.request_url(fixture))] * 2)
 
     def test_a_step_passes_only_when_arcforge_is_in_front_and_the_panel_closes(self):
         passed = {

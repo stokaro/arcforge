@@ -123,20 +123,6 @@ pub(crate) fn imported_types_plist() -> String {
         .collect();
     format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
 }
-
-/// The URL scheme of the extension's Open in ArcForge request, which the app
-/// registers and its open-documents module reads (crates/platform-macos,
-/// `quick_look_handoff`). The URL names a file, and the app opens it only
-/// when its own extension sent the URL, so the scheme opens nothing for a
-/// web page.
-pub(crate) const HANDOFF_SCHEME: &str = "com.stokaro.arcforge";
-
-/// The app's `CFBundleURLTypes` entry: the hand-off scheme alone.
-pub(crate) fn url_types_plist() -> String {
-    format!(
-        "<key>CFBundleURLTypes</key><array><dict><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLName</key><string>Open in ArcForge from Quick Look</string><key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array></dict></array>\n"
-    )
-}
 const APP: &str = "ArcForge.app";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
@@ -339,7 +325,8 @@ fn entitlement_entries(plist: &str) -> Option<String> {
 }
 
 /// The one sandbox exception of the direct edition's extension: Launch
-/// Services opens (`lsopen`), so Open in ArcForge can open its request URL.
+/// Services opens (`lsopen`), so Open in ArcForge can open the previewed
+/// file with the ArcForge.app around the extension.
 /// The owner decided it on 2026-12-09; the App Store edition has none
 /// (docs/decisions/native-preview-hosts.md).
 pub(crate) const LSOPEN_EXCEPTION: (&str, &str) = (
@@ -520,30 +507,14 @@ mod tests {
         assert!(app.contains("<key>LSMinimumSystemVersion</key><string>11.0</string>"));
     }
 
+    /// Open in ArcForge opens the previewed file itself, so the app
+    /// declares no URL scheme that a web page or another application could
+    /// open (docs/decisions/native-preview-hosts.md).
     #[test]
-    fn the_app_registers_the_hand_off_scheme_and_no_other() -> Result<()> {
+    fn the_app_declares_no_url_scheme() {
         let app = crate::package::macos_bundle_info_plist("11.0");
-        assert_eq!(app.matches("<key>CFBundleURLSchemes</key>").count(), 1);
-        assert!(app.contains(&format!(
-            "<key>CFBundleURLSchemes</key><array><string>{HANDOFF_SCHEME}</string></array>"
-        )));
-        // The desktop reads the same scheme, host and parameter that the
-        // extension writes, and accepts as long a path as it sends.
-        let root = crate::workspace_root()?;
-        let handoff =
-            fs::read_to_string(root.join("crates/platform-macos/src/quick_look_handoff.rs"))?;
-        let extension = fs::read_to_string(root.join("crates/quicklook-macos/src/macos.rs"))?;
-        assert!(handoff.contains(&format!(
-            "pub(crate) const SCHEME: &str = \"{HANDOFF_SCHEME}\";"
-        )));
-        assert!(handoff.contains("const HOST: &str = \"quick-look-open\";"));
-        assert!(handoff.contains("const PARAMETER: &str = \"path=\";"));
-        assert!(extension.contains(&format!(
-            "const HANDOFF_URL_PREFIX: &str = \"{HANDOFF_SCHEME}://quick-look-open?path=\";"
-        )));
-        assert!(handoff.contains("pub(crate) const MAX_PATH: usize = 1023;"));
-        assert!(extension.contains("const HANDOFF_MAX_PATH: usize = 1023;"));
-        Ok(())
+        assert!(!app.contains("CFBundleURLTypes"), "{app}");
+        assert!(!app.contains("CFBundleURLSchemes"), "{app}");
     }
 
     #[test]

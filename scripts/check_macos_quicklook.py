@@ -37,11 +37,9 @@ developer Mac. The script
    whether the panel stays on screen after the click and after Finder
    comes back, presses Escape, and asks ArcForge to quit as the Dock's
    Quit does. A failed step keeps a screenshot (on CI only), the button's
-   rectangle, the front application and ArcForge's open files. Then it
-   forges a request with `open`, as any other process could: the URL the
-   extension would open for a third archive, which exists, once while
-   ArcForge runs and once after it quit, so the URL starts it. ArcForge
-   must open nothing;
+   rectangle, the front application and ArcForge's open files. The
+   button opens the file itself, so the check also requires that the
+   installed ArcForge declares no URL scheme;
 8. writes report.json next to the PNG files;
 9. unregisters and deletes what it installed, also after a failure.
 
@@ -58,8 +56,8 @@ expected state, the extension did not log its close after Escape, or the
 panel named the first file before the right arrow key and not the next
 one after it, or, with --open-in-app, a click on Open in ArcForge did
 not open its file in ArcForge in front, Escape did not close the panel
-afterward, a forged request opened its file, or ArcForge did not quit
-when asked.
+afterward, ArcForge declares a URL scheme, or ArcForge did not quit when
+asked.
 
 The extension logs "preview closed" when Quick Look takes its view away.
 Finder does that when Escape closes the panel. The qlmanage panels here
@@ -106,15 +104,6 @@ LSREGISTER = (
 LOG_PREFIX = "ArcForge Quick Look:"
 # The title of the extension's button that hands the file to the app.
 OPEN_LABEL = "Open in ArcForge"
-# The start of the URL the extension opens for Open in ArcForge, before the
-# file's encoded path (crates/platform-macos/src/quick_look_handoff.rs).
-REQUEST_URL = "com.stokaro.arcforge://quick-look-open?path="
-# The bytes the extension leaves unencoded in the path: RFC 3986's
-# unreserved characters.
-UNRESERVED = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-# How long ArcForge is watched after a forged request for any sign that it
-# opened the file.
-FORGED_WATCH_SECONDS = 6.0
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
 PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
@@ -958,65 +947,19 @@ def open_from_panel(
     return record, pid
 
 
-def request_url(path: Path) -> str:
-    """The URL the extension opens for `path`: every byte other than an
-    unreserved character percent-encoded, the slashes too."""
-    return REQUEST_URL + "".join(
-        chr(byte) if byte in UNRESERVED else f"%{byte:02X}" for byte in os.fsencode(path)
-    )
-
-
-def forged_problems(record: dict, fixture: str) -> list:
-    """What a forged Open in ArcForge request must not do: open its file,
-    show it in a window, or start a second ArcForge."""
-    if record.get("error"):
-        return [record["error"]]
-    problems = []
-    if record.get("held"):
-        problems.append(f"ArcForge opened {fixture} for a forged request")
-    if any(fixture in name for name in record.get("window_names") or []):
-        problems.append(f"an ArcForge window shows {fixture} after a forged request")
-    if len(record.get("processes") or []) != 1:
-        problems.append(f"ArcForge processes after a forged request: {record.get('processes')}")
-    return problems
-
-
-def forged_request(
-    case: str, fixture: Path, pid: int | None, executable: Path, helper: Path | None, options,
-) -> tuple:
-    """Open the request URL for `fixture` as another process would, with
-    `open`: exactly the URL the extension opens, so only ArcForge's check
-    of the sender can refuse it. ArcForge must open nothing. With no `pid`,
-    the URL starts ArcForge."""
-    record = {"case": case, "launch": "warm" if pid else "cold"}
-    try:
-        record["open_exit"] = run("open", request_url(fixture), check=False, timeout=30).returncode
-        if pid is None:
-            pid = open_documents.wait_for(
-                "ArcForge to start", lambda: open_documents.executable_processes(executable), options.timeout,
-            )[0]
-        record["pid"] = pid
-        want = open_documents.identity(fixture)
-        deadline = time.monotonic() + FORGED_WATCH_SECONDS
-        record["held"] = False
-        while time.monotonic() < deadline and not record["held"]:
-            record["held"] = want in open_documents.open_files(pid)
-            time.sleep(0.25)
-        record["window_names"] = window_names(helper, pid).get("names")
-        record["processes"] = open_documents.executable_processes(executable)
-    except (OSError, open_documents.CheckFailed, subprocess.TimeoutExpired) as error:
-        record["error"] = f"{type(error).__name__}: {error}"
-    record["problems"] = forged_problems(record, fixture.name)
-    return record, pid
+def url_types(app: Path) -> list:
+    """The URL types `app` declares in its Info.plist. Open in ArcForge
+    opens the previewed file itself, so ArcForge declares none, and no web
+    page or other application can send it a URL that names a file."""
+    text = run("plutil", "-convert", "json", "-o", "-", app / "Contents/Info.plist").stdout
+    return json.loads(text).get("CFBundleURLTypes") or []
 
 
 def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Path, helper: Path | None, options) -> dict:
     """Click Open in ArcForge in Finder's Quick Look panel twice: on a ZIP
     while ArcForge is not running, then on a gzip TAR, which ArcForge
     reads through a private copy of the decompressed TAR, while it runs
-    with the ZIP open. Then forge a request as another process would,
-    while ArcForge runs and, after it quits, to start it; neither may open
-    the file.
+    with the ZIP open. The installed ArcForge must declare no URL scheme.
     ArcForge is asked to quit as the Dock's Quit does. Launch Services
     starts it with the system's environment, so it uses the account's
     settings folder; the check removes that folder if this check created
@@ -1025,14 +968,12 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
     folder.mkdir()
     cold = folder / "Cold Open.zip"
     warm = folder / "Warm Open.tar.gz"
-    forged = folder / "Forged Open.zip"
     shutil.copyfile(fixtures / "Trip Photos.zip", cold)
     shutil.copyfile(fixtures / "Sample.tar.gz", warm)
-    shutil.copyfile(fixtures / "Trip Photos.zip", forged)
     executable = installed / "Contents/MacOS/arcforge"
     settings = Path.home() / "Library/Application Support/ArcForge"
     settings_existed = settings.exists()
-    result = {"bundle_id": open_documents.bundle_identifier(installed)}
+    result = {"bundle_id": open_documents.bundle_identifier(installed), "url_types": url_types(installed)}
     pid = None
     try:
         result["cold"], pid = open_from_panel("cold", cold, [], None, installed, helper, output, options)
@@ -1040,17 +981,8 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
             result["warm"], pid = open_from_panel("warm", warm, [cold], pid, installed, helper, output, options)
         else:
             result["warm"] = {"problems": ["not run: the cold open did not open the file"]}
-        result["forged"] = []
         if pid is not None and "error" not in result["warm"]:
-            record, pid = forged_request("URL from another process", forged, pid, executable, helper, options)
-            result["forged"].append(record)
             result["quit"] = open_documents.quit_application(pid, options.timeout)
-            record, pid = forged_request(
-                "URL from another process, starting ArcForge", forged, None, executable, helper, options,
-            )
-            result["forged"].append(record)
-        else:
-            result["forged"].append({"problems": ["not run: the warm open did not open the file"]})
     finally:
         if pid is not None and open_documents.process_exists(pid):
             result["quit_last"] = open_documents.quit_application(pid, options.timeout)
@@ -1062,9 +994,8 @@ def open_in_arcforge(installed: Path, fixtures: Path, scratch: Path, output: Pat
             result["settings_removed"] = not settings.exists()
     result["passed"] = (
         not result["cold"]["problems"] and not result["warm"]["problems"]
-        and len(result["forged"]) == 2 and not any(record["problems"] for record in result["forged"])
-        and str(result.get("quit", "")).startswith("quit")
-        and str(result.get("quit_last", "")).startswith("quit") and not result.get("killed")
+        and not result["url_types"]
+        and str(result.get("quit", "")).startswith("quit") and not result.get("killed")
     )
     return result
 
@@ -1366,19 +1297,15 @@ def main() -> int:
             }
             for step in ("cold", "warm")
         },
-        "forged": [
-            {"case": record.get("case"), "problems": record.get("problems")}
-            for record in clicked.get("forged") or []
-        ],
+        "url_types": clicked.get("url_types"),
         "quit": clicked.get("quit"),
         "quit_last": clicked.get("quit_last"),
     }
     for step in ("cold", "warm"):
         for problem in (clicked or {}).get(step, {}).get("problems") or []:
             print(f"Open in ArcForge, {step} open: {problem}.", file=sys.stderr)
-    for record in (clicked or {}).get("forged") or []:
-        for problem in record.get("problems") or []:
-            print(f"Open in ArcForge, forged {record.get('case', 'request')}: {problem}.", file=sys.stderr)
+    if (clicked or {}).get("url_types"):
+        print(f"ArcForge declares URL types: {clicked['url_types']}.", file=sys.stderr)
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
         "sdk": report["extension"].get("sdk"),

@@ -1399,8 +1399,8 @@ fn report_open_failure_later(
     });
 }
 
-/// Open in ArcForge, off the main thread: ask Launch Services to open the
-/// request URL for `file` with the ArcForge.app around this extension.
+/// Open in ArcForge, off the main thread: ask Launch Services to open
+/// `file` with the ArcForge.app around this extension.
 fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewController>>) {
     let fail = |line: &str, message: &str, controller| {
         log(line);
@@ -1413,12 +1413,10 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
             controller,
         );
     };
-    let Some(link) =
-        request_url(file).and_then(|text| NSURL::URLWithString(&NSString::from_str(&text)))
-    else {
+    let Some(document) = NSURL::from_file_path(file) else {
         return fail(
-            "Open in ArcForge failed: the file's path does not fit a request",
-            "The file’s path is too long.",
+            "Open in ArcForge failed: the preview has no file path",
+            "The preview has no file path.",
             controller,
         );
     };
@@ -1438,64 +1436,29 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
             }
         },
     );
-    // Launch Services starts the ArcForge.app around this extension, or
-    // brings it forward, with the request URL, which names the file.
-    // Naming the application keeps the URL from another copy of ArcForge,
-    // or any other application that registers the scheme. ArcForge checks
-    // that this extension sent it before it reads the path; see
-    // crates/platform-macos/src/quick_look_handoff.rs.
+    // Launch Services opens the file with the ArcForge.app around this
+    // extension, starting it or bringing it forward, as Open With in the
+    // Finder does. Naming the application keeps the file from another copy
+    // of ArcForge. The open event carries the user's access to the file, so
+    // ArcForge reads it without asking for the folder it is in.
     //
     // The Quick Look extension sandbox denies every Launch Services open
     // (the `lsopen` operation, NSCocoaErrorDomain 256 over
     // NSOSStatusErrorDomain -54), and the host's NSExtensionContext refuses
     // `openURL:`. The entitlements' one temporary exception allows `lsopen`
-    // (docs/decisions/native-preview-hosts.md). Opening the file itself
-    // with ArcForge failed in the probes: Launch Services lets a sandboxed
-    // caller open a document only with an application that claims its type
-    // (NSOSStatusErrorDomain -10820), and ArcForge claimed none then. Since
-    // #58 it claims its types at rank Alternate; the direct open has not
-    // been tried again, and the verified route stays the request URL, whose
-    // scheme ArcForge registers. The extension shows a failure under the
-    // outline, so Launch Services shows no alert of its own.
+    // (docs/decisions/native-preview-hosts.md). Launch Services lets a
+    // sandboxed caller open a document only with an application that claims
+    // its type (NSOSStatusErrorDomain -10820); ArcForge claims every type
+    // this extension previews (#58). The extension shows a failure under
+    // the outline, so Launch Services shows no alert of its own.
     let configuration = NSWorkspaceOpenConfiguration::configuration();
     configuration.setPromptsUserIfNeeded(false);
     NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_configuration_completionHandler(
-        &NSArray::from_retained_slice(&[link]),
+        &NSArray::from_retained_slice(&[document]),
         &app,
         &configuration,
         Some(&completion),
     );
-}
-
-/// The URL of an Open in ArcForge request, before its encoded path.
-/// ArcForge registers the scheme (xtask/src/package/quicklook.rs) and reads
-/// the URL (crates/platform-macos/src/quick_look_handoff.rs).
-const HANDOFF_URL_PREFIX: &str = "com.stokaro.arcforge://quick-look-open?path=";
-/// The longest path ArcForge accepts, in bytes: `PATH_MAX` less its NUL.
-const HANDOFF_MAX_PATH: usize = 1023;
-
-/// The request URL for `file`: every byte of its path other than an ASCII
-/// letter, digit, `-`, `.`, `_` or `~` is percent-encoded, slashes too, so
-/// the URL needs no further escaping and its bytes come back exactly. `None`
-/// for a path that is not absolute or that ArcForge would not accept.
-fn request_url(file: &std::path::Path) -> Option<String> {
-    use std::fmt::Write;
-
-    let bytes = file.as_os_str().as_bytes();
-    if bytes.first() != Some(&b'/') || bytes.len() > HANDOFF_MAX_PATH || bytes.contains(&0) {
-        return None;
-    }
-    let mut url = String::with_capacity(HANDOFF_URL_PREFIX.len() + 3 * bytes.len());
-    url.push_str(HANDOFF_URL_PREFIX);
-    for &byte in bytes {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            url.push(char::from(byte));
-        } else {
-            // Writing to a String cannot fail.
-            let _ = write!(url, "%{byte:02X}");
-        }
-    }
-    Some(url)
 }
 
 /// The ArcForge.app around this extension: the button opens only the
@@ -1725,35 +1688,5 @@ mod tests {
             "NSCocoaErrorDomain 256 < NSOSStatusErrorDomain -54"
         );
         assert_eq!(error_chain(&status), "NSOSStatusErrorDomain -54");
-    }
-
-    #[test]
-    fn a_request_url_encodes_the_whole_path_byte_by_byte() {
-        // The same pair as ArcForge's parser test and the native check's.
-        assert_eq!(
-            request_url(std::path::Path::new("/Users/someone/Zwölf café/a b.zip")).as_deref(),
-            Some(
-                "com.stokaro.arcforge://quick-look-open?path=%2FUsers%2Fsomeone%2FZw%C3%B6lf%20caf%C3%A9%2Fa%20b.zip"
-            )
-        );
-        let unusual = std::path::Path::new(std::ffi::OsStr::from_bytes(
-            b"/tmp/A-z_0.9~&?#=+%/cafe\xcc\x81\xff.zip",
-        ));
-        let url = request_url(unusual).expect("URL");
-        assert_eq!(
-            url,
-            "com.stokaro.arcforge://quick-look-open?path=%2Ftmp%2FA-z_0.9~%26%3F%23%3D%2B%25%2Fcafe%CC%81%FF.zip"
-        );
-        assert!(NSURL::URLWithString(&NSString::from_str(&url)).is_some());
-        let longest = format!("/{}", "a".repeat(HANDOFF_MAX_PATH - 1));
-        assert!(request_url(std::path::Path::new(&longest)).is_some());
-        let too_long = format!("/{}", "a".repeat(HANDOFF_MAX_PATH));
-        for refused in [too_long.as_str(), "relative/a.zip", ""] {
-            assert_eq!(
-                request_url(std::path::Path::new(refused)),
-                None,
-                "{refused}"
-            );
-        }
     }
 }
