@@ -434,19 +434,11 @@ impl ArchiveWorkspace {
                 color,
             );
         }
+        // The selected state, not a toggle: UI Automation then offers a
+        // selection item, and AppKit keeps the name (#688).
         response.widget_info(|| {
-            if cfg!(target_os = "linux") {
-                egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
-            } else {
-                egui::WidgetInfo::selected(
-                    egui::Role::ListBoxOption,
-                    ui.is_enabled(),
-                    selected,
-                    &name,
-                )
-            }
+            egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
-        #[cfg(target_os = "linux")]
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_selected(selected));
         // Screen readers follow the keyboard-selected item (#681).

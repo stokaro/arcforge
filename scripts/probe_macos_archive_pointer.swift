@@ -165,9 +165,10 @@ func leftClick(_ point: CGPoint) throws {
 }
 
 func selected(_ row: AXUIElement) -> Bool {
-    // The pinned AccessKit bridge exposes the row's toggle as AXValue.
-    (attribute(row, "AXValue") as? NSNumber)?.boolValue
-        ?? (attribute(row, "AXSelected") as? NSNumber)?.boolValue ?? false
+    // Rows are outline rows with AXSelected (#688); earlier builds exposed a
+    // toggle as AXValue.
+    (attribute(row, "AXSelected") as? NSNumber)?.boolValue
+        ?? (attribute(row, "AXValue") as? NSNumber)?.boolValue ?? false
 }
 
 func namedRow(_ window: AXUIElement, _ name: String) -> AXUIElement? {
