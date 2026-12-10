@@ -10878,7 +10878,6 @@ pub fn pane_animation_time() -> f32 {
     0.25
 }
 
-/// The disclosure triangle's column in outline and sidebar rows.
 /// The drawn Open and New Archive buttons of the empty workspace, in the
 /// platform's capitalization: sentence case on Windows, title case as in
 /// GNOME and KDE buttons and on the AppKit buttons macOS shows in their
@@ -10889,6 +10888,7 @@ pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
     ["Open Archive…", "New Archive…"]
 };
 
+/// The disclosure triangle's column in outline and sidebar rows.
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
