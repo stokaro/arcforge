@@ -4,9 +4,11 @@
 //
 // The binary must be a `native-capture` build, which reads
 // ARCFORGE_CAPTURE_SHELL_FAILURE and reports the attach as failed. The probe
-// records the warning alert, answers OK with Return, records the window with
-// its drawn menu bar, opens Help with the pointer, chooses Copy Diagnostics,
-// and checks the copied report for the failure line. It reads the screen with
+// records the warning alert, answers OK with the pointer, records the window
+// with its drawn menu bar, opens Help, chooses Copy Diagnostics, and checks
+// the copied report for the failure line. It uses only the pointer: a runner
+// may not make an unbundled binary the active application, and a click
+// reaches the window either way. It reads the screen with
 // Vision text recognition and never changes system settings. Run it only on
 // a hosted runner or in a disposable VM.
 import AppKit
@@ -134,18 +136,6 @@ func frontmost() -> Bool {
     NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
 }
 
-func key(_ code: CGKeyCode) throws {
-    guard frontmost() else { throw Failure("ArcForge is not the active application") }
-    for down in [true, false] {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
-            throw Failure("could not create a keyboard event")
-        }
-        event.post(tap: .cghidEventTap)
-        pause(0.06)
-    }
-}
-
-/// A click also brings an inactive app forward, so it needs no check.
 func click(_ point: CGPoint) throws {
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
@@ -161,17 +151,17 @@ func has(_ texts: [Text], _ needle: String) -> Bool {
     texts.contains { $0.string.localizedCaseInsensitiveContains(needle) }
 }
 
-/// Bring ArcForge forward. An unbundled binary may not accept `activate()`
-/// on a runner's desktop, so click the alert's message text, which is not a
-/// control, when it does not.
-func bringForward(_ texts: [Text], _ target: String) throws {
-    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-    for _ in 0..<10 where !frontmost() { pause(0.1) }
-    if !frontmost(), let text = texts.first(where: { $0.string.localizedCaseInsensitiveContains(target) }) {
-        try click(CGPoint(x: text.frame.midX, y: text.frame.midY))
-        for _ in 0..<30 where !frontmost() { pause(0.1) }
-    }
-    guard frontmost() else { throw Failure("ArcForge did not become the active application") }
+/// The center of `word` in the topmost recognized line that contains it.
+/// Text recognition joins a menu bar's headings into one line, so the
+/// center is interpolated from the word's place in that line.
+func wordCenter(_ texts: [Text], _ word: String) -> CGPoint? {
+    let lines = texts.filter { $0.string.split(separator: " ").contains(Substring(word)) }
+    guard let line = lines.min(by: { $0.frame.minY < $1.frame.minY }),
+          let range = line.string.range(of: word) else { return nil }
+    let count = Double(line.string.count)
+    let start = Double(line.string.distance(from: line.string.startIndex, to: range.lowerBound))
+    let middle = (start + Double(word.count) / 2) / count
+    return CGPoint(x: line.frame.minX + line.frame.width * middle, y: line.frame.midY)
 }
 
 guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else {
@@ -209,18 +199,32 @@ do {
         "windows": ownedWindows().count,
     ])
 
-    try bringForward(alert, "menus and toolbar")
-    try key(36) // Return answers OK, the default button.
-    let window = try waitFor("the drawn menu bar", timeout: 20, "2-drawn-menu-bar.png") {
-        !has($0, "Quit ArcForge") && has($0, "File") && has($0, "Help")
+    // A click on an inactive application's alert may only bring it
+    // forward, so click OK until the alert closes.
+    guard let ok = alert.first(where: { $0.string == "OK" }) else {
+        throw Failure("no OK button among \(alert.map(\.string))")
     }
-    step("ok", ["texts": window.map(\.string), "running": application.isRunning])
+    var window: [Text] = []
+    var clicks = 0
+    while clicks < 3 && (clicks == 0 || has(window, "Quit ArcForge")) {
+        try click(CGPoint(x: ok.frame.midX, y: ok.frame.midY))
+        clicks += 1
+        pause(1)
+        if let frame = appFrame() {
+            window = try capture("2-drawn-menu-bar.png", area: frame.insetBy(dx: -8, dy: -8))
+        }
+    }
+    step("ok", [
+        "texts": window.map(\.string), "running": application.isRunning,
+        "clicks": clicks, "frontmost": frontmost(),
+    ])
+    guard !has(window, "Quit ArcForge") else { throw Failure("OK did not close the alert") }
 
     // The drawn menu bar's Help heading is the topmost "Help" in the window.
-    guard let help = window.filter({ $0.string == "Help" }).min(by: { $0.frame.minY < $1.frame.minY }) else {
+    guard let help = wordCenter(window, "Help") else {
         throw Failure("no Help heading among \(window.map(\.string))")
     }
-    try click(CGPoint(x: help.frame.midX, y: help.frame.midY))
+    try click(help)
     let menu = try waitFor("the Help menu", timeout: 10, "3-help-menu.png") { has($0, "Copy Diagnostics") }
     step("help", ["texts": menu.map(\.string)])
 
