@@ -1,11 +1,17 @@
 use super::{
     ChildGuard, Duration, File, Instant, Path, Result, Stdio, Value, capture_mac_window,
-    file_sha256, fs, json, logged_command, read_json,
+    file_sha256, fs, json, read_json,
 };
+use std::io::{BufRead, BufReader, Write};
 use std::process::Command;
+use std::sync::mpsc::{Receiver, channel};
 
 const TIMEOUT: Duration = Duration::from_secs(12);
 const TOLERANCE: f64 = 1.0;
+/// egui ends a trackpad gesture when no wheel event arrives for a second
+/// (`RESTING_FINGER_TIMEOUT` in egui's wheel state), and then smooths the
+/// next move over several frames. Events of one gesture must come sooner.
+const GESTURE_GAP: f64 = 0.9;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
@@ -72,6 +78,35 @@ pub(super) fn capture(
         .into());
     }
     let sender = helper.as_ref().map_err(|error| error.to_string())?;
+    // One poster for the whole sequence: starting a process for each event
+    // spread one gesture's events over more than a second on hosted
+    // runners, and egui then ends the gesture (#706).
+    let mut poster = ChildGuard(
+        Command::new(sender)
+            .args([
+                "--outline-scroll-session",
+                &pid.to_string(),
+                &window.to_string(),
+                &point[0].to_string(),
+                &point[1].to_string(),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(File::create(directory.join("poster.stderr.log"))?)
+            .spawn()?,
+    );
+    let mut requests = poster
+        .0
+        .stdin
+        .take()
+        .ok_or("the scroll poster has no input")?;
+    let answers = answer_lines(
+        poster
+            .0
+            .stdout
+            .take()
+            .ok_or("the scroll poster has no output")?,
+    );
     use Position::*;
     // Send a nonzero tick in every phase. Start and End carry the gesture
     // state, and the outward ticks cannot move the clamped outline.
@@ -105,22 +140,22 @@ pub(super) fn capture(
         "steps": [],
     });
     let outcome = (|| -> Result<()> {
+        let ready = answer(&answers)?;
+        if ready["status"] == "blocked" {
+            report["status"] = json!("blocked");
+            report["blocked_at"] = json!({"frame": 0, "result": ready});
+            return Err("Quartz event posting was blocked before the first event".into());
+        }
+        if ready["status"] != "ready" {
+            return Err(format!("the scroll poster did not start: {ready}").into());
+        }
         let mut settled = offset;
+        let mut previous_post: Option<f64> = None;
         for (index, (phase, delta, expected)) in steps.into_iter().enumerate() {
             let frame = index + 1;
-            let stem = format!("post-{frame:02}");
-            let mut command = Command::new(sender);
-            command.args([
-                "--outline-scroll",
-                &pid.to_string(),
-                &window.to_string(),
-                &point[0].to_string(),
-                &point[1].to_string(),
-                phase,
-                &delta.to_string(),
-            ]);
-            logged_command(&mut command, &directory, &stem, TIMEOUT)?;
-            let post = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+            writeln!(requests, "{phase} {delta}")?;
+            requests.flush()?;
+            let mut post = answer(&answers)?;
             if post["status"] == "blocked" {
                 report["status"] = json!("blocked");
                 report["blocked_at"] = json!({"frame": frame, "phase": phase, "result": post});
@@ -128,6 +163,19 @@ pub(super) fn capture(
             }
             if post["status"] != "posted" {
                 return Err(format!("Quartz could not post frame {frame}: {post}").into());
+            }
+            let posted = post["posted_uptime_seconds"]
+                .as_f64()
+                .ok_or("the scroll poster did not report when it posted")?;
+            let gap = previous_post.map_or(0.0, |previous| posted - previous);
+            previous_post = Some(posted);
+            post["seconds_since_previous_post"] = json!(gap);
+            if !phase.ends_with("began") && gap > GESTURE_GAP {
+                report["late"] = json!({"frame": frame, "posted": post});
+                return Err(format!(
+                    "frame {frame} ({phase}) followed the previous event of its gesture after {gap:.2} s; egui ends a trackpad gesture after 1 s"
+                )
+                .into());
             }
             let observed = match wait_frame(&client, &mut child, frame) {
                 Ok(observed) => observed,
@@ -157,6 +205,7 @@ pub(super) fn capture(
                 report[name] = pixels;
             }
         }
+        drop(requests);
         fs::write(client.join("scroll-finished"), b"")?;
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -185,6 +234,27 @@ pub(super) fn capture(
     }
     evidence["outline_scroll"] = report;
     outcome
+}
+
+/// The poster's JSON answers, one per line, read on their own thread so a
+/// stalled poster fails the check at its deadline.
+fn answer_lines(output: std::process::ChildStdout) -> Receiver<std::io::Result<String>> {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines() {
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
+fn answer(answers: &Receiver<std::io::Result<String>>) -> Result<Value> {
+    let line = answers
+        .recv_timeout(TIMEOUT)
+        .map_err(|_| "the scroll poster did not answer")??;
+    Ok(serde_json::from_str(&line)?)
 }
 
 fn wait_frame(client: &Path, child: &mut ChildGuard, frame: usize) -> Result<Value> {
