@@ -308,11 +308,13 @@ try {
     [ArcForgeDesktop]::ClickAt($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
     [ArcForgeDesktop]::MovePointer($rowX, $rowY + 150)
     Start-Sleep -Milliseconds 1500
+    $click.focus_after_files_click = Describe-Element (Get-Focused $app.Id)
     $click.files_after_click = Get-FocusedFilesItem $app.Id
     $click.ring_pixels_after_click = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
     $click.frame_after_click = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-clicked.png'))
     Press 'Home'
     Start-Sleep -Milliseconds 500
+    $click.focus_after_files_key = Describe-Element (Get-Focused $app.Id)
     $click.files_after_key = Get-FocusedFilesItem $app.Id
     $click.ring_pixels_after_key = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
     $click.frame_after_key = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-key.png'))

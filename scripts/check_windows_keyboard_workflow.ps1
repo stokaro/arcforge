@@ -38,6 +38,7 @@ New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From File
 
 $report = [ordered]@{
     status = 'failed'
+    problems = [Collections.Generic.List[string]]::new()
     stage = 'launch'
     input = 'SendInput keyboard events, and UI Automation SetFocus on one archive row and one menu heading'
     product = Get-ProductIdentity $Application
@@ -422,14 +423,23 @@ try {
     # The menu headings are not Tab stops (#710), but F10 and a UI Automation
     # client still focus them, and the arrow keys move between them.
     $report.stage = 'menu bar with F10'
+    # A wrong heading is a problem of its own: the check records it and goes
+    # on, so the Files tree is still replayed.
     $headings = [Collections.Generic.List[object]]::new()
-    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('Left', 'File'), @('Left', 'Help'))) {
-        Press $move[0]
-        $headings.Add((Wait-Heading $move[1]))
+    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'File'), @('Left', 'Help'), @('', 'Go'))) {
+        if ($move[0]) { Press $move[0] } else {
+            (Find-Typed $workspace $move[1] ([System.Windows.Automation.ControlType]::Button)).SetFocus()
+        }
+        $keys = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
+        $reached = try { Wait-Heading $move[1] } catch { Describe-Element (Get-Focused $app.Id) }
+        $headings.Add([ordered]@{ keys = $keys; expected = $move[1]; reached = $reached })
+        if ($move[0] -eq 'Right') { Save-Frame $workspace '12-menu-bar' }
+        if (-not $reached -or $reached.name -cne $move[1]) {
+            $where = if ($reached) { "$($reached.control_type) $($reached.name)" } else { 'no element' }
+            $report.problems.Add("Menu bar: $keys reached $where, not the heading $($move[1]).")
+        }
     }
-    (Find-Typed $workspace 'Go' ([System.Windows.Automation.ControlType]::Button)).SetFocus()
-    $headings.Add((Wait-Heading 'Go'))
-    Add-Step 'menu bar' @('F10', 'Right', 'Left', 'Left', 'UI Automation SetFocus on Go') ([ordered]@{ focused = $headings })
+    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go') ([ordered]@{ focused = $headings })
 
     # The Files pane is one Tab stop, a tree as in File Explorer (#707).
     $report.stage = 'walk the Files tree'
@@ -517,6 +527,7 @@ try {
     Add-Step 'close' @('Ctrl+W') ([ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
         focused = Describe-Element (Get-Focused $app.Id); source_unchanged = $true; copy_unchanged = $true })
     Save-Frame $workspace '14-closed'
+    if ($report.problems.Count) { throw "The replay found $($report.problems.Count) problems: $($report.problems -join ' ')" }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
