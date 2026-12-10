@@ -265,8 +265,10 @@ show no window for it.
 
 CI runs the check with `--automation --open-in-app` on the package of
 each macOS native leg, on macOS 15 for Apple silicon and for x86_64 under
-Rosetta 2, and once more on macOS 26 with the Apple silicon package in the
-Quick Look macOS 26 ARM64 job. The output is uploaded as `quicklook-evidence-<target>` and
+Rosetta 2. On main only, it runs once more on macOS 26 with the Apple
+silicon package in the Quick Look macOS 26 ARM64 job; pull requests skip
+that job because it adds about eight minutes. The output is uploaded as
+`quicklook-evidence-<target>` and
 `quicklook-evidence-macos-26-aarch64-apple-darwin`.
 
 `python3 -B -m unittest discover -s scripts -p

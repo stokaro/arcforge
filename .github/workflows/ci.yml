@@ -529,11 +529,13 @@ jobs:
   # package the native leg built is checked once more on macOS 26. needs
   # cannot name one matrix leg, so the job starts after the slowest leg and
   # adds about eight minutes; packaging here instead would test another build.
+  # The owner chose (2026-12-10) to spend those minutes on main only: pushes
+  # to main and runs started by hand on main, never pull requests.
   # !cancelled() lets it run when another native leg failed. If the Apple
   # silicon leg failed before it uploaded its package, this job fails at the
   # download too, a second red check for the same cause.
   quicklook-macos-26:
-    if: ${{ !cancelled() && !inputs.macos_signing_smoke }}
+    if: ${{ !cancelled() && !inputs.macos_signing_smoke && github.ref == 'refs/heads/main' }}
     name: Quick Look macOS 26 ARM64
     needs: native
     runs-on: macos-26

@@ -199,9 +199,11 @@ read, read-only, in a window, as File > Open does; it gains no access to
 the content. Other processes cannot use the URL, since ArcForge checks the
 sender's code before it reads the URL. The sandbox profile language
 (`sbpl`) is undocumented, so a macOS update could change what the rule
-means. CI clicks the button on every run: on macOS 15 in the Apple silicon
-leg and in the x86_64 leg under Rosetta 2, and on macOS 26 with the Apple
-silicon package in the Quick Look macOS 26 ARM64 job.
+means. CI clicks the button on every run on macOS 15, in the Apple
+silicon leg and in the x86_64 leg under Rosetta 2. On main it also clicks
+it on macOS 26 with the Apple silicon package, in the Quick Look macOS 26
+ARM64 job. That job waits for the slowest native leg and adds about eight
+minutes, so pull requests skip it.
 
 **Precedent.** Apparency's Quick Look extension carries the same
 `com.apple.security.temporary-exception.sbpl` entitlement with

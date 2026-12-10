@@ -296,10 +296,11 @@ ArcForge button and rounder corners, at the same 770 × 523 points, and
 ArcForge's window has the macOS 26 toolbar, whose items sit in rounded
 groups.
 
-CI runs the same check on every run: on macOS 15 in the
+CI runs the same check on every run on macOS 15, in the
 `aarch64-apple-darwin` native leg and in the `x86_64-apple-darwin` leg
-under Rosetta 2, and on macOS 26 in the Quick Look macOS 26 ARM64 job,
-which takes the Apple silicon leg's package after the native legs finish.
+under Rosetta 2. On main only, it also runs on macOS 26 in the Quick Look
+macOS 26 ARM64 job, which takes the Apple silicon leg's package after the
+native legs finish; pull requests skip that job.
 Probe run
 [48421308188](https://github.com/stokaro/arcforge/actions/runs/48421308188)
 ran that job's text unchanged on a `macos-26` runner (image 20261130.0538.1)
