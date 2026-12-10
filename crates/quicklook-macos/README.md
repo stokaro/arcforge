@@ -256,12 +256,10 @@ the Dock's Quit does. Launch Services starts ArcForge with the system's
 environment, so it uses the account's settings folder, which the check
 removes if it created it. A failed step keeps a screenshot on CI only,
 the button's rectangle, the front application and ArcForge's open files.
-Then the check forges a request with `open(1)`, as any other process
-could: exactly the URL the extension would open for a third archive, which
-exists, so that only the sender check can refuse it. It runs while
-ArcForge runs, and once more after ArcForge quit, so that the URL starts
-it. ArcForge must not open the archive, must keep one process and must
-show no window for it.
+The button opens the file itself, so the check also requires that the
+installed ArcForge's Info.plist declares no URL type
+(`CFBundleURLTypes`): no web page or other process can send ArcForge a
+URL that names a file.
 
 CI runs the check with `--automation --open-in-app` on the package of
 each macOS native leg, on macOS 15 for Apple silicon and for x86_64 under
@@ -275,7 +273,7 @@ that job because it adds about eight minutes. The output is uploaded as
 test_check_macos_quicklook.py` tests its log and provider parsing, the
 timings, the retry rule, the move decision, and for Open in ArcForge the
 panel and label lookup, the mapping to screen points, the open-file
-listing, the step's verdict, and the forged request's URL and verdict.
+listing, the step's verdict, and the reading of ArcForge's URL types.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG
@@ -305,56 +303,35 @@ the owner decided on 2026-12-09; the
 records the diagnosis, the risk and the precedent. The App Store edition
 has neither the exception nor the button.
 
-Even with `lsopen`, Launch Services opens a document from a sandboxed
-caller only with an application that claims its type, and when the probes
-ran ArcForge claimed none (`-10820`, with a "cannot open" alert from
-CoreServicesUIAgent). Since #58 ArcForge claims its types at rank
-Alternate; the direct open has not been tried again. So
-the button, on a background queue rather than the main thread, opens
-`com.stokaro.arcforge://quick-look-open?path=<path>` with the ArcForge.app
-around the extension
-(`openURLs:withApplicationAtURL:configuration:completionHandler:`). The
-path is the previewed file's, absolute, with every byte other than an
-ASCII letter, digit, `-`, `.`, `_` or `~` percent-encoded, slashes
-included, so it comes back byte for byte. Naming the application keeps the
-URL from another copy of ArcForge, or another application that registers
-the scheme. ArcForge registers that scheme (`CFBundleURLTypes`, written by
-`cargo xtask package`), so the open is allowed although ArcForge claims no
-document type. `promptsUserIfNeeded` is off, so Launch Services shows no
-alert of its own. A failure shows under the outline, and the log records
-the error chain. A path longer than 1023 bytes, which ArcForge would not
-accept, fails before anything is opened.
+The button, on a background queue rather than the main thread, opens the
+previewed file with the ArcForge.app around the extension
+(`openURLs:withApplicationAtURL:configuration:completionHandler:` with the
+file's URL), as Open With in the Finder does. Even with `lsopen`, Launch
+Services opens a document from a sandboxed caller only with an application
+that claims its type (`-10820` otherwise, with a "cannot open" alert from
+CoreServicesUIAgent); since #58 ArcForge claims every type the extension
+previews, at rank Alternate. Naming the application keeps the file from
+another copy of ArcForge. `promptsUserIfNeeded` is off, so Launch Services
+shows no alert of its own. A failure shows under the outline, and the log
+records the error chain.
 
-ArcForge ([`quick_look_handoff`](../platform-macos/src/quick_look_handoff.rs)
-and the private
-[`request_sender`](../platform-macos/src/macos/request_sender.rs)) accepts
-the URL only from this extension. It reads the sender's audit token from
-the event (`keySenderAuditTokenAttr`) and, through the Security framework,
-requires the process it names to be valid code with the extension's
-identifier; under Developer ID also ArcForge's own Team ID behind an
-Apple-anchored certificate; at the real path
-`Contents/PlugIns/ArcForgeQuickLook.appex` of the running ArcForge.app;
-with the code directory hash of the extension there and the same team, or
-none under ad hoc signing. Only then does it parse the URL: the exact
-scheme and host (in any case), then `?path=` and nothing but unreserved
-characters and percent escapes, decoding to an absolute path of at most
-1023 bytes without NUL. ArcForge then opens that path as it opens a file
-from Finder. Anything else opens nothing and shows nothing. ArcForge's log
-gets one line with the count and the reason for each refusal, never a URL
-or a path.
+ArcForge receives an ordinary open-documents event and handles it as one
+from the Finder. The event names the file with a bookmark that carries the
+extension's access to it, so ArcForge reads a file in a protected folder
+such as Downloads without asking for the folder. ArcForge declares no URL
+scheme.
 
-The sender check is the protection, and ArcForge reads no file in the
-extension's container. An earlier version passed the path in a request
-file there, which on macOS 14 and later can make App Data protection ask
-the user, or refuse, when ArcForge reads another app's container without a
-shared Team ID, as ad hoc builds have none.
-
-The sender check needs the extension's process to be running when
-ArcForge reads the event. The panel stays on screen after the click, so it
-is: cold opens under Rosetta 2 took up to 12 seconds and passed. If the
-panel is closed and Quick Look ends the extension before a slow launch
-finishes, the audit token no longer resolves and the request is refused;
-nothing opens.
+An earlier version opened a request URL,
+`com.stokaro.arcforge://quick-look-open?path=<path>`, of a scheme ArcForge
+registered, because the direct open had failed with `-10820` before
+ArcForge claimed any type. ArcForge checked through the Security framework
+that its own extension sent the URL, then opened the path itself. A path
+carries no access, so for a file in a protected folder such as Downloads
+macOS asked for the whole folder at the first click, and Don't Allow left
+the archive unopened. The direct open replaced the scheme, the sender check
+and the parser; the
+[decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)
+compares the two.
 
 ## Audited unsafe scope
 

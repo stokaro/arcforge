@@ -121,9 +121,9 @@ The adapter delivers the outcome to its UI thread and applies it only if
 - **macOS:** the extension runs in its own process under App Sandbox. It
   has no network entitlement and no file access beyond the file Quick Look
   grants. It never writes, extracts or launches archive content. Open in
-  ArcForge hands the file's path to the app in a URL; the direct edition's
-  extension has one temporary exception, Launch Services opens, for that
-  button; see [Open in ArcForge](#open-in-arcforge).
+  ArcForge asks Launch Services to open the previewed file with the app;
+  the direct edition's extension has one temporary exception, Launch
+  Services opens, for that button; see [Open in ArcForge](#open-in-arcforge).
 - **Windows:** the handler runs in Explorer's preview host process
   (`prevhost.exe`), out of process and at low integrity. ArcForge does not
   set `DisableLowILProcessIsolation`. The handler reads only the lent
@@ -137,7 +137,8 @@ with each call documented. The core gains no AppKit or COM dependency.
 ## Open in ArcForge
 
 Status: accepted by the owner, 2026-12-09, for the direct (Developer ID)
-edition. Issue: #96.
+edition. Issue: #96. Revised 2026-12-10: the button opens the file itself,
+not a request URL; see [Rejected: a request URL](#rejected-a-request-url).
 
 **Diagnosis.** A Quick Look extension's sandbox denies the `lsopen`
 operation. Every `NSWorkspace` open from the extension failed with
@@ -150,9 +151,11 @@ with an application that claims its type, so opening the archive with
 ArcForge, by URL or by an open-documents event, failed with -10820
 (`kLSAppDoesNotClaimTypeErr`) and CoreServicesUIAgent showed "The
 application ArcForge cannot open the specified document or URL". ArcForge
-declared no document types at the time; since #58 it declares its types at
-rank Alternate, and the direct open has not been tried again. Opening a
-URL of a scheme ArcForge registers worked, cold and warm.
+declared no document types at the time, so the button first opened a URL
+of a scheme ArcForge registered, which worked. Since #58 ArcForge declares
+its types at rank Alternate. On 2026-12-10 the direct open was tried again
+in the macOS 15 and 26 test VMs with SIP on: no -10820, and ArcForge opened
+the file and came to the front, cold and warm.
 
 **Decision.** The direct edition's extension carries exactly one temporary
 exception:
@@ -162,32 +165,20 @@ exception:
 <string>(allow lsopen)</string>
 ```
 
-The button opens `com.stokaro.arcforge://quick-look-open?path=<path>`,
-with the file's absolute path percent-encoded byte by byte, with the
-ArcForge.app around the extension, so that no other copy or application
-receives it. It turns off Launch Services' own alerts, so a failure shows
-only under the outline. ArcForge accepts the URL only when the event's
-sender audit token names a process of its own extension: valid code with
-the extension's identifier, ArcForge's Team ID under Developer ID, at
-`Contents/PlugIns/ArcForgeQuickLook.appex` of the running app, with the
-code directory hash of the extension there. Only then does it parse the
-URL, strictly: the exact scheme, host and one parameter, nothing but
-unreserved characters and percent escapes, an absolute path of at most
-1023 bytes without NUL. It opens that path as an open-documents event
-would. Anything else is refused without a message, and the log records
-the reason. The sender check is the protection: ArcForge reads nothing
-from the extension's container. An earlier version wrote the path to a
-one-time request file there. Since macOS 14, App Data protection can ask
-the user before one app reads another app's container unless both have
-the same Team ID, and ad hoc builds have none. The file was a second gate,
-since forging a request also needed write access to the extension's
-container, but the sender check alone is enough: macOS writes the sender's
-audit token into the event, and ArcForge accepts only its own extension's
-code, signature and team. So the file was removed.
-The [extension's README](../../crates/quicklook-macos/README.md#open-in-arcforge)
+The button opens the previewed file with the ArcForge.app around the
+extension (`openURLs:withApplicationAtURL:configuration:completionHandler:`
+with the file's URL), as Open With in the Finder does, so that no other
+copy of ArcForge receives it. It turns off Launch Services' own alerts, so
+a failure shows only under the outline. ArcForge receives an ordinary
+open-documents event and handles it as one from the Finder. The event
+names the file with a bookmark that carries the extension's access to it,
+so ArcForge reads a file in a protected folder such as Downloads without
+asking for the folder. ArcForge declares no URL scheme. The
+[extension's README](../../crates/quicklook-macos/README.md#open-in-arcforge)
 has the details. `cargo xtask package` and `verify-package` require this
 exception and fail on any other temporary exception, so a broader one
-cannot ship by accident.
+cannot ship by accident. xtask's tests require that the app's Info.plist
+declares no URL type, and the CI check requires it of the installed app.
 
 **Risk.** The exception lets the extension, a process that parses
 untrusted archives, ask Launch Services to open any URL or file it can
@@ -195,11 +186,10 @@ name, with the application Launch Services picks. It grants no file access:
 files still open in the receiving application under its own rights, and
 the extension still reads only the file Quick Look grants. A compromised
 extension could launch applications, open web pages or start another app's
-URL handlers, which an ordinary sandboxed app may do anyway. A
-compromised extension could make ArcForge open any archive the user can
-read, read-only, in a window, as File > Open does; it gains no access to
-the content. Other processes cannot use the URL, since ArcForge checks the
-sender's code before it reads the URL. The sandbox profile language
+URL handlers, which an ordinary sandboxed app may do anyway. It could make
+ArcForge open an archive the user can read, read-only, in a window, as
+`open -a ArcForge` from any process does; it gains no access to the
+content. The sandbox profile language
 (`sbpl`) is undocumented, so a macOS update could change what the rule
 means. CI clicks the button on every run on macOS 15, in the Apple
 silicon leg and in the x86_64 leg under Rosetta 2. On main it also clicks
@@ -207,9 +197,44 @@ it on macOS 26 with the Apple silicon package, in the Quick Look macOS 26
 ARM64 job. That job waits for the slowest native leg and adds about eight
 minutes, so pull requests skip it.
 
+<a id="rejected-a-request-url"></a>
+**Rejected: a request URL.** From 2026-12-09 to 2026-12-10 the button
+opened `com.stokaro.arcforge://quick-look-open?path=<path>`, with the
+file's path percent-encoded byte by byte, of a scheme ArcForge registered
+(`CFBundleURLTypes`), because the direct open had failed with -10820.
+ArcForge accepted the URL only when the event's sender audit token named a
+process of its own extension (valid code with the extension's identifier,
+ArcForge's Team ID under Developer ID, at the extension's path in the
+running app, with its code directory hash), then parsed it strictly and
+opened the path itself. CI clicked the button and forged the URL from
+another process on every run; probe run
+[48435462977](https://github.com/stokaro/arcforge/actions/runs/48435462977)
+passed 16 times on macOS 15 and 26, Apple silicon, Intel and Rosetta 2.
+It lost to the direct open for two reasons:
+
+- A path carries no access. With SIP on, Open in ArcForge on a file in a
+  protected folder such as Downloads made macOS ask for the whole folder
+  ("“ArcForge” would like to access files in your Downloads folder") at
+  the first click, and Don't Allow left the archive unopened ("Operation
+  not permitted"). The direct open's event carries the access to the one
+  file, and the same opens asked nothing, once #685 stopped ArcForge from
+  reading the archive's folder when no file beside it is needed.
+- It needed a URL scheme that any web page or application can open, a
+  sender check against the Security framework and a parser, all of it
+  attack surface in ArcForge. The direct open needs none of them.
+
+The direct open was not slower: in the same VMs it took 1.08 to 1.57 s
+cold and 0.86 to 0.98 s warm, against 1.14 to 1.66 s and 0.97 to 1.09 s
+for the URL. The
+[SIP-on evidence](../../screenshots/native-archive-preview/macos/README.md#with-system-integrity-protection-on)
+has both runs. An earlier form of the URL named a one-time request file in
+the extension's container, which App Data protection on macOS 14 and later
+can guard when the Team IDs differ, as for ad hoc builds; the path moved
+into the URL before the direct open replaced it.
+
 **Precedent.** Apparency's Quick Look extension carries the same
 `com.apple.security.temporary-exception.sbpl` entitlement with
-`(allow lsopen)` for its "Open With Apparency" button, which also opens a
+`(allow lsopen)` for its "Open With Apparency" button, which opens a
 custom URL, and ships outside the App Store with Developer ID. Notarization
 checks the signature, the hardened runtime and malware, not sandbox
 exceptions. A Developer ID run of ArcForge's own release has not been

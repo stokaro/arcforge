@@ -81,14 +81,13 @@ the bundle as unsigned when it is downloaded.
 
 The committed entitlements carry one temporary exception,
 `com.apple.security.temporary-exception.sbpl` with the string
-`(allow lsopen)`, so that Open in ArcForge can open its request URL through
-Launch Services ([decision](decisions/native-preview-hosts.md#open-in-arcforge)).
+`(allow lsopen)`, so that Open in ArcForge can open the previewed file with
+ArcForge through Launch Services
+([decision](decisions/native-preview-hosts.md#open-in-arcforge)).
 Signing and `verify-package` require exactly that exception, as one string,
 and fail on any other temporary exception. It belongs to the direct
-edition only. The application's Info.plist registers the
-`com.stokaro.arcforge` URL scheme (`CFBundleURLTypes`) for the request,
-which carries the file's path, and ArcForge accepts it only from its own
-extension, by code signature.
+edition only. The application's Info.plist declares no URL scheme
+(`CFBundleURLTypes`).
 Notarization does not judge sandbox exceptions. The Mac App Store edition
 (#571) must sign the extension without the exception and leave out the
 button, because `sbpl` is not a documented entitlement and App Review asks
