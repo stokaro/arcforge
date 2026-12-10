@@ -76,7 +76,9 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
                 $children.Add([ordered]@{ control_type = $child.control_type; name = $child.name; patterns = $child.patterns })
             }
         }
-        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns; children = $children }
+        # PositionInSet, SizeOfSet and Level of each visible row (#698).
+        $contents = [ordered]@{ control_type = $node.control_type; patterns = $node.patterns; children = $children
+            rows = @(Get-Rows $Window | ForEach-Object { Get-RowSet $_ }) }
     }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
@@ -140,6 +142,15 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+
+    $report.stage = 'list view'
+    Press 'Ctrl+1'
+    $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
+    Start-Sleep -Milliseconds 600
+    Audit-Window '01-list-view' $workspace 'List view chosen with Ctrl+1'
+    Press 'Ctrl+2'
+    $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
+    Start-Sleep -Milliseconds 600
 
     $report.stage = 'rename editor'
     Press 'F2'
@@ -255,18 +266,24 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
-    # #665: the Inspector checksum control was a plain button named by its
-    # algorithm. Record what it is now; list the issue only while it holds.
+    # #665: the Inspector checksum control is a pop-up button whose name is
+    # its purpose and whose value is the chosen algorithm. Record what it is;
+    # list the issue while it is anything else.
     $info = Get-Content -LiteralPath (Join-Path $Output '02-inspector-info.json') -Raw -Encoding utf8 | ConvertFrom-Json
     $checksum = @($info.elements | Where-Object {
         $_.framework_id -eq 'AccessKit' -and -not $_.offscreen -and
             ($_.name -ceq 'CRC32' -or $_.name -clike 'Checksum algorithm*')
     }) | Select-Object -First 1
     $report.checksum_control = if ($checksum) {
-        [ordered]@{ control_type = $checksum.control_type; name = $checksum.name; patterns = $checksum.patterns }
+        $value = $checksum.PSObject.Properties['value']
+        $state = $checksum.PSObject.Properties['expand_state']
+        [ordered]@{ control_type = $checksum.control_type; name = $checksum.name
+            value = if ($value) { $value.Value }; expand_state = if ($state) { $state.Value }; patterns = $checksum.patterns }
     }
-    if ($checksum -and $checksum.control_type -eq 'Button' -and @($checksum.patterns) -notcontains 'ExpandCollapse') {
-        $report.known_issues['665'] = 'The Inspector checksum pop-up button is a plain button named by its algorithm, without a purpose or pop-up role.'
+    $control = $report.checksum_control
+    if (-not ($control -and $control.control_type -eq 'ComboBox' -and $control.name -ceq 'Checksum algorithm' -and
+            $control.value -ceq 'CRC32' -and @($control.patterns) -contains 'ExpandCollapse')) {
+        $report.known_issues['665'] = 'The Inspector checksum pop-up button does not report its purpose as its name and the algorithm as its value.'
     }
     $report.status = 'audited'
 } catch {

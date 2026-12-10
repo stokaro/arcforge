@@ -1,4 +1,5 @@
-# Check what Narrator reads for an archive row and a Settings control (#41).
+# Check what Narrator reads for an archive row in the Outline and List
+# views, the Inspector checksum pop-up button and a Settings control (#41).
 # Narrator runs on the disposable hosted desktop. Keyboard input moves focus;
 # Narrator's Speech recap (Narrator+Alt+X) is read back through UI
 # Automation as the record of what Narrator spoke.
@@ -152,12 +153,63 @@ try {
         Start-Sleep -Milliseconds 150
     }
     $report.row_focus = Describe-Element (Get-Focused $app.Id)
+    # The row's position among the visible rows is what Narrator should say
+    # as "n of m" (#698); UI Automation reports it as PositionInSet and
+    # SizeOfSet.
+    $rows = @(Get-Rows $workspace)
+    $index = 0
+    while ($index -lt $rows.Count -and -not (Test-RowName $rows[$index].Current.Name $rowName)) { $index++ }
+    $report.expected.row_position = "$($index + 1) of $($rows.Count)"
+    $report.row_set = Get-FocusedSet
+    $report.rows_set = @($rows | ForEach-Object { Get-RowSet $_ })
     Start-Sleep -Milliseconds 1200
     # Narrator+Tab repeats the focused item in case the focus change was
     # spoken while Narrator was still reading the title.
     Press 'Insert+Tab'
     Start-Sleep -Milliseconds 2500
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '01-row-focus.png'))
+
+    # The List view (Ctrl+1) reports the same row as a list item. It is
+    # recorded, not required, and Ctrl+2 returns to the Outline.
+    $report.stage = 'read the row in the List view'
+    $list = [ordered]@{}
+    try {
+        Press 'Ctrl+1'
+        $list.container = Wait-For 'the List view' { if ((Get-ContentsType $workspace) -eq 'List') { 'List' } } 8
+        Start-Sleep -Milliseconds 1200
+        $list.focus = Describe-Element (Get-Focused $app.Id)
+        $list.focus_set = Get-FocusedSet
+        $list.rows_set = @(Get-Rows $workspace | ForEach-Object { Get-RowSet $_ })
+        if ($list.focus -and (Test-RowName $list.focus.name $rowName)) {
+            Press 'Insert+Tab'
+            Start-Sleep -Milliseconds 2500
+        }
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-list-row-focus.png'))
+    } catch {
+        $list.error = $_.Exception.GetBaseException().Message
+    } finally {
+        $report.list_view = $list
+        Press 'Ctrl+2'
+        $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' } 8
+        Start-Sleep -Milliseconds 1200
+    }
+
+    # The Inspector checksum pop-up button: its name is its purpose and its
+    # value the chosen algorithm (#665).
+    $report.stage = 'focus the checksum algorithm'
+    try {
+        $report.checksum_trail = Move-FocusTo $app.Id @('Info') -Maximum 120
+        Press 'Space'
+        Start-Sleep -Milliseconds 800
+        $report.checksum_trail += Move-FocusTo $app.Id @('Checksum algorithm', 'Checksum algorithm, CRC32', 'CRC32') -Maximum 40
+        $report.checksum_focus = Describe-Element (Get-Focused $app.Id)
+        Start-Sleep -Milliseconds 1200
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2500
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-checksum-focus.png'))
+    } catch {
+        $report.checksum_error = $_.Exception.GetBaseException().Message
+    }
 
     $report.stage = 'focus a Settings control'
     Press 'Ctrl+Comma'
@@ -178,7 +230,7 @@ try {
     Start-Sleep -Milliseconds 1200
     Press 'Insert+Tab'
     Start-Sleep -Milliseconds 2500
-    [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '02-settings-focus.png'))
+    [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '04-settings-focus.png'))
 
     $report.stage = 'open Speech recap'
     Press 'Insert+Alt+X'
@@ -192,17 +244,29 @@ try {
         ForEach-Object { $_.Trim(' ', ',') } | Where-Object { $_ })
     $rowLines = @($utterances | Where-Object { $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) } |
         Select-Object -Unique)
+    $selectedWord = '(?<!\bnot\s|\bnon-)\bselected\b'
+    $position = '\b' + [regex]::Escape($report.expected.row_position) + '\b'
+    $checksumLines = @($utterances | Where-Object { $_.Contains('Checksum algorithm', [StringComparison]::OrdinalIgnoreCase) } |
+        Select-Object -Unique)
     $report.heard = [ordered]@{
         title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
         row = [bool]$rowLines.Count
         row_lines = $rowLines
         # #688: one utterance names the row and says that it is selected.
-        row_selected = [bool]@($rowLines | Where-Object { $_ -match '(?<!\bnot\s|\bnon-)\bselected\b' }).Count
+        row_selected = [bool]@($rowLines | Where-Object { $_ -match $selectedWord }).Count
+        # #698: the Outline row (it has a level) is counted among the rows only.
+        row_position = [bool]@($rowLines | Where-Object {
+            $_ -match $selectedWord -and $_ -match $position -and $_ -match '\blevel \d+\b' }).Count
+        list_row_position = [bool]@($rowLines | Where-Object {
+            $_ -match $selectedWord -and $_ -match $position -and $_ -notmatch '\blevel \d+\b' }).Count
+        # #665: the checksum pop-up button is read with its purpose and its value.
+        checksum_lines = $checksumLines
+        checksum_value = [bool]@($checksumLines | Where-Object { $_ -match '\bCRC32\b' }).Count
         settings_control = $joined.Contains($control.name, [StringComparison]::OrdinalIgnoreCase)
     }
     try {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [void][ArcForgeDesktop]::Capture($foreground, [int][ArcForgeDesktop]::ProcessOf($foreground), (Join-Path $Output '03-speech-recap.png'))
+        [void][ArcForgeDesktop]::Capture($foreground, [int][ArcForgeDesktop]::ProcessOf($foreground), (Join-Path $Output '05-speech-recap.png'))
     } catch { $report.recap_capture = $_.Exception.Message }
     if (-not $recap.recap_window) { throw 'Narrator did not open Speech recap.' }
     if (-not $report.heard.title) { throw 'Speech recap does not contain the calibration title.' }
@@ -210,6 +274,16 @@ try {
     if (-not $report.row_focused) { throw 'Down selected the archive row, but UI Automation focus stayed elsewhere.' }
     if (-not $report.heard.row) { throw 'Speech recap does not contain the archive row name.' }
     if (-not $report.heard.row_selected) { throw 'Speech recap does not say that the archive row is selected.' }
+    if (-not $report.heard.row_position) {
+        throw "Speech recap does not give the Outline row's position as $($report.expected.row_position)."
+    }
+    $expectedSet = $report.expected.row_position -split ' of '
+    if (-not $report.row_set -or [string]$report.row_set.position_in_set -cne $expectedSet[0] -or
+        [string]$report.row_set.size_of_set -cne $expectedSet[1]) {
+        throw "UI Automation does not report the row as $($report.expected.row_position) in PositionInSet and SizeOfSet."
+    }
+    if ($report.Contains('checksum_error')) { throw "The checksum algorithm control was not reached: $($report.checksum_error)" }
+    if (-not $report.heard.checksum_value) { throw 'Speech recap does not read the checksum algorithm with its value CRC32.' }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'
