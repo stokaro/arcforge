@@ -191,11 +191,20 @@ try {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Press 'Enter'
     }
-    $null = Wait-For 'the Extract window' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'Continue…')
+    # Newer products show the options in a native Win32 dialog owned by the
+    # workspace; older ones draw an Extract window inside it.
+    $options = Wait-For 'the Extract window' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
+            $foreground
+        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
+            $workspace
+        }
     } 20
     Start-Sleep -Milliseconds 500
-    Audit-Window '05-extract-window' $workspace 'Extract options for the whole archive'
+    $kind = if ($options -eq $workspace) { 'drawn Extract window' } else { 'native Extract archive dialog' }
+    Audit-Window '05-extract-window' $options "Extract options for the whole archive ($kind)"
 
     $report.stage = 'extraction alerts'
     $null = Move-FocusTo $app.Id @('Continue') -Maximum 80
