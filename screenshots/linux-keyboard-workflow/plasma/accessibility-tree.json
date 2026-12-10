@@ -1,11 +1,11 @@
 {
-  "source_commit": "7e6a3cdc409506377df27cb4b63a8c945cacfdee",
+  "source_commit": "b6d2d017b146772ebf7158743234993ae9bbde7d",
   "session": "plasma",
   "findings": 0,
   "scopes": [
     {
       "scope": "main window with the Inspector",
-      "interactive_nodes": 34,
+      "interactive_nodes": 37,
       "findings": [],
       "nodes": [
         {
@@ -552,6 +552,24 @@
           ]
         },
         {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
           "role": "toggle button",
           "name": "Filename and archive metadata",
           "description": "",
@@ -571,6 +589,24 @@
           ]
         },
         {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
           "role": "button",
           "name": "Desktop smoke.zip",
           "description": "Desktop smoke.zip",
@@ -579,7 +615,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "sensitive",
             "showing"
           ],
@@ -651,7 +686,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "focused",
             "selectable",
             "selected",
@@ -662,7 +696,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -673,7 +711,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -682,13 +719,35 @@
             "frame",
             "panel",
             "tree table:Archive contents"
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
           ]
         }
       ]
     },
     {
       "scope": "File menu with the Extract submenu",
-      "interactive_nodes": 69,
+      "interactive_nodes": 71,
       "findings": [],
       "nodes": [
         {
@@ -1333,6 +1392,24 @@
           ]
         },
         {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "menu bar",
+            "menu item:File",
+            "menu:File"
+          ]
+        },
+        {
           "role": "menu item",
           "name": "Edit",
           "description": "",
@@ -1907,7 +1984,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "sensitive",
             "showing"
           ],
@@ -1979,7 +2055,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -1988,7 +2063,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -1999,7 +2078,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2008,13 +2086,35 @@
             "frame",
             "panel",
             "tree table:Archive contents"
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
           ]
         }
       ]
     },
     {
       "scope": "drawn Extract window",
-      "interactive_nodes": 47,
+      "interactive_nodes": 48,
       "findings": [],
       "nodes": [
         {
@@ -2678,7 +2778,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2687,7 +2786,11 @@
             "frame",
             "panel",
             "tree table:Archive contents"
-          ]
+          ],
+          "attributes": {
+            "posinset": "1",
+            "setsize": "2"
+          }
         },
         {
           "role": "table row",
@@ -2698,7 +2801,6 @@
           ],
           "states": [
             "enabled",
-            "focusable",
             "selectable",
             "sensitive",
             "showing"
@@ -2707,6 +2809,28 @@
             "frame",
             "panel",
             "tree table:Archive contents"
+          ],
+          "attributes": {
+            "posinset": "2",
+            "setsize": "2"
+          }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
           ]
         },
         {
