@@ -503,7 +503,9 @@ function Move-MenuTo([int]$AppId, [string]$Label, [string]$Chord = 'Down', [int]
 
 function Read-ZipEntries([string]$Path) {
     # Python's zipfile reads the archive independently of ArcForge's reader.
-    $python = (Get-Command python -ErrorAction Stop).Source
+    $python = @(Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue)
+    if ($python.Count -eq 0) { throw 'Python is required to read the saved ZIP independently.' }
+    $python = $python[0].Source
     $code = 'import base64,json,sys,zipfile' + "`n" +
         'with zipfile.ZipFile(sys.argv[1]) as z:' + "`n" +
         '    bad = z.testzip()' + "`n" +

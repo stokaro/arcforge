@@ -22,7 +22,7 @@ $env:ARCFORGE_PORTABLE_HOME = $settings
 
 $rowName = 'Workspace speech proof.txt'
 $fixture = Join-Path $work 'Narrator reading.zip'
-New-FixtureZip $fixture ([ordered]@{ $rowName = "Public ArcForge accessibility fixture.`n"; 'Second row.txt' = "Second.`n" })
+New-FixtureZip $fixture ([ordered]@{ $rowName = "Public ArcForge accessibility fixture.`n"; 'Zipped notes.txt' = "Second row, sorted after the first.`n" })
 $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $title = 'Narrator reading.zip - ArcForge'
 
@@ -108,6 +108,10 @@ try {
         }
     }
     $report.row_focus = $row
+    Start-Sleep -Milliseconds 1200
+    # Narrator+Tab repeats the focused item in case the focus change was
+    # spoken while Narrator was still reading the title.
+    Press 'Insert+Tab'
     Start-Sleep -Milliseconds 2500
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '01-row-focus.png'))
 
@@ -126,6 +130,8 @@ try {
         }
     }
     $report.settings_focus = $control
+    Start-Sleep -Milliseconds 1200
+    Press 'Insert+Tab'
     Start-Sleep -Milliseconds 2500
     [void][ArcForgeDesktop]::Capture($settingsWindow, $app.Id, (Join-Path $Output '02-settings-focus.png'))
 
