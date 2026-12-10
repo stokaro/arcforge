@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # labeled: adding ci-screenshots starts a run with the native GUI
+    # captures. Any other label starts a run that skips every job.
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       large_zip64:
@@ -42,9 +45,19 @@ on:
 permissions:
   contents: read
 
+# A run for a label other than ci-screenshots has a group of its own, so
+# that it cancels nothing.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The native GUI captures take screenshots and check the interface. Pushes
+# to main, runs started by hand or by the release workflow, and tags always
+# run them; a pull request runs them only with the ci-screenshots label
+# (docs/development.md). Checks that assert other behavior run either way,
+# even when they take pictures.
+env:
+  CI_SCREENSHOTS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots') }}
 
 jobs:
   macos-signing-smoke:
@@ -79,7 +92,9 @@ jobs:
           retention-days: 14
   matrix:
     name: Release target manifest
-    if: ${{ !inputs.macos_signing_smoke }}
+    # A label other than ci-screenshots skips this job, the native legs and
+    # bundles that need it, and the other jobs with this condition.
+    if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -89,6 +104,24 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          # A pull request's merge commit and the base it was merged into.
+          fetch-depth: 2
+      # Only a notice: the run does not fail.
+      - name: Point out skipped captures on an interface change
+        if: github.event_name == 'pull_request' && env.CI_SCREENSHOTS != 'true'
+        continue-on-error: true
+        run: |
+          # The paths of an interface change, as docs/development.md lists them.
+          changed="$(git diff --name-only HEAD^1 HEAD -- crates/ui-egui 'crates/platform-*' crates/alert-gtk \
+            crates/preview-windows crates/quicklook-macos apps/arcforge assets 'xtask/src/gui_capture*' \
+            'scripts/capture_*' scripts/run_linux_gui_capture.sh scripts/run_windows_native_desktop.ps1)"
+          if [[ -n "$changed" ]]; then
+            count="$(printf '%s\n' "$changed" | wc -l | tr -d ' ')"
+            first="$(printf '%s\n' "$changed" | sed -n 1p)"
+            message="Native GUI captures were skipped, but this pull request changes $count interface files, such as $first. Add the ci-screenshots label and merge only after a green run with it."
+            echo "::notice title=Captures skipped on an interface change::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -172,9 +205,14 @@ jobs:
           for tool in python3 bzip2 xz zstd; do "$tool" --version | head -n 1; done
           if command -v gtar >/dev/null; then gtar --version | head -n 1; else tar --version | head -n 1; fi
           bsdtar --version
-      - name: Install Linux native capture display
+      # GIO and desktop-file-utils check the Linux launcher, with or without
+      # the captures.
+      - name: Install the Linux launcher tools
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libglib2.0-bin desktop-file-utils dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
+        run: sudo apt-get install -y libglib2.0-bin desktop-file-utils
+      - name: Install Linux native capture display
+        if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
+        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool
       # Its x86_64 tests and packaged executables run under Rosetta 2;
       # xtask accepts that pair and records it in the native evidence.
       - name: Install Rosetta 2 for the x86_64 macOS leg
@@ -373,11 +411,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Capture real native GUI scenes on Linux
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
         run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+      # The native input and MSI checks below start the window with this
+      # driver too, so it is prepared without the captures as well.
       - name: Prepare pinned Windows software OpenGL for native capture
         if: runner.os == 'Windows'
         shell: pwsh
@@ -424,33 +464,34 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Capture real native GUI scenes on the isolated Windows ARM64 desktop
-        if: matrix.target == 'aarch64-pc-windows-msvc' && runner.environment == 'github-hosted'
+        if: matrix.target == 'aarch64-pc-windows-msvc' && runner.environment == 'github-hosted' && env.CI_SCREENSHOTS == 'true'
         shell: pwsh
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-native-gui-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
       - name: Capture real native GUI scenes on Windows and macOS
-        if: runner.os != 'Linux' && (matrix.target != 'aarch64-pc-windows-msvc' || runner.environment != 'github-hosted')
+        if: runner.os != 'Linux' && (matrix.target != 'aarch64-pc-windows-msvc' || runner.environment != 'github-hosted') && env.CI_SCREENSHOTS == 'true'
         env:
           ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       # GTK draws the reference list; Open Sans lets it use ArcForge's face.
       - name: Install the GTK reference list on Linux
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         run: sudo apt-get install -y python3-gi gir1.2-gtk-4.0 fonts-open-sans
       - name: Compare list text with the native list on Linux
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: bash scripts/run_linux_gui_capture.sh --type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/type-capture"
       - name: Compare list text with the native list on Windows and macOS
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
           ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/type-capture"
       - name: Open archives in the macOS bundle as Finder does, cold and warm
         if: runner.os == 'macOS'
         run: python3 -B scripts/check_macos_open_documents.py --protected-folders --screenshot-on-failure --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/open-documents"
+      # On macOS it also holds the open-documents evidence.
       - name: Upload native GUI evidence
-        if: always()
+        if: always() && (env.CI_SCREENSHOTS == 'true' || runner.os == 'macOS')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-gui-${{ matrix.target }}
@@ -507,8 +548,10 @@ jobs:
       - name: Require the Windows native input checks
         if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure' || steps.windows-msi.outcome == 'failure')
         run: exit 1
+  # Captures, and the archive pointer and outline scroll checks that only
+  # this desktop runs: on a pull request only with the ci-screenshots label.
   macos-current-capture:
-    if: ${{ !inputs.macos_signing_smoke }}
+    if: ${{ !inputs.macos_signing_smoke && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots') && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots')) }}
     name: Native GUI macOS 26 ARM64
     runs-on: macos-26
     timeout-minutes: 30
@@ -663,7 +706,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   filename-conformance:
-    if: ${{ !inputs.macos_signing_smoke }}
+    if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: ZIP filename interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -690,7 +733,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   stream-interop:
-    if: ${{ !inputs.macos_signing_smoke }}
+    if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: Stream interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 15
