@@ -1,0 +1,174 @@
+{
+  "source_commit": "3976bbc212fb2c75f31eca1c509bad72ca1ef6b9",
+  "session": "x11",
+  "desktop": "ArcForgeReplay",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "input": "XTEST keyboard events only",
+  "status": "failed",
+  "steps": [
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+f"
+      ]
+    },
+    {
+      "keys": [
+        "c",
+        "a",
+        "f"
+      ]
+    },
+    {
+      "keys": [
+        "dead_acute"
+      ]
+    },
+    {
+      "keys": [
+        "e"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+a",
+        "BackSpace"
+      ]
+    },
+    {
+      "keys": [
+        "n",
+        "i",
+        "h",
+        "o",
+        "n",
+        "n"
+      ]
+    },
+    {
+      "keys": [
+        "space"
+      ]
+    },
+    {
+      "keys": [
+        "space"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "k",
+        "a",
+        "n",
+        "a"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "k",
+        "a",
+        "n",
+        "a"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "BackSpace"
+      ]
+    },
+    {
+      "keys": [
+        "BackSpace"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    }
+  ],
+  "frames": [
+    "01-dead-key-search",
+    "02-composition",
+    "03-candidates",
+    "04-committed-search",
+    "05-second-composition-outside-field",
+    "05-escape-cancels-composition",
+    "06-escape-leaves-search",
+    "failure"
+  ],
+  "checks": {
+    "dead_key_engine": "xkb:us:intl:eng",
+    "after_dead_key": "caf´",
+    "dead_key_rows": [
+      "café-menu.txt"
+    ],
+    "japanese_engine": "mozc-jp",
+    "rows_during_composition": [
+      "cafe-plain.txt",
+      "café-menu.txt",
+      "notes.txt",
+      "日本-guide.txt"
+    ],
+    "candidate_preedit_values": [
+      "日本",
+      "にほん",
+      "日本"
+    ],
+    "candidate_windows": 1,
+    "rows_during_conversion": [
+      "cafe-plain.txt",
+      "café-menu.txt",
+      "notes.txt",
+      "日本-guide.txt"
+    ],
+    "focused_after_commit": true,
+    "committed_rows": [
+      "日本-guide.txt"
+    ],
+    "second_preedit_in_field": false,
+    "field_during_second_composition": "日本",
+    "rows_during_second_composition": [
+      "日本-guide.txt"
+    ],
+    "second_commit": "日本かな",
+    "after_second_escape_rows": [
+      "日本-guide.txt"
+    ]
+  },
+  "findings": [
+    "the second composition did not reach the search field; the field held '日本'"
+  ],
+  "source_unchanged": true,
+  "pointer_events": 0,
+  "reason": "AssertionError: input method search contract: [\"the second composition did not reach the search field; the field held '日本'\"]",
+  "last_search_text": null,
+  "last_rows": [
+    "日本-guide.txt"
+  ],
+  "last_engine": "mozc-jp"
+}
