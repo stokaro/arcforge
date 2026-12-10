@@ -157,13 +157,30 @@ formats with large native decoders inside the preview.
 ## Activation and removal
 
 - **macOS:** the extension ships inside the app at
-  `ArcForge.app/Contents/PlugIns/`. LaunchServices registers it with the
-  app. The user turns it on or off in System Settings, under Login Items &
-  Extensions on macOS 15 and later, as for other apps' Quick Look
-  extensions. When several apps preview ZIP, the system chooses one;
-  `pluginkit -m -p com.apple.quicklook.preview` reports the candidates and
-  which one is enabled. Declaring a content type is not proof that the
-  system chose ArcForge.
+  `ArcForge.app/Contents/PlugIns/` and has no installer step of its own in
+  any edition. macOS registers it when the user first opens the app
+  (copying the app is not enough), drops it when the app is replaced and
+  registers the new copy when that copy is opened, and removes it when the
+  app is moved to the Trash. The user turns it on or off in System
+  Settings → General → Login Items & Extensions → Extensions (By Category
+  on macOS 26) → Quick Look ⓘ, as for other apps' Quick Look extensions.
+  The switch and `pluginkit -e use|ignore` set the same election, which
+  macOS keeps by bundle identifier through upgrade, uninstall and
+  reinstall. When several apps preview ZIP, the system chooses one and
+  keeps its choice until something changes it; neither the order of
+  installation nor a switch that is on decides it reliably, while
+  switching the other app's extension off does. `pluginkit -m -A -D -v -p
+  com.apple.quicklook.preview` reports the candidates and their elections.
+  Declaring a content type is not proof that the system chose ArcForge,
+  and ArcForge never changes another app's election.
+
+  #98 (2026-12-10) adds no installer action, no election control and no
+  registration command to ArcForge. The system route above is the only
+  one, in every edition: the App Store edition cannot run install
+  scripts, and a control that switched other apps' extensions off would
+  override the user's choice. The
+  [lifecycle contract](../release.md#quick-look-extension-lifecycle)
+  lists what each edition must show and which editions are verified.
 - **Windows:** the handler is registered per user, in the native
   architecture's registry view:
   - its CLSID under `HKCU\Software\Classes\CLSID`, run by the preview host's
@@ -192,8 +209,9 @@ formats with large native decoders inside the preview.
   [native evidence](../../screenshots/native-archive-preview/windows/README.md)
   records the registry before and after, and that removal left no key.
 
-Production packaging, signing and upgrade are #98 and the release work
-(#58, #59, #61). They are not part of this decision.
+The macOS lifecycle (#98) is recorded in the release contract. The
+Windows installer's registration and removal follow #59; signing and
+notarization are #61, the App Store edition #635.
 
 ## Not decided here
 

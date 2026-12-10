@@ -42,7 +42,7 @@ ArcForge opens, and opens normally from then on. On macOS 14 and earlier,
 Control-click ArcForge in Applications, choose Open, then Open in the
 alert.
 
-### Open With and Quick Look
+### Open With
 
 Once installed, ArcForge appears in Finder's Open With menu for the archive
 formats it reads. It does not replace the app a format opens with by
@@ -51,10 +51,51 @@ format, select a file, choose File → Get Info, pick ArcForge under Open with
 and choose Change All. A format no app on the Mac opened before, such as RAR
 on a new Mac, opens in ArcForge on double-click.
 
-The Quick Look extension comes with the app: select an archive and press
-Space. On macOS 15 and later, System Settings → General → Login Items &
-Extensions → Quick Look turns it on or off; earlier releases list it under
-Extensions.
+## Quick Look
+
+The Quick Look extension comes with the app: select an archive in Finder
+and press Space. macOS registers the extension when you open ArcForge for
+the first time, not when you copy it to Applications, and then shows the
+notification "Quick Look Previewer Extension Added". Until then, Space
+shows only the system's generic preview.
+
+To turn it off or on, open System Settings → General → Login Items &
+Extensions and scroll to Extensions:
+
+- On macOS 26, click ⓘ next to ArcForge and use the Quick Look switch, or
+  choose By Category, click ⓘ next to Quick Look and use the ArcForge
+  switch. Choose Done.
+- On macOS 15, click ⓘ next to Quick Look and use the ArcForge switch, then
+  choose Done. There the switch shows off until you turn it on yourself,
+  even while Quick Look already uses ArcForge's extension, so to turn
+  ArcForge off for the first time, switch it on and then off.
+- On macOS 14 and earlier, the same list is under Extensions (System
+  Settings → Privacy & Security → Extensions on macOS 13 and 14, System
+  Preferences → Extensions on macOS 11 and 12).
+
+Your choice stays with the extension's identifier: it outlasts an upgrade,
+and also moving ArcForge to the Trash and installing it again.
+
+### If another app's preview appears
+
+macOS uses one Quick Look extension per file type. When two apps preview
+the same format, such as ZIP or 7z, and both are on, macOS picks one and
+keeps it. Which one does not follow the order you installed them in, and
+turning ArcForge's switch on does not always change it. Switching the other
+app's Quick Look extension off does: the format then goes to ArcForge.
+Formats only ArcForge previews, such as TAR or RAR, are not affected.
+
+To see which extensions macOS has and which are on, run in Terminal:
+
+```sh
+pluginkit -m -A -D -v -p com.apple.quicklook.preview
+```
+
+A leading `+` marks an extension you switched on, `-` one you switched
+off, and no mark one at the default, which is on. ArcForge's line,
+`com.stokaro.arcforge.quicklook`, must show `/Applications/ArcForge.app`.
+If it is missing after you opened ArcForge once, or names a copy that no
+longer exists, see [repair](#repair-the-quick-look-extension).
 
 ## Use the command-line tool
 
@@ -76,7 +117,10 @@ keeps working after an upgrade. Remove it with `rm ~/.local/bin/arcforge-cli`.
 
 Quit ArcForge, open the newer disk image and drag ArcForge onto
 Applications again. Finder asks whether to replace the ArcForge that is
-there; choose Replace. Your settings stay.
+there; choose Replace. Your settings stay. macOS drops the replaced copy's
+Quick Look extension at once and registers the new one when ArcForge
+opens, so until you have opened the new copy once, Space shows the
+system's generic preview for archives.
 
 The new copy is a download Apple has not notarized, so macOS refuses it
 again the first time you open it. Choose Done, then go through
@@ -92,6 +136,16 @@ it may ask again for access to folders you allowed before. Every version
 of the paid direct download is signed with the same Developer ID, which
 macOS recognizes as the same app, and it is notarized, so it does not go
 through Open Anyway.
+
+### Repair the Quick Look extension
+
+If a copy stopped midway, the app was changed after it was installed, or
+Quick Look shows nothing for an archive after you opened ArcForge, install
+it again: open the disk image, drag ArcForge onto Applications, choose
+Replace, and open ArcForge once. `codesign --verify --deep --strict
+/Applications/ArcForge.app` prints nothing for an intact copy; for a
+damaged one it names the file that changed. Afterwards the `pluginkit`
+command above lists one ArcForge line, from `/Applications`.
 
 ## Uninstall
 
