@@ -12,12 +12,12 @@ import pyatspi
 INTERACTIVE = {
     "push button", "button", "toggle button", "check box", "radio button", "combo box", "menu item",
     "check menu item", "radio menu item", "menu", "text", "entry", "password text", "table row",
-    "table cell", "page tab", "list item", "tree item", "link", "slider", "spin button",
+    "table cell", "page tab", "list item", "tree item", "link", "slider", "spin button", "scroll bar",
 }
 # Containers recorded for their role and name, which need neither.
 STRUCTURE = {"menu bar", "tool bar", "page tab list"}
 # Roles a person operates by activating them; they need at least one action.
-ACTIONABLE = INTERACTIVE - {"text", "entry", "password text", "table cell", "menu"}
+ACTIONABLE = INTERACTIVE - {"text", "entry", "password text", "table cell", "menu", "scroll bar"}
 STATES = {
     "focusable": pyatspi.STATE_FOCUSABLE,
     "focused": pyatspi.STATE_FOCUSED,

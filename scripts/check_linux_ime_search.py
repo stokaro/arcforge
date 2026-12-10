@@ -365,21 +365,30 @@ def run(application, output, source):
             try:
                 wait("the composition canceled and the query kept in the focused field",
                      lambda: search_text() == "日本", timeout=5)
+                checks["escapes_to_cancel"] = 1
             except AssertionError:
-                # Record what the first Escape did, then whether a second one
-                # cancels the reading, as Mozc does when it first closes its
-                # suggestion window.
+                # Mozc over XIM first closes its suggestion window and keeps
+                # the reading; a GTK entry with GTK_IM_MODULE=xim does the same
+                # (native-reference.json). Only that state is accepted, and
+                # the next Escape must cancel the reading without leaving
+                # text behind (#694).
                 checks["after_first_escape"] = search_text()
-                if not wayland:
-                    checks["windows_after_first_escape"] = popup_frames(mapped_popups())
-                expect(False, f"Escape during the second composition left {search_text()!r} in the field")
-                frame("05-escape-left-reading")
+                windows_left = [] if wayland else popup_frames(mapped_popups())
+                checks["windows_after_first_escape"] = windows_left
+                expect(not wayland and search_text() == "日本かな" and not windows_left,
+                       f"Escape during the second composition left {search_text()!r} in the field")
+                frame("05-first-escape-keeps-reading")
                 press("Escape")
-                time.sleep(1.5)
-                checks["after_another_escape"] = search_text()
-                if search_text() != "日本":
+                try:
+                    wait("the reading canceled by the second Escape", lambda: search_text() == "日本", timeout=5)
+                except AssertionError:
+                    checks["after_another_escape"] = search_text()
                     raise
+                checks["escapes_to_cancel"] = 2
             time.sleep(0.4)
+            checks["rows_after_cancel"] = sorted(rows())
+            expect(JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER},
+                   f"canceling the second reading changed the filtered rows: {sorted(rows())}")
             assert search_text() == "日本", "Escape during composition left the search field"
             unchanged_state("Escape during composition")
             frame("05-escape-cancels-composition")
