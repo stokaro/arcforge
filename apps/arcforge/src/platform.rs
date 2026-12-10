@@ -1040,6 +1040,10 @@ impl NativeShell {
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
             attach_standard_menu = self.title_bar.is_none();
         }
+        // A logoff waits for the user while closing would ask about changes.
+        if let Some(session) = &self.session_end {
+            session.set_unsaved_changes(workspace.has_unsaved_changes());
+        }
         if let Some(band) = &self.title_bar {
             if band.finish_startup_geometry(|| context.request_repaint()) {
                 let size = band.metrics();
