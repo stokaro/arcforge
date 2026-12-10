@@ -18,7 +18,7 @@ lists the lifecycle checks.
 | `Архив sample.zip` opened through the registered open command | [PNG](windows-11-arm64/05-open-archive.png) | [PNG](windows-server-2025-x64/05-open-archive.png) |
 | The system's Open with dialog for the archive after installation | [PNG](windows-11-arm64/06-open-with-dialog.png) | [PNG](windows-server-2025-x64/06-open-with-dialog.png) |
 | ArcForge installed in `Arc Forge Тест 测试`, the same archive open | [PNG](windows-11-arm64/07-non-ascii-install-path.png) | [PNG](windows-server-2025-x64/07-non-ascii-install-path.png) |
-| All 23 lifecycle checks, with the installed inventory | [JSON](windows-11-arm64/msi-lifecycle.json) | [JSON](windows-server-2025-x64/msi-lifecycle.json) |
+| The 23 lifecycle checks of that run, with the installed inventory | [JSON](windows-11-arm64/msi-lifecycle.json) | [JSON](windows-server-2025-x64/msi-lifecycle.json) |
 
 ![ArcForge under Suggested apps in the Open with dialog on Windows 11 ARM64](windows-11-arm64/06-open-with-dialog.png)
 
@@ -57,6 +57,13 @@ type opening as before the run.
 images in the order of its checks. Its fixture is a text file
 `Заметки notes.txt` in `Documents\ArcForge MSI Проверка 测试`; the installed
 `arcforge-cli` packs it into `Архив sample.zip`.
+
+The captures keep that source. The pull request's own CI then ran the same
+lifecycle check on both runners after its native GUI steps:
+[run 48516037408](https://github.com/stokaro/arcforge/actions/runs/48516037408)
+passed all 23 checks at `42cda9b5`, the branch merged with `main`. Its
+`msi-lifecycle-<target>` artifacts hold the same scenes. The checks added
+after that commit run in the pull request's later CI runs.
 
 Neither runner provides OpenGL 2.0, so the first start of the installed
 application shows the startup failure dialog (03). For 04, 05, 07 and the

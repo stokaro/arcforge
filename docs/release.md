@@ -232,7 +232,8 @@ package, edits file associations, PATH and local accounts. It runs only on a
 disposable native machine of the MSI's own architecture: a GitHub-hosted
 runner (`RUNNER_ENVIRONMENT=github-hosted`), or a throwaway container or
 virtual machine that sets `ARCFORGE_MSI_DISPOSABLE=1`. ARM64 is never
-checked under emulation. The keys the check changes itself are exported
+checked under emulation. CI skips the step on a self-hosted Windows runner,
+so such a run has no MSI evidence and `verify-release` fails for it. The keys the check changes itself are exported
 first, and ArcForge's own per-user state (its settings and its recovery
 folder `%TEMP%\arcforge-sessions`) is set aside, so an earlier ArcForge on
 the machine cannot change what a first launch shows. Both are put back at
