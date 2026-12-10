@@ -1,5 +1,5 @@
 {
-  "source_commit": "cec6cca4e6638ef381ffef22a20caf4ca6973873",
+  "source_commit": "7e6a3cdc409506377df27cb4b63a8c945cacfdee",
   "session": "plasma",
   "desktop": "KDE",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
@@ -368,7 +368,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "button",
+      "role": "menu item",
       "name": "File"
     },
     {
@@ -383,7 +383,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "button",
+      "role": "menu item",
       "name": "Open recent"
     },
     {
@@ -408,7 +408,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "button",
+      "role": "menu item",
       "name": "Extract"
     },
     {
@@ -512,11 +512,6 @@
       "name": ""
     },
     {
-      "event": "object:state-changed:focused",
-      "role": "button",
-      "name": "Extract"
-    },
-    {
       "event": "object:active-descendant-changed",
       "role": "application",
       "name": "arcforge"
@@ -525,11 +520,6 @@
       "event": "object:state-changed:focused",
       "role": "frame",
       "name": ""
-    },
-    {
-      "event": "object:state-changed:focused",
-      "role": "button",
-      "name": "Done"
     },
     {
       "event": "object:active-descendant-changed",

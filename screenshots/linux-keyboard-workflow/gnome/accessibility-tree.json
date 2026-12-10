@@ -1,33 +1,15 @@
 {
-  "source_commit": "cec6cca4e6638ef381ffef22a20caf4ca6973873",
+  "source_commit": "7e6a3cdc409506377df27cb4b63a8c945cacfdee",
   "session": "gnome",
-  "findings": 6,
+  "findings": 0,
   "scopes": [
     {
       "scope": "main window with the Inspector",
-      "interactive_nodes": 35,
-      "findings": [
-        {
-          "problem": "interactive node without a name",
-          "role": "menu",
-          "name": "",
-          "description": "",
-          "actions": [],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "application:arcforge",
-            "frame",
-            "panel"
-          ]
-        }
-      ],
+      "interactive_nodes": 34,
+      "findings": [],
       "nodes": [
         {
-          "role": "menu",
+          "role": "menu bar",
           "name": "",
           "description": "",
           "actions": [],
@@ -43,7 +25,7 @@
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "File",
           "description": "",
           "actions": [
@@ -58,11 +40,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Edit",
           "description": "",
           "actions": [
@@ -77,11 +59,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "View",
           "description": "",
           "actions": [
@@ -96,11 +78,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Go",
           "description": "",
           "actions": [
@@ -115,11 +97,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Help",
           "description": "",
           "actions": [
@@ -134,7 +116,7 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
@@ -464,6 +446,22 @@
           "states": [
             "enabled",
             "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
             "sensitive",
             "showing"
           ],
@@ -690,63 +688,11 @@
     },
     {
       "scope": "File menu with the Extract submenu",
-      "interactive_nodes": 70,
-      "findings": [
-        {
-          "problem": "interactive node without a name",
-          "role": "menu",
-          "name": "",
-          "description": "",
-          "actions": [],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "application:arcforge",
-            "frame",
-            "panel"
-          ]
-        },
-        {
-          "problem": "interactive node without a name",
-          "role": "menu",
-          "name": "",
-          "description": "",
-          "actions": [],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "panel",
-            "menu",
-            "push button:File"
-          ]
-        },
-        {
-          "problem": "interactive node without a name",
-          "role": "menu",
-          "name": "",
-          "description": "",
-          "actions": [],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "push button:File",
-            "menu",
-            "push button:Extract"
-          ]
-        }
-      ],
+      "interactive_nodes": 69,
+      "findings": [],
       "nodes": [
         {
-          "role": "menu",
+          "role": "menu bar",
           "name": "",
           "description": "",
           "actions": [],
@@ -762,7 +708,7 @@
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "File",
           "description": "",
           "actions": [
@@ -777,12 +723,12 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
           "role": "menu",
-          "name": "",
+          "name": "File",
           "description": "",
           "actions": [],
           "states": [
@@ -792,8 +738,8 @@
           ],
           "ancestors": [
             "panel",
-            "menu",
-            "push button:File"
+            "menu bar",
+            "menu item:File"
           ]
         },
         {
@@ -810,9 +756,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -829,13 +775,13 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Open recent",
           "description": "",
           "actions": [
@@ -848,9 +794,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -867,9 +813,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -884,9 +830,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -903,9 +849,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -920,9 +866,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -939,9 +885,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -958,9 +904,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -975,9 +921,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -992,13 +938,13 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Extract",
           "description": "",
           "actions": [
@@ -1011,14 +957,14 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
           "role": "menu",
-          "name": "",
+          "name": "Extract",
           "description": "",
           "actions": [],
           "states": [
@@ -1027,9 +973,9 @@
             "showing"
           ],
           "ancestors": [
-            "push button:File",
-            "menu",
-            "push button:Extract"
+            "menu item:File",
+            "menu:File",
+            "menu item:Extract"
           ]
         },
         {
@@ -1044,9 +990,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:Extract",
-            "menu"
+            "menu:File",
+            "menu item:Extract",
+            "menu:Extract"
           ]
         },
         {
@@ -1064,9 +1010,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:Extract",
-            "menu"
+            "menu:File",
+            "menu item:Extract",
+            "menu:Extract"
           ]
         },
         {
@@ -1083,9 +1029,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1100,9 +1046,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1117,13 +1063,13 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Export listing",
           "description": "",
           "actions": [
@@ -1136,9 +1082,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1155,9 +1101,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1174,13 +1120,13 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Update from disk",
           "description": "",
           "actions": [
@@ -1193,9 +1139,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1212,9 +1158,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1231,9 +1177,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1250,9 +1196,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1269,9 +1215,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1288,9 +1234,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1307,9 +1253,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1326,9 +1272,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1345,9 +1291,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1364,9 +1310,9 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
@@ -1381,13 +1327,13 @@
             "showing"
           ],
           "ancestors": [
-            "menu",
-            "push button:File",
-            "menu"
+            "menu bar",
+            "menu item:File",
+            "menu:File"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Edit",
           "description": "",
           "actions": [
@@ -1402,11 +1348,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "View",
           "description": "",
           "actions": [
@@ -1421,11 +1367,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Go",
           "description": "",
           "actions": [
@@ -1440,11 +1386,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Help",
           "description": "",
           "actions": [
@@ -1459,7 +1405,7 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
@@ -1827,6 +1773,22 @@
           "states": [
             "enabled",
             "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
             "sensitive",
             "showing"
           ],
@@ -2052,29 +2014,11 @@
     },
     {
       "scope": "drawn Extract window",
-      "interactive_nodes": 48,
-      "findings": [
-        {
-          "problem": "interactive node without a name",
-          "role": "menu",
-          "name": "",
-          "description": "",
-          "actions": [],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "application:arcforge",
-            "frame",
-            "panel"
-          ]
-        }
-      ],
+      "interactive_nodes": 47,
+      "findings": [],
       "nodes": [
         {
-          "role": "menu",
+          "role": "menu bar",
           "name": "",
           "description": "",
           "actions": [],
@@ -2090,7 +2034,7 @@
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "File",
           "description": "",
           "actions": [
@@ -2105,11 +2049,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Edit",
           "description": "",
           "actions": [
@@ -2124,11 +2068,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "View",
           "description": "",
           "actions": [
@@ -2143,11 +2087,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Go",
           "description": "",
           "actions": [
@@ -2162,11 +2106,11 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
-          "role": "push button",
+          "role": "menu item",
           "name": "Help",
           "description": "",
           "actions": [
@@ -2181,7 +2125,7 @@
           "ancestors": [
             "frame",
             "panel",
-            "menu"
+            "menu bar"
           ]
         },
         {
@@ -2547,6 +2491,22 @@
           "states": [
             "enabled",
             "focusable",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "application:arcforge",
+            "frame",
+            "panel"
+          ]
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector",
+          "description": "",
+          "actions": [],
+          "states": [
+            "enabled",
             "sensitive",
             "showing"
           ],
@@ -3090,26 +3050,23 @@
     {
       "scope": "Settings window",
       "interactive_nodes": 6,
-      "findings": [
+      "findings": [],
+      "nodes": [
         {
-          "problem": "interactive node without a name",
-          "role": "combo box",
-          "name": "",
+          "role": "page tab list",
+          "name": "Settings",
           "description": "",
-          "actions": [
-            "click"
-          ],
+          "actions": [],
           "states": [
-            "focusable",
+            "enabled",
+            "sensitive",
             "showing"
           ],
           "ancestors": [
             "frame",
             "panel"
           ]
-        }
-      ],
-      "nodes": [
+        },
         {
           "role": "page tab",
           "name": "General",
@@ -3153,7 +3110,7 @@
         },
         {
           "role": "combo box",
-          "name": "",
+          "name": "Archive filename fallback, Automatic",
           "description": "",
           "actions": [
             "click"

@@ -37,20 +37,27 @@ roles without an action as findings; findings do not fail the replay.
 | GNOME Shell Wayland | All steps passed | [gnome/](gnome/) |
 | Plasma Wayland | All steps passed | [plasma/](plasma/) |
 
-AT-SPI findings, the same on every desktop:
+The AT-SPI tree is the same on every desktop, except that at-spi2-core 2.60
+on Plasma reports push buttons with the role `button`. The audit reports no
+findings in any of the six scopes. The menu bar is a `menu bar`; File, Edit,
+View, Go and Help are `menu item`s in it; the open File menu is a `menu`
+named File, and Extract is a `menu item` whose child is the `menu` named
+Extract ([#689](https://github.com/stokaro/arcforge/issues/689)). Menu item
+names still include the shortcut, such as `Close archive Ctrl+W`. The
+Settings combo box is named `Archive filename fallback, Automatic`. The GTK
+confirmation and report expose named buttons with the default one focused.
 
-- The menu bar is an unnamed `menu`, and the open File and Extract menus are unnamed `menu` nodes; File, Edit, View, Go, Help and Extract are `push button`s. Menu item names include the shortcut, such as `Close archive Ctrl+W`. Filed as [#689](https://github.com/stokaro/arcforge/issues/689).
-- The Settings `Archive filename fallback` combo box has no name (#676).
-
-The GTK confirmation and report expose named buttons with the default one
-focused. The drawn Extract window has no unnamed control besides the menu
-bar.
+On `cfad2ae9` (run
+[48570823801](https://github.com/stokaro/arcforge/actions/runs/48570823801))
+the same replay passed, but the menu bar and the open menus were unnamed
+`menu` nodes, the menu titles were `push button`s (#689), and the Settings
+combo box had no name (#676).
 
 ## Setup
 
 | Item | Value |
 | --- | --- |
-| Product source | `p1/accessibility` `cfad2ae9`, built from probe `cec6cca4`, whose `crates`, `apps`, `vendor` and `Cargo.lock` trees match `cfad2ae9`. `BUILD-INFO.json` reports a clean tree |
+| Product source | `p1/accessibility` `1103b5ff`, built from probe `7e6a3cdc`, whose `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match `1103b5ff`. `BUILD-INFO.json` reports a clean tree |
 | Build | `cargo xtask package --target x86_64-unknown-linux-gnu`, checksum verified before launch |
 | Replay | `scripts/run_linux_desktop_replay.sh <x11, gnome or plasma>` with `scripts/check_linux_keyboard_workflow.py` |
 | Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), created by the replay |
@@ -60,7 +67,7 @@ bar.
 | Window | 1040 × 700, Light, scale 1 |
 | Frames | 1600 × 1000, the whole Xvfb screen with the native window frames, choosers and alerts |
 | Pointer | The session script moves the pointer once to a corner before launch. The replay sends no pointer input |
-| Run | [48570823801](https://github.com/stokaro/arcforge/actions/runs/48570823801), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+| Run | [48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
 
 Earlier runs on main `ae347448` (runs
 [48555372024](https://github.com/stokaro/arcforge/actions/runs/48555372024) and

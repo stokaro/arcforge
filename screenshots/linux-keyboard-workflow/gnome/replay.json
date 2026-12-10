@@ -1,5 +1,5 @@
 {
-  "source_commit": "cec6cca4e6638ef381ffef22a20caf4ca6973873",
+  "source_commit": "7e6a3cdc409506377df27cb4b63a8c945cacfdee",
   "session": "gnome",
   "desktop": "GNOME",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
@@ -420,7 +420,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "push button",
+      "role": "menu item",
       "name": "File"
     },
     {
@@ -435,7 +435,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "push button",
+      "role": "menu item",
       "name": "Open recent"
     },
     {
@@ -460,7 +460,7 @@
     },
     {
       "event": "object:state-changed:focused",
-      "role": "push button",
+      "role": "menu item",
       "name": "Extract"
     },
     {
