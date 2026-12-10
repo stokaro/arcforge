@@ -2045,10 +2045,13 @@ struct Fixture {
     path: PathBuf,
 }
 
-#[cfg(target_os = "linux")]
+/// Every platform reads the selected state of a row in a named list, and
+/// can open and close a folder from its row (#688).
 #[test]
 fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+
+    let (table_role, row_role) = super::archive_list_roles(true);
 
     let fixture = Fixture::new(b"unused.txt");
     fs::write(
@@ -2086,7 +2089,7 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         update
             .nodes
             .into_iter()
-            .find(|(_, node)| node.role() == Role::Row && node.label() == Some(label))
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
             .expect("visible archive row")
     };
     let vertical_navigation_gap = |update: &TreeUpdate| {
@@ -2148,8 +2151,8 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     let (_, table) = expanded
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::TreeGrid && node.label() == Some("Archive contents"))
-        .expect("a named tree grid");
+        .find(|(_, node)| node.role() == table_role && node.label() == Some("Archive contents"))
+        .expect("a named archive list");
     let (row_container, _) = expanded
         .nodes
         .iter()
@@ -2159,7 +2162,7 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
     let (_, guide) = expanded
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+        .find(|(_, node)| node.role() == row_role && node.label() == Some("Guide.txt"))
         .expect("the expanded folder reveals its file");
     assert_eq!(guide.level(), Some(1));
     let (expanded_documents, node) = find_row(expanded, "Documents");
@@ -2173,7 +2176,7 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         !collapsed
             .nodes
             .iter()
-            .any(|(_, node)| node.role() == Role::Row && node.label() == Some("Guide.txt"))
+            .any(|(_, node)| node.role() == row_role && node.label() == Some("Guide.txt"))
     );
     assert_eq!(
         find_row(collapsed, "Documents").1.is_expanded(),
@@ -12207,6 +12210,56 @@ fn archive_controls_have_names_and_roles() {
 
 /// #681: screen readers follow the row the arrow keys select, through the
 /// focused node's active descendant, and not while a text field has focus.
+/// A flat list counts its rows for the screen reader, and each row reports
+/// its place and selection without a toggle (#688).
+#[test]
+fn the_flat_archive_list_reports_row_positions_and_selection() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, Vec::new());
+    let update = output.platform_output.accesskit_update.unwrap();
+    let (list_role, row_role) = super::archive_list_roles(false);
+    let (_, list) = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == list_role && node.label() == Some("Archive contents"))
+        .expect("a named archive list");
+    assert_eq!(list.size_of_set(), Some(2));
+    assert!(list.is_multiselectable());
+    let row = |label: &str| {
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == row_role && node.label() == Some(label))
+            .map(|(_, node)| node.clone())
+            .unwrap_or_else(|| panic!("missing row {label}"))
+    };
+    for (index, label, selected) in [(0, "first.txt", false), (1, "second.txt", true)] {
+        let node = row(label);
+        assert_eq!(node.position_in_set(), Some(index), "{label}");
+        assert_eq!(node.is_selected(), Some(selected), "{label}");
+        assert_eq!(node.toggled(), None, "{label}");
+    }
+    if !cfg!(target_os = "linux") {
+        assert_ne!(row_role, Role::Row, "UI Automation selects no Row");
+    }
+}
+
 #[test]
 fn a_keyboard_selected_row_takes_accessibility_focus() {
     let fixture = Fixture::new(b"unused.txt");
@@ -12249,7 +12302,10 @@ fn a_keyboard_selected_row_takes_accessibility_focus() {
         focused_name(workspace, frame + 1, Vec::new())
     };
     let (role, name) = after(&mut workspace, 2, key(egui::Key::ArrowDown));
-    assert_eq!(role, egui::accesskit::Role::Row);
+    assert_eq!(
+        role,
+        super::archive_list_roles(workspace.view_mode == ViewMode::Outline).1
+    );
     assert!(name.starts_with("first.txt"), "{name}");
     let (_, name) = after(&mut workspace, 4, key(egui::Key::ArrowDown));
     assert!(name.starts_with("second.txt"), "{name}");

@@ -452,12 +452,20 @@ function Find-Named([IntPtr]$Window, [string]$Name) {
     (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-# The visible archive rows: AccessKit rows are UI Automation data items. A
-# staged row appends its change, as in "Notes renamed.txt, renamed".
+# The visible archive rows: the items of the list (List view) or tree
+# (Outline) named "Archive contents" (#688). A staged row appends its change,
+# as in "Notes renamed.txt, renamed".
 function Get-Rows([IntPtr]$Window) {
-    $type = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::DataItem)
-    @((Get-Root $Window).FindAll([System.Windows.Automation.TreeScope]::Descendants, $type) |
+    $automation = [System.Windows.Automation.AutomationElement]
+    $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
+    $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+    if (-not $list) { return @() }
+    $types = [System.Windows.Automation.Condition[]]@(foreach ($type in 'ListItem', 'TreeItem', 'DataItem') {
+        [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
+    })
+    $rows = [System.Windows.Automation.OrCondition]::new($types)
+    @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rows) |
         Where-Object { -not $_.Current.IsOffscreen })
 }
 

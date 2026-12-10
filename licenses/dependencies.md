@@ -1705,7 +1705,7 @@ Apache License
 
 ## 9. Apache License 2.0 (Apache-2.0)
 
-Applies to: `dpi@0.1.2`, `winit@0.30.13`.
+Applies to: `dpi@0.1.2`, `winit@0.30.13`, `winit@0.30.13`.
 
 ````text
 Apache License

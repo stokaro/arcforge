@@ -8060,7 +8060,6 @@ impl ArchiveWorkspace {
                 } else {
                     (METRICS.list_row, METRICS.list_icon)
                 };
-                #[cfg(target_os = "linux")]
                 let row_scope = ui.make_persistent_id("archive-table-rows");
                 self.navigation_bar(ui, &document);
                 horizontal_hairline(ui);
@@ -8102,17 +8101,18 @@ impl ArchiveWorkspace {
                     "contents_horizontal",
                 )
                 .show_contrasted(ui, |ui| {
-                    #[cfg(target_os = "linux")]
                     let table_id = ui.unique_id();
-                    #[cfg(target_os = "linux")]
+                    let (table_role, row_role) =
+                        archive_list_roles(display_mode == ViewMode::Outline);
+                    let row_count = self.rows.len();
                     ui.ctx().accesskit_node_builder(table_id, |node| {
-                        node.set_role(if display_mode == ViewMode::Outline {
-                            egui::Role::TreeGrid
-                        } else {
-                            egui::Role::Grid
-                        });
+                        node.set_role(table_role);
                         node.set_label("Archive contents");
                         node.set_multiselectable();
+                        // A flat list reads "3 of 120" across its virtualized rows.
+                        if display_mode != ViewMode::Outline {
+                            node.set_size_of_set(row_count);
+                        }
                     });
                     let viewport_width = ui.available_width();
                     let mut columns = table_columns(
@@ -8302,7 +8302,6 @@ impl ArchiveWorkspace {
                                 }
                                 // Group the rows with their column headers for assistive
                                 // technology across the virtualized viewport's scroll pane.
-                                #[cfg(target_os = "linux")]
                                 let row_widgets = ui.new_child(
                                     egui::UiBuilder::new().accessibility_parent(table_id),
                                 );
@@ -8321,11 +8320,12 @@ impl ArchiveWorkspace {
                                         row,
                                         self.row_collapsed(&document, row),
                                     );
-                                    #[cfg(target_os = "linux")]
                                     let (rect, response) = {
                                         let (_, rect) =
                                             ui.allocate_space(egui::vec2(width, row_height));
-                                        let id = row_scope.with((self.generation, &key));
+                                        // The row keeps its ID while the document
+                                        // generation changes under a pressed button.
+                                        let id = row_scope.with(&key);
                                         (
                                             rect,
                                             row_widgets.interact(
@@ -8335,37 +8335,19 @@ impl ArchiveWorkspace {
                                             ),
                                         )
                                     };
-                                    #[cfg(not(target_os = "linux"))]
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        egui::vec2(width, row_height),
-                                        egui::Sense::click_and_drag(),
-                                    );
                                     response.widget_info(|| {
                                         let label = mark.as_ref().map_or_else(
                                             || name.clone(),
                                             |mark| format!("{name}, {}", mark.text),
                                         );
-                                        if cfg!(target_os = "linux") {
-                                            egui::WidgetInfo::labeled(
-                                                egui::Role::Row,
-                                                ui.is_enabled(),
-                                                label,
-                                            )
-                                        } else {
-                                            // These bridges rely on the toggle for activating a Row.
-                                            egui::WidgetInfo::selected(
-                                                egui::Role::Row,
-                                                ui.is_enabled(),
-                                                selected,
-                                                label,
-                                            )
-                                        }
+                                        egui::WidgetInfo::labeled(row_role, ui.is_enabled(), label)
                                     });
-                                    #[cfg(target_os = "linux")]
                                     ui.ctx().accesskit_node_builder(response.id, |node| {
                                         node.set_selected(selected);
                                         if display_mode == ViewMode::Outline {
                                             node.set_level(row.depth);
+                                        } else {
+                                            node.set_position_in_set(index);
                                         }
                                     });
                                     if let Some((holder, active)) = &active_row
@@ -8436,23 +8418,20 @@ impl ArchiveWorkspace {
                                     if let Some(folder) = row.folder
                                         && self.view_mode == ViewMode::Outline
                                     {
-                                        #[cfg(target_os = "linux")]
                                         use egui::accesskit::Action;
                                         let path = &document.folders[folder];
                                         let always_open = self.outline_all_open();
                                         let expanded =
                                             always_open || self.expanded_folders.contains(path);
-                                        #[cfg(target_os = "linux")]
                                         let action = if expanded {
                                             Action::Collapse
                                         } else {
                                             Action::Expand
                                         };
-                                        #[cfg(target_os = "linux")]
                                         let can_disclose = ui.is_enabled() && !always_open;
-                                        #[cfg(target_os = "linux")]
                                         ui.ctx().accesskit_node_builder(response.id, |node| {
                                             // The pinned AT-SPI bridge does not export the expanded state.
+                                            #[cfg(target_os = "linux")]
                                             node.set_description(if expanded {
                                                 "Expanded"
                                             } else {
@@ -8475,7 +8454,6 @@ impl ArchiveWorkspace {
                                             disclosure_color,
                                             self.native_disclosure_icons.as_ref(),
                                         );
-                                        #[cfg(target_os = "linux")]
                                         if !always_open {
                                             let disclosure = ui.interact(
                                                 disclosure_rect,
@@ -8502,27 +8480,6 @@ impl ArchiveWorkspace {
                                                             action,
                                                         )
                                                     }));
-                                        }
-                                        #[cfg(not(target_os = "linux"))]
-                                        {
-                                            let disclosure = ui.interact(
-                                                disclosure_rect,
-                                                ui.scope_id().with(("disclosure", folder)),
-                                                egui::Sense::click(),
-                                            );
-                                            disclosure.widget_info(|| {
-                                                egui::WidgetInfo::labeled(
-                                                    egui::Role::Button,
-                                                    ui.is_enabled(),
-                                                    if expanded {
-                                                        "Collapse folder"
-                                                    } else {
-                                                        "Expand folder"
-                                                    },
-                                                )
-                                            });
-                                            disclosure_clicked =
-                                                disclosure.clicked() && !always_open;
                                         }
                                     }
                                     let icon_rect = egui::Rect::from_min_size(
@@ -12865,6 +12822,26 @@ struct RowMark {
 /// What the next save changes at this row, for its marker, tooltip and
 /// accessibility text. A collapsed folder with changes inside gets a lighter
 /// marker, so a change in a closed folder is not hidden.
+/// The roles of the archive list and its rows for assistive technology. The
+/// rows report their selection on every platform, so each platform takes the
+/// pair its AccessKit bridge exposes as selectable items (#688). UI Automation
+/// gives a `Row` no selection item, and AppKit reports a list box option as
+/// static text and selects only item roles. AT-SPI keeps the verified table.
+fn archive_list_roles(outline: bool) -> (egui::Role, egui::Role) {
+    use egui::Role;
+    if cfg!(target_os = "linux") {
+        if outline {
+            (Role::TreeGrid, Role::Row)
+        } else {
+            (Role::Grid, Role::Row)
+        }
+    } else if cfg!(target_os = "windows") && !outline {
+        (Role::ListBox, Role::ListBoxOption)
+    } else {
+        (Role::Tree, Role::TreeItem)
+    }
+}
+
 fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Option<RowMark> {
     let changed = |change: &changes::RowChange| RowMark {
         kind: match change {

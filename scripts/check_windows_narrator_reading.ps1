@@ -188,6 +188,10 @@ try {
     $report.heard = [ordered]@{
         title = $joined.Contains('Narrator reading', [StringComparison]::OrdinalIgnoreCase)
         row = $joined.Contains($rowName, [StringComparison]::OrdinalIgnoreCase)
+        # #688: one recap line names the row and says that it is selected.
+        row_selected = [bool]@($recap.text | Where-Object {
+            $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bselected\b'
+        }).Count
         settings_control = $joined.Contains($control.name, [StringComparison]::OrdinalIgnoreCase)
     }
     try {
@@ -199,6 +203,7 @@ try {
     if (-not $report.row_selected) { throw 'Down did not select the archive row.' }
     if (-not $report.row_focused) { throw 'Down selected the archive row, but UI Automation focus stayed elsewhere.' }
     if (-not $report.heard.row) { throw 'Speech recap does not contain the archive row name.' }
+    if (-not $report.heard.row_selected) { throw 'Speech recap does not say that the archive row is selected.' }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'

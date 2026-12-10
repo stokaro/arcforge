@@ -10218,6 +10218,12 @@ SHA-256: `6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a`.
 
 [Full notice](#notice-6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a).
 
+### Packaged source: dpi/LICENSE
+
+SHA-256: `6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a`.
+
+[Full notice](#notice-6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a).
+
 ## winnow@1.0.5
 
 Declared license: `MIT`.
