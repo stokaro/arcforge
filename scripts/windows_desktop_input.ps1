@@ -150,6 +150,22 @@ public static class ArcForgeDesktop
         return lines.ToArray();
     }
 
+    // Close the visible top-level windows of a process, such as the
+    // Narrator welcome or updates window, with WM_CLOSE. Returns their titles.
+    public static string[] CloseWindowsOf(int pid)
+    {
+        var closed = new List<string>();
+        EnumWindows((hwnd, state) => {
+            if (ProcessOf(hwnd) != (uint)pid || !IsWindowVisible(hwnd)) return true;
+            closed.Add(ClassOf(hwnd) + " | " + Title(hwnd));
+            PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return closed.ToArray();
+    }
+
+    public static void Close(IntPtr hwnd) { PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
     static IntPtr Layout(IntPtr hwnd)
     {
         return GetKeyboardLayout(GetWindowThreadProcessId(hwnd, out _));
