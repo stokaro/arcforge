@@ -66,3 +66,16 @@ Openbox hosted an X11 workspace at 1600 × 1000 and 96 DPI, with light appearanc
 | [Escape with the bundled GTK helper](ubuntu-24-04-x64-no-backend/02-escape-keeps-selection.png) | The native dialog opened with the workspace as its transient owner. Escape returned focus and preserved the selected row and preview. |
 
 Both routes used the same byte-identical executable from the checksum-verified `06e78c95` development package. Both kept the original ZIP bytes. The [baseline from main `94e81b59`](https://github.com/stokaro/arcforge/actions/runs/48048389372/artifacts/16163100331) passed the Escape control but showed no diagnostic with both fallbacks unavailable. The [fixed run](https://github.com/stokaro/arcforge/actions/runs/48049080429/artifacts/16163810056) includes both original reports and frames. This replay covers the Linux Open picker failure and cancellation scenario from [#41](https://github.com/stokaro/arcforge/issues/41).
+
+## Actionable chooser reports
+
+When neither the portal nor the bundled GTK chooser can open, the workspace now names both failures and says what to install. The report comes from `crates/platform-linux/src/file_chooser/diagnosis.rs` ([3dea4014](https://github.com/stokaro/arcforge/commit/3dea4014), [002d23d8](https://github.com/stokaro/arcforge/commit/002d23d8)). Unit tests cover each portal and helper failure. The four reports below are real results from a Debian 12 container (Rust 1.100.1, non-root user, `xdg-desktop-portal` 1.16.0-2 without a backend), produced by a small program that calls `choose_files` at `002d23d8`. The workspace shows the same text after `Could not open the file chooser:`.
+
+| Setup | Report |
+| --- | --- |
+| No session bus, no helper | No D-Bus session bus is running, so the desktop file chooser portal cannot be reached. The bundled GTK file chooser, arcforge-alert-gtk, is missing. To fix this, reinstall ArcForge, or start ArcForge from a desktop session. |
+| No session bus, helper without execute permission | No D-Bus session bus is running, so the desktop file chooser portal cannot be reached. The bundled GTK file chooser, arcforge-alert-gtk, cannot be run. To fix this, reinstall ArcForge, or start ArcForge from a desktop session. |
+| Portal without a FileChooser backend; a stand-in helper that prints the dynamic loader's missing `libgtk-4.so.1` message and exits with 127 | The desktop portal has no file chooser backend. The GTK file chooser cannot start because libgtk-4.so.1 is not installed. To fix this, install GTK 4 and libadwaita (libgtk-4-1 and libadwaita-1-0 on Debian and Ubuntu, gtk4 and libadwaita on Fedora and Arch), or install a file chooser backend: xdg-desktop-portal-gnome or xdg-desktop-portal-gtk, or xdg-desktop-portal-kde on Plasma. |
+| Portal without a FileChooser backend; the real `arcforge-alert-gtk` built from the same tree, with no display | The desktop portal has no file chooser backend. The GTK file chooser could not start GTK, which needs a graphical desktop session. To fix this, install a file chooser backend: xdg-desktop-portal-gnome or xdg-desktop-portal-gtk, or xdg-desktop-portal-kde on Plasma. |
+
+The earlier frame [01 · No portal, GTK helper, or Zenity](ubuntu-24-04-x64-no-backend/01-picker-unavailable.png) shows the previous wording. A Zenity on `PATH` still takes over when the GTK helper is absent, as before.

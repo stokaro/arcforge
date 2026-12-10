@@ -10,24 +10,27 @@ The [release target manifest](../../release/targets.json) lists what ArcForge is
 | --- | --- | --- |
 | `aarch64-apple-darwin` | macOS 15.8.2 (24H232) | Aqua (AppKit) |
 | `aarch64-pc-windows-msvc` | Windows 11 10.0.26200 | Windows desktop (Win32) |
-| `aarch64-unknown-linux-gnu` | Ubuntu 24.04.5, Debian 13.8 | GNOME Shell 46.0 (Wayland), Plasma 6.3.6 (Wayland) |
+| `aarch64-unknown-linux-gnu` | Ubuntu 24.04.5, Debian 13.8 | GNOME Shell 46.0 (Wayland), Plasma 6.6.7 (Wayland), Plasma 6.3.6 (Wayland) |
 | `x86_64-apple-darwin` | macOS 15.7.9 (24G830) | Aqua (AppKit) |
-| `x86_64-pc-windows-msvc` | Windows Server 2025 10.0.26100 | Windows desktop (Win32) |
-| `x86_64-unknown-linux-gnu` | Ubuntu 24.04.5 | Openbox (X11), Plasma 6.6.7 (Wayland) |
+| `x86_64-pc-windows-msvc` | Windows Server 2025 10.0.26100, Windows Server 2022 10.0.20348 | Windows desktop (Win32) |
+| `x86_64-unknown-linux-gnu` | Ubuntu 24.04.5 | Openbox (X11), GNOME Shell 46.0 (Wayland), Plasma 6.6.7 (Wayland) |
 
 ## Tested configurations
 
 | Target | System | Desktop | Scales | Checks with evidence |
 | --- | --- | --- | --- | --- |
-| `aarch64-apple-darwin` | macOS 26.7.2 (25G332) | Aqua (AppKit) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) ([2](../../screenshots/desktop-history/README.md)) · [Accessibility tree](../../screenshots/macos-compact-preview-control/README.md) · [IME](../../screenshots/zip-rename/macos-26-ime/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
-| `aarch64-apple-darwin` | macOS 15.8.2 (24H232) | Aqua (AppKit) | 1× | [Package](../../screenshots/macos-dmg/README.md) |
-| `aarch64-pc-windows-msvc` | Windows 11 10.0.26200 | Windows desktop (Win32) | 1×, 1.25× | [Accessibility tree](../../screenshots/secondary-window-accessibility/README.md) · [HiDPI](../../screenshots/windows-compact-commands/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
-| `aarch64-unknown-linux-gnu` | Ubuntu 24.04.5 | GNOME Shell 46.0 (Wayland) | 1×, 2× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) · [Accessibility tree](../../screenshots/gnome-archive-accessibility/README.md) ([2](../../screenshots/secondary-window-accessibility/README.md)) · [HiDPI](../../screenshots/gnome-hidpi-workspace/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
+| `aarch64-apple-darwin` | macOS 26.7.2 (25G332) | Aqua (AppKit) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) ([2](../../screenshots/desktop-history/README.md)) · [Accessibility tree](../../screenshots/macos-compact-preview-control/README.md) · [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [IME](../../screenshots/zip-rename/macos-26-ime/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
+| `aarch64-apple-darwin` | macOS 15.8.2 (24H232) | Aqua (AppKit) | 1× | [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [Package](../../screenshots/macos-dmg/README.md) |
+| `aarch64-pc-windows-msvc` | Windows 11 10.0.26200 | Windows desktop (Win32) | 1×, 1.25× | [Keyboard](../../screenshots/windows-keyboard-workflow/README.md) · [Accessibility tree](../../screenshots/secondary-window-accessibility/README.md) ([2](../../screenshots/windows-accessibility-tree/README.md)) · [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [Screen reader speech](../../docs/architecture.md#ui-and-platform-decisions) · [IME](../../screenshots/windows-archive-search/README.md) ([2](../../screenshots/zip-rename/windows-arm64-ime/README.md)) · [Dead keys](../../screenshots/windows-dead-keys/README.md) · [HiDPI](../../screenshots/windows-compact-commands/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
+| `aarch64-unknown-linux-gnu` | Ubuntu 24.04.5 | GNOME Shell 46.0 (Wayland) | 1×, 2× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) ([2](../../screenshots/wayland-keyboard-workflow/README.md)) · [Accessibility tree](../../screenshots/gnome-archive-accessibility/README.md) ([2](../../screenshots/secondary-window-accessibility/README.md)) · [HiDPI](../../screenshots/gnome-hidpi-workspace/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
+| `aarch64-unknown-linux-gnu` | Ubuntu 26.04.1 | Plasma 6.6.7 (Wayland) | 1× | [Keyboard](../../screenshots/wayland-keyboard-workflow/README.md) |
 | `aarch64-unknown-linux-gnu` | Debian 13.8 | Plasma 6.3.6 (Wayland) | 1×, 2× | [Accessibility tree](../../screenshots/gnome-archive-accessibility/README.md) · [HiDPI](../../screenshots/plasma-hidpi-workspace/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
 | `x86_64-apple-darwin` | macOS 15.7.9 (24G830) | Aqua (AppKit) | 1× | [Package](../../screenshots/macos-dmg/README.md) |
-| `x86_64-pc-windows-msvc` | Windows Server 2025 10.0.26100 | Windows desktop (Win32) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) · [Accessibility tree](../../screenshots/secondary-window-accessibility/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
-| `x86_64-unknown-linux-gnu` | Ubuntu 24.04.5 | Openbox (X11) | 1× | [IME](../../screenshots/zip-rename/x11-mozc/README.md) |
-| `x86_64-unknown-linux-gnu` | Ubuntu 26.04.1 | Plasma 6.6.7 (Wayland) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) · [Native dialogs](../../screenshots/archive-file-relocation/README.md) |
+| `x86_64-pc-windows-msvc` | Windows Server 2025 10.0.26100 | Windows desktop (Win32) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) ([2](../../screenshots/windows-keyboard-workflow/README.md)) · [Accessibility tree](../../screenshots/secondary-window-accessibility/README.md) ([2](../../screenshots/windows-accessibility-tree/README.md)) · [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [Screen reader speech](../../docs/architecture.md#ui-and-platform-decisions) · [IME](../../screenshots/windows-archive-search/windows-server-2025-x64/README.md) · [Dead keys](../../screenshots/windows-dead-keys/README.md) · [Native dialogs](../../screenshots/native-archive-workflow/README.md) |
+| `x86_64-pc-windows-msvc` | Windows Server 2022 10.0.20348 | Windows desktop (Win32) | 1× | [IME](../../screenshots/windows-archive-search/windows-server-2022-x64/README.md) |
+| `x86_64-unknown-linux-gnu` | Ubuntu 24.04.5 | Openbox (X11) | 1× | [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [Screen reader speech](../../docs/architecture.md#ui-and-platform-decisions) · [IME](../../screenshots/zip-rename/x11-mozc/README.md) · [Native dialogs](../../screenshots/linux-file-chooser/README.md) |
+| `x86_64-unknown-linux-gnu` | Ubuntu 24.04.5 | GNOME Shell 46.0 (Wayland) | 1× | [Keyboard](../../screenshots/wayland-keyboard-workflow/README.md) · [Announcements](../../docs/architecture.md#ui-and-platform-decisions) · [Screen reader speech](../../docs/architecture.md#ui-and-platform-decisions) · [Dead keys](../../screenshots/zip-rename/gnome-wayland-dead-keys/README.md) |
+| `x86_64-unknown-linux-gnu` | Ubuntu 26.04.1 | Plasma 6.6.7 (Wayland) | 1× | [Keyboard](../../screenshots/workspace-pane-focus/README.md) ([2](../../screenshots/wayland-keyboard-workflow/README.md)) · [Dead keys](../../screenshots/zip-rename/plasma-wayland-dead-keys/README.md) · [Native dialogs](../../screenshots/archive-file-relocation/README.md) |
 
 ## Unresolved blockers
 
