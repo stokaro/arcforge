@@ -39,32 +39,33 @@ $Logs = New-Item -ItemType Directory -Path (Join-Path $Output 'logs')
 # null for a key that did not exist. The package's own registry values are
 # not among them: the checks require the installer to remove those.
 $Saved = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "arcforge-msi-saved-$([guid]::NewGuid().ToString('N'))")
+$RecoveryRoot = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-sessions'
+$SavedRecovery = $null
+$Settings = Join-Path $env:APPDATA 'ArcForge\settings.json'
+$SettingsFolderExisted = Test-Path -LiteralPath (Split-Path $Settings)
+$SavedSettings = $null
 $SavedKeys = [ordered]@{
     'HKCU\Software\Classes\.zip' = $null
     'HKCU\Software\Classes\ArcForgeProbe.Competitor' = $null
     'HKCU\Software\Classes\Applications\arcforge.exe' = $null
     'HKLM\Software\Policies\Microsoft\Windows\Installer' = $null
 }
-$index = 0
-foreach ($key in @($SavedKeys.Keys)) {
-    $index++
-    if (Test-Path -LiteralPath "Registry::$key") {
-        $file = Join-Path $Saved "$index.reg"
-        $exported = & reg.exe export $key $file /y 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "Could not save $key before the run: $exported" }
-        $SavedKeys[$key] = $file
-    }
-}
 # ArcForge's own per-user state, which an earlier ArcForge on this machine,
 # such as CI's development build, may have left: its recovery folder and
 # its settings. Sessions or spools in the recovery folder make ArcForge open
 # with its recovery alert, which holds the window open, so the run starts
 # without them. The upgrade check writes a marker into the settings.
-$RecoveryRoot = Join-Path ([IO.Path]::GetTempPath()) 'arcforge-sessions'
-$SavedRecovery = $null
-$Settings = Join-Path $env:APPDATA 'ArcForge\settings.json'
-$SavedSettings = $null
 try {
+    $index = 0
+    foreach ($key in @($SavedKeys.Keys)) {
+        $index++
+        if (Test-Path -LiteralPath "Registry::$key") {
+            $file = Join-Path $Saved "$index.reg"
+            $exported = & reg.exe export $key $file /y 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Could not save $key before the run: $exported" }
+            $SavedKeys[$key] = $file
+        }
+    }
     if (Test-Path -LiteralPath $RecoveryRoot) {
         Move-Item -LiteralPath $RecoveryRoot -Destination (Join-Path $Saved 'arcforge-sessions')
         $SavedRecovery = Join-Path $Saved 'arcforge-sessions'
@@ -74,8 +75,17 @@ try {
         $SavedSettings = Join-Path $Saved 'settings.json'
     }
 } catch {
-    if ($SavedRecovery) { Move-Item -LiteralPath $SavedRecovery -Destination $RecoveryRoot }
-    throw "Could not set ArcForge's state aside; is an ArcForge still running? $($_.Exception.Message)"
+    # Nothing has changed yet: put the recovery folder back and remove the
+    # saved copies, unless the recovery folder is still among them.
+    $message = $_.Exception.Message
+    if ($SavedRecovery) {
+        try { Move-Item -LiteralPath $SavedRecovery -Destination $RecoveryRoot } catch { }
+    }
+    if ($SavedRecovery -and (Test-Path -LiteralPath $SavedRecovery)) {
+        throw "Could not set ArcForge's state aside ($message), nor put its recovery folder back; it is in $Saved."
+    }
+    Remove-Item -LiteralPath $Saved -Recurse -Force -ErrorAction SilentlyContinue
+    throw "Could not set ArcForge's state aside; is an ArcForge still running? $message"
 }
 # Put every saved key and ArcForge's state back. Returns what could not be.
 function Restore-SavedState {
@@ -93,6 +103,9 @@ function Restore-SavedState {
     if ($SavedSettings) {
         if (-not (Test-Path -LiteralPath (Split-Path $Settings))) { New-Item -ItemType Directory -Path (Split-Path $Settings) | Out-Null }
         Copy-Item -LiteralPath $SavedSettings -Destination $Settings -Force
+    } elseif (-not $SettingsFolderExisted) {
+        # The run's ArcForge created the folder; nothing in it is the user's.
+        if (Test-Path -LiteralPath (Split-Path $Settings)) { Remove-Item -LiteralPath (Split-Path $Settings) -Recurse -Force }
     } elseif (Test-Path -LiteralPath $Settings) {
         Remove-Item -LiteralPath $Settings
     }
