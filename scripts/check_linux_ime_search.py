@@ -396,7 +396,90 @@ def run(application, output, source):
                     process.wait(timeout=5)
 
 
+def native_reference(output):
+    """Send the same Mozc keys to a GTK 3 entry over the IBus module and over XIM.
+
+    The entry logs its preedit and text, which shows what the input method
+    sends for each key, independently of ArcForge, egui and winit.
+    """
+    script = Path(__file__).with_name("linux_ime_reference_entry.py")
+    reference = {"keys": "n i h o n n, Space, Space, Up or Down to 日本, Return, k a n a, Escape, Escape",
+                 "modules": {}}
+    for module in ("ibus", "xim"):
+        log = output / f"reference-{module}.json"
+        result = reference["modules"][module] = {"steps": {}}
+
+        def events():
+            try:
+                return json.loads(log.read_text(encoding="utf-8"))["events"]
+            except (FileNotFoundError, ValueError, KeyError):
+                return []
+
+        def last(kind):
+            values = [event["value"] for event in events() if event["event"] == kind]
+            return values[-1] if values else ""
+
+        def step(name):
+            time.sleep(1.5)
+            result["steps"][name] = {"preedit": last("preedit"), "text": last("text"),
+                                     "windows": popup_frames(mapped_popups())}
+            subprocess.run(["import", "-window", "root", str(output / f"reference-{module}-{name}.png")],
+                           check=True, timeout=8)
+
+        def active_title():
+            try:
+                return xdotool("getwindowname", xdotool("getactivewindow"))
+            except subprocess.CalledProcessError:
+                return None
+
+        def key(*names):
+            subprocess.run(["xdotool", "key", "--delay", "120", *names], check=True, timeout=10)
+
+        env = {**os.environ, "GTK_IM_MODULE": module, "GDK_BACKEND": "x11"}
+        entry = subprocess.Popen(["/usr/bin/python3", "-B", str(script), str(log)], env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            wait("the reference entry", lambda: any(event["event"] == "ready" for event in events()))
+            wait("the focused reference window", lambda: active_title() == "Input method reference")
+            subprocess.run(["ibus", "engine", "mozc-jp"], check=True, timeout=8)
+            key("n", "i", "h", "o", "n", "n")
+            wait(f"the reading in the {module} entry", lambda: last("preedit") == "にほん", timeout=8)
+            key("space")
+            time.sleep(0.4)
+            key("space")
+            for name, limit in (("Up", 3), ("Down", 20)):
+                for _ in range(limit):
+                    if last("preedit") == "日本":
+                        break
+                    key(name)
+                    time.sleep(0.35)
+            key("Return")
+            wait(f"日本 committed in the {module} entry", lambda: last("text") == "日本", timeout=8)
+            key("k", "a", "n", "a")
+            wait(f"the second reading in the {module} entry", lambda: last("preedit") == "かな", timeout=8)
+            step("1-second-reading")
+            key("Escape")
+            step("2-after-first-escape")
+            key("Escape")
+            step("3-after-second-escape")
+        except Exception as error:
+            result["error"] = f"{type(error).__name__}: {error}"
+            result["last"] = {"preedit": last("preedit"), "text": last("text")}
+        finally:
+            entry.terminate()
+            try:
+                entry.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                entry.kill()
+                entry.wait(timeout=5)
+    (output / "native-reference.json").write_text(json.dumps(reference, indent=2, ensure_ascii=False) + "\n")
+
+
 if __name__ == "__main__":
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Run only on a disposable hosted runner"
     assert os.environ.get("ARCFORGE_REPLAY_SESSION") in ("x11", "gnome")
-    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    try:
+        run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    finally:
+        if os.environ["ARCFORGE_REPLAY_SESSION"] == "x11":
+            native_reference(Path(sys.argv[2]))
