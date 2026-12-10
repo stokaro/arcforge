@@ -1,5 +1,5 @@
 {
-  "source_commit": "3976bbc212fb2c75f31eca1c509bad72ca1ef6b9",
+  "source_commit": "b00812913c4b56cc05772a8f9f509fe31f260f27",
   "session": "x11",
   "desktop": "ArcForgeReplay",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
@@ -84,29 +84,6 @@
     },
     {
       "keys": [
-        "k",
-        "a",
-        "n",
-        "a"
-      ]
-    },
-    {
-      "keys": [
-        "Return"
-      ]
-    },
-    {
-      "keys": [
-        "BackSpace"
-      ]
-    },
-    {
-      "keys": [
-        "BackSpace"
-      ]
-    },
-    {
-      "keys": [
         "Escape"
       ]
     }
@@ -116,9 +93,7 @@
     "02-composition",
     "03-candidates",
     "04-committed-search",
-    "05-second-composition-outside-field",
-    "05-escape-cancels-composition",
-    "06-escape-leaves-search",
+    "05-first-escape-keeps-reading",
     "failure"
   ],
   "checks": {
@@ -134,6 +109,40 @@
       "notes.txt",
       "日本-guide.txt"
     ],
+    "input_method_windows": {
+      "02-composition": {
+        "field": [
+          841,
+          230,
+          360,
+          28
+        ],
+        "windows": [
+          [
+            841,
+            256,
+            82,
+            94
+          ]
+        ]
+      },
+      "03-candidates": {
+        "field": [
+          841,
+          230,
+          360,
+          28
+        ],
+        "windows": [
+          [
+            822,
+            256,
+            183,
+            234
+          ]
+        ]
+      }
+    },
     "candidate_preedit_values": [
       "日本",
       "にほん",
@@ -150,23 +159,73 @@
     "committed_rows": [
       "日本-guide.txt"
     ],
-    "second_preedit_in_field": false,
-    "field_during_second_composition": "日本",
+    "second_preedit_in_field": true,
     "rows_during_second_composition": [
       "日本-guide.txt"
     ],
-    "second_commit": "日本かな",
-    "after_second_escape_rows": [
-      "日本-guide.txt"
+    "windows_before_escape": [
+      [
+        870,
+        256,
+        129,
+        46
+      ]
+    ],
+    "after_first_escape": "日本かな",
+    "windows_after_first_escape": [],
+    "after_another_escape": "日本かな",
+    "xim_sequence": [
+      "66457 device KeyPress 45",
+      "66457 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 45, \"state\": 0}",
+      "66460 ibus-x11 -> arcforge PREEDIT_DRAW {\"ic\": 3, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"\\u001b$(B#k\"}",
+      "66517 device KeyRelease 45",
+      "66517 arcforge -> ibus-x11 SET_IC_VALUES {\"ic\": 3}",
+      "66517 ibus-x11 -> arcforge SET_IC_VALUES_REPLY {\"ic\": 3}",
+      "66517 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+      "66519 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 45, \"state\": 0}",
+      "66519 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "66577 device KeyPress 38",
+      "66577 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+      "66580 ibus-x11 -> arcforge PREEDIT_DRAW {\"ic\": 3, \"caret\": 1, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"\\u001b$(B$+\"}",
+      "66637 device KeyRelease 38",
+      "66637 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+      "66639 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+      "66639 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "66698 device KeyPress 57",
+      "66698 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 57, \"state\": 0}",
+      "66700 ibus-x11 -> arcforge PREEDIT_DRAW {\"ic\": 3, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 1, \"status\": 0, \"text\": \"\\u001b$(B$+#n\"}",
+      "66758 device KeyRelease 57",
+      "66758 arcforge -> ibus-x11 SET_IC_VALUES {\"ic\": 3}",
+      "66758 ibus-x11 -> arcforge SET_IC_VALUES_REPLY {\"ic\": 3}",
+      "66758 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+      "66760 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 57, \"state\": 0}",
+      "66760 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "66819 device KeyPress 38",
+      "66819 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 38, \"state\": 0}",
+      "66821 ibus-x11 -> arcforge PREEDIT_DRAW {\"ic\": 3, \"caret\": 2, \"chg_first\": 0, \"chg_length\": 2, \"status\": 0, \"text\": \"\\u001b$(B$+$J\"}",
+      "66879 device KeyRelease 38",
+      "66879 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+      "66880 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 38, \"state\": 0}",
+      "66880 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "67798 device KeyPress 9",
+      "67798 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+      "67807 device KeyRelease 9",
+      "67807 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+      "67808 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+      "67808 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "73197 device KeyPress 9",
+      "73197 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+      "73199 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyPress\", \"keycode\": 9, \"state\": 0}",
+      "73199 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}",
+      "73203 device KeyRelease 9",
+      "73204 arcforge -> ibus-x11 FORWARD_EVENT {\"ic\": 3, \"flag\": 0, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+      "73205 ibus-x11 -> arcforge FORWARD_EVENT {\"ic\": 3, \"flag\": 1, \"event\": \"KeyRelease\", \"keycode\": 9, \"state\": 0}",
+      "73205 arcforge -> ibus-x11 SYNC_REPLY {\"ic\": 3}"
     ]
   },
-  "findings": [
-    "the second composition did not reach the search field; the field held '日本'"
-  ],
-  "source_unchanged": true,
-  "pointer_events": 0,
-  "reason": "AssertionError: input method search contract: [\"the second composition did not reach the search field; the field held '日本'\"]",
-  "last_search_text": null,
+  "findings": [],
+  "reason": "AssertionError: Timed out waiting for the reading canceled by the second Escape",
+  "last_search_text": "日本かな",
   "last_rows": [
     "日本-guide.txt"
   ],

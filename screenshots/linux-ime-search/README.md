@@ -35,28 +35,60 @@ uses XIM through `XMODIFIERS=@im=ibus`.
 | Frame | Keys | Observed |
 | --- | --- | --- |
 | [01-dead-key-search.png](x11/01-dead-key-search.png) | `c a f`, dead acute, `e` with the IBus `xkb:us:intl:eng` engine | After the dead key the field read `caf´`; `e` composed café and only `café-menu.txt` remains |
-| [02-composition.png](x11/02-composition.png) | `n i h o n n` with `mozc-jp` | AT-SPI reads にほん in the field and all four rows stay. Mozc's suggestion window covers the field ([#687](https://github.com/stokaro/arcforge/issues/687)) |
-| [03-candidates.png](x11/03-candidates.png) | Space, Space, Up | The Mozc candidate window has 日本 selected and covers the field line (#687). All four rows stay |
+| [02-composition.png](x11/02-composition.png) | `n i h o n n` with `mozc-jp` | The underlined reading にほん is in the field and Mozc's suggestion window opens below it ([#687](https://github.com/stokaro/arcforge/issues/687)). All four rows stay |
+| [03-candidates.png](x11/03-candidates.png) | Space, Space, Up | The candidate window lists 日本 selected, below the field. All four rows stay |
 | [04-committed-search.png](x11/04-committed-search.png) | Return | 日本 is committed, the field keeps focus, and only `日本-guide.txt` remains |
-| [05-second-composition-outside-field.png](x11/05-second-composition-outside-field.png) | `k a n a` | **Fails:** the field still holds 日本; only Mozc's suggestion window shows かな ([#686](https://github.com/stokaro/arcforge/issues/686)) |
-| [05-escape-cancels-composition.png](x11/05-escape-cancels-composition.png) | Escape | Mozc canceled the reading; the focused field holds 日本 |
-| [06-escape-leaves-search.png](x11/06-escape-leaves-search.png) | `k a n a`, Return, BackSpace twice, Escape | The second commit arrived as 日本かな without its preedit. After BackSpace restored 日本, Escape left the field with the query and the single row kept |
+| [05-first-escape-keeps-reading.png](x11/05-first-escape-keeps-reading.png) | `k a n a`, Escape | The reading かな appeared after 日本 in the field ([#686](https://github.com/stokaro/arcforge/issues/686)) and the rows stayed filtered by 日本. Escape closed Mozc's suggestion window and kept the reading, as the GTK reference does |
+| [06-second-escape-keeps-reading.png](x11/06-second-escape-keeps-reading.png) | Escape | **Fails:** the field still holds 日本かな with かな underlined. The GTK XIM reference clears the reading here ([#694](https://github.com/stokaro/arcforge/issues/694)) |
 
-The X11 replay fails on #686. Everything else in the contract holds on X11.
-[gnome/replay.json](gnome/replay.json) and [x11/replay.json](x11/replay.json)
-hold each step, the field text and rows after it, and the findings.
+AT-SPI and X window geometry put the field at 841,230 (360 × 28). The
+suggestion window was at 841,256 (82 × 94) and the candidate window at
+822,256 (183 × 234), both opening under the field text.
+
+The GTK reference sends the same Mozc keys to a GTK 3 entry
+(`scripts/linux_ime_reference_entry.py`) in the same IBus session. It runs
+once with `GTK_IM_MODULE=xim`, which is ArcForge's path, and once with
+`GTK_IM_MODULE=ibus`. It reads the preedit and the text from GTK's signals.
+[native-reference.json](x11/native-reference.json) and the frames in
+[reference/](x11/reference/) record each step:
+
+| Step | ArcForge | GTK, XIM | GTK, IBus module |
+| --- | --- | --- | --- |
+| `k a n a` | 日本 + preedit かな | 日本 + preedit かな | 日本 + preedit かな |
+| first Escape | 日本 + preedit かな | 日本 + preedit かな | 日本 |
+| second Escape | 日本 + preedit かな | 日本 | 日本 |
+
+`scripts/linux_xim_record.py` recorded the XIM messages of both XIM clients
+with the X RECORD extension (`checks.xim_sequence` in
+[replay.json](x11/replay.json) and `modules.xim.xim_sequence` in
+native-reference.json). Mozc consumes the first Escape. ibus-x11 returns the
+second Escape unhandled to both clients. GTK then resets the input context
+(`RESET_IC`), and ibus-x11 clears the preedit with an empty `PREEDIT_DRAW` and
+`PREEDIT_DONE`. ArcForge sends nothing more, so the reading stays. Before
+`069f45cc`, winit committed the returned key as text, and the field read
+`日本` followed by U+001B (run
+[48578252308](https://github.com/stokaro/arcforge/actions/runs/48578252308)
+on `1103b5ff`).
+
+The X11 replay fails on #694. Everything else in the contract holds on X11:
+the reading and the candidate do not filter the rows (#675), the second
+reading reaches the field (#686), and the input method windows stay off the
+field text (#687). [gnome/replay.json](gnome/replay.json) and
+[x11/replay.json](x11/replay.json) hold each step, the field text and rows
+after it, and the findings.
 
 ## Setup
 
 | Item | GNOME Wayland | Openbox X11 |
 | --- | --- | --- |
-| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `cfad2ae9`, built from probe `3976bbc2` |
+| Product source | `p1/accessibility` `cfad2ae9`, built from probe `c2af2411` | `p1/accessibility` `069f45cc`, built from probe `b0081291` |
 | Desktop | Ubuntu 24.04.5 x86_64, GNOME Shell 46.0 and Mutter 46.2 nested in Xvfb 21.1.12 | Ubuntu 24.04.5 x86_64, Openbox 3.6.1 on Xvfb 21.1.12 |
-| Input method | IBus 1.5.29, ibus-mozc 2.28.4715.102 through GNOME Shell | IBus 1.5.29 over XIM, ibus-mozc 2.28.4715.102 |
-| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48568933965](https://github.com/stokaro/arcforge/actions/runs/48568933965), job `x11-ime` |
+| Input method | IBus 1.5.29, ibus-mozc 2.28.4715.102 through GNOME Shell | IBus 1.5.29 over XIM, ibus-mozc 2.28.4715.102; GTK 3 reference entry from Ubuntu 24.04 |
+| Run | [48565727699](https://github.com/stokaro/arcforge/actions/runs/48565727699), job `gnome-ime` | [48583955041](https://github.com/stokaro/arcforge/actions/runs/48583955041), job `x11-ime` |
 
-The probe commits match `cfad2ae9` in `crates`, `apps`, `vendor` and
-`Cargo.lock`, and each `BUILD-INFO.json` reports a clean tree. Both use
+Each probe commit matches its product commit in `crates`, `apps`, `vendor`
+and `Cargo.lock` (and `Cargo.toml` for `069f45cc`), and each
+`BUILD-INFO.json` reports a clean tree. Both use
 `cargo xtask package --target x86_64-unknown-linux-gnu`, a checksum check
 before launch, `scripts/run_linux_desktop_replay.sh` and
 `scripts/check_linux_ime_search.py`. The window is 1040 × 700 in Light at
@@ -67,5 +99,8 @@ launch; the replay sends no pointer input.
 On main `ae347448` (run
 [48559675991](https://github.com/stokaro/arcforge/actions/runs/48559675991))
 the reading filtered the rows to none on both desktops, and on X11 the
-second composition already failed as in #686. The PNGs are the original
+second composition already failed as in #686. On `cfad2ae9` (X11 run
+[48568933965](https://github.com/stokaro/arcforge/actions/runs/48568933965))
+the second reading still stayed in Mozc's window (#686) and the Mozc windows
+covered the field (#687). The PNGs are the original
 captures, copied unaltered from the artifacts.
