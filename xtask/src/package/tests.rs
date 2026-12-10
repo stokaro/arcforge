@@ -303,7 +303,8 @@ fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     let gui = directory.0.join("arcforge.exe");
     let cli = directory.0.join("arcforge-cli.exe");
     let target = "x86_64-pc-windows-msvc";
-    let mut bytes = [0_u8; 158];
+    // The headers end with NumberOfRvaAndSizes, zero: no imports.
+    let mut bytes = [0_u8; 200];
     bytes[..2].copy_from_slice(b"MZ");
     bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());
     bytes[64..70].copy_from_slice(b"PE\0\0\x64\x86");
@@ -318,6 +319,44 @@ fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     fs::write(&cli, bytes)?;
     verify_binary(&gui, target)?;
     assert!(verify_binary(&cli, target).is_err());
+    let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+    verify_packaged_binary(&gui, manifest.target(target)?)?;
+    Ok(())
+}
+
+#[test]
+fn windows_binaries_must_not_load_the_c_runtime_from_a_dll() -> Result<()> {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("arcforge_preview.dll");
+    let exports = ["DllGetClassObject"];
+    let system = [
+        "KERNEL32.dll",
+        "ntdll.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+    ];
+    fs::write(&path, image_fixture(false, &exports, &system, true))?;
+    assert_eq!(pe_imports(&fs::read(&path)?)?, system);
+    verify_library(&path, "x86_64-pc-windows-msvc", &exports)?;
+    for runtime in [
+        "VCRUNTIME140.dll",
+        "vcruntime140_1.dll",
+        "MSVCP140.dll",
+        "ucrtbase.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+    ] {
+        let imports = ["KERNEL32.dll", runtime];
+        fs::write(&path, image_fixture(true, &exports, &imports, true))?;
+        let error = verify_library(&path, "aarch64-pc-windows-msvc", &exports)
+            .expect_err("a dynamic C runtime was accepted");
+        assert!(error.to_string().contains(runtime), "{error}");
+        assert!(error.to_string().contains("Redistributable"), "{error}");
+        let error = verify_static_runtime(&image_fixture(false, &[], &imports, false), &path)
+            .expect_err("an executable with a dynamic C runtime was accepted");
+        assert!(error.to_string().contains(runtime), "{error}");
+    }
+    let mut truncated = image_fixture(false, &[], &system, false);
+    truncated.truncate(0x220);
+    assert!(pe_imports(&truncated).is_err());
     Ok(())
 }
 

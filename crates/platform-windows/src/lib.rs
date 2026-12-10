@@ -13,8 +13,8 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    open_path, reduce_motion, system_contrast_colors,
+    DesktopMenuBar, SessionEnd, TitleBar, TitleBarMetrics, attach_command_line_console,
+    file_type_icon, open_path, reduce_motion, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -60,7 +60,8 @@ pub struct Alert {
     /// The consequence, shown under the question.
     pub content: String,
     /// The buttons from left to right, before Cancel. An `&` before a letter
-    /// makes it the access key.
+    /// makes it the access key. A question has at least one; a report made
+    /// by [`show_report`] has none.
     pub buttons: Vec<String>,
     /// The label of the Cancel button every alert ends with. Escape and the
     /// close box choose it too. ArcForge passes its own label, so the
@@ -570,6 +571,42 @@ pub fn show_alert(
     }
 }
 
+/// Report a problem that ends the program, such as a window that could not
+/// start, in a task dialog whose only button is `report.cancel`. Blocks
+/// until the user closes it. A report has no other buttons and no default.
+/// Nothing is shown when the process has no visible window station, as for
+/// a service or a task that runs without a logon: the answer is then
+/// Unavailable at once, so nothing waits for a dialog no one can see.
+pub fn show_report(report: &Alert) -> Answer {
+    if !report.buttons.is_empty() || report.cancel.is_empty() || report.default_button.is_some() {
+        return Answer::Unavailable("a report has only its Close button".into());
+    }
+    #[cfg(windows)]
+    {
+        if !windows::window_station_is_visible() {
+            return Answer::Unavailable("the window station is not visible".into());
+        }
+        windows::show_alert(report, None, None)
+    }
+    #[cfg(not(windows))]
+    {
+        Answer::Unavailable("task dialogs exist only on Windows".into())
+    }
+}
+
+/// Windows runs on an Arm processor, also when this process is an x64
+/// build that Windows emulates.
+pub fn runs_on_arm() -> bool {
+    #[cfg(windows)]
+    {
+        windows::runs_on_arm()
+    }
+    #[cfg(not(windows))]
+    {
+        cfg!(target_arch = "aarch64")
+    }
+}
+
 /// A question for an archive password (#49), shown as a modal Win32
 /// dialog with password edit controls: the heading in the theme's main
 /// instruction style, the detail under it, each field under its label,
@@ -983,6 +1020,29 @@ mod tests {
             show_alert(&alert, None, None),
             Answer::Unavailable(_)
         ));
+    }
+
+    #[test]
+    fn a_report_with_more_than_its_close_button_is_refused_before_win32() {
+        // A valid report would open a modal dialog, so a test passes only
+        // the reports that are refused before Win32.
+        let mut report = Alert {
+            caption: "ArcForge".into(),
+            instruction: "ArcForge could not open its window".into(),
+            content: "Windows did not provide OpenGL 2.0.".into(),
+            buttons: vec!["&Retry".into()],
+            cancel: "Close".into(),
+            default_button: None,
+            icon: AlertIcon::Error,
+            details: Some("no OpenGL".into()),
+        };
+        assert!(matches!(show_report(&report), Answer::Unavailable(_)));
+        report.buttons.clear();
+        report.cancel.clear();
+        assert!(matches!(show_report(&report), Answer::Unavailable(_)));
+        report.cancel = "Close".into();
+        report.default_button = Some(0);
+        assert!(matches!(show_report(&report), Answer::Unavailable(_)));
     }
 
     #[test]

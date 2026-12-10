@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --locked --package xtask --"
+
+# Link the C runtime into every Windows executable and DLL, so ArcForge needs
+# no Visual C++ Redistributable on a clean system (#59). `cargo xtask package`
+# rejects a Windows binary that imports the runtime DLLs instead.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

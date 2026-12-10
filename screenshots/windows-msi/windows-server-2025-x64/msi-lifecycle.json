@@ -1,0 +1,1131 @@
+{
+  "schema_version": 1,
+  "started": "2026-12-10T08:36:54.8683026Z",
+  "os": {
+    "caption": "Microsoft Windows Server 2025 Datacenter",
+    "version": "10.0.26100",
+    "build": "26100",
+    "ubr": 33828,
+    "architecture": "X64",
+    "process_architecture": "X64",
+    "user": "runnervmadfh8\\runneradmin",
+    "desktop": true
+  },
+  "msi": {
+    "file": "arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi",
+    "sha256": "92c606646d1fd447d26637db0dd22a91f80eb4bfbacb1480a7ab49596910c205",
+    "product_version": "0.1.0",
+    "upgrade_code": "{3A54B8F6-9669-4567-A390-A9CC07B4AE19}",
+    "template": "x64;1033",
+    "word_count": "2",
+    "extensions": [
+      ".7z",
+      ".br",
+      ".bz",
+      ".bz2",
+      ".gz",
+      ".lz",
+      ".lzma",
+      ".rar",
+      ".tar",
+      ".taz",
+      ".tb2",
+      ".tbz",
+      ".tbz2",
+      ".tgz",
+      ".txz",
+      ".tzst",
+      ".xz",
+      ".Z",
+      ".zip",
+      ".zst",
+      ".zstd",
+      ".zz"
+    ],
+    "prog_ids": [
+      "ArcForge.7z",
+      "ArcForge.brotli",
+      "ArcForge.bzip2",
+      "ArcForge.compress",
+      "ArcForge.gzip",
+      "ArcForge.lzip",
+      "ArcForge.lzmaalone",
+      "ArcForge.rar",
+      "ArcForge.tarustar",
+      "ArcForge.xz",
+      "ArcForge.zip",
+      "ArcForge.zlib",
+      "ArcForge.zstd"
+    ]
+  },
+  "checks": [
+    {
+      "name": "package-contents",
+      "status": "passed",
+      "details": {
+        "template": "x64;1033",
+        "custom_actions": [
+          "SetARPINSTALLLOCATION:51",
+          "SetADD_CLI_TO_PATH:51",
+          "KeepChosenFolder:51",
+          "KeepSavedUserFolder:51",
+          "KeepSavedMachineFolder:51",
+          "UseKeptFolder:35"
+        ],
+        "binary_table_rows": 0,
+        "files": 108,
+        "registry_values": 132,
+        "extensions": 22
+      }
+    },
+    {
+      "name": "competing-default-handler",
+      "status": "passed",
+      "details": {
+        "zip_progid": "CompressedFolder",
+        "zip_command": "C:\\Windows\\Explorer.exe /idlist,%I,%L",
+        "user_choice": "CompressedFolder"
+      }
+    },
+    {
+      "name": "failed-install-rollback",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\failing.msi\"",
+          "exit_code": 1603,
+          "log": "logs/01-failing-install.log"
+        }
+      }
+    },
+    {
+      "name": "per-user-install",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/02-per-user-install.log"
+        },
+        "product": {
+          "product_code": "{FFE1AE13-0543-4DCF-95E8-D02A148D2B73}",
+          "version": "0.1.0",
+          "assignment": "0",
+          "location": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\ArcForge\\"
+        },
+        "files": 108,
+        "registry_values": 115,
+        "arcforge": {
+          "machine": "x64",
+          "subsystem": 2
+        },
+        "arcforge_cli": {
+          "machine": "x64",
+          "subsystem": 3
+        },
+        "windows_asks": [
+          ".7z ArchiveFolder -> Unknown",
+          ".br Unknown -> ArcForge.brotli",
+          ".bz Unknown -> ArcForge.bzip2",
+          ".bz2 ArchiveFolder -> Unknown",
+          ".gz ArchiveFolder -> Unknown",
+          ".lz Unknown -> ArcForge.lzip",
+          ".lzma Unknown -> ArcForge.lzmaalone",
+          ".rar ArchiveFolder -> Unknown",
+          ".tar ArchiveFolder -> Unknown",
+          ".taz Unknown -> ArcForge.tarustar",
+          ".tb2 Unknown -> ArcForge.tarustar",
+          ".tbz Unknown -> ArcForge.tarustar",
+          ".tbz2 ArchiveFolder -> Unknown",
+          ".tgz ArchiveFolder -> Unknown",
+          ".txz ArchiveFolder -> Unknown",
+          ".tzst ArchiveFolder -> Unknown",
+          ".xz ArchiveFolder -> Unknown",
+          ".Z Unknown -> ArcForge.compress",
+          ".zst ArchiveFolder -> Unknown",
+          ".zstd Unknown -> ArcForge.zstd",
+          ".zz Unknown -> ArcForge.zlib"
+        ]
+      }
+    },
+    {
+      "name": "open-with-lists-arcforge",
+      "status": "passed",
+      "details": {
+        "extensions": 22,
+        "zip": [
+          "Notepad <C:\\Windows\\System32\\notepad.exe>",
+          "ArcForge <C:\\Users\\runneradmin\\AppData\\Local\\Programs\\ArcForge\\arcforge.exe>",
+          "Windows Explorer <C:\\Windows\\Explorer.exe>"
+        ]
+      }
+    },
+    {
+      "name": "cli-from-installed-location",
+      "status": "passed",
+      "details": {
+        "version": "ArcForge 0.1.0-dev (zip-staged-editing)",
+        "exit_codes": {
+          "success": 0,
+          "usage": 2,
+          "missing_archive": 4
+        }
+      }
+    },
+    {
+      "name": "startup-failure-dialog",
+      "status": "passed",
+      "details": {
+        "title": "ArcForge",
+        "texts": [
+          "ArcForge",
+          "MainInstructionIcon",
+          "ArcForge could not start",
+          "ArcForge draws its window with OpenGL 2.0 or later, and Windows did not provide it. Install or update the graphics driver from the PC maker or the graphics card maker; a virtual or remote machine may need its 3D acceleration turned on. arcforge-cli works without it.",
+          "See details",
+          "Close",
+          "ArcForge",
+          "System Menu Bar",
+          "System",
+          "Close"
+        ],
+        "exit_code": 1
+      }
+    },
+    {
+      "name": "first-launch-without-console",
+      "status": "passed",
+      "details": {
+        "title": "ArcForge",
+        "class": "Window Class",
+        "console_windows": 0,
+        "console_hosts": 0,
+        "logoff_allowed": true,
+        "exit_code": null
+      }
+    },
+    {
+      "name": "open-archive-through-registration",
+      "status": "passed",
+      "details": {
+        "command": "\"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\ArcForge\\arcforge.exe\" -- \"%1\"",
+        "title": "Архив sample.zip - ArcForge"
+      }
+    },
+    {
+      "name": "open-with-dialog",
+      "status": "passed",
+      "details": {
+        "screenshot": "06-open-with-dialog.png",
+        "found_by": "FindWindowEx",
+        "process": "OpenWith",
+        "window": "Open With ''",
+        "child_windows": [
+          "InputSiteWindowClass"
+        ],
+        "list_read": true,
+        "texts": [
+          "Minimize",
+          "Maximize",
+          "Context help",
+          "Close",
+          "Select an app to open this .zip file",
+          "Default app",
+          "File Explorer",
+          "Suggested apps",
+          "ArcForge, new",
+          "ArcForge",
+          "New",
+          "Notepad, new",
+          "Notepad",
+          "More options",
+          "Firefox",
+          "Microsoft Visual Studio Version Selector",
+          "Paint",
+          "Windows Media Player Legacy",
+          "Choose an app on your PC",
+          "Just once"
+        ]
+      }
+    },
+    {
+      "name": "per-user-uninstall",
+      "status": "passed",
+      "details": {
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/03-per-user-uninstall.log"
+        },
+        "settings_kept": true,
+        "zip_progid": "CompressedFolder"
+      }
+    },
+    {
+      "name": "downgrade-refused",
+      "status": "passed",
+      "details": {
+        "attempt": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\"",
+          "exit_code": 1603,
+          "log": "logs/05-downgrade-attempt.log"
+        }
+      }
+    },
+    {
+      "name": "failed-upgrade-rollback",
+      "status": "passed",
+      "details": {
+        "older": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\"",
+          "exit_code": 0,
+          "log": "logs/07-older-install.log"
+        },
+        "failing_upgrade": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\failing.msi\"",
+          "exit_code": 1603,
+          "log": "logs/08-failing-upgrade.log"
+        },
+        "version_after": "0.0.1"
+      }
+    },
+    {
+      "name": "upgrade-while-running",
+      "status": "passed",
+      "details": {
+        "upgrade": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/09-upgrade.log"
+        },
+        "restart_manager": [
+          "MSI (s) (0C:B0) [08:40:47:185]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:B0) [08:40:47:604]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
+          "MSI (c) (A8:18) [08:40:47:608]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:B0) [08:40:47:640]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
+          "MSI (c) (A8:18) [08:40:47:642]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
+          "MSI (s) (0C:44) [08:41:17:789]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:44) [08:41:17:989]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
+          "MSI (c) (A8:18) [08:41:17:989]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:44) [08:41:18:011]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
+          "MSI (c) (A8:18) [08:41:18:011]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
+          "MSI (s) (0C:68) [08:41:21:314]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (s) (0C:68) [08:41:21:314]: RESTART MANAGER: Session closed.",
+          "MSI (s) (0C:68) [08:41:21:316]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (s) (0C:68) [08:41:21:318]: RESTART MANAGER: Session closed.",
+          "MSI (c) (A8:18) [08:41:21:366]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (c) (A8:18) [08:41:21:366]: RESTART MANAGER: Session closed.",
+          "MSI (c) (A8:18) [08:41:21:372]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (c) (A8:18) [08:41:21:372]: RESTART MANAGER: Session closed."
+        ],
+        "closed_running_application": true,
+        "restarted": true,
+        "restarted_title": "ArcForge",
+        "settings_kept": true
+      }
+    },
+    {
+      "name": "cli-path-opt-in",
+      "status": "passed",
+      "details": {
+        "on": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" ADD_CLI_TO_PATH=1 REINSTALL=ALL REINSTALLMODE=omus",
+          "exit_code": 0,
+          "log": "logs/10-path-on.log"
+        },
+        "where": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\ArcForge\\arcforge-cli.exe",
+        "off": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" ADD_CLI_TO_PATH=0 REINSTALL=ALL REINSTALLMODE=omus",
+          "exit_code": 0,
+          "log": "logs/11-path-off.log"
+        }
+      }
+    },
+    {
+      "name": "path-entry-removed-on-uninstall",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" ADD_CLI_TO_PATH=1",
+          "exit_code": 0,
+          "log": "logs/13-path-install.log"
+        },
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/14-path-install-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "upgrade-keeps-folder-and-path",
+      "status": "passed",
+      "details": {
+        "folder": "C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新",
+        "older": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\" ADD_CLI_TO_PATH=1 INSTALLFOLDER=\"C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新\"",
+          "exit_code": 0,
+          "log": "logs/15-user-older-with-choices.log"
+        },
+        "upgrade": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/16-user-upgrade-without-choices.log"
+        },
+        "location": "C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新\\",
+        "path_entries": 1,
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/17-user-upgrade-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "per-machine-upgrade-keeps-folder-and-path",
+      "status": "passed",
+      "details": {
+        "folder": "C:\\Program Files\\ArcForge Обновление 更新",
+        "older": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\" MSIINSTALLPERUSER=\"\" ADD_CLI_TO_PATH=1 INSTALLFOLDER=\"C:\\Program Files\\ArcForge Обновление 更新\"",
+          "exit_code": 0,
+          "log": "logs/18-machine-older-with-choices.log"
+        },
+        "upgrade": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" MSIINSTALLPERUSER=\"\"",
+          "exit_code": 0,
+          "log": "logs/19-machine-upgrade-without-choices.log"
+        },
+        "location": "C:\\Program Files\\ArcForge Обновление 更新\\",
+        "path_entries": 1,
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/20-machine-upgrade-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "portable-registration-kept",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/21-portable-registration-install.log"
+        },
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/22-portable-registration-uninstall.log"
+        },
+        "command_kept": true,
+        "subkeys_after": [
+          "shell"
+        ]
+      }
+    },
+    {
+      "name": "per-machine-install",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" MSIINSTALLPERUSER=\"\"",
+          "exit_code": 0,
+          "log": "logs/23-per-machine-install.log"
+        },
+        "product": {
+          "product_code": "{FFE1AE13-0543-4DCF-95E8-D02A148D2B73}",
+          "version": "0.1.0",
+          "assignment": "1",
+          "location": "C:\\Program Files\\ArcForge\\"
+        },
+        "registry_values": 115,
+        "windows_asks": [
+          ".7z ArchiveFolder -> Unknown",
+          ".br Unknown -> ArcForge.brotli",
+          ".bz Unknown -> ArcForge.bzip2",
+          ".bz2 ArchiveFolder -> Unknown",
+          ".gz ArchiveFolder -> Unknown",
+          ".lz Unknown -> ArcForge.lzip",
+          ".lzma Unknown -> ArcForge.lzmaalone",
+          ".rar ArchiveFolder -> Unknown",
+          ".tar ArchiveFolder -> Unknown",
+          ".taz Unknown -> ArcForge.tarustar",
+          ".tb2 Unknown -> ArcForge.tarustar",
+          ".tbz Unknown -> ArcForge.tarustar",
+          ".tbz2 ArchiveFolder -> Unknown",
+          ".tgz ArchiveFolder -> Unknown",
+          ".txz ArchiveFolder -> Unknown",
+          ".tzst ArchiveFolder -> Unknown",
+          ".xz ArchiveFolder -> Unknown",
+          ".Z Unknown -> ArcForge.compress",
+          ".zst ArchiveFolder -> Unknown",
+          ".zstd Unknown -> ArcForge.zstd",
+          ".zz Unknown -> ArcForge.zlib"
+        ],
+        "cli": {
+          "version": "ArcForge 0.1.0-dev (zip-staged-editing)",
+          "exit_codes": {
+            "success": 0,
+            "usage": 2,
+            "missing_archive": 4
+          }
+        },
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/24-per-machine-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "non-ascii-install-path",
+      "status": "passed",
+      "details": {
+        "folder": "C:\\Users\\runneradmin\\AppData\\Local\\Arc Forge Тест 测试",
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" INSTALLFOLDER=\"C:\\Users\\runneradmin\\AppData\\Local\\Arc Forge Тест 测试\"",
+          "exit_code": 0,
+          "log": "logs/25-non-ascii-install.log"
+        },
+        "cli": {
+          "version": "ArcForge 0.1.0-dev (zip-staged-editing)",
+          "exit_codes": {
+            "success": 0,
+            "usage": 2,
+            "missing_archive": 4
+          }
+        },
+        "window": "Архив sample.zip - ArcForge"
+      }
+    },
+    {
+      "name": "standard-user-no-elevation",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"C:\\Users\\Public\\arcforge-msi-afmsi45131\\arcforge.msi\"",
+          "user": "standard",
+          "exit_code": 0,
+          "log": "logs/27-standard-user-install.log"
+        },
+        "uninstall": {
+          "arguments": "/x \"C:\\Users\\Public\\arcforge-msi-afmsi45131\\arcforge.msi\"",
+          "user": "standard",
+          "exit_code": 0,
+          "log": "logs/28-standard-user-uninstall.log"
+        },
+        "folder": "C:\\Users\\afmsi45131\\AppData\\Local\\Programs\\ArcForge",
+        "groups": [
+          "Users"
+        ],
+        "administrator": false,
+        "installer_policy": "Windows Server: DisableMSI not set, set to 0 for this check"
+      }
+    },
+    {
+      "name": "machine-state-restored",
+      "status": "passed",
+      "details": {
+        "zip_progid_with_competitor": "CompressedFolder",
+        "zip_progid_restored": "CompressedFolder",
+        "keys": [
+          "HKCU\\Software\\Classes\\.zip",
+          "HKCU\\Software\\Classes\\ArcForgeProbe.Competitor",
+          "HKCU\\Software\\Classes\\Applications\\arcforge.exe",
+          "HKLM\\Software\\Policies\\Microsoft\\Windows\\Installer"
+        ]
+      }
+    }
+  ],
+  "inventory": [
+    {
+      "path": "arcforge_preview.dll",
+      "size": 12733440,
+      "sha256": "58cbe43b8999d00f357b5b6edfef13a3efdefa2b3a6e948367412ec8cb78c274"
+    },
+    {
+      "path": "arcforge-cli.exe",
+      "size": 16273408,
+      "sha256": "71e12de9dca08ed43d86a47c9df599a8adf5f5a79e0e018a1ff78b7d7b601c3e"
+    },
+    {
+      "path": "arcforge.exe",
+      "size": 39301632,
+      "sha256": "7e1b2e45460350503e95b4fa21fcdc30a8428ba0d3050c7f079a5ff97d7f7d7d"
+    },
+    {
+      "path": "ArcForge.ico",
+      "size": 15607,
+      "sha256": "c95af67af4ddc898a18b660062445d0f2f59f058287177cc487ba61bd4f6ff8a"
+    },
+    {
+      "path": "BUILD-INFO.json",
+      "size": 273,
+      "sha256": "c357992c80910f308062784b5099ac022181ddf1a6df72c26021630d5426069e"
+    },
+    {
+      "path": "DEPENDENCIES.json",
+      "size": 154031,
+      "sha256": "0f2ede07834c9ef9b2b81470770595274540a188adf3c678b0703f35966f2448"
+    },
+    {
+      "path": "docs/agent-skills.md",
+      "size": 14251,
+      "sha256": "c2d1ec4441769fe54d436a90525a0d56005f6064063a51dc5741041745ef2633"
+    },
+    {
+      "path": "docs/apple-double.md",
+      "size": 26681,
+      "sha256": "8340ce17f411b69ca8863de910e57ac3299ede39de35744b70cff73435fe632c"
+    },
+    {
+      "path": "docs/architecture.md",
+      "size": 103986,
+      "sha256": "2e5b9ec96b7fb6eed2236cf26a3a174fb7354470f05828a47a8560ebd26229c1"
+    },
+    {
+      "path": "docs/archive-listings.md",
+      "size": 10638,
+      "sha256": "063caec3f369e7a1a7be632fa9d636dba1a6b47dedd5cc333e13659112f8d6b2"
+    },
+    {
+      "path": "docs/artcraft-reuse.md",
+      "size": 4889,
+      "sha256": "a236acb66c095559aa9fb5e49a17dd7975b476b651ea5834c8d954f79fc5b9f7"
+    },
+    {
+      "path": "docs/automation.md",
+      "size": 9994,
+      "sha256": "e10b40390f4cfdca789a4c939ee19e2b0708f5863ca3e3abd4a7216274ee11e2"
+    },
+    {
+      "path": "docs/decisions/apple-double-viewer.md",
+      "size": 13055,
+      "sha256": "241e280401b015ea886e9af7e75037ce86d20bc3236866994d232f4d217ed747"
+    },
+    {
+      "path": "docs/decisions/decoder-memory.md",
+      "size": 14003,
+      "sha256": "98f2cf46716a8e09a16c2a510fddc43eb177d5583bc9d8a570cab1c27a3ae897"
+    },
+    {
+      "path": "docs/decisions/macos-distribution.md",
+      "size": 7366,
+      "sha256": "1e2fb66a7cb8c53f2d5e30d37d08801b20b90de0cf01071531185b951d676b43"
+    },
+    {
+      "path": "docs/decisions/native-preview-hosts.md",
+      "size": 11801,
+      "sha256": "64509c7db22677cca1e5f52bf3ae9a4b2ac3c47dfdb687101046b1ce810749c7"
+    },
+    {
+      "path": "docs/decisions/nested-archives.md",
+      "size": 37597,
+      "sha256": "ec1617520a619a1acbeeaecb072f48df06a5a39d7181e59fd0fd00f8a4420ec5"
+    },
+    {
+      "path": "docs/decisions/open-progress.md",
+      "size": 36775,
+      "sha256": "e4c01a6a8b27f9610011679b4ae1bab53fb96afc1970ee0ff56e25f2e59b1eb0"
+    },
+    {
+      "path": "docs/decisions/rar-provider.md",
+      "size": 19756,
+      "sha256": "9686fdde6109a9c32c46250ff54a283222f34581175f11a0c5881c95679b4205"
+    },
+    {
+      "path": "docs/decisions/tar-provider.md",
+      "size": 6439,
+      "sha256": "cd835b06db4f7df827bfafde8a9856c002127cb3abb0690a51f5efeaa2f2f0ee"
+    },
+    {
+      "path": "docs/decisions/windows-installer.md",
+      "size": 11366,
+      "sha256": "b50c33b891c443ca0b7f1715c95a56afc5a607040e4f0ecb7b06828d70003e15"
+    },
+    {
+      "path": "docs/development.md",
+      "size": 24255,
+      "sha256": "1c7a83adeb42b8e5180898f6cae2f90798552c98740957b9f1a554fc258539cb"
+    },
+    {
+      "path": "docs/filename-codecs.md",
+      "size": 6350,
+      "sha256": "acbb87a4069bb15d0c24438cd85a296da6d1c548c6c56f5288dbd6dfb81d8da2"
+    },
+    {
+      "path": "docs/filename-profiles.md",
+      "size": 13436,
+      "sha256": "c6d7a10f56941c4cb29fbdc8fd96d456b0495a6927effddc1676a5ad5c0b0989"
+    },
+    {
+      "path": "docs/filename-workflow-verification.md",
+      "size": 11640,
+      "sha256": "632a6937b882aeb5369cdb67199656b13bcd183d2a8539fa0573ea9f3524bbd5"
+    },
+    {
+      "path": "docs/formats.md",
+      "size": 89130,
+      "sha256": "729ab99e755f2c89a9fe67c137533387ea414a43c8f433ef9d9d40645af5a6ec"
+    },
+    {
+      "path": "docs/hiewbie-reuse.md",
+      "size": 6503,
+      "sha256": "45ebfca223d94c614552cfee3144e67334b62346af74e2ba7515b2c538e595b8"
+    },
+    {
+      "path": "docs/mac-app-store-setup.md",
+      "size": 6914,
+      "sha256": "43164dc04b746979a5e10c4029018709bab876a1383d8c01e44bd2ccb0d93e58"
+    },
+    {
+      "path": "docs/native-captures.md",
+      "size": 103266,
+      "sha256": "90d5355281b45ae03004b648cf0ab0c18384e58a5eb4d15508693a2041b74a61"
+    },
+    {
+      "path": "docs/native-preview-model.md",
+      "size": 10336,
+      "sha256": "6ca10192989510922515d309513e95aaf59a4f5aeaaad9c42311ae8d70f61185"
+    },
+    {
+      "path": "docs/reference/automation-applescript.md",
+      "size": 5552,
+      "sha256": "9a7ec46711793377291ce71fae182bee741a77029f7917dd16bbd4d6cf368a30"
+    },
+    {
+      "path": "docs/reference/automation-engine-audit.json",
+      "size": 22960,
+      "sha256": "c4d6aa84d5b81fd93e9e5fa949828be245432dc6a2077fa0196d0e4f2a538661"
+    },
+    {
+      "path": "docs/reference/automation-engines.md",
+      "size": 8302,
+      "sha256": "858cb2b83a171ced277d1d6cb90c811c37c0161af5eb4d7fff061b1dddaf503f"
+    },
+    {
+      "path": "docs/reference/automation-probe.md",
+      "size": 5565,
+      "sha256": "8c7d5d12c14776693b85b1e82c23cb7ee67be49cbabc7d1d6030f40d69cb5295"
+    },
+    {
+      "path": "docs/reference/betterzip-6-live-audit.md",
+      "size": 9451,
+      "sha256": "7602b07ac8709613337d72873037a5d70cc8e3a32da5d85d922c7e6dfeaf507a"
+    },
+    {
+      "path": "docs/reference/betterzip-6.md",
+      "size": 136329,
+      "sha256": "3c4fd7b7c8016e2ef571ef4d2656d623db334e2a68264070e599f023531f68a0"
+    },
+    {
+      "path": "docs/reference/eframe-accesskit.md",
+      "size": 4397,
+      "sha256": "7b3b094cd3a8525b412f1d6b42d692c305f150d55cb95ce36984ea234fb2221d"
+    },
+    {
+      "path": "docs/reference/limits.md",
+      "size": 39648,
+      "sha256": "2a0c0febec55a69c2b188ea28b30746a0def081089d8bb21c96ad3184867fd10"
+    },
+    {
+      "path": "docs/reference/midnight-commander-f2.md",
+      "size": 13478,
+      "sha256": "f5e53d43531c8f15b13b5f7faa7dc11c23192089c8c89cc2d64de97ead86f848"
+    },
+    {
+      "path": "docs/reference/openzip-reuse.md",
+      "size": 5023,
+      "sha256": "e65b196a17c0df03979136c1154f616da6d7e05204d50e278a4c96d6666ac13f"
+    },
+    {
+      "path": "docs/reference/passphrase-words.md",
+      "size": 2727,
+      "sha256": "f325d054ce5681ef98064d2adb99f1e3b47969748219e3feddb757daf8086005"
+    },
+    {
+      "path": "docs/reference/pdfcraft-renderer.md",
+      "size": 2457,
+      "sha256": "a28ad92b395fb37913a996297e3217ae9b298e4f5527e2026b50d41583db353e"
+    },
+    {
+      "path": "docs/reference/rars.md",
+      "size": 98342,
+      "sha256": "0aef599f518a7d3e54fc632ec0d4c1eac80b47168a7e639c071a4ce23c45e78f"
+    },
+    {
+      "path": "docs/reference/typography.md",
+      "size": 15408,
+      "sha256": "7e67effd6def42af0e6dc29221e6be57c03267315dbd93f80bbe5263a0ce67b2"
+    },
+    {
+      "path": "docs/release-notes.md",
+      "size": 13539,
+      "sha256": "4a1bf5060ace2bd1ef63778ec69de2696b0f40245f46f373e6af8e3e6c6609e5"
+    },
+    {
+      "path": "docs/release.md",
+      "size": 34086,
+      "sha256": "3ed21dcbb74ac34dd9bedacfbf4a3a1d55ea82f573c8f0dd8a19e5b203deb187"
+    },
+    {
+      "path": "docs/sevenz.md",
+      "size": 8571,
+      "sha256": "e097f3a56d9b5f0b8de0b3141cfe94a60093f6cb23c3b913c19cb1167d6480ac"
+    },
+    {
+      "path": "docs/streams.md",
+      "size": 20766,
+      "sha256": "764080778b2d250f7950337ae24770bc2281cae9a6af4d2669b5ce846f882e2e"
+    },
+    {
+      "path": "docs/tar.md",
+      "size": 23639,
+      "sha256": "2a696263be00d5af1049730099d4e489c4bad30fc29fed914e21b42bbd154f31"
+    },
+    {
+      "path": "docs/verification/rars-evaluation.md",
+      "size": 57492,
+      "sha256": "bb3bb3812c89382422ad36ab329abba2acf6c81523c2a2785e7bf2b61b8c6952"
+    },
+    {
+      "path": "docs/verification/zip-filename-evidence.md",
+      "size": 9788,
+      "sha256": "126580bfb7ec8ee995e0b6850c75e7401b14258d8a3b289afff51905a9553627"
+    },
+    {
+      "path": "docs/verification/zip-filename-workflow.md",
+      "size": 10650,
+      "sha256": "fd5d8a1c4e04c4dac9a43be301f530c6c6302d738968a9a753c10fe781bb8683"
+    },
+    {
+      "path": "docs/zip-browser.md",
+      "size": 259690,
+      "sha256": "a27744ea620202453f305b99e58809483b04b03f1449eb091cf51298d7eeeb37"
+    },
+    {
+      "path": "docs/zip64-verification.md",
+      "size": 5927,
+      "sha256": "28d618f5996a9630a7ba3218e8386f48e887b612d517bba4cd9a05a33da4f4ff"
+    },
+    {
+      "path": "LICENSE",
+      "size": 1064,
+      "sha256": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739"
+    },
+    {
+      "path": "licenses/apollo-MIT.txt",
+      "size": 1075,
+      "sha256": "37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361"
+    },
+    {
+      "path": "licenses/artcraft-craft-anything-MIT.txt",
+      "size": 1107,
+      "sha256": "abcf121dcdf77d4230ea22b44a55b112cf21ce3d0c28dd39cf8d74baba95c7e1"
+    },
+    {
+      "path": "licenses/artcraft-photocraft-MIT.txt",
+      "size": 1103,
+      "sha256": "258e9f33c854efc431c33802c4aeb659ba701f0f4a727cc056e48798dd5335df"
+    },
+    {
+      "path": "licenses/dependencies.lock.json",
+      "size": 12514,
+      "sha256": "a2837038f8b6fd9a40b08a13e312b224baf2d08fbf1ecea3884e1f7aed7719fb"
+    },
+    {
+      "path": "licenses/dependencies.md",
+      "size": 398439,
+      "sha256": "3cbb0e2ab8ae0408786213f3c5edc097bc7e7a8600380f63a0f3e8c2825b5d91"
+    },
+    {
+      "path": "licenses/dependency-source-notices.md",
+      "size": 1653021,
+      "sha256": "e40932f61ad6ce3fbeb92ddac0bb32ecb63f927f8d4a03ba42c5b142f54a1075"
+    },
+    {
+      "path": "licenses/fonts/egui-icons.txt",
+      "size": 761,
+      "sha256": "36dbbfd79d73974f864116879c17dd11559e1340277385f1ac52d8d29a5f5c79"
+    },
+    {
+      "path": "licenses/fonts/emoji-icon-font-mit-license.txt",
+      "size": 1069,
+      "sha256": "b9d2c1d909aa149996fd4c91dcb92b2362a04431640c1d200959da94caf8cde1"
+    },
+    {
+      "path": "licenses/fonts/Hack-Regular.txt",
+      "size": 3734,
+      "sha256": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87"
+    },
+    {
+      "path": "licenses/fonts/OFL.txt",
+      "size": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    },
+    {
+      "path": "licenses/fonts/OpenSans-Apache-2.0.txt",
+      "size": 11323,
+      "sha256": "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b"
+    },
+    {
+      "path": "licenses/fonts/OpenSans-NOTICE.txt",
+      "size": 755,
+      "sha256": "d4bde8ddfd7be57b193ee42e4ca28cb871a2c5110a5b3f66fd9fd25a96154346"
+    },
+    {
+      "path": "licenses/fonts/provenance.json",
+      "size": 7583,
+      "sha256": "811a3cab6fe7a53ecf472e66f0d5ae9787c449dfb0953b9e5f9104002834ba8d"
+    },
+    {
+      "path": "licenses/fonts/README.md",
+      "size": 6786,
+      "sha256": "502cfe6cd5dae4e685e988d16108dbeb8915d0f0ac9a17d9b8f535f5cb2151d9"
+    },
+    {
+      "path": "licenses/fonts/UFL.txt",
+      "size": 4673,
+      "sha256": "2f0015108d68627bd788d313f529c21ff4da2c2c42a5e1f3883acc83480f9002"
+    },
+    {
+      "path": "licenses/openai-skills-Apache-2.0.txt",
+      "size": 10776,
+      "sha256": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9"
+    },
+    {
+      "path": "licenses/openzip-MIT.txt",
+      "size": 1068,
+      "sha256": "4d61659336e19d844f7b05b0fc4361af955e66b4b1ebf526e53924b04c0fd63c"
+    },
+    {
+      "path": "licenses/README.md",
+      "size": 4509,
+      "sha256": "ab5a45164ee31787050fecb0a191ef39a6bdf6b7e6181d645e6a46a0aba9dbff"
+    },
+    {
+      "path": "licenses/source/option-ext-0.2.0.crate",
+      "size": 7345,
+      "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+    },
+    {
+      "path": "licenses/source/README.md",
+      "size": 1395,
+      "sha256": "75f5fcfbc028be692833f4638b1b52453fdfd67ba50d461e2a20529e97c4a9f4"
+    },
+    {
+      "path": "licenses/superpowers-MIT.txt",
+      "size": 1070,
+      "sha256": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400"
+    },
+    {
+      "path": "licenses/Unicode-3.0.txt",
+      "size": 1995,
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+    },
+    {
+      "path": "licenses/upstream-sources.json",
+      "size": 13058,
+      "sha256": "da0912019c56e97449a2d5d314a33e60a907f8df11b153efef9a557e364eba9a"
+    },
+    {
+      "path": "licenses/upstream/AccessKit-accesskit-f3026222559c-LICENSE-APACHE",
+      "size": 9724,
+      "sha256": "fd26644b0118c8ae84a8770bdbbe18f7db14387b5cc19d1de670ad2d98a7ad42"
+    },
+    {
+      "path": "licenses/upstream/AccessKit-accesskit-f3026222559c-LICENSE-MIT",
+      "size": 1024,
+      "sha256": "6ae314acf8e015716cdfbed46fdc6ded0a599411b8b98cd61c87f9940f85ffc7"
+    },
+    {
+      "path": "licenses/upstream/aclysma-profiling-8271551172eb-LICENSE-MIT",
+      "size": 1094,
+      "sha256": "e64891b51361725890d69bafa508ad013bc92aeef99054caecb6f5ce5f7dfd51"
+    },
+    {
+      "path": "licenses/upstream/CosmicHarper-two-face-67b64e632cee-acknowledgements.md",
+      "size": 200460,
+      "sha256": "fe9c2c085f05e44d741e4fd90495138114acc4a50029cce46cc00bf6db5a2306"
+    },
+    {
+      "path": "licenses/upstream/DoumanAsh-clipboard-win-ed27008ae5d1-LICENSE",
+      "size": 1338,
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+      "path": "licenses/upstream/dropbox-rust-alloc-no-stdlib-0a81fd6928ea-BSD-3-Clause.txt",
+      "size": 1483,
+      "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+    },
+    {
+      "path": "licenses/upstream/dropbox-rust-alloc-no-stdlib-ae42d22078b9-BSD-3-Clause.txt",
+      "size": 1483,
+      "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+    },
+    {
+      "path": "licenses/upstream/emilk-egui-3c6eb8261c32-LICENSE-MIT",
+      "size": 1093,
+      "sha256": "aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8"
+    },
+    {
+      "path": "licenses/upstream/emilk-egui-841a328ba2dd-LICENSE-MIT",
+      "size": 1092,
+      "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+    },
+    {
+      "path": "licenses/upstream/etemesi254-zune-image-69502ce83fdf-LICENSE-ZLIB",
+      "size": 818,
+      "sha256": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352"
+    },
+    {
+      "path": "licenses/upstream/jni-rs-jni-rs-33045a124105-LICENSE-MIT",
+      "size": 1105,
+      "sha256": "ddb3a9ca5f8717725bfd6163094f2009d028e0994e33e70ff17be8154d777bd3"
+    },
+    {
+      "path": "licenses/upstream/jni-rs-jni-rs-5ae9458a4ec4-LICENSE-MIT",
+      "size": 1105,
+      "sha256": "ddb3a9ca5f8717725bfd6163094f2009d028e0994e33e70ff17be8154d777bd3"
+    },
+    {
+      "path": "licenses/upstream/jni-rs-jni-sys-64d77b7a5f11-LICENSE-MIT",
+      "size": 1072,
+      "sha256": "10d044dc1ee2d0f935949d54c3c03ca64f95740ecf46d628b4590395d97f53cf"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-4fc083f1c6d6-LICENSE.txt",
+      "size": 1067,
+      "sha256": "2d7fd01231949853a055d9dd459c0eae42834ce72cd75dac9be0155455363f67"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-5237cbf081d0-LICENSE.txt",
+      "size": 1067,
+      "sha256": "2d7fd01231949853a055d9dd459c0eae42834ce72cd75dac9be0155455363f67"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-7b1abfd750a2-LICENSE.md",
+      "size": 1340,
+      "sha256": "5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-8852b424193c-LICENSE.md",
+      "size": 1340,
+      "sha256": "5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-8d214f547736-LICENSE.md",
+      "size": 1340,
+      "sha256": "5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-b4167b582b2f-LICENSE.md",
+      "size": 1340,
+      "sha256": "5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-d7d2fa23ceaa-LICENSE.md",
+      "size": 1340,
+      "sha256": "5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27"
+    },
+    {
+      "path": "licenses/upstream/madsmtm-objc2-e282618be4c3-LICENSE.txt",
+      "size": 1067,
+      "sha256": "2d7fd01231949853a055d9dd459c0eae42834ce72cd75dac9be0155455363f67"
+    },
+    {
+      "path": "licenses/upstream/oconnor663-blake2_simd-47714dc3c424-LICENSE",
+      "size": 1070,
+      "sha256": "27e0387973d6b8507cb15f825f6f26e0278d4d5857082c1f56b49a7b39a90183"
+    },
+    {
+      "path": "licenses/upstream/rust-mobile-ndk-10f2ba388fca-LICENSE-MIT",
+      "size": 1037,
+      "sha256": "92798b9082a3ffab53ad3495460f53abcf0ac30e1408f2edd88d5119726ff6c4"
+    },
+    {
+      "path": "licenses/upstream/rust-mobile-ndk-49bbbba16c58-LICENSE-MIT",
+      "size": 1037,
+      "sha256": "92798b9082a3ffab53ad3495460f53abcf0ac30e1408f2edd88d5119726ff6c4"
+    },
+    {
+      "path": "licenses/upstream/rust-windowing-gl-rs-ea503e8d5fb6-LICENSE",
+      "size": 11359,
+      "sha256": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac"
+    },
+    {
+      "path": "licenses/upstream/rust-windowing-winit-587ade844dfb-LICENSE",
+      "size": 11324,
+      "sha256": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae"
+    },
+    {
+      "path": "licenses/zip-rs-MIT.txt",
+      "size": 1085,
+      "sha256": "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79"
+    },
+    {
+      "path": "NOTICE",
+      "size": 1706,
+      "sha256": "1469b53d9078806a9429f9931a3dfcf26b2bd24db5ccc14dee67228faa6007db"
+    },
+    {
+      "path": "README.md",
+      "size": 14594,
+      "sha256": "47c1ee0e4e624111479181dd965fc8a384eaed3da9f551235e23276c7d9055dc"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "size": 19474,
+      "sha256": "dd2f7bdd7514d0bb156bb5bea39c246644bbab03baeb3faf4bc4b67bc3794178"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "01-installer-progress.png",
+      "size": "398x151",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "Windows Installer at its full UI level, as after double-clicking the MSI: its progress window, per user",
+      "progress_bar": true
+    },
+    {
+      "file": "02-programs-and-features.png",
+      "size": "800x600",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "Programs and Features listing ArcForge after a per-user installation"
+    },
+    {
+      "file": "03-startup-failure-dialog.png",
+      "size": "366x241",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "Task dialog of the installed ArcForge on a machine without OpenGL 2.0"
+    },
+    {
+      "file": "04-first-launch.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "ArcForge started from its Start menu shortcut after a per-user installation"
+    },
+    {
+      "file": "05-open-archive.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "ArcForge opened a non-ASCII archive through its registered open command"
+    },
+    {
+      "file": "06-open-with-dialog.png",
+      "size": "448x624",
+      "method": "screen copy of the dialog's frame, found by FindWindowEx",
+      "description": "How do you want to open this file, from OpenAs_RunDLL, after installation"
+    },
+    {
+      "file": "07-non-ascii-install-path.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "ArcForge installed under a folder with spaces, Cyrillic and Chinese, showing a Cyrillic archive name"
+    }
+  ],
+  "notes": [],
+  "finished": "2026-12-10T08:46:17.4681773Z"
+}

@@ -34,6 +34,7 @@ Usage: cargo xtask <command> [options]
   verify-package  Inspect and smoke-test an unpacked native development bundle
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
   verify-release  Check the exact complete release assets and native evidence
+  verify-msi  Install, upgrade and remove the Windows MSI on a disposable native machine
   gui-capture  Capture real workspace and first-use scenes with provenance (developer feature)
   type-capture  Compare list text with the platform's own list at the same scale (developer feature)
 
@@ -44,6 +45,10 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
 verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
+verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
+            [--opengl OPENGL32_DLL] (a software OpenGL 2.0 driver for the window checks;
+                                     without it they use the machine's own driver)
+            [--no-desktop] (no interactive desktop: skips the window checks, writes no evidence)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
@@ -52,7 +57,8 @@ Other commands take no options.
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
 Development bundles are portable archives, not signed production installers. An
-unsigned macOS package also writes an unsigned development disk image.";
+unsigned macOS package also writes an unsigned development disk image, and a
+Windows package an unsigned MSI installer.";
 
 #[derive(Debug, Default)]
 struct Options {
@@ -64,6 +70,9 @@ struct Options {
     sevenz_write_evidence: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
+    msi_evidence: Option<PathBuf>,
+    opengl: Option<PathBuf>,
+    no_desktop: bool,
 }
 
 fn main() -> ExitCode {
@@ -120,6 +129,7 @@ fn execute() -> Result<()> {
         Some("verify-package") => release::verify_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
+        Some("verify-msi") => release::msi::verify_msi(&root, &options),
         Some("gui-capture") => gui_capture::run(&root, &options),
         Some("type-capture") => gui_capture::type_capture::run(&root, &options),
         _ => Err(format!("unknown command {:?}; use cargo xtask --help", command).into()),
@@ -172,6 +182,27 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
                     .ok_or("--sevenz-write-evidence requires a new output directory")?;
                 options.sevenz_write_evidence = Some(PathBuf::from(path));
+            }
+            Some(flag @ ("--msi-evidence" | "--opengl")) => {
+                let slot = if flag == "--msi-evidence" {
+                    &mut options.msi_evidence
+                } else {
+                    &mut options.opengl
+                };
+                if slot.is_some() {
+                    return Err(format!("{flag} may be supplied only once").into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or_else(|| format!("{flag} requires a path"))?;
+                *slot = Some(PathBuf::from(path));
+            }
+            Some("--no-desktop") => {
+                if options.no_desktop {
+                    return Err("--no-desktop may be supplied only once".into());
+                }
+                options.no_desktop = true;
             }
             Some("--large-zip64") => {
                 if options.large_zip64 {
@@ -227,6 +258,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "package"
             | "verify-package"
             | "verify-dmg"
+            | "verify-msi"
             | "gui-capture"
             | "type-capture"
     );
@@ -236,6 +268,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         "verify-package"
             | "verify-dmg"
             | "verify-release"
+            | "verify-msi"
             | "gui-capture"
             | "type-capture"
             | "rars-pin"
@@ -250,8 +283,13 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             || options.sevenz_write_evidence.is_some()
             || options.large_zip64)
             && command != "verify-package")
+        || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
+            && command != "verify-msi")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
+    }
+    if command == "verify-msi" && options.msi_evidence.is_none() {
+        return Err("verify-msi requires --msi-evidence NEW_DIR".into());
     }
     if command == "verify-release" && options.commit.is_none() {
         return Err("verify-release requires --commit FULL_SHA".into());
@@ -396,6 +434,28 @@ mod tests {
         )?;
         assert!(validate_options("verify-package", &zip_writes).is_ok());
         assert!(validate_options("verify-release", &zip_writes).is_err());
+        let msi = parse_options(
+            [
+                "--msi-evidence",
+                "msi",
+                "--opengl",
+                "opengl32.dll",
+                "--no-desktop",
+            ]
+            .into_iter()
+            .map(OsString::from),
+        )?;
+        assert!(validate_options("verify-msi", &msi).is_ok());
+        assert!(validate_options("verify-package", &msi).is_err());
+        assert!(validate_options("verify-msi", &Options::default()).is_err());
+        for args in [
+            vec!["--msi-evidence"],
+            vec!["--msi-evidence", "--no-desktop"],
+            vec!["--opengl", "a.dll", "--opengl", "b.dll"],
+            vec!["--no-desktop", "--no-desktop"],
+        ] {
+            assert!(parse_options(args.into_iter().map(OsString::from)).is_err());
+        }
         assert!(
             validate_options(
                 "gui-capture",

@@ -4,6 +4,8 @@
 
 Use the pinned **Rust 1.100.1** toolchain from `rust-toolchain.toml`. Commit `Cargo.lock` and use locked dependencies for repeatable local and CI builds. Install the native linker, SDK, and desktop development libraries required by the target platform; these are separate from the Rust toolchain.
 
+Windows packages also need the .NET 8 SDK or later, which runs the pinned WiX 5.0.2 that builds the MSI; see [Windows installer](release.md#windows-installer). Building and testing without packaging does not need it.
+
 Linux desktop builds need the window-system development dependencies used by egui/eframe. The GTK alert helper, `arcforge-alert-gtk`, also needs GTK 4 and libadwaita 1.2 or later with their development files (`libgtk-4-dev` and `libadwaita-1-dev` on Debian and Ubuntu). The CLI and core can be developed without launching a desktop session. CI defines the packages installed for its tested Linux environment; keep that list synchronized with changes to the UI backend.
 
 ### Linux native file panels at runtime
@@ -123,10 +125,10 @@ Filename decisions, explicit profiles and UTF-8-copy conversion use the shared c
 The packager creates **unsigned portable development bundles by default**, containing the desktop application and CLI with applicable license notices. Trusted macOS release runs add `--sign-macos` for Developer ID signing and notarization:
 
 - macOS: a ZIP containing `ArcForge.app` and the headless CLI.
-- Windows: a ZIP containing the executables.
+- Windows: a ZIP containing the executables, and an MSI installer built from the same files.
 - Linux: a `.tar.gz` containing the executables, with the GTK alert helper next to `arcforge`.
 
-Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the final artifact. These bundles are for development testing. macOS builds also produce an unsigned development DMG, checked by `cargo xtask verify-dmg` and a native install, upgrade and uninstall check ([release contract](release.md#macos-development-disk-image)). MSI/NSIS, AppImage, DEB/RPM, automatic updates, and the signed DMG remain work in the epic. Ordinary development packaging requires no signing credentials. Tag releases require signed and notarized macOS bundles; the [signing procedure](release.md#macos-developer-id-signing) explains credential setup and non-publishing validation runs.
+Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the final artifact. These bundles are for development testing. macOS builds also produce an unsigned development DMG, checked by `cargo xtask verify-dmg` and a native install, upgrade and uninstall check ([release contract](release.md#macos-development-disk-image)). The Windows MSI is checked by `cargo xtask verify-msi` through installation, upgrade, rollback and removal on each architecture ([installer lifecycle evidence](release.md#installer-lifecycle-evidence)); it is unsigned until #61. AppImage, DEB/RPM, automatic updates, and the signed DMG remain work in the epic. Ordinary development packaging requires no signing credentials. Tag releases require signed and notarized macOS bundles; the [signing procedure](release.md#macos-developer-id-signing) explains credential setup and non-publishing validation runs.
 
 CI runs commands from the unpacked bundle and writes native evidence for its archive hash and source revision. A final job requires the complete six-target set of archives, checksums, and evidence. Tag builds verify that set, attach only Windows/Linux files to a draft GitHub Release, and compare the downloaded public assets with the prepared files. macOS files remain a signed Actions handoff for the planned website channel; they are not public GitHub Release assets. See [release verification](release.md) for the commands, separate build/public inventories, and limits of the evidence.
 
