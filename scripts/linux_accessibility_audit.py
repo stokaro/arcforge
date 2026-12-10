@@ -80,6 +80,12 @@ def audit(scope, root, *, max_depth=24):
                 "states": sorted(key for key, value in STATES.items() if state.contains(value)),
                 "ancestors": path[-3:],
             }
+            if role == "table row":
+                try:
+                    pairs = dict(item.split(":", 1) for item in node.getAttributes() if ":" in item)
+                except (NotImplementedError, RuntimeError, LookupError):
+                    pairs = {}
+                record["attributes"] = {key: pairs[key] for key in ("posinset", "setsize", "level") if key in pairs}
             nodes.append(record)
             if role in INTERACTIVE and state.contains(pyatspi.STATE_SHOWING):
                 if not name.strip() and not description.strip():

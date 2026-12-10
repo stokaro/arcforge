@@ -392,6 +392,23 @@ def run(application, output, source):
             assert search_text() == "日本", "Escape during composition left the search field"
             unchanged_state("Escape during composition")
             frame("05-escape-cancels-composition")
+            if checks["second_preedit_in_field"]:
+                # A composition after the cancel still reaches the field
+                # (#686); BackSpace then removes its reading.
+                type_keys("k", "a", "n", "a")
+                try:
+                    wait("a third composition after the cancel", lambda: search_text() == "日本かな", timeout=6)
+                    checks["third_preedit_in_field"] = True
+                except AssertionError:
+                    checks["third_preedit_in_field"] = search_text()
+                    raise
+                frame("05-third-composition")
+                press("BackSpace")
+                press("BackSpace")
+                wait("the reading removed by BackSpace", lambda: search_text() == "日本")
+                wait("only the Japanese row after the third composition", lambda: (
+                    JAPANESE in rows() and not rows() & {ACCENTED, PLAIN, OTHER}
+                ))
             if not checks["second_preedit_in_field"]:
                 # Does a later commit still arrive without its preedit?
                 type_keys("k", "a", "n", "a")
