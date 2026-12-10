@@ -363,9 +363,14 @@ $report = [ordered]@{
 }
 $process = $null
 $workspace = [IntPtr]::Zero
-$rowType = [System.Windows.Automation.ControlType]::DataItem
-$toggleType = [System.Windows.Automation.TogglePattern]
 $automation = [System.Windows.Automation.AutomationElement]
+# Archive rows are list items in the List view and tree items in the Outline (#688).
+$rowTypes = [System.Windows.Automation.OrCondition]::new([System.Windows.Automation.Condition[]]@(
+    foreach ($type in 'ListItem', 'TreeItem', 'DataItem') {
+        [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
+    }))
+$contentsName = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Archive contents')
 $alpha = 'Alpha.txt'
 $beta = 'Beta.txt'
 $folder = 'Docs'
@@ -376,9 +381,9 @@ $rightUp = 0x0010
 $leftUp = 0x0004
 
 function Archive-Row([IntPtr]$Window, [string]$EntryName) {
-    $root = $automation::FromHandle($Window)
-    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $rowType)
-    $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) | Where-Object {
+    $list = $automation::FromHandle($Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $contentsName)
+    if (-not $list) { return $null }
+    $list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $rowTypes) | Where-Object {
         $_.Current.Name -ceq $EntryName -or $_.Current.Name.StartsWith("$EntryName, ", [StringComparison]::Ordinal)
     } | Select-Object -First 1
 }
@@ -386,8 +391,8 @@ function Archive-Row([IntPtr]$Window, [string]$EntryName) {
 function Row-Selected([string]$EntryName) {
     $item = Archive-Row $workspace $EntryName
     $pattern = $null
-    $item -and $item.TryGetCurrentPattern($toggleType::Pattern, [ref]$pattern) -and
-        $pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+    $item -and $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -and
+        $pattern.Current.IsSelected
 }
 
 function Point-InRow([string]$EntryName) {

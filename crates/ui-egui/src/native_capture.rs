@@ -3996,19 +3996,6 @@ impl ArchiveWorkspace {
     }
 }
 
-pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
-    egui::Id::unique(("native-capture-encoding", id))
-}
-
-pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
-    let id = encoding_position_id("review_filename_encoding").with(if option_open {
-        "cp850"
-    } else {
-        "picker"
-    });
-    context.data(|data| data.get_temp(id))
-}
-
 /// Files the extraction scenes put in the chosen folder before extracting
 /// `MOVE_TARGET` into it, as older copies of two of its files.
 const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [

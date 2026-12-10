@@ -513,6 +513,39 @@ cannot apply to a later destination review. Linux keeps workspace popups.
 [Apple pop-up button guidance](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) ·
 [Windows menu guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus-and-context-menus)
 
+**ArcForge decision (#166, #665):** every choice from a short fixed list in
+the workspace is a pop-up button, and no list box is drawn. That covers the
+Inspector's checksum algorithm and filename encoding, the filename fallback
+in Settings, the filename and comment encodings of the filename review, and
+the extraction policies (If a file exists, If a folder exists, If names
+repeat) and per-item conflict choices. The button shows the current value
+and a disclosure arrow. It opens the same menu as the context menus, an
+`NSMenu` on macOS and a Win32 pop-up menu on Windows, with the current
+choice marked. The keyboard focus starts on the first item and returns to
+the button when the menu closes. Linux draws the menu, as it does for the
+context menus. The Linux Settings window is a separate winit window, so its
+menu is drawn in that window rather than in the archive window.
+Assistive technology reads the purpose, the value and the pop-up role, for
+example "Checksum algorithm, CRC32, pop-up button" (#665). Before this, the
+checksum button announced only "CRC32", and the other choices were egui
+combo boxes, which drew their own list in every OS.
+[Evidence](../../screenshots/native-pickers/README.md).
+
+**ArcForge decision (#664):** when the AppKit shell cannot attach to the
+window, ArcForge keeps the window working rather than quitting. The window
+draws the menu bar and toolbar that Windows and Linux use, menus are drawn,
+and the dialogs use their drawn forms. A warning alert says so once and
+offers **Quit ArcForge** next to **OK**. Help > Copy Diagnostics adds a
+"Native shell: unavailable" line with the reason. An app started from
+Finder has no visible standard error, so the former message there alone
+left the user with a window without menus. Quitting at once would have
+lost the archive the user asked to open, and a drawn fallback is the same
+one the other platforms already use. This is a recorded exception to the
+native-controls rule for a failure state only. The drawn menu bar starts
+below the title bar, and the side panes are painted because no AppKit
+material lies behind them.
+[Evidence](../../screenshots/macos-shell-failure/README.md).
+
 The conflict review is an attached AppKit sheet on macOS and an owned dialog
 with a system list on Windows. The Arrow keys select an item in the table.
 Tab reaches its action selector and the bulk choices. Back returns to the

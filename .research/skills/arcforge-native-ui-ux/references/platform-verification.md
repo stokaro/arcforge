@@ -113,6 +113,13 @@ icons because it draws the rows and their focus state.
   to a native Win32 popup. The extended-caption menu headings are also client
   controls so they fit alongside the title in the integrated frame while DWM
   keeps the window buttons and caption hit testing.
+- Choices from a short list are pop-up buttons drawn with the workspace
+  (#166, #665). Their menus are `NSMenu` and Win32 pop-up menus on macOS
+  and Windows, and client menus on Linux. No egui combo box remains.
+  [Pop-up button decision](../../../../docs/reference/betterzip-6.md#context-menus--2026-11-29)
+- When the macOS AppKit shell cannot attach, the window keeps working with
+  the drawn menu bar, toolbar and menus of the other platforms and reports
+  the failure in a native alert (#664). This is a failure-state exception.
 - GNOME and Plasma use client menus and command rows within a shared eframe
   surface that does not host embedded GTK or Qt widgets. Their popups keep the
   enabled state, submenus, keyboard focus, and shortcuts of the workspace

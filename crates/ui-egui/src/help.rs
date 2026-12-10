@@ -261,8 +261,11 @@ impl ArchiveWorkspace {
                     "drawn"
                 }
             ),
-            "Providers:".to_owned(),
         ];
+        if let Some(reason) = self.native_shell_failure() {
+            lines.push(format!("Native shell: unavailable ({reason})"));
+        }
+        lines.push("Providers:".to_owned());
         for provider in &report.providers {
             lines.push(format!(
                 "  {} {}: {}",

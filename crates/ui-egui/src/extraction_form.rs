@@ -400,12 +400,9 @@ impl ArchiveWorkspace {
                         ExtractionPolicy::ExistingFolder,
                     ] {
                         ui.label(policy.title());
-                        if let Some(button) = extract_into::option_picker(
-                            ui,
-                            policy,
-                            &mut self.extraction_defaults,
-                            self.native_context_menus,
-                        ) {
+                        if let Some(button) =
+                            extract_into::option_picker(ui, policy, &self.extraction_defaults)
+                        {
                             actions.policy_menu = Some((policy, button));
                         }
                         ui.end_row();
@@ -424,12 +421,9 @@ impl ArchiveWorkspace {
                 ui.horizontal(|ui| {
                     let policy = ExtractionPolicy::DuplicateName;
                     ui.label(policy.title());
-                    if let Some(button) = extract_into::option_picker(
-                        ui,
-                        policy,
-                        &mut self.extraction_defaults,
-                        self.native_context_menus,
-                    ) {
+                    if let Some(button) =
+                        extract_into::option_picker(ui, policy, &self.extraction_defaults)
+                    {
                         actions.policy_menu = Some((policy, button));
                     }
                 });

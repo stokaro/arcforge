@@ -336,3 +336,43 @@ fn showing_hidden_files_is_saved_and_read_at_the_next_launch() {
     let saved = fs::read_to_string(folder.settings()).unwrap();
     assert!(saved.contains("\"show_hidden_files\": false"), "{saved}");
 }
+
+/// UI Automation flagged the Hex view's unnamed horizontal scroll bar (#688).
+#[test]
+fn the_hex_view_names_its_scroll_bars() {
+    use egui::accesskit::{Orientation, Role};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let text = "0".repeat(64 * 40);
+    let frame = || {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(240.0, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| crate::show_hex(ui, "hex-test", &text),
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update.unwrap()
+    };
+    frame();
+    let update = frame();
+    let bars: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::ScrollBar)
+        .map(|(_, node)| (node.label().map(str::to_owned), node.orientation()))
+        .collect();
+    assert!(
+        bars.contains(&(
+            Some("Horizontal scroll bar".to_owned()),
+            Some(Orientation::Horizontal)
+        )),
+        "{bars:?}"
+    );
+    assert!(bars.iter().all(|(label, _)| label.is_some()), "{bars:?}");
+}

@@ -684,61 +684,17 @@ pub(super) fn report_apple_double(report: &ExtractionReport) -> Option<String> {
     )
 }
 
-/// A popup that picks one of `choices`.
-fn choice_picker(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    current: &mut Option<ConflictChoice>,
-    choices: &[ConflictChoice],
-    width: f32,
-) -> bool {
-    labeled_picker(ui, id, current, choices, width, choice_label)
-}
-
-fn labeled_picker(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    current: &mut Option<ConflictChoice>,
-    choices: &[ConflictChoice],
-    width: f32,
-    label: fn(ConflictChoice) -> &'static str,
-) -> bool {
-    let previous = *current;
-    egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .selected_text(current.map_or("Choose…", label))
-        .show_ui(ui, |ui| {
-            for choice in choices {
-                ui.selectable_value(current, Some(*choice), label(*choice));
-            }
-        });
-    *current != previous
-}
-
+/// The pop-up button of an extraction policy. The caller opens its menu
+/// with [`ArchiveWorkspace::open_extraction_policy_menu`] when the returned
+/// button was clicked.
 pub(super) fn option_picker(
     ui: &mut egui::Ui,
     policy: ExtractionPolicy,
-    defaults: &mut ExtractionDefaults,
-    native_choices: bool,
+    defaults: &ExtractionDefaults,
 ) -> Option<egui::Response> {
     let current = policy.current(defaults);
-    if native_choices {
-        let button = native_choice_button(ui, policy.title(), policy.label(current), 160.0);
-        return button.clicked().then_some(button);
-    }
-    let mut choice = Some(current);
-    if labeled_picker(
-        ui,
-        policy.title(),
-        &mut choice,
-        policy.choices(),
-        160.0,
-        policy.labels(),
-    ) && let Some(choice) = choice
-    {
-        policy.set(defaults, choice);
-    }
-    None
+    let button = native_choice_button(ui, policy.title(), policy.label(current), 160.0);
+    button.clicked().then_some(button)
 }
 
 /// `text` in the body font, cut at its start with "…" to fit `width`. A
@@ -817,7 +773,6 @@ pub(super) fn conflicts_ui(
     conflicts: &mut Conflicts,
     destination: &Path,
     can_extract: bool,
-    native_choices: bool,
 ) -> ConflictStep {
     let folder = folder_name(destination);
     let count = conflicts.rows.len();
@@ -857,36 +812,24 @@ pub(super) fn conflicts_ui(
                         let item = conflicts.item(row);
                         let shown = escape_display(&item.path);
                         let kind = existing_label(item);
-                        let choices = allowed(item);
-                        let mut choice = conflicts.choice(row);
+                        let choice = conflicts.choice(row);
                         ui.horizontal(|ui| {
                             let width = (ui.available_width() - 250.0).max(80.0);
                             cell_label(ui, width, row_height, &super::bounded_display(&shown))
                                 .on_hover_text(shown.as_str());
                             cell_label(ui, 90.0, row_height, kind);
-                            if native_choices {
-                                let label = choice.map_or("Choose…", choice_label);
-                                let button = native_choice_button(
-                                    ui,
-                                    &format!("Action for {shown}"),
-                                    label,
-                                    140.0,
-                                );
-                                if button.clicked() {
-                                    step = ConflictStep::ShowChoices {
-                                        row,
-                                        anchor: button.rect.left_bottom(),
-                                    };
-                                }
-                            } else if choice_picker(
+                            let label = choice.map_or("Choose…", choice_label);
+                            let button = native_choice_button(
                                 ui,
-                                ("extraction_conflict", row),
-                                &mut choice,
-                                choices,
+                                &format!("Action for {shown}"),
+                                label,
                                 140.0,
-                            ) && let Some(choice) = choice
-                            {
-                                conflicts.set(row, choice);
+                            );
+                            if button.clicked() {
+                                step = ConflictStep::ShowChoices {
+                                    row,
+                                    anchor: button.rect.left_bottom(),
+                                };
                             }
                         });
                     }
