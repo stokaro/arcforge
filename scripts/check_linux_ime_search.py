@@ -5,7 +5,9 @@ On Openbox X11 the session also sets the us intl keymap, and the replay
 first composes café from a dead key through IBus, then 日本 through the
 Mozc candidate window. On GNOME Shell Wayland it composes 日本 through
 the shell's IBus integration and the text-input protocol. Only keyboard
-input is sent. AT-SPI reads the search field and the archive rows.
+input is sent. AT-SPI reads the search field and the archive rows. On X11
+the XIM messages of the second composition are recorded with the X RECORD
+extension, for ArcForge and for a GTK reference entry.
 """
 
 import json
@@ -84,6 +86,43 @@ def popup_frames(ids):
         return frames
     finally:
         connection.close()
+
+
+def start_xim_record(path, **windows):
+    """Record the XIM traffic on the X server until stop_xim_record."""
+    recorder = Path(__file__).with_name("linux_xim_record.py")
+    process = subprocess.Popen([sys.executable, "-B", str(recorder), str(path),
+                                *(f"{name}={window}" for name, window in windows.items())],
+                               stdout=subprocess.DEVNULL, stderr=path.with_suffix(".log").open("wb"))
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and process.poll() is None:
+        if path.exists() and re.search(r'"(ready|error)"', path.read_text(encoding="utf-8")):
+            break
+        time.sleep(0.1)
+    return process
+
+
+def stop_xim_record(process, path):
+    """Stop a recording and return its key events and XIM messages, one line each."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+    lines = []
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        item = json.loads(line)
+        if "key" in item:
+            lines.append(f"{item['t']} device {item['key']} {item['keycode']}")
+        elif "xim" in item:
+            details = {key: value for key, value in item.items() if key not in ("t", "from", "to", "xim")}
+            lines.append(f"{item['t']} {item['from']} -> {item['to']} {item['xim']} "
+                         f"{json.dumps(details, ensure_ascii=False)}")
+        elif "error" in item:
+            lines.append(item["error"])
+    return lines
 
 
 def run(application, output, source):
@@ -222,6 +261,7 @@ def run(application, output, source):
             return seen, popups
         raise AssertionError(f"Candidate {expected!r} not reached; preedit values {seen}")
 
+    xim = None
     with trace.open("wb") as stream:
         process = subprocess.Popen([application, fixture], env=env, stdout=stream, stderr=subprocess.STDOUT)
         try:
@@ -299,6 +339,9 @@ def run(application, output, source):
             frame("04-committed-search")
 
             # Escape while composing cancels only the composition.
+            if not wayland:
+                # The XIM messages show what reaches winit for each key.
+                xim = start_xim_record(output / "xim-arcforge.jsonl", arcforge=xdotool("getactivewindow"))
             type_keys("k", "a", "n", "a")
             try:
                 wait("a second composition after the committed text",
@@ -386,6 +429,8 @@ def run(application, output, source):
                 pass
             raise
         finally:
+            if xim:
+                checks["xim_sequence"] = stop_xim_record(xim, output / "xim-arcforge.jsonl")
             (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
             if process.poll() is None:
                 process.terminate()
@@ -436,6 +481,7 @@ def native_reference(output):
             subprocess.run(["xdotool", "key", "--delay", "120", *names], check=True, timeout=10)
 
         env = {**os.environ, "GTK_IM_MODULE": module, "GDK_BACKEND": "x11"}
+        recording = None
         entry = subprocess.Popen(["/usr/bin/python3", "-B", str(script), str(log)], env=env,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -455,6 +501,8 @@ def native_reference(output):
                     time.sleep(0.35)
             key("Return")
             wait(f"日本 committed in the {module} entry", lambda: last("text") == "日本", timeout=8)
+            if module == "xim":
+                recording = start_xim_record(output / "xim-reference.jsonl", gtk_entry=xdotool("getactivewindow"))
             key("k", "a", "n", "a")
             wait(f"the second reading in the {module} entry", lambda: last("preedit") == "かな", timeout=8)
             step("1-second-reading")
@@ -466,6 +514,9 @@ def native_reference(output):
             result["error"] = f"{type(error).__name__}: {error}"
             result["last"] = {"preedit": last("preedit"), "text": last("text")}
         finally:
+            if recording:
+                result["xim_sequence"] = stop_xim_record(recording, output / "xim-reference.jsonl")
+                recording = None
             entry.terminate()
             try:
                 entry.wait(timeout=5)
