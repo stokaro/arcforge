@@ -65,6 +65,27 @@ def mapped_popups():
         connection.close()
 
 
+def popup_frames(ids):
+    """Root coordinates of the given X11 windows."""
+    from Xlib import display, error
+
+    connection = display.Display()
+    try:
+        frames = []
+        root = connection.screen().root
+        for window_id in sorted(ids):
+            try:
+                window = connection.create_resource_object("window", window_id)
+                geometry = window.get_geometry()
+                origin = window.translate_coords(root, 0, 0)
+                frames.append([-origin.x, -origin.y, geometry.width, geometry.height])
+            except (error.BadWindow, error.BadDrawable):
+                continue
+        return frames
+    finally:
+        connection.close()
+
+
 def run(application, output, source):
     session = os.environ["ARCFORGE_REPLAY_SESSION"]
     wayland = session != "x11"
@@ -125,6 +146,28 @@ def run(application, output, source):
         app = workspace()
         values = list(editor_values(app, focused_only=True)) if app else []
         return values[0] if values else None
+
+    def field_frame():
+        app = workspace()
+        for node in walk(app) if app else ():
+            state = node.getState()
+            if (node.getRoleName() in ("entry", "text") and state.contains(pyatspi.STATE_EDITABLE)
+                    and state.contains(pyatspi.STATE_FOCUSED)):
+                extents = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                return [extents.x, extents.y, extents.width, extents.height]
+        return None
+
+    def input_method_windows(stage):
+        """On X11, check that the input method windows open below the field (#687)."""
+        if wayland:
+            return
+        field = field_frame()
+        popups = popup_frames(wait(f"an input method window at {stage}", lambda: mapped_popups() or None))
+        checks.setdefault("input_method_windows", {})[stage] = {"field": field, "windows": popups}
+        if field:
+            bottom = field[1] + field[3]
+            covering = [frame for frame in popups if frame[1] < bottom - 2 and frame[1] + frame[3] > field[1]]
+            expect(not covering, f"{stage}: input method windows {covering} cover the search field {field}")
 
     def focused_window():
         if wayland:
@@ -227,6 +270,7 @@ def run(application, output, source):
             expect(rows() >= set(NAMES),
                    f"the uncommitted reading filtered the rows: {sorted(rows())}")
             unchanged_state("Hiragana composition")
+            input_method_windows("02-composition")
             frame("02-composition")
             seen, popups = select_candidate("日本")
             checks["candidate_preedit_values"] = seen
@@ -237,6 +281,7 @@ def run(application, output, source):
             expect(rows() >= set(NAMES),
                    f"the uncommitted candidate filtered the rows: {sorted(rows())}")
             unchanged_state("candidate selection")
+            input_method_windows("03-candidates")
             frame("03-candidates")
             # Return confirms the candidate; the field keeps focus.
             press("Return")
