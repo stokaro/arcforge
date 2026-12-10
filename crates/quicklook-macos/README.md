@@ -173,30 +173,44 @@ can read one group suite; until then the app does not write these keys.
 
 ## Activation
 
-LaunchServices registers the extension with the app, for example when
-ArcForge.app is opened from Applications; `pluginkit -a` registers an
-extension explicitly during development. System Settings turns it on or off
-(General → Login Items & Extensions → Quick Look on macOS 15 and later).
+The extension ships inside the app and has no installer of its own. macOS
+registers it when the user opens the app for the first time; copying the
+app to `/Applications` alone does not, and until then Quick Look shows the
+system's generic preview. macOS then posts "Quick Look Previewer Extension
+Added". `pluginkit -a` registers an extension explicitly during
+development. `pluginkit -m -v -i com.stokaro.arcforge.quicklook` prints
+the registration: version, UUID, time and path.
 
-When several extensions preview ZIP, the system picks one.
-`pluginkit -mAvvv -p com.apple.quicklook.preview` lists the candidates; a
-leading `+` marks an enabled one and `-` a disabled one. `pluginkit -e use
--i com.stokaro.arcforge.quicklook` enables ArcForge's and `pluginkit -e
-ignore -i <other id>` disables another; System Settings does the same. The
-[native evidence](../../screenshots/native-archive-preview/macos/README.md)
-records which provider was active.
+The user turns it on or off in System Settings → General → Login Items &
+Extensions, under Extensions: on macOS 15 with the ⓘ button of Quick Look,
+which opens a sheet with a switch per app; on macOS 26 with the ⓘ button of
+ArcForge, or in the By Category view as on macOS 15. A switch sets the same
+election as `pluginkit -e use` (on, mark `+`) or `pluginkit -e ignore`
+(off, mark `-`), and the two routes leave identical states. On macOS 15 the
+switch shows off for an extension at the default election, which Quick
+Look uses, so turning ArcForge's off from the default takes on, then off;
+macOS 26 shows it on. macOS keeps the election by bundle ID: it outlasts an
+upgrade, a reinstall, and moving the app to the Trash and emptying it. The
+[lifecycle check](#native-evidence) automates both routes and requires
+them to agree.
 
 ### If another app's preview appears
 
-macOS uses one Quick Look extension per file type. If another archive app,
-such as BetterZip, has its Quick Look extension turned on for ZIP, RAR, 7z,
-TAR or a compressed stream, the Space bar may show that app's preview
-instead of ArcForge's. Turn the other app's extension off, or ArcForge's
-on, in System Settings → General → Login Items & Extensions → Quick Look
-(macOS 15 and later). `pluginkit -m -p com.apple.quicklook.preview` lists
-the enabled extensions. The native check never changes another app's
+macOS uses one Quick Look extension per file type. When two enabled
+extensions declare a type, Quick Look picks one and keeps it until
+something changes its choice. In the lifecycle check, neither the order
+of installation, nor the registration time `pluginkit` prints, nor an
+explicit `+` election decided it the same way on every run; switching the
+other extension off (`-`) always gave the type to ArcForge. So installing
+another archive app, such as BetterZip, can take ZIP, RAR, 7z, TAR or a
+compressed stream away from ArcForge. Turn the other app's extension off
+in System Settings as above.
+`pluginkit -m -A -D -v -p com.apple.quicklook.preview` lists every
+candidate and its election; [docs/install-macos.md](../../docs/install-macos.md#if-another-apps-preview-appears)
+is the user's route. The preview check never changes another app's
 setting: when another provider serves a fixture, it fails and names that
-provider's bundle ID.
+provider's bundle ID. Only the lifecycle check switches extensions, its own
+test competitor included, and only on a disposable Mac.
 
 ## Native evidence
 
@@ -274,6 +288,20 @@ test_check_macos_quicklook.py` tests its log and provider parsing, the
 timings, the retry rule, the move decision, and for Open in ArcForge the
 panel and label lookup, the mapping to screen points, the open-file
 listing, the step's verdict, and the reading of ArcForge's URL types.
+
+`scripts/check_macos_quicklook_lifecycle.py --dmg <image> --older-app
+<ArcForge.app> --output <dir>` follows the extension through a user's
+installation from the disk image (#98): clean install, Finder's Replace,
+the System Settings switch and `pluginkit -e`, an interrupted copy and a
+damaged extension recovered by Replace, an upgrade, and uninstall through
+the Trash, with a test-only competing extension for ZIP and 7z
+(`scripts/macos_quicklook_competitor.swift`). Which extension served a
+preview comes from the Quick Look host's log and the extensions' own
+lines, and `lsof` ties the extension process to the installed executable.
+It runs only on a disposable Mac; the
+[release contract](../../docs/release.md#quick-look-extension-lifecycle)
+describes its scenes, requirements and evidence, and
+`test_check_macos_quicklook_lifecycle.py` tests its parsing.
 
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes -- <fixtures> <output>` draws the real controller into PNG

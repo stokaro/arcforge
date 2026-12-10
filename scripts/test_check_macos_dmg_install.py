@@ -1,11 +1,13 @@
 """Tests for the parts of check_macos_dmg_install.py that run anywhere."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -73,6 +75,73 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("disposable", result.stderr)
             self.assertFalse((Path(directory) / "report").exists())
+
+
+
+class OpenAnywayTests(unittest.TestCase):
+    def test_recognizes_a_translocated_launch(self):
+        self.assertTrue(check.translocated(
+            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/arcforge"))
+        self.assertFalse(check.translocated("/Applications/ArcForge.app/Contents/MacOS/arcforge"))
+        self.assertFalse(check.translocated(
+            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/Other.app/Contents/MacOS/other"))
+        self.assertTrue(check.translocated(
+            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/arcforge -psn_0"))
+        # The bundled CLI is not the app.
+        self.assertFalse(check.translocated(
+            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/arcforge-cli"))
+
+    def test_makes_an_option_safe_random_password(self):
+        first, second = check.new_password(), check.new_password()
+        self.assertNotEqual(first, second)
+        for password in (first, second):
+            self.assertEqual(len(password), 24)
+            self.assertTrue(password.isascii() and password.isalnum())
+
+    def test_resets_the_password_through_standard_input_only(self):
+        probe = object.__new__(check.Probe)
+        probe.report = {"failures": []}
+        probe.resets_tried = []
+        probe.password = None
+        calls = []
+
+        def secret_run(*arguments, timeout=60, env=None, stdin=None):
+            calls.append((arguments, stdin))
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        probe.secret_run = secret_run
+        # Open Directory accepts only what dscl set: the sysadminctl reset
+        # is refused, as it may be for an account with a SecureToken.
+        probe.verify_password = lambda user, password: calls[-1][0][2] == "dscl"
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}):
+            self.assertTrue(probe.reset_password())
+            self.assertFalse(probe.reset_password())
+        self.assertEqual([arguments[2] for arguments, _ in calls], ["sysadminctl", "dscl"])
+        self.assertEqual(calls[0][0][-2:], ("-newPassword", "-"))
+        record = probe.report["password_reset"]
+        self.assertEqual(record["method"], "dscl")
+        self.assertEqual([attempt["verified"] for attempt in record["attempts"]], [False, True])
+        for arguments, stdin in calls:
+            password = stdin.split()[-1]
+            self.assertFalse(any(password in str(argument) for argument in arguments))
+        self.assertEqual(probe.password, calls[1][1].split()[-1])
+        self.assertNotIn(probe.password, json.dumps(probe.report))
+
+    def test_never_resets_a_password_outside_a_disposable_mac(self):
+        probe = object.__new__(check.Probe)
+        probe.report = {"failures": []}
+        probe.resets_tried = []
+        probe.secret_run = mock.Mock()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(probe.reset_password())
+        probe.secret_run.assert_not_called()
+
+    def test_never_presses_move_to_trash(self):
+        self.assertIsNone(check.confirm_button(["Move to Trash", "Done"], check.CONFIRM_OPEN))
+        self.assertEqual(check.confirm_button(["Move to Trash", "Open Anyway"], check.CONFIRM_OPEN), "Open Anyway")
+        self.assertEqual(check.confirm_button(["Cancel", "Modify Settings"], check.CONFIRM_PASSWORD),
+                         "Modify Settings")
+        self.assertNotIn("Move to Trash", check.CONFIRM_OPEN + check.CONFIRM_PASSWORD)
 
 
 if __name__ == "__main__":

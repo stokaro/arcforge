@@ -1,6 +1,6 @@
 # Release bundle contract
 
-ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence. macOS also gets an unsigned development disk image, whose install, upgrade and uninstall behavior is checked natively ([below](#macos-development-disk-image)), and Windows an MSI installer per architecture ([Windows installer](#windows-installer)); the other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
+ArcForge builds portable development archives for six primary native targets. Ordinary local and pull-request builds carry no Developer ID signature; the macOS bundle is signed ad hoc, see [Quick Look extension](#quick-look-extension). Version-tag releases require the macOS application and CLI to be signed with V-Media's Developer ID and accepted by Apple's notarization service. Under the owner's decision of 2026-12-10 ([#61](https://github.com/stokaro/arcforge/issues/61#issuecomment-7581041270)) that rule belongs to the paid editions, the Mac App Store edition and the paid direct download; the free direct download stays ad hoc signed and is never notarized, and its users open it with Open Anyway ([installing on macOS](install-macos.md)). Splitting the tag workflow by edition is #61. Windows and Linux remain unsigned. This contract covers build inputs, delivered files, and evidence. macOS also gets an unsigned development disk image, whose install, upgrade and uninstall behavior is checked natively ([below](#macos-development-disk-image)), and Windows an MSI installer per architecture ([Windows installer](#windows-installer)); the other installers and native GUI interaction remain separate work in [issue #1](https://github.com/stokaro/arcforge/issues/1).
 
 ## macOS distribution channels
 
@@ -85,14 +85,47 @@ The committed entitlements carry one temporary exception,
 ArcForge through Launch Services
 ([decision](decisions/native-preview-hosts.md#open-in-arcforge)).
 Signing and `verify-package` require exactly that exception, as one string,
-and fail on any other temporary exception. It belongs to the direct
-edition only. The application's Info.plist declares no URL scheme
+and fail on any other temporary exception. It belongs to the editions
+outside the Mac App Store only. The application's Info.plist declares no URL scheme
 (`CFBundleURLTypes`).
 Notarization does not judge sandbox exceptions. The Mac App Store edition
 (#571) must sign the extension without the exception and leave out the
 button, because `sbpl` is not a documented entitlement and App Review asks
 for a justification of every temporary exception; its packaging and
 verification, when they exist, must fail on any temporary exception.
+
+Each macOS package identifies the extension as a component of its own
+(#98). Native `verify-package` writes it into the native evidence as a
+`preview_extensions` record: component `quicklook-preview-extension`,
+extension point `com.apple.quicklook.preview`, the bundle and executable
+paths, the bundle ID, version and build, the architecture (from the
+executable's Mach-O CPU type), the minimum macOS, the executable's
+SHA-256, the declared content types, the license (MIT) and the notices
+that cover it (the app's `Contents/Resources/LICENSE`, `NOTICE`,
+`THIRD_PARTY_NOTICES.md` and `licenses`), the signature (`ad-hoc`, or
+`developer-id` when the bundle carries the notarization report) and the
+evidence classes below. The record does not depend on the edition: the
+extension's identifier is the app's plus `.quicklook` in every edition,
+and the Mac App Store edition (#635) adds only its signature. Before it writes the record, the extension's
+version and build must equal the app's, its minimum macOS must equal the
+app's and the manifest's, and its executable must be a thin Mach-O file
+of the target's architecture that records that minimum. `verify-dmg`
+checks the image's copy the same way. `verify-release` computes the record
+again from the delivered ZIP on any host and requires the evidence to name
+exactly it; the evidence of a Linux or Windows bundle names none. The
+Windows Explorer preview handler gets a record of the same shape once its
+installer registers it (after #59).
+
+| Evidence class | What shows it | Status |
+| --- | --- | --- |
+| Declaration | The extension's Info.plist equals the contract (types, extension point, sandbox entitlement) | Written by `package`; checked by `verify-package`, `verify-dmg` and `verify-release` |
+| Build | Architecture, minimum macOS, system libraries, version agreement with the app, `codesign --verify` of the ad hoc signature | Checked by `verify-package` and `verify-dmg` on a Mac; `verify-release` repeats all but `codesign` on any host |
+| Ad hoc activation (free GitHub build) | Quick Look runs the installed extension, through install, election, recovery and uninstall | [Lifecycle check](#quick-look-extension-lifecycle) on disposable Macs |
+| Developer ID activation (paid direct download) | The same with the Developer ID signed and notarized bundle | Not verified (#61) |
+| App Store activation | The same through the store's install, update and deletion | Not verified (#635) |
+
+A declaration is never taken as activation: that macOS chose ArcForge's
+extension for a file comes only from the Quick Look host.
 
 ### Application icon
 
@@ -162,7 +195,7 @@ The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verifica
 
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted. A macOS record also names the bundle's Quick Look extension (`preview_extensions`, see [Quick Look extension](#quick-look-extension)).
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
@@ -341,8 +374,9 @@ image carries no extended attributes but the volume's Finder info (a build
 on a desktop Mac may also carry `com.apple.provenance`; see below). Before
 compressing, `package` attaches the finished image read-only and checks its
 root entries, since fseventsd writes only when a volume is detached. A `--sign-macos` build writes no
-image: the notarized image is part of
-[#61](https://github.com/stokaro/arcforge/issues/61). The
+image: the paid direct download's notarized image is part of
+[#61](https://github.com/stokaro/arcforge/issues/61). The free direct
+download is an ad hoc image like this one and is never notarized. The
 [decision record](decisions/macos-dmg.md) explains the layout, the format,
 the per-architecture images, the minimum macOS, the file types and the CLI
 route, and compares them with BetterZip 6. User instructions are in
@@ -402,13 +436,33 @@ VM started with `ARCFORGE_DISPOSABLE_MAC=1`, and refuses to run anywhere
 else, a self-hosted runner included.
 
 The image is opened with Finder as a quarantined download and Finder must
-open the window the `.DS_Store` describes; Finder copies the app to
-`/Applications`; Gatekeeper must reject the quarantined app; the app is
-launched, opens an archive, the CLI runs through a link with nothing else
-on `PATH`, Launch Services' default apps are compared before and after, the
-Quick Look extension's registration is followed through upgrade and
-uninstall, and Finder moves the app to the Trash. A step that Finder or
-`hdiutil` refuses fails the check rather than falling back.
+open the window the `.DS_Store` describes; the app is dragged onto
+Applications in that window with the mouse, as a user does; Gatekeeper must
+reject the quarantined copy; the app is opened, the alert answered with
+Done, and the app allowed the way a user of the free edition does: System
+Settings → Privacy & Security → Open Anyway, Open Anyway in the alert that
+follows, and an administrator's name and password. macOS fills in the name
+of the account the check runs as. The check does not know that account's
+password, so on the disposable runner it first sets a new random one, with
+`sysadminctl -resetPasswordFor` or, if that is refused or the prompt does
+not accept it, with `dscl`'s `passwd`; the password reaches them and the
+prompt only through standard input or the environment and is never recorded.
+Each window is captured and its text read through Accessibility and from the
+capture. Once the prompt is answered, the app must start from
+`/Applications`, not translocated, and start again without asking. If macOS
+refuses both resets, as it does on GitHub's runners, where the account holds
+the volume's SecureToken, or the prompt accepts neither password, the check
+presses Cancel, records that administrator authentication was not exercised,
+and goes on without failing. The upgrade's copy, dragged over the older app
+with Finder's Replace, goes through the same path. If Open Anyway fails, the
+check fails and says so. In both cases it removes the quarantine, and
+records that it did, so that the later scenes still run. The app opens an
+archive, the CLI runs through a link with nothing else on `PATH`, Launch
+Services' default apps are compared before and after, the Quick Look
+extension's registration is followed through upgrade and uninstall, and
+Finder moves the app to the Trash. A step that Finder or `hdiutil` refuses
+fails the check; where it falls back to go on, the fallback is recorded and
+the check still fails.
 
 CI runs it on main only; pull requests skip it. The **Disk image install
 macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
@@ -425,6 +479,71 @@ and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
 release, a probe workflow runs the same check on both images, on Apple
 silicon macOS 15 and 26 and on Intel macOS 15;
 [its evidence](../screenshots/macos-dmg/README.md) records such a run.
+
+### Quick Look extension lifecycle
+
+The extension has no installer of its own in any edition: it is installed,
+updated and removed with the app, and macOS registers it. Each edition must
+show the same lifecycle, through its own install route:
+
+1. **Install.** After the app is installed and opened once, `pluginkit -m
+   -v -i com.stokaro.arcforge.quicklook` lists exactly one registration,
+   from the installed app, with the app's version, and Quick Look runs that
+   copy's executable for an archive only ArcForge previews. Other Quick
+   Look extensions and the default apps of other apps' formats are
+   unchanged.
+2. **Install again and update.** The same, with the new copy's executable;
+   no registration of the replaced copy remains.
+3. **Disable and enable.** The System Settings switch and `pluginkit -e
+   ignore|use` set the same election; with the extension off, Quick Look
+   never launches it.
+4. **Failed update.** A copy that stopped midway or a changed executable
+   leaves a state `codesign --verify` reports and the user's route (install
+   the app again) recovers, with one registration and no orphan.
+5. **Uninstall.** Once the app is gone, no registration and no Launch
+   Services record of an existing copy remain, and other extensions and
+   default apps are as before the install.
+6. **Another app's extension.** Which extension serves a shared type comes
+   from the Quick Look host, never from declarations, and switching the
+   other extension off gives the type to ArcForge.
+
+| Edition | Install, update, uninstall | Status |
+| --- | --- | --- |
+| Free GitHub build, ad hoc signed | Disk image, Finder copy and Replace, Trash | Checked natively, below |
+| Paid direct download, Developer ID and notarized | The same disk image route; Gatekeeper opens the app without Open Anyway | Not verified (#61): run the check below on the notarized image, and the manual test #667 on a real install: the first open registers the extension without a Gatekeeper alert |
+| Mac App Store, reduced (no Open in ArcForge, no sandbox exception) | The App Store installs into `/Applications` and updates in place; deletion from `/Applications` or Launchpad | Not verified (#635), manual test #668: the six points above through the store's install, an update the store applies, and deletion from Launchpad and from Finder; that the store's update keeps the user's election; and that the extension carries no temporary sandbox exception |
+
+[scripts/check_macos_quicklook_lifecycle.py](../scripts/check_macos_quicklook_lifecycle.py)
+checks the free build's disk image, the build a test Mac can install. Like
+the install check it changes the Mac it runs on and runs only on a
+GitHub-hosted runner or a test VM started with `ARCFORGE_DISPOSABLE_MAC=1`.
+It turns Gatekeeper's assessments on if they are off, and tries to turn
+them back off at the end; macOS 15 and 26 refuse that from the command
+line, and the report records it. It builds and registers a test-only competing extension for ZIP and
+7z (`scripts/macos_quicklook_competitor.swift`, signed ad hoc, identifier
+`test.arcforge.quicklook-competitor.preview`) from `~/Applications`, and
+removes it at the end. Each scene records ArcForge's registration as
+`pluginkit -m -v` prints it, every Quick Look extension with its election,
+the default apps of ArcForge's types and fixture files, and Quick Look
+previews in `qlmanage` (and, for ZIP, Finder's Space): which extension the
+host launched, from RunningBoard's lines in the host's log, which one
+showed the preview, from the extensions' own log lines, and, for
+ArcForge's, the inode of the executable the extension process runs
+(`lsof`), which must be the installed file's. The scenes are listed in the
+script; the System Settings route is automated where the check finds the
+switch, and `pluginkit -e` repeats each change, so the two routes are
+compared on every run.
+
+The **Quick Look lifecycle macOS 15 ARM64** job (`macos-quicklook-lifecycle`)
+runs it on main only, like the disk image job, on the aarch64 image of the
+same run and with the app of the latest green main build to upgrade from,
+and uploads `report.json` and the captures as
+`quicklook-lifecycle-evidence-aarch64-apple-darwin`. Before a release, a
+probe workflow runs it on both images, on Apple silicon macOS 15 and 26 and
+on Intel macOS 15; [its evidence](../screenshots/quicklook-lifecycle/README.md)
+records such a run and what macOS did. What no runner or test VM can
+show has a manual test: macOS 11 to 14 (#666) and another archive app's
+extension beside ArcForge's (#669).
 
 ## macOS Developer ID signing
 

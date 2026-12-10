@@ -1,0 +1,431 @@
+//! The native preview extensions a bundle carries, each identified as a
+//! component of its own (#98).
+//!
+//! `verify-package` writes one record per extension into the native
+//! evidence, and `verify-dmg` checks the image's copy the same way; the
+//! release gate computes the records again from the delivered archive on
+//! any host and requires the evidence to name exactly those. A record
+//! says what the extension is (identifier, version, architecture, minimum
+//! system, executable digest, declared types), where its notices are, how
+//! it is signed, and which evidence classes the package checks cover. A
+//! package check never activates an extension: activation is the native
+//! lifecycle check's evidence (`scripts/check_macos_quicklook_lifecycle.py`),
+//! which covers the ad hoc signed bundle only.
+//!
+//! The record does not depend on the edition. The free GitHub build is
+//! signed ad hoc; the paid direct download carries the Developer ID
+//! signature and notarization (#61); the Mac App Store edition (#635) keeps
+//! the same extension identifier rule (the app's identifier plus
+//! `.quicklook`) and adds the store's signature. Activation of the two
+//! signed editions is recorded as not verified until their own checks run.
+//!
+//! macOS has the Quick Look extension. The Windows Explorer preview handler
+//! gets a record of the same shape when its installer registers it.
+
+use std::fs;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::Target;
+use super::macos_signing;
+use super::unpack::{read_small, regular_file};
+use crate::Result;
+use crate::package::macho::{self, MachO};
+use crate::package::quicklook;
+
+/// The component name of the macOS Quick Look preview extension.
+pub(crate) const QUICK_LOOK: &str = "quicklook-preview-extension";
+/// The app's notices, which also cover the extension inside it.
+const NOTICES: [&str; 4] = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "licenses"];
+/// The license of every ArcForge package, the extension's included.
+pub(crate) const LICENSE: &str = "MIT";
+const APP_PLIST: &str = "ArcForge.app/Contents/Info.plist";
+const RESOURCES: &str = "ArcForge.app/Contents/Resources";
+
+/// The records of the preview extensions in an unpacked bundle (or an
+/// attached image), after checking each against the bundle: none for a
+/// target without one.
+pub(crate) fn records(directory: &Path, target: &Target) -> Result<Vec<Value>> {
+    if target.minimum_macos.is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![quick_look(directory, target)?])
+}
+
+/// The release gate's check: the native evidence names exactly the records
+/// computed again from the delivered bundle. Evidence of a target without
+/// an extension carries none.
+pub(crate) fn validate(evidence: &Value, directory: &Path, target: &Target) -> Result<()> {
+    let expected = records(directory, target)?;
+    let recorded = evidence.get("preview_extensions");
+    let matches = match recorded {
+        None => expected.is_empty(),
+        Some(recorded) => !expected.is_empty() && *recorded == json!(expected),
+    };
+    if matches {
+        Ok(())
+    } else {
+        Err(format!(
+            "stale/mismatched preview extension evidence for {}",
+            target.target
+        )
+        .into())
+    }
+}
+
+/// The Quick Look extension: its Info.plist agrees with the app's on the
+/// version and the minimum macOS, its executable is a thin Mach-O file of
+/// the target's architecture built for that minimum, and the app carries
+/// the notices.
+fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
+    let minimum = target.minimum_macos()?;
+    let app = read_plist(&directory.join(APP_PLIST))?;
+    let appex = directory.join(quicklook::APPEX);
+    let plist = read_plist(&appex.join("Contents/Info.plist"))?;
+    let identifier = plist_string(&plist, "CFBundleIdentifier")?;
+    let app_identifier = plist_string(&app, "CFBundleIdentifier")?;
+    // Every edition: the app's identifier plus `.quicklook`, which pkd and
+    // the user's election are keyed by.
+    if identifier != format!("{app_identifier}.quicklook") || identifier != quicklook::BUNDLE_ID {
+        return Err(format!(
+            "the Quick Look extension is {identifier}, not {} inside {app_identifier}",
+            quicklook::BUNDLE_ID
+        )
+        .into());
+    }
+    if plist_string(&plist, "NSExtensionPointIdentifier")? != "com.apple.quicklook.preview"
+        || plist_string(&plist, "CFBundlePackageType")? != "XPC!"
+    {
+        return Err("the Quick Look extension is not a Quick Look preview extension".into());
+    }
+    let version = plist_string(&plist, "CFBundleShortVersionString")?;
+    let build = plist_string(&plist, "CFBundleVersion")?;
+    let app_version = plist_string(&app, "CFBundleShortVersionString")?;
+    let app_build = plist_string(&app, "CFBundleVersion")?;
+    if (&version, &build) != (&app_version, &app_build) {
+        return Err(format!(
+            "the Quick Look extension is version {version} ({build}), the app {app_version} ({app_build})"
+        )
+        .into());
+    }
+    let declared_minimum = plist_string(&plist, "LSMinimumSystemVersion")?;
+    let app_minimum = plist_string(&app, "LSMinimumSystemVersion")?;
+    if declared_minimum != minimum || app_minimum != minimum {
+        return Err(format!(
+            "the Quick Look extension requires macOS {declared_minimum} and the app {app_minimum}; the package publishes {minimum}"
+        )
+        .into());
+    }
+
+    let relative = format!(
+        "{}/Contents/MacOS/{}",
+        quicklook::APPEX,
+        quicklook::EXECUTABLE
+    );
+    let executable = directory.join(&relative);
+    regular_file(&executable)?;
+    let header = MachO::read(&executable)?;
+    let architecture = match header.cpu {
+        macho::CPU_ARM64 => "aarch64",
+        macho::CPU_X86_64 => "x86_64",
+        other => {
+            return Err(format!("the Quick Look extension has CPU type {other:#x}").into());
+        }
+    };
+    let expected = target
+        .target
+        .split_once('-')
+        .map(|(architecture, _)| architecture)
+        .ok_or("invalid target")?;
+    if architecture != expected {
+        return Err(format!(
+            "the Quick Look extension is built for {architecture}, the package for {expected}"
+        )
+        .into());
+    }
+    let built_for = header
+        .minimum
+        .map(|version| version.to_string())
+        .ok_or("the Quick Look extension records no deployment target")?;
+    if built_for != minimum {
+        return Err(format!(
+            "the Quick Look extension runs on macOS {built_for} and later; the package publishes {minimum}"
+        )
+        .into());
+    }
+
+    let mut notices = Vec::new();
+    for name in NOTICES {
+        let path = directory.join(RESOURCES).join(name);
+        let present = if name == "licenses" {
+            fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir())
+        } else {
+            regular_file(&path).is_ok()
+        };
+        if !present {
+            return Err(format!("the app does not carry {RESOURCES}/{name}").into());
+        }
+        notices.push(format!("{RESOURCES}/{name}"));
+    }
+    let signature = if directory.join(macos_signing::REPORT).try_exists()? {
+        "developer-id"
+    } else {
+        "ad-hoc"
+    };
+    Ok(json!({
+        "component": QUICK_LOOK,
+        "platform": "macos",
+        "extension_point": "com.apple.quicklook.preview",
+        "path": quicklook::APPEX,
+        "executable": relative,
+        "identifier": identifier,
+        "version": version,
+        "build": build,
+        "architecture": architecture,
+        "minimum_os": minimum,
+        "executable_sha256": crate::package::hash_file(&executable)?,
+        "declared_types": quicklook::CONTENT_TYPES,
+        "license": LICENSE,
+        "notices": notices,
+        "signature": signature,
+        "evidence_classes": {
+            "declaration": "verified",
+            "build": "verified",
+            "activation": {
+                "ad-hoc": "native lifecycle check",
+                "developer-id": "unverified",
+                "app-store": "unverified",
+            },
+        },
+    }))
+}
+
+fn read_plist(path: &Path) -> Result<String> {
+    Ok(String::from_utf8(read_small(path, 256 * 1024)?)
+        .map_err(|_| format!("{} is not UTF-8", path.display()))?)
+}
+
+/// The string value of a key that occurs once in a packager-written XML
+/// property list.
+fn plist_string(plist: &str, key: &str) -> Result<String> {
+    let marker = format!("<key>{key}</key>");
+    if plist.matches(&marker).count() != 1 {
+        return Err(format!("the Info.plist must name {key} once").into());
+    }
+    let after = plist
+        .split_once(&marker)
+        .map(|(_, after)| after.trim_start())
+        .unwrap_or_default();
+    after
+        .strip_prefix("<string>")
+        .and_then(|rest| rest.split_once("</string>"))
+        .map(|(value, _)| value.to_owned())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("{key} in the Info.plist is not a string").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::release::unpack::Directory;
+
+    fn sdk() -> quicklook::Sdk {
+        quicklook::Sdk {
+            version: "26.2".into(),
+            build: "25C57".into(),
+        }
+    }
+
+    /// A thin 64-bit Mach-O header with one LC_BUILD_VERSION command.
+    fn executable(cpu: u32, minimum: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for word in [0xfeed_facf_u32, cpu, 0, 2, 1, 24, 0, 0] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for word in [0x32_u32, 24, 1, minimum, 0x001a_0200, 0] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn bundle(target: &Target) -> Result<Directory> {
+        let directory = Directory::new()?;
+        let root = &directory.0;
+        let resources = root.join(RESOURCES);
+        fs::create_dir_all(resources.join("licenses"))?;
+        for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
+            fs::write(resources.join(name), "notice")?;
+        }
+        let minimum = target.minimum_macos()?;
+        fs::write(
+            root.join(APP_PLIST),
+            crate::package::macos_bundle_info_plist(minimum),
+        )?;
+        let contents = root.join(quicklook::APPEX).join("Contents");
+        fs::create_dir_all(contents.join("MacOS"))?;
+        fs::write(
+            contents.join("Info.plist"),
+            quicklook::info_plist(&sdk(), minimum),
+        )?;
+        let cpu = if target.target.starts_with("aarch64") {
+            macho::CPU_ARM64
+        } else {
+            macho::CPU_X86_64
+        };
+        fs::write(
+            contents.join("MacOS").join(quicklook::EXECUTABLE),
+            executable(cpu, 0x000b_0000),
+        )?;
+        Ok(directory)
+    }
+
+    fn manifest() -> Result<super::super::Manifest> {
+        super::super::Manifest::load(&crate::workspace_root()?)
+    }
+
+    #[test]
+    fn each_mac_target_records_its_extension_as_a_component() -> Result<()> {
+        let manifest = manifest()?;
+        for (name, architecture) in [
+            ("aarch64-apple-darwin", "aarch64"),
+            ("x86_64-apple-darwin", "x86_64"),
+        ] {
+            let target = manifest.target(name)?;
+            let directory = bundle(target)?;
+            let records = records(&directory.0, target)?;
+            assert_eq!(records.len(), 1);
+            let record = &records[0];
+            assert_eq!(record["component"], QUICK_LOOK);
+            assert_eq!(record["identifier"], "com.stokaro.arcforge.quicklook");
+            assert_eq!(record["architecture"], architecture);
+            assert_eq!(record["minimum_os"], "11.0");
+            let numeric = super::super::VERSION
+                .split_once('-')
+                .map_or(super::super::VERSION, |(number, _)| number);
+            assert_eq!(record["version"], numeric);
+            assert_eq!(record["build"], numeric);
+            assert_eq!(record["signature"], "ad-hoc");
+            assert_eq!(record["license"], "MIT");
+            assert_eq!(record["notices"].as_array().map(Vec::len), Some(4));
+            for edition in ["developer-id", "app-store"] {
+                assert_eq!(
+                    record["evidence_classes"]["activation"][edition],
+                    "unverified"
+                );
+            }
+            assert_eq!(record["executable_sha256"].as_str().map(str::len), Some(64));
+            // The evidence must name exactly that record.
+            validate(
+                &json!({"preview_extensions": records}),
+                &directory.0,
+                target,
+            )?;
+            assert!(validate(&json!({}), &directory.0, target).is_err());
+            let mut stale = record.clone();
+            stale["executable_sha256"] = json!("0".repeat(64));
+            assert!(
+                validate(
+                    &json!({"preview_extensions": [stale]}),
+                    &directory.0,
+                    target
+                )
+                .is_err()
+            );
+        }
+        // Linux and Windows record none for now, and their evidence names none.
+        let linux = manifest.target("x86_64-unknown-linux-gnu")?;
+        assert!(records(Path::new("/nonexistent"), linux)?.is_empty());
+        validate(&json!({}), Path::new("/nonexistent"), linux)?;
+        assert!(
+            validate(
+                &json!({"preview_extensions": []}),
+                Path::new("/nonexistent"),
+                linux
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_extension_must_match_the_app_and_the_architecture() -> Result<()> {
+        let manifest = manifest()?;
+        let target = manifest.target("aarch64-apple-darwin")?;
+        let contents = |directory: &Directory| directory.0.join(quicklook::APPEX).join("Contents");
+
+        // Another version than the app's.
+        let directory = bundle(target)?;
+        let plist = contents(&directory).join("Info.plist");
+        let text = fs::read_to_string(&plist)?;
+        let numeric = super::super::VERSION
+            .split_once('-')
+            .map_or(super::super::VERSION, |(number, _)| number);
+        fs::write(
+            &plist,
+            text.replace(
+                &format!("<key>CFBundleVersion</key><string>{numeric}</string>"),
+                "<key>CFBundleVersion</key><string>0.0.1</string>",
+            ),
+        )?;
+        let error = records(&directory.0, target).unwrap_err().to_string();
+        assert!(error.contains("the app"), "{error}");
+
+        // The other architecture, and a universal file.
+        let directory = bundle(target)?;
+        let binary = contents(&directory)
+            .join("MacOS")
+            .join(quicklook::EXECUTABLE);
+        fs::write(&binary, executable(macho::CPU_X86_64, 0x000b_0000))?;
+        let error = records(&directory.0, target).unwrap_err().to_string();
+        assert!(error.contains("built for x86_64"), "{error}");
+        fs::write(&binary, [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2])?;
+        assert!(records(&directory.0, target).is_err());
+
+        // A deployment target that is not the published minimum.
+        fs::write(&binary, executable(macho::CPU_ARM64, 0x000c_0000))?;
+        let error = records(&directory.0, target).unwrap_err().to_string();
+        assert!(error.contains("macOS 12.0 and later"), "{error}");
+
+        // An extension of another app, and missing notices.
+        let directory = bundle(target)?;
+        let plist = contents(&directory).join("Info.plist");
+        let text = fs::read_to_string(&plist)?;
+        fs::write(
+            &plist,
+            text.replace("com.stokaro.arcforge.quicklook", "com.example.quicklook"),
+        )?;
+        assert!(records(&directory.0, target).is_err());
+        let directory = bundle(target)?;
+        fs::remove_file(directory.0.join(RESOURCES).join("NOTICE"))?;
+        let error = records(&directory.0, target).unwrap_err().to_string();
+        assert!(error.contains("NOTICE"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_signed_bundle_says_so_and_the_license_is_the_workspace_one() -> Result<()> {
+        let manifest = manifest()?;
+        let target = manifest.target("x86_64-apple-darwin")?;
+        let directory = bundle(target)?;
+        fs::write(directory.0.join(macos_signing::REPORT), "{}")?;
+        assert_eq!(
+            records(&directory.0, target)?[0]["signature"],
+            "developer-id"
+        );
+        let cargo = fs::read_to_string(crate::workspace_root()?.join("Cargo.toml"))?;
+        assert!(cargo.contains(&format!("license = \"{LICENSE}\"")));
+        Ok(())
+    }
+
+    #[test]
+    fn plist_strings_are_read_once_and_exactly() {
+        let plist = "<key>A</key><string>one</string>\n<key>B</key>\n  <string>two</string><key>C</key><true/>";
+        assert_eq!(plist_string(plist, "A").unwrap(), "one");
+        assert_eq!(plist_string(plist, "B").unwrap(), "two");
+        assert!(plist_string(plist, "C").is_err());
+        assert!(plist_string(plist, "D").is_err());
+        assert!(plist_string(&format!("{plist}{plist}"), "A").is_err());
+        assert!(plist_string("<key>A</key><string></string>", "A").is_err());
+    }
+}

@@ -238,6 +238,13 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
+        // A macOS bundle's native evidence names its Quick Look extension.
+        let mut evidence = evidence_fixture(target, build, &digest);
+        evidence["preview_extensions"] = json!(super::extensions::records(&unpacked.0, target)?);
+        fs::write(
+            dist.join(target.evidence_filename()),
+            serde_json::to_vec(&evidence)?,
+        )?;
         let path = dist.join(&image);
         fs::write(&path, format!("fixture disk image for {}", target.target))?;
         let image_digest = crate::package::hash_file(&path)?;
@@ -898,6 +905,75 @@ fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<(
         )?;
         assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    fixture_root(&root)?;
+    fs::create_dir_all(root.join("release"))?;
+    fs::copy(
+        crate::workspace_root()?.join("release/targets.json"),
+        root.join("release/targets.json"),
+    )?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &build)?;
+    }
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    verify_release(&root, &options)?;
+    let target = manifest.target("x86_64-apple-darwin")?;
+    let path = dist.join(target.evidence_filename());
+    let original = fs::read(&path)?;
+    let mut evidence: Value = serde_json::from_slice(&original)?;
+    assert_eq!(evidence["preview_extensions"][0]["architecture"], "x86_64");
+    for change in [
+        "drop",
+        "architecture",
+        "executable_sha256",
+        "signature",
+        "extra",
+    ] {
+        let mut changed = evidence.clone();
+        match change {
+            "drop" => {
+                changed
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("preview_extensions");
+            }
+            "extra" => {
+                let record = changed["preview_extensions"][0].clone();
+                changed["preview_extensions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(record);
+            }
+            field => changed["preview_extensions"][0][field] = json!("other"),
+        }
+        fs::write(&path, serde_json::to_vec(&changed)?)?;
+        let error = verify_release(&root, &options).unwrap_err().to_string();
+        assert!(
+            error.contains("preview extension evidence"),
+            "{change}: {error}"
+        );
+    }
+    // A Linux bundle's evidence names no extension.
+    fs::write(&path, &original)?;
+    let linux = manifest.target("x86_64-unknown-linux-gnu")?;
+    let linux_path = dist.join(linux.evidence_filename());
+    evidence = serde_json::from_slice(&fs::read(&linux_path)?)?;
+    evidence["preview_extensions"] = json!([]);
+    fs::write(&linux_path, serde_json::to_vec(&evidence)?)?;
+    assert!(verify_release(&root, &options).is_err());
     Ok(())
 }
 

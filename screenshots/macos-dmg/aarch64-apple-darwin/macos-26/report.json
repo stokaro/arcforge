@@ -27,10 +27,10 @@
   "build_version": "25G332",
   "dark_mode": false,
   "disk_image": "arcforge-0.1.0-dev-aarch64-apple-darwin-unsigned.dmg",
-  "disk_image_sha256": "55175135685187b882df942ebc85f2185af6099bfb4535d24495796ee930114f",
+  "disk_image_sha256": "26f5a0872a5b3739aca1ac4a08d00be6b6eb2ac7ad66dc66337f30a9a15aa5ef",
   "gatekeeper": "assessments enabled",
   "machine": "arm64",
-  "older_app": "/Users/runner/work/_temp/older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
+  "older_app": "/Users/runner/work/_temp/arcforge-older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
   "product_version": "26.7.2",
   "rosetta": true
  },
@@ -46,9 +46,27 @@
    "Software License Agreement": false
   }
  },
- "older_build": {
-  "older_run": "48368188519",
-  "runner": "macos-26"
+ "limits": [
+  "administrator authentication not exercised: the password could not be reset (methods: sysadminctl, dscl)"
+ ],
+ "password_reset": {
+  "attempts": [
+   {
+    "command": "sudo -n sysadminctl -resetPasswordFor runner -newPassword -",
+    "method": "sysadminctl",
+    "output": "2026-12-10 11:11:25.474 sysadminctl[3312:15753] Operation is not permitted without secure token unlock.",
+    "status": 0,
+    "verified": false
+   },
+   {
+    "command": "sudo -n dscl -q .",
+    "method": "dscl",
+    "output": "passwd: DS error: eDSAuthFailed\nPermission denied. Please enter user's old password:<dscl_cmd> DS Error: -14090 (eDSAuthFailed)",
+    "status": 0,
+    "verified": false
+   }
+  ],
+  "user": "runner"
  },
  "scenes": {
   "baseline": {
@@ -299,7 +317,7 @@
    }
   },
   "cli": {
-   "path": "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/arcforge-dmg-install-dxh_zr5f/cli/bin",
+   "path": "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/arcforge-dmg-install-7tjyu89e/cli/bin",
    "steps": [
     {
      "arguments": [
@@ -396,27 +414,28 @@
    "version": "ArcForge 0.1.0-dev (zip-staged-editing)"
   },
   "first_launch": {
+   "alert_windows": [],
    "capture_archive": {
     "capture_api": "/usr/sbin/screencapture -x -o -l",
     "capture_kind": "native-window",
     "capture_presentation": "window",
     "capture_region": null,
     "native_window_chrome": true,
-    "process_id": 2644,
+    "process_id": 3946,
     "screen_recording_permission": "already granted; unchanged",
     "selection": "single-ordinary-window",
     "shadow_included": false,
     "status": "captured",
-    "visibility_wait_seconds": 0.5863507500000082,
+    "visibility_wait_seconds": 0.5533462500000041,
     "visible_sheet_id": null,
     "visible_stable_bounds_seconds": 0.15,
     "window_bounds": {
-     "Height": 674,
+     "Height": 677,
      "Width": 1024,
      "X": 0,
      "Y": 31
     },
-    "window_id": 48,
+    "window_id": 67,
     "window_layer": 0
    },
    "capture_first_window": {
@@ -425,40 +444,78 @@
     "capture_presentation": "window",
     "capture_region": null,
     "native_window_chrome": true,
-    "process_id": 2644,
+    "process_id": 3946,
     "screen_recording_permission": "already granted; unchanged",
     "selection": "single-ordinary-window",
     "shadow_included": false,
     "status": "captured",
-    "visibility_wait_seconds": 0.9062895833333471,
+    "visibility_wait_seconds": 1.85041291666667,
     "visible_sheet_id": null,
     "visible_stable_bounds_seconds": 0.15,
     "window_bounds": {
-     "Height": 674,
+     "Height": 677,
      "Width": 1024,
      "X": 0,
      "Y": 31
     },
-    "window_id": 48,
+    "window_id": 67,
     "window_layer": 0
    },
    "executable_architectures": "arm64",
+   "executables": [
+    "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+   ],
    "opened_archive_window": [
     "photos.zip"
-   ]
+   ],
+   "started": true
   },
   "install": {
    "copy": {
-    "copied_by": "Finder",
+    "complete": true,
+    "copied_by": "Finder drag",
+    "drag": {
+     "post_events": true,
+     "status": "dragged",
+     "trusted": true
+    },
+    "icons": {
+     "Applications": {
+      "x": 670,
+      "y": 285
+     },
+     "ArcForge": {
+      "x": 370,
+      "y": 285
+     }
+    },
+    "quarantine": "0181;6b1a8898;Safari;",
     "quarantined": true,
-    "status": 0,
-    "stderr": ""
+    "replacing": false
    },
    "eject": {
     "status": 0,
     "stderr": ""
    },
    "gatekeeper": {
+    "alert_accessibility": {
+     "buttons": [
+      "Help",
+      "Move to Trash",
+      "Done"
+     ],
+     "password_field": false,
+     "texts": [
+      "alert",
+      "caution alert",
+      "\u201cArcForge\u201d Not Opened",
+      "Apple could not verify \u201cArcForge\u201d is free of malware that may harm your Mac or compromise your privacy.",
+      "Help",
+      "Move to Trash",
+      "Done"
+     ],
+     "trusted": true
+    },
     "alert_dismissed": {
      "click": "clicked Done",
      "dismissed": true
@@ -482,8 +539,9 @@
      },
      "layer": 8,
      "name": "",
-     "pid": 323,
-     "window_id": 39
+     "owner": "CoreServicesUIAgent",
+     "pid": 325,
+     "window_id": 40
     },
     "alert_windows": [
      {
@@ -495,8 +553,9 @@
       },
       "layer": 8,
       "name": "",
-      "pid": 323,
-      "window_id": 39
+      "owner": "CoreServicesUIAgent",
+      "pid": 325,
+      "window_id": 40
      }
     ],
     "assessment": {
@@ -508,7 +567,432 @@
      "status": 1,
      "stderr": "_LSOpenURLsWithCompletionHandler() failed with error -128."
     },
-    "quarantine": "0081;6b19f275;Safari;",
+    "open_anyway": {
+     "alert_after": true,
+     "assessment_after": "/Applications/ArcForge.app: rejected",
+     "authentication": "not exercised",
+     "fallback": "the quarantine was removed: administrator authentication was not exercised",
+     "launched": false,
+     "left_on_screen": [],
+     "opened_again": false,
+     "password_asked": true,
+     "quarantine_after": "0181;6b1a8898;Safari;",
+     "settings_url": {
+      "status": 0,
+      "stderr": "",
+      "url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+     },
+     "steps": [
+      {
+       "accessibility": {
+        "buttons": [
+         "",
+         "",
+         "",
+         "",
+         "Search",
+         "Location Services, Off",
+         "Calendars, None",
+         "Contacts, None",
+         "Files & Folders, 4 apps",
+         "Full Disk Access, 4 full access",
+         "Home, None",
+         "Media & Apple Music, None",
+         "Passkeys Access for Web Browsers, None",
+         "Photos, None",
+         "Reminders, None",
+         "Accessibility, 10",
+         "App Management, 0",
+         "Automation, 9",
+         "Bluetooth, 2",
+         "Camera, 0",
+         "Developer Tools, 0",
+         "Focus, 0",
+         "Input Monitoring, 0",
+         "Local Network, 0",
+         "Microphone, 4",
+         "Motion & Fitness, 0",
+         "Remote Desktop, 0",
+         "Screen & System Audio Recording, 3",
+         "Speech Recognition, 0",
+         "Sensitive Content Warning, Off",
+         "Blocked Contacts",
+         "Analytics & Improvements",
+         "Apple Advertising",
+         "Open Anyway",
+         "FileVault, Off",
+         "Lockdown Mode",
+         "Background Security Improvements",
+         "Advanced\u2026",
+         "Help",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         ""
+        ],
+        "password_field": false,
+        "texts": [
+         "Privacy & Security",
+         "Sidebar",
+         "Sign in, with your Apple\u00a0Account",
+         "Software Update Available, 1 new item",
+         "1",
+         "Wi\u2011Fi",
+         "Bluetooth",
+         "Network",
+         "Energy",
+         "General",
+         "Accessibility",
+         "Appearance",
+         "Desktop & Dock",
+         "Displays",
+         "Menu Bar",
+         "Siri",
+         "Spotlight",
+         "Wallpaper",
+         "Search",
+         "Privacy",
+         "Control which apps can access your data, location, camera, and microphone, and manage safety protections. Learn more\u2026",
+         "Learn more\u2026",
+         "Location Services, Off",
+         "Calendars, None",
+         "Contacts, None",
+         "Files & Folders, 4 apps",
+         "Full Disk Access, 4 full access",
+         "Home, None",
+         "Media & Apple Music, None",
+         "Passkeys Access for Web Browsers, None",
+         "Photos, None",
+         "Reminders, None",
+         "Accessibility, 10",
+         "App Management, 0",
+         "Automation, 9",
+         "Bluetooth, 2",
+         "Camera, 0",
+         "Developer Tools, 0",
+         "Focus, 0",
+         "Input Monitoring, 0",
+         "Local Network, 0",
+         "Microphone, 4",
+         "Motion & Fitness, 0",
+         "Remote Desktop, 0",
+         "Screen & System Audio Recording, 3",
+         "Speech Recognition, 0",
+         "Sensitive Content Warning, Off",
+         "Blocked Contacts",
+         "Analytics & Improvements",
+         "Apple Advertising",
+         "Security",
+         "Allow applications from",
+         "App\u00a0Store & Known Developers",
+         "\u201cArcForge\u201d was blocked to protect your Mac.",
+         "Open Anyway",
+         "Apple could not verify \u201cArcForge\u201d is free of malware that may harm your Mac or compromise your privacy.",
+         "FileVault, Off",
+         "Lockdown Mode",
+         "Background Security Improvements",
+         "Advanced\u2026",
+         "Help",
+         "Back",
+         "Forward"
+        ],
+        "trusted": true
+       },
+       "capture": "open-anyway-settings.png",
+       "capture_text": [
+        "Q Search",
+        "Sign in",
+        "with your",
+        "Apple Account",
+        "Software Update",
+        "Available",
+        "Wi-Fi",
+        "Bluetooth",
+        "Network",
+        "+",
+        "Energy",
+        "General",
+        "Accessibility",
+        "Appearance",
+        "Desktop & Dock",
+        "Displays",
+        "Menu Bar",
+        "Siri",
+        "Spotlight",
+        "Privacy & Security",
+        "Screen & System Audio Recording",
+        "3 >",
+        "Speech Recognition",
+        "0 >",
+        "Sensitive Content Warning",
+        "Off >",
+        "Blocked Contacts",
+        "Analytics & Improvements",
+        "Apple Advertising",
+        "Security",
+        "Allow applications from",
+        "App Store & Known Developers",
+        "\"ArcForge\" was blocked to protect your Mac.",
+        "Open Anyway",
+        "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+        "compromise your privacy.",
+        "FileVault",
+        "Off >"
+       ],
+       "seconds": 13.0,
+       "shown": true,
+       "step": "settings",
+       "window": {
+        "bounds": {
+         "Height": 625,
+         "Width": 723,
+         "X": 150,
+         "Y": 56
+        },
+        "layer": 0,
+        "name": "Privacy & Security",
+        "owner": "System Settings",
+        "pid": 2497,
+        "window_id": 48
+       }
+      },
+      {
+       "button": "Open Anyway",
+       "result": {
+        "error": 0,
+        "status": "pressed"
+       },
+       "seconds": 15.7,
+       "step": "press"
+      },
+      {
+       "accessibility": {
+        "buttons": [
+         "Help",
+         "Move to Trash",
+         "Open Anyway",
+         "Done"
+        ],
+        "password_field": false,
+        "texts": [
+         "alert",
+         "caution alert",
+         "Open \u201cArcForge\u201d?",
+         "Apple is not able to verify that it is free from malware that could harm your Mac or compromise your privacy. Don\u2019t open this unless you are certain it is from a trustworthy source.",
+         "Help",
+         "Move to Trash",
+         "Open Anyway",
+         "Done"
+        ],
+        "trusted": true
+       },
+       "capture": "open-anyway-alert.png",
+       "capture_text": [
+        "?",
+        "A",
+        "Open \"ArcForge\"?",
+        "Apple is not able to verify that it is",
+        "free from malware that could harm",
+        "your Mac or compromise your",
+        "privacy. Don't open this unless you",
+        "are certain it is from a trustworthy",
+        "source.",
+        "Move to Trash",
+        "Open Anyway",
+        "Done"
+       ],
+       "confirm": "Open Anyway",
+       "pressed": {
+        "error": 0,
+        "status": "pressed"
+       },
+       "seconds": 21.3,
+       "step": "alert",
+       "window": {
+        "bounds": {
+         "Height": 350,
+         "Width": 260,
+         "X": 382,
+         "Y": 113
+        },
+        "layer": 8,
+        "name": "",
+        "owner": "CoreServicesUIAgent",
+        "pid": 325,
+        "window_id": 52
+       }
+      },
+      {
+       "accessibility": {
+        "buttons": [
+         "Cancel",
+         "OK"
+        ],
+        "password_field": true,
+        "texts": [
+         "Auto-Complete 1 Result",
+         "Passwords\u2026",
+         "Privacy & Security",
+         "You are attempting to open an app that may cause harm to your Mac or compromise your privacy",
+         "Enter an\u00a0administrator\u2019s username and password to allow this.",
+         "runner",
+         "Cancel",
+         "OK"
+        ],
+        "trusted": true
+       },
+       "answer": {
+        "cancel": {
+         "error": 0,
+         "status": "pressed"
+        },
+        "confirm": "OK",
+        "outcome": "not exercised",
+        "reason": "the password could not be reset (methods: sysadminctl, dscl)",
+        "rejected": {
+         "capture": "open-anyway-password-rejected.png",
+         "capture_text": [
+          "\uf8ff System Settings",
+          "Edit",
+          "View",
+          "Window",
+          "Help",
+          "Thu Dec 10 11:11 AM",
+          "Privacy & Security",
+          "Q Search",
+          "Sign in",
+          "with your",
+          "Apple Account",
+          "Software Update",
+          "Available",
+          "Wi-Fi",
+          "Bluetooth",
+          "Network",
+          "Energy",
+          "3 >",
+          "0 >",
+          "Privacy & Security",
+          "You are attempting to open an app",
+          "that may cause harm to your Mac",
+          "or compromise your privacy",
+          "Enter an administrator's username",
+          "and password to allow this.",
+          "runner",
+          "Password",
+          "Passwords...",
+          "OK\u2122",
+          "Off >",
+          ">",
+          "General",
+          "Accessibility",
+          "Appearance",
+          "Desktop & Dock",
+          "Displays",
+          "Menu Bar",
+          "Siri",
+          "Spotlight",
+          "Allow applications from",
+          "App Store & Known Developers",
+          "\"ArcForge\" was blocked to protect your Mac.",
+          "Open Anyway",
+          "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+          "compromise your privacy.",
+          "FileVault",
+          "Off >",
+          "\u00e9tv"
+         ]
+        },
+        "tries": []
+       },
+       "capture": "open-anyway-password.png",
+       "capture_text": [
+        "Privacy & Security",
+        "You are attempting to open an app",
+        "that may cause harm to your Mac",
+        "or compromise your privacy",
+        "Enter an administrator's username",
+        "and password to allow this.",
+        "runner",
+        "Password",
+        "Passwords...",
+        "OK"
+       ],
+       "owner": "coreautha",
+       "screen": {
+        "capture": "open-anyway-password-screen.png",
+        "capture_text": [
+         "\uf8ff System Settings",
+         "Edit",
+         "View",
+         "Window",
+         "Help",
+         "Thu Dec 10 11:11 AM",
+         "Privacy & Security",
+         "Q Search",
+         "Sign in",
+         "with your",
+         "Apple Account",
+         "Software Update",
+         "Available",
+         "Wi-Fi",
+         "Bluetooth",
+         "Network",
+         "Energy",
+         "3 >",
+         "0 >",
+         "Privacy & Security",
+         "You are attempting to open an app",
+         "that may cause harm to your Mac",
+         "or compromise your privacy",
+         "Enter an administrator's username",
+         "and password to allow this.",
+         "runner",
+         "Password",
+         "Passwords...",
+         "Off >",
+         ">",
+         "General",
+         "Accessibility",
+         "Appearance",
+         "Desktop & Dock",
+         "Displays",
+         "Menu Bar",
+         "Siri",
+         "Spotlight",
+         "OK\u2122",
+         "Allow applications from",
+         "App Store & Known Developers",
+         "\"ArcForge\" was blocked to protect your Mac.",
+         "Open Anyway",
+         "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+         "compromise your privacy.",
+         "FileVault",
+         "Off >",
+         "\u00e9tv"
+        ]
+       },
+       "seconds": 27.9,
+       "step": "password prompt",
+       "window": {
+        "bounds": {
+         "Height": 37,
+         "Width": 121,
+         "X": 390,
+         "Y": 416
+        },
+        "layer": 1000,
+        "name": "",
+        "owner": "coreautha",
+        "pid": 3002,
+        "window_id": 59
+       }
+      }
+     ]
+    },
+    "quarantine": "0181;6b1a8898;Safari;",
     "screen_text": [
      "Finder",
      "File",
@@ -517,7 +1001,7 @@
      "Go",
      "Window",
      "Help",
-     "Thu Dec 10 12:30AM",
+     "Thu Dec 10 11:10AM",
      "\"ArcForge\" Not Opened",
      "Apple could not verify \"ArcForge\" is",
      "free of malware that may harm your",
@@ -531,21 +1015,21 @@
     "status": "assessments enabled",
     "status_before": "assessments enabled"
    },
-   "installed_tree_sha256": "fca62aa70ffa91950af3d49104989af80258030750b09bef2ce3c7e3b8da2009",
+   "installed_tree_sha256": "9b312d75c4e7218f440ef2f1ace4f72d25da99f973bb89425fba4e0d140e56b0",
    "mount": {
-    "app_tree_sha256": "fca62aa70ffa91950af3d49104989af80258030750b09bef2ce3c7e3b8da2009",
+    "app_tree_sha256": "9b312d75c4e7218f440ef2f1ace4f72d25da99f973bb89425fba4e0d140e56b0",
     "capture_dark": {
      "capture_api": "/usr/sbin/screencapture -x -o -l",
      "capture_kind": "native-window",
      "capture_presentation": "window",
      "capture_region": null,
      "native_window_chrome": true,
-     "process_id": 334,
+     "process_id": 336,
      "screen_recording_permission": "already granted; unchanged",
      "selection": "explicit-owned-window-id",
      "shadow_included": false,
      "status": "captured",
-     "visibility_wait_seconds": 0.5354605416666516,
+     "visibility_wait_seconds": 0.5675893333333306,
      "visible_sheet_id": null,
      "visible_stable_bounds_seconds": 0.15,
      "window_bounds": {
@@ -563,12 +1047,12 @@
      "capture_presentation": "window",
      "capture_region": null,
      "native_window_chrome": true,
-     "process_id": 334,
+     "process_id": 336,
      "screen_recording_permission": "already granted; unchanged",
      "selection": "explicit-owned-window-id",
      "shadow_included": false,
      "status": "captured",
-     "visibility_wait_seconds": 0.895663374999998,
+     "visibility_wait_seconds": 0.8169689583333479,
      "visible_sheet_id": null,
      "visible_stable_bounds_seconds": 0.15,
      "window_bounds": {
@@ -820,8 +1304,8 @@
       "Platform": "macOS",
       "SDK": "com.apple.quicklook.preview",
       "Short Name": "ArcForge Quick Look",
-      "Timestamp": "2026-12-10 00:30:14 +0000",
-      "UUID": "74683BB9-BA84-478D-B2B0-D6223603D806",
+      "Timestamp": "2026-12-10 11:11:45 +0000",
+      "UUID": "5B4BC1BC-2B8C-4EA5-98B2-7839A872D807",
       "election": "",
       "id": "com.stokaro.arcforge.quicklook",
       "line": "com.stokaro.arcforge.quicklook(0.1.0)"
@@ -1587,19 +2071,267 @@
    "trashed_to": "/Users/runner/.Trash/ArcForge.app"
   },
   "upgrade": {
+   "asked_again": true,
    "copy": {
-    "copied_by": "Finder",
+    "complete": true,
+    "copied_by": "Finder drag",
+    "drag": {
+     "post_events": true,
+     "status": "dragged",
+     "trusted": true
+    },
+    "icons": {
+     "Applications": {
+      "x": 670,
+      "y": 285
+     },
+     "ArcForge": {
+      "x": 370,
+      "y": 285
+     }
+    },
+    "quarantine": "0181;6b1a8934;Safari;",
     "quarantined": true,
-    "status": 0,
-    "stderr": ""
+    "replace": {
+     "accessibility": {
+      "buttons": [
+       "Keep Both",
+       "Stop",
+       "Replace",
+       "",
+       "",
+       "",
+       "Eject",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "back",
+       "forward",
+       "Share",
+       "Edit Tags",
+       "Search",
+       "",
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      "password_field": false,
+      "texts": [
+       "Copy",
+       "Finder item",
+       "alert",
+       "A newer item named \u201cArcForge\u201d already exists in this location. Do you want to replace it with the older one you\u2019re copying?",
+       "Keep Both",
+       "Stop",
+       "Replace",
+       "Applications",
+       "sidebar",
+       "Recents",
+       "clock",
+       "Shared",
+       "Shared Folder",
+       "Favorites",
+       "Desktop",
+       "Documents",
+       "document",
+       "Downloads",
+       "Arrow Down Circle",
+       "Locations",
+       "iCloud\u00a0Drive",
+       "iCloud",
+       "runner",
+       "home",
+       "Macintosh HD",
+       "ArcForge Unsigned",
+       "Eject",
+       "eject",
+       "AirDrop",
+       "Trash",
+       "trash",
+       "Tags",
+       "Red",
+       "Orange",
+       "Yellow",
+       "Green",
+       "Blue",
+       "Purple",
+       "Gray",
+       "All Tags\u2026",
+       "icon view",
+       "App Store",
+       "Apps",
+       "ArcForge",
+       "Automator",
+       "Books",
+       "Calculator",
+       "Calendar",
+       "Chess",
+       "Clock",
+       "Contacts",
+       "Dictionary",
+       "FaceTime",
+       "Find My",
+       "Firefox",
+       "Font Book",
+       "Freeform",
+       "Games",
+       "Google Chrome",
+       "Google Chrome for Testing",
+       "Home",
+       "73 items, 102.21 GB available",
+       "resize icon",
+       "Back/Forward",
+       "back",
+       "forward",
+       "as Icons",
+       "Group",
+       "Share",
+       "Edit Tags",
+       "Action",
+       "Search",
+       "not editable",
+       "1 of 2 selected",
+       "desktop"
+      ],
+      "trusted": true
+     },
+     "asked": true,
+     "capture": "upgrade-replace.png",
+     "capture_text": [
+      "A newer item named \"ArcForge\" already exists in this location.",
+      "Do you want to replace it with the older one you're copying?",
+      "Keep Both",
+      "Stop",
+      "Replace"
+     ],
+     "pressed": {
+      "error": 0,
+      "status": "pressed"
+     },
+     "window": {
+      "bounds": {
+       "Height": 106,
+       "Width": 404,
+       "X": 312,
+       "Y": 183
+      },
+      "layer": 0,
+      "name": "Copy",
+      "owner": "Finder",
+      "pid": 336,
+      "window_id": 90
+     }
+    },
+    "replacing": true
    },
    "eject": {
     "status": 0,
     "stderr": ""
    },
-   "installed_tree_sha256": "fca62aa70ffa91950af3d49104989af80258030750b09bef2ce3c7e3b8da2009",
+   "gatekeeper": {
+    "alert_accessibility": {
+     "buttons": [
+      "Help",
+      "Move to Trash",
+      "Done"
+     ],
+     "password_field": false,
+     "texts": [
+      "alert",
+      "caution alert",
+      "\u201cArcForge\u201d Not Opened",
+      "Apple could not verify \u201cArcForge\u201d is free of malware that may harm your Mac or compromise your privacy.",
+      "Help",
+      "Move to Trash",
+      "Done"
+     ],
+     "trusted": true
+    },
+    "alert_dismissed": {
+     "click": "clicked Done",
+     "dismissed": true
+    },
+    "alert_text": [
+     "?",
+     "A",
+     "\"ArcForge\" Not Opened",
+     "Apple could not verify \"ArcForge\" is",
+     "free of malware that may harm your",
+     "Mac or compromise your privacy.",
+     "Move to Trash",
+     "Done"
+    ],
+    "alert_window": {
+     "bounds": {
+      "Height": 268,
+      "Width": 260,
+      "X": 382,
+      "Y": 134
+     },
+     "layer": 8,
+     "name": "",
+     "owner": "CoreServicesUIAgent",
+     "pid": 325,
+     "window_id": 96
+    },
+    "alert_windows": [
+     {
+      "bounds": {
+       "Height": 268,
+       "Width": 260,
+       "X": 382,
+       "Y": 134
+      },
+      "layer": 8,
+      "name": "",
+      "owner": "CoreServicesUIAgent",
+      "pid": 325,
+      "window_id": 96
+     }
+    ],
+    "launched_while_quarantined": false,
+    "open": {
+     "status": 1,
+     "stderr": "_LSOpenURLsWithCompletionHandler() failed with error -128."
+    },
+    "quarantine": "0181;6b1a8934;Safari;",
+    "screen_text": [
+     "Finder",
+     "File",
+     "Edit",
+     "View",
+     "Go",
+     "Window",
+     "Help",
+     "Thu Dec 10 11:13AM",
+     "?",
+     "\"ArcForge\" Not Opened",
+     "Apple could not verify \"ArcForge\" is",
+     "free of malware that may harm your",
+     "Mac or compromise your privacy.",
+     "Move to Trash",
+     "Done",
+     "10",
+     "\u00e9tv"
+    ]
+   },
+   "installed_tree_sha256": "9b312d75c4e7218f440ef2f1ace4f72d25da99f973bb89425fba4e0d140e56b0",
+   "launch": {
+    "alert_windows": [],
+    "executables": [
+     "/Applications/ArcForge.app/Contents/MacOS/arcforge"
+    ],
+    "started": true
+   },
    "mount": {
-    "app_tree_sha256": "fca62aa70ffa91950af3d49104989af80258030750b09bef2ce3c7e3b8da2009",
+    "app_tree_sha256": "9b312d75c4e7218f440ef2f1ace4f72d25da99f973bb89425fba4e0d140e56b0",
     "entries": [
      ".DS_Store",
      ".VolumeIcon.icns",
@@ -1619,7 +2351,7 @@
      "matching": 1,
      "screen_recording": true,
      "status": "observed",
-     "window_id": 66
+     "window_id": 85
     },
     "window_opened_by_mount": true
    },
@@ -1756,8 +2488,8 @@
       "Platform": "macOS",
       "SDK": "com.apple.quicklook.preview",
       "Short Name": "ArcForge Quick Look",
-      "Timestamp": "2026-12-10 00:31:03 +0000",
-      "UUID": "E978EB00-3F52-4A31-86B9-126E83C887A6",
+      "Timestamp": "2026-12-10 11:12:38 +0000",
+      "UUID": "11DAFBE0-E222-48C4-9058-328707E4FD0F",
       "election": "",
       "id": "com.stokaro.arcforge.quicklook",
       "line": "com.stokaro.arcforge.quicklook(0.1.0)"
@@ -1920,6 +2652,425 @@
     }
    },
    "older_tree_sha256": "bb2cf96b72806b3ec84d9557f73f0d9355046070a14dbac41aa09465acfa5928",
+   "open_anyway": {
+    "alert_after": true,
+    "assessment_after": "/Applications/ArcForge.app: rejected",
+    "authentication": "not exercised",
+    "fallback": "the quarantine was removed: administrator authentication was not exercised",
+    "launched": false,
+    "left_on_screen": [],
+    "opened_again": false,
+    "password_asked": true,
+    "quarantine_after": "0181;6b1a8934;Safari;",
+    "settings_url": {
+     "status": 0,
+     "stderr": "",
+     "url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+    },
+    "steps": [
+     {
+      "accessibility": {
+       "buttons": [
+        "",
+        "",
+        "",
+        "",
+        "Search",
+        "Location Services, Off",
+        "Calendars, None",
+        "Contacts, None",
+        "Files & Folders, 4 apps",
+        "Full Disk Access, 4 full access",
+        "Home, None",
+        "Media & Apple Music, None",
+        "Passkeys Access for Web Browsers, None",
+        "Photos, None",
+        "Reminders, None",
+        "Accessibility, 10",
+        "App Management, 0",
+        "Automation, 9",
+        "Bluetooth, 2",
+        "Camera, 0",
+        "Developer Tools, 0",
+        "Focus, 0",
+        "Input Monitoring, 0",
+        "Local Network, 0",
+        "Microphone, 4",
+        "Motion & Fitness, 0",
+        "Remote Desktop, 0",
+        "Screen & System Audio Recording, 3",
+        "Speech Recognition, 0",
+        "Sensitive Content Warning, Off",
+        "Blocked Contacts",
+        "Analytics & Improvements",
+        "Apple Advertising",
+        "Open Anyway",
+        "FileVault, Off",
+        "Lockdown Mode",
+        "Background Security Improvements",
+        "Advanced\u2026",
+        "Help",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+       ],
+       "password_field": false,
+       "texts": [
+        "Privacy & Security",
+        "Sidebar",
+        "Software Update Available, 1 new item",
+        "1",
+        "Wi\u2011Fi",
+        "Bluetooth",
+        "Network",
+        "Energy",
+        "General",
+        "Accessibility",
+        "Appearance",
+        "Desktop & Dock",
+        "Displays",
+        "Menu Bar",
+        "Siri",
+        "Spotlight",
+        "Wallpaper",
+        "Notifications",
+        "Sound",
+        "Focus",
+        "Screen Time",
+        "Search",
+        "Privacy",
+        "Control which apps can access your data, location, camera, and microphone, and manage safety protections. Learn more\u2026",
+        "Learn more\u2026",
+        "Location Services, Off",
+        "Calendars, None",
+        "Contacts, None",
+        "Files & Folders, 4 apps",
+        "Full Disk Access, 4 full access",
+        "Home, None",
+        "Media & Apple Music, None",
+        "Passkeys Access for Web Browsers, None",
+        "Photos, None",
+        "Reminders, None",
+        "Accessibility, 10",
+        "App Management, 0",
+        "Automation, 9",
+        "Bluetooth, 2",
+        "Camera, 0",
+        "Developer Tools, 0",
+        "Focus, 0",
+        "Input Monitoring, 0",
+        "Local Network, 0",
+        "Microphone, 4",
+        "Motion & Fitness, 0",
+        "Remote Desktop, 0",
+        "Screen & System Audio Recording, 3",
+        "Speech Recognition, 0",
+        "Sensitive Content Warning, Off",
+        "Blocked Contacts",
+        "Analytics & Improvements",
+        "Apple Advertising",
+        "Security",
+        "Allow applications from",
+        "App\u00a0Store & Known Developers",
+        "\u201cArcForge\u201d was blocked to protect your Mac.",
+        "Open Anyway",
+        "Apple could not verify \u201cArcForge\u201d is free of malware that may harm your Mac or compromise your privacy.",
+        "FileVault, Off",
+        "Lockdown Mode",
+        "Background Security Improvements",
+        "Advanced\u2026",
+        "Help",
+        "Back",
+        "Forward"
+       ],
+       "trusted": true
+      },
+      "capture": "upgrade-open-anyway-settings.png",
+      "capture_text": [
+       "\u2022 Search",
+       "Network",
+       "Energy",
+       "General",
+       "Accessibility",
+       "Appearance",
+       "Desktop & Dock",
+       "Displays",
+       "Menu Bar",
+       "Siri",
+       "Spotlight",
+       "Wallpaper",
+       "Notifications",
+       "Sound",
+       "Focus",
+       "Screen Time",
+       "Privacy & Security",
+       "Screen & System Audio Recording",
+       "3 >",
+       "Speech Recognition",
+       "0 >",
+       "Sensitive Content Warning",
+       "Off >",
+       "Blocked Contacts",
+       "Analytics & Improvements",
+       "Apple Advertising",
+       "Security",
+       "Allow applications from",
+       "App Store & Known Developers",
+       "\"ArcForge\" was blocked to protect your Mac.",
+       "Open Anyway",
+       "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+       "compromise your privacy.",
+       "FileVault",
+       "Off >"
+      ],
+      "seconds": 10.8,
+      "shown": true,
+      "step": "settings",
+      "window": {
+       "bounds": {
+        "Height": 625,
+        "Width": 723,
+        "X": 150,
+        "Y": 56
+       },
+       "layer": 0,
+       "name": "Privacy & Security",
+       "owner": "System Settings",
+       "pid": 7216,
+       "window_id": 103
+      }
+     },
+     {
+      "button": "Open Anyway",
+      "result": {
+       "error": 0,
+       "status": "pressed"
+      },
+      "seconds": 13.2,
+      "step": "press"
+     },
+     {
+      "accessibility": {
+       "buttons": [
+        "Help",
+        "Move to Trash",
+        "Open Anyway",
+        "Done"
+       ],
+       "password_field": false,
+       "texts": [
+        "alert",
+        "caution alert",
+        "Open \u201cArcForge\u201d?",
+        "Apple is not able to verify that it is free from malware that could harm your Mac or compromise your privacy. Don\u2019t open this unless you are certain it is from a trustworthy source.",
+        "Help",
+        "Move to Trash",
+        "Open Anyway",
+        "Done"
+       ],
+       "trusted": true
+      },
+      "capture": "upgrade-open-anyway-alert.png",
+      "capture_text": [
+       "?",
+       "A",
+       "Open \"ArcForge\"?",
+       "Apple is not able to verify that it is",
+       "free from malware that could harm",
+       "your Mac or compromise your",
+       "privacy. Don't open this unless you",
+       "are certain it is from a trustworthy",
+       "source.",
+       "Move to Trash",
+       "Open Anyway",
+       "Done"
+      ],
+      "confirm": "Open Anyway",
+      "pressed": {
+       "error": 0,
+       "status": "pressed"
+      },
+      "seconds": 19.0,
+      "step": "alert",
+      "window": {
+       "bounds": {
+        "Height": 350,
+        "Width": 260,
+        "X": 382,
+        "Y": 113
+       },
+       "layer": 8,
+       "name": "",
+       "owner": "CoreServicesUIAgent",
+       "pid": 325,
+       "window_id": 108
+      }
+     },
+     {
+      "accessibility": {
+       "buttons": [
+        "Cancel",
+        "OK"
+       ],
+       "password_field": true,
+       "texts": [
+        "Auto-Complete 1 Result",
+        "Passwords\u2026",
+        "Privacy & Security",
+        "You are attempting to open an app that may cause harm to your Mac or compromise your privacy",
+        "Enter an\u00a0administrator\u2019s username and password to allow this.",
+        "runner",
+        "Cancel",
+        "OK"
+       ],
+       "trusted": true
+      },
+      "answer": {
+       "cancel": {
+        "error": 0,
+        "status": "pressed"
+       },
+       "confirm": "OK",
+       "outcome": "not exercised",
+       "reason": "the password could not be reset (methods: sysadminctl, dscl)",
+       "rejected": {
+        "capture": "upgrade-open-anyway-password-rejected.png",
+        "capture_text": [
+         "System Settings",
+         "Edit",
+         "View",
+         "Window",
+         "Help",
+         "8\u2022 Thu Dec 10 11:13 AM",
+         "Privacy & Security",
+         "Q Search",
+         "3 >",
+         "Network",
+         "Energy",
+         "0 >",
+         "General",
+         "Accessibility",
+         "Appearance",
+         "Desktop & Dock",
+         "Displays",
+         "Menu Bar",
+         "Siri",
+         "Spotlight",
+         "Wallpaper",
+         "Privacy & Security",
+         "You are attempting to open an app",
+         "that may cause harm to your Mac",
+         "or compromise your privacy",
+         "Enter an administrator's username",
+         "and password to allow this.",
+         "runner",
+         "Password",
+         "Passwords...",
+         "Off >",
+         ">",
+         "Allow applications from",
+         "App Store & Known Developers",
+         "Notifications",
+         "Sound",
+         "Focus",
+         "Screen Timel",
+         "\"ArcForge\" was blocked to protect your Mac.",
+         "Open Anyway",
+         "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+         "compromise your privacy.",
+         "FileVault",
+         "Off >",
+         "\u00e9tv"
+        ]
+       },
+       "tries": []
+      },
+      "capture": "upgrade-open-anyway-password.png",
+      "capture_text": [
+       "Privacy & Security",
+       "You are attempting to open an app",
+       "that may cause harm to your Mac",
+       "or compromise your privacy",
+       "Enter an administrator's username",
+       "and password to allow this.",
+       "runner",
+       "Password",
+       "Passwords...",
+       "OK"
+      ],
+      "owner": "coreautha",
+      "screen": {
+       "capture": "upgrade-open-anyway-password-screen.png",
+       "capture_text": [
+        "System Settings",
+        "Edit",
+        "View",
+        "Window",
+        "Help",
+        "8\u2022 Thu Dec 10 11:13 AM",
+        "Privacy & Security",
+        "Q Search",
+        "3 >",
+        "Network",
+        "Energy",
+        "0 >",
+        "General",
+        "Accessibility",
+        "Appearance",
+        "Desktop & Dock",
+        "Displays",
+        "Menu Bar",
+        "Siri",
+        "Spotlight",
+        "Wallpaper",
+        "Privacy & Security",
+        "You are attempting to open an app",
+        "that may cause harm to your Mac",
+        "or compromise your privacy",
+        "Enter an administrator's username",
+        "and password to allow this.",
+        "runner",
+        "Password",
+        "Passwords...",
+        "Off >",
+        ">",
+        "Allow applications from",
+        "App Store & Known Developers",
+        "Notifications",
+        "Sound",
+        "Focus",
+        "Screen Timel",
+        "\"ArcForge\" was blocked to protect your Mac.",
+        "Open Anyway",
+        "Apple could not verify \"ArcForge\" is free of malware that may harm your Mac or",
+        "compromise your privacy.",
+        "FileVault",
+        "Off >",
+        "\u00e9tv"
+       ]
+      },
+      "seconds": 21.8,
+      "step": "password prompt",
+      "window": {
+       "bounds": {
+        "Height": 37,
+        "Width": 121,
+        "X": 390,
+        "Y": 416
+       },
+       "layer": 1000,
+       "name": "",
+       "owner": "coreautha",
+       "pid": 3002,
+       "window_id": 112
+      }
+     }
+    ]
+   },
    "registrations": {
     "files": {
      "sample.7z": {
@@ -2068,6 +3219,7 @@
      "/Volumes/ArcForge Unsigned/ArcForge.app",
      "/Users/runner/.Trash/ArcForge.app",
      "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/arcforge-older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
      "/Applications/ArcForge.app"
     ],
     "quick_look": [
@@ -2079,8 +3231,8 @@
       "Platform": "macOS",
       "SDK": "com.apple.quicklook.preview",
       "Short Name": "ArcForge Quick Look",
-      "Timestamp": "2026-12-10 00:31:18 +0000",
-      "UUID": "1667A59A-CD38-4F4B-8F41-8734A3D18041",
+      "Timestamp": "2026-12-10 11:14:10 +0000",
+      "UUID": "1710308B-68EC-4ACC-8AD6-F1048A98ADDF",
       "election": "",
       "id": "com.stokaro.arcforge.quicklook",
       "line": "com.stokaro.arcforge.quicklook(0.1.0)"
@@ -2412,6 +3564,7 @@
      "/Volumes/ArcForge Unsigned/ArcForge.app",
      "/Users/runner/.Trash/ArcForge.app",
      "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/arcforge-older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
      "/Users/runner/.Trash/ArcForge.app"
     ],
     "quick_look": [],
@@ -2692,6 +3845,7 @@
      "/Volumes/ArcForge Unsigned/ArcForge.app",
      "/Users/runner/.Trash/ArcForge.app",
      "/Volumes/ArcForge Unsigned/ArcForge.app",
+     "/Users/runner/work/_temp/arcforge-older/unpacked/arcforge-0.1.0-dev-aarch64-apple-darwin/ArcForge.app",
      "/Users/runner/.Trash/ArcForge.app"
     ],
     "quick_look": [],
