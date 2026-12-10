@@ -286,8 +286,9 @@ In order, the checks are:
     installation and uninstallation.
 20. A per-machine installation uses Program Files, HKLM and the all-users
     shortcut, and nothing of the user's.
-21. Beside a per-machine installation, a per-user installation stops with
-    a message that names `MSIINSTALLPERUSER=""`, and leaves nothing.
+21. Beside the older version installed per machine, a per-user
+    installation of this version stops with a message that names
+    `MSIINSTALLPERUSER=""`, and leaves nothing.
 22. An installation folder with spaces, Cyrillic and Chinese works.
 23. A standard account installs and removes the package without elevation.
     Windows Server refuses that by default (`DisableMSI`); on a server the
