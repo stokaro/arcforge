@@ -367,7 +367,10 @@ pub(super) fn decode_hex(what: &str, text: &str) -> Vec<u8> {
         .bytes()
         .filter(|byte| !byte.is_ascii_whitespace())
         .collect();
-    assert!(digits.len().is_multiple_of(2), "{what}: odd number of hex digits");
+    assert!(
+        digits.len().is_multiple_of(2),
+        "{what}: odd number of hex digits"
+    );
     digits
         .chunks(2)
         .map(|pair| {
