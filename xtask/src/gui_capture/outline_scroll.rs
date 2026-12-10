@@ -3,7 +3,7 @@ use super::{
     file_sha256, fs, json, read_json,
 };
 use std::io::{BufRead, BufReader, Write};
-use std::process::Command;
+use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{Receiver, channel};
 
 const TIMEOUT: Duration = Duration::from_secs(12);
@@ -12,6 +12,11 @@ const TOLERANCE: f64 = 1.0;
 /// (`RESTING_FINGER_TIMEOUT` in egui's wheel state), and then smooths the
 /// next move over several frames. Events of one gesture must come sooner.
 const GESTURE_GAP: f64 = 0.9;
+/// A gesture with a late event tests the runner, not ArcForge. Repeat it
+/// this many times before the check fails.
+const GESTURE_ATTEMPTS: usize = 3;
+/// A move far past either edge, to return the outline to an edge.
+const TO_EDGE: i32 = 16_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
@@ -95,42 +100,23 @@ pub(super) fn capture(
             .stderr(File::create(directory.join("poster.stderr.log"))?)
             .spawn()?,
     );
-    let mut requests = poster
-        .0
-        .stdin
-        .take()
-        .ok_or("the scroll poster has no input")?;
-    let answers = answer_lines(
-        poster
+    let mut session = Session {
+        requests: poster
             .0
-            .stdout
+            .stdin
             .take()
-            .ok_or("the scroll poster has no output")?,
-    );
+            .ok_or("the scroll poster has no input")?,
+        answers: answer_lines(
+            poster
+                .0
+                .stdout
+                .take()
+                .ok_or("the scroll poster has no output")?,
+        ),
+        frame: 0,
+        previous_post: None,
+    };
     use Position::*;
-    // Send a nonzero tick in every phase. Start and End carry the gesture
-    // state, and the outward ticks cannot move the clamped outline.
-    let steps = [
-        ("touch-began", 1, Top),
-        ("touch-changed", 180, Top),
-        ("touch-changed", -8_000, ReachingBottom),
-        ("touch-changed", -180, Bottom),
-        ("touch-ended", -1, Bottom),
-        ("momentum-began", -1, Bottom),
-        ("momentum-changed", -250, Bottom),
-        ("momentum-ended", -1, Bottom),
-        ("touch-began", -1, Bottom),
-        ("touch-changed", 70, ReverseFromBottom),
-        ("touch-changed", 8_000, ReachingTop),
-        ("touch-changed", 180, Top),
-        ("touch-ended", 1, Top),
-        ("momentum-began", 1, Top),
-        ("momentum-changed", 250, Top),
-        ("momentum-ended", 1, Top),
-        ("touch-began", 1, Top),
-        ("touch-changed", -70, ReverseFromTop),
-        ("touch-ended", 1, Hold),
-    ];
     let mut report = json!({
         "status": "observing",
         "api": "Core Graphics precise scroll phases at the HID event tap",
@@ -138,9 +124,10 @@ pub(super) fn capture(
         "fixture_sha256": hash,
         "ready": ready,
         "steps": [],
+        "discarded_attempts": [],
     });
     let outcome = (|| -> Result<()> {
-        let ready = answer(&answers)?;
+        let ready = answer(&session.answers)?;
         if ready["status"] == "blocked" {
             report["status"] = json!("blocked");
             report["blocked_at"] = json!({"frame": 0, "result": ready});
@@ -150,62 +137,108 @@ pub(super) fn capture(
             return Err(format!("the scroll poster did not start: {ready}").into());
         }
         let mut settled = offset;
-        let mut previous_post: Option<f64> = None;
-        for (index, (phase, delta, expected)) in steps.into_iter().enumerate() {
-            let frame = index + 1;
-            writeln!(requests, "{phase} {delta}")?;
-            requests.flush()?;
-            let mut post = answer(&answers)?;
-            if post["status"] == "blocked" {
-                report["status"] = json!("blocked");
-                report["blocked_at"] = json!({"frame": frame, "phase": phase, "result": post});
-                return Err(format!("Quartz event posting was blocked at frame {frame}").into());
-            }
-            if post["status"] != "posted" {
-                return Err(format!("Quartz could not post frame {frame}: {post}").into());
-            }
-            let posted = post["posted_uptime_seconds"]
-                .as_f64()
-                .ok_or("the scroll poster did not report when it posted")?;
-            let gap = previous_post.map_or(0.0, |previous| posted - previous);
-            previous_post = Some(posted);
-            post["seconds_since_previous_post"] = json!(gap);
-            if !phase.ends_with("began") && gap > GESTURE_GAP {
-                report["late"] = json!({"frame": frame, "posted": post});
-                return Err(format!(
-                    "frame {frame} ({phase}) followed the previous event of its gesture after {gap:.2} s; egui ends a trackpad gesture after 1 s"
-                )
-                .into());
-            }
-            let observed = match wait_frame(&client, &mut child, frame) {
-                Ok(observed) => observed,
-                Err(error) => {
-                    report["undelivered"] = json!({"frame": frame, "posted": post});
-                    return Err(error);
+        let all = gestures(&STEPS);
+        let count = all.len();
+        // A window capture takes long enough to break up a gesture. Take it
+        // once the outline has also held the edge through the momentum
+        // that follows, before the next gesture begins.
+        let mut edge_capture = None;
+        for (number, gesture) in all.into_iter().enumerate() {
+            let gesture_number = number + 1;
+            let start = settled;
+            let mut attempt = 1;
+            loop {
+                let mut events = Vec::new();
+                let mut late = None;
+                let mut position = start;
+                let mut reached = None;
+                for &(phase, delta, expected) in gesture {
+                    let (post, observed) = match session.send(phase, delta, &client, &mut child) {
+                        Sent::Blocked(frame, post) => {
+                            report["status"] = json!("blocked");
+                            report["blocked_at"] =
+                                json!({"frame": frame, "phase": phase, "result": post});
+                            return Err(format!(
+                                "Quartz event posting was blocked at frame {frame}"
+                            )
+                            .into());
+                        }
+                        Sent::Undelivered(frame, post, error) => {
+                            report["undelivered"] = json!({"frame": frame, "posted": post});
+                            return Err(error);
+                        }
+                        Sent::Failed(error) => return Err(error),
+                        Sent::Observed(post, observed) => (post, observed),
+                    };
+                    let gap = post["seconds_since_previous_post"].as_f64().unwrap_or(0.0);
+                    if late.is_none() && !phase.ends_with("began") && gap > GESTURE_GAP {
+                        late = Some(format!(
+                            "{phase} {delta} came {gap:.2} s after the previous event"
+                        ));
+                    }
+                    events.push(json!({"posted": post, "observed": observed}));
+                    // Finish a discarded gesture without judging it, so the
+                    // next one starts after a complete phase sequence.
+                    if late.is_some() {
+                        continue;
+                    }
+                    position = verify_frame(&observed, phase, delta, expected, limit, position)?;
+                    if expected == ReachingTop {
+                        reached = Some("outline-at-top");
+                    } else if expected == ReachingBottom {
+                        reached = Some("outline-at-bottom");
+                    }
                 }
-            };
-            report["steps"]
-                .as_array_mut()
-                .expect("scroll steps array")
-                .push(json!({"posted": post, "observed": observed}));
-            settled = verify_frame(&observed, phase, delta, expected, limit, settled)?;
-            if matches!(expected, ReachingTop | ReachingBottom) {
-                let name = if expected == ReachingTop {
-                    "outline-at-top"
-                } else {
-                    "outline-at-bottom"
+                let Some(reason) = late else {
+                    report["steps"]
+                        .as_array_mut()
+                        .expect("scroll steps array")
+                        .extend(events);
+                    settled = position;
+                    edge_capture = reached.or(edge_capture);
+                    let last_phase = gesture[gesture.len() - 1].0;
+                    if let Some(name) = edge_capture
+                        && (last_phase == "momentum-ended" || gesture_number == count)
+                    {
+                        edge_capture = None;
+                        let pixels =
+                            capture_mac_window(helper, &directory, name, pid, Some(window), None);
+                        if pixels["status"] != "captured" || pixels["window_id"] != window {
+                            return Err(format!(
+                                "native scroll window screenshot {name} was unavailable: {pixels}"
+                            )
+                            .into());
+                        }
+                        report[name] = pixels;
+                    }
+                    break;
                 };
-                let pixels = capture_mac_window(helper, &directory, name, pid, Some(window), None);
-                if pixels["status"] != "captured" || pixels["window_id"] != window {
+                let discarded = report["discarded_attempts"]
+                    .as_array_mut()
+                    .expect("discarded attempts array");
+                discarded.push(json!({
+                    "gesture": gesture_number,
+                    "attempt": attempt,
+                    "reason": reason,
+                    "events": events,
+                }));
+                if attempt == GESTURE_ATTEMPTS {
                     return Err(format!(
-                        "native scroll window screenshot {name} was unavailable: {pixels}"
+                        "every attempt of scroll gesture {gesture_number} had an event more than {GESTURE_GAP} s after the previous one; egui ends a trackpad gesture after 1 s, so the runner, not the outline, was tested"
                     )
                     .into());
                 }
-                report[name] = pixels;
+                let restore = return_to_edge(&mut session, &client, &mut child, start, limit)?;
+                if let Some(record) = report["discarded_attempts"]
+                    .as_array_mut()
+                    .and_then(|discarded| discarded.last_mut())
+                {
+                    record["return_to_edge"] = restore;
+                }
+                attempt += 1;
             }
         }
-        drop(requests);
+        drop(session);
         fs::write(client.join("scroll-finished"), b"")?;
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -234,6 +267,139 @@ pub(super) fn capture(
     }
     evidence["outline_scroll"] = report;
     outcome
+}
+
+type Step = (&'static str, i32, Position);
+
+/// Send a nonzero tick in every phase. Start and End carry the gesture
+/// state, and the outward ticks cannot move the clamped outline.
+const STEPS: [Step; 19] = {
+    use Position::*;
+    [
+        ("touch-began", 1, Top),
+        ("touch-changed", 180, Top),
+        ("touch-changed", -8_000, ReachingBottom),
+        ("touch-changed", -180, Bottom),
+        ("touch-ended", -1, Bottom),
+        ("momentum-began", -1, Bottom),
+        ("momentum-changed", -250, Bottom),
+        ("momentum-ended", -1, Bottom),
+        ("touch-began", -1, Bottom),
+        ("touch-changed", 70, ReverseFromBottom),
+        ("touch-changed", 8_000, ReachingTop),
+        ("touch-changed", 180, Top),
+        ("touch-ended", 1, Top),
+        ("momentum-began", 1, Top),
+        ("momentum-changed", 250, Top),
+        ("momentum-ended", 1, Top),
+        ("touch-began", 1, Top),
+        ("touch-changed", -70, ReverseFromTop),
+        ("touch-ended", 1, Hold),
+    ]
+};
+
+/// The steps split where each gesture begins.
+fn gestures(steps: &[Step]) -> Vec<&[Step]> {
+    let mut gestures = Vec::new();
+    let mut start = 0;
+    for index in 1..=steps.len() {
+        if index == steps.len() || steps[index].0.ends_with("began") {
+            gestures.push(&steps[start..index]);
+            start = index;
+        }
+    }
+    gestures
+}
+
+struct Session {
+    requests: ChildStdin,
+    answers: Receiver<std::io::Result<String>>,
+    frame: usize,
+    previous_post: Option<f64>,
+}
+
+enum Sent {
+    Blocked(usize, Value),
+    Undelivered(usize, Value, Box<dyn std::error::Error>),
+    Failed(Box<dyn std::error::Error>),
+    Observed(Value, Value),
+}
+
+impl Session {
+    /// Post one event, record the seconds since the previous post, and wait
+    /// for the frames the app reports for it.
+    fn send(&mut self, phase: &str, delta: i32, client: &Path, child: &mut ChildGuard) -> Sent {
+        self.frame += 1;
+        let frame = self.frame;
+        let post = (|| -> Result<Value> {
+            writeln!(self.requests, "{phase} {delta}")?;
+            self.requests.flush()?;
+            answer(&self.answers)
+        })();
+        let mut post = match post {
+            Ok(post) => post,
+            Err(error) => return Sent::Failed(error),
+        };
+        if post["status"] == "blocked" {
+            return Sent::Blocked(frame, post);
+        }
+        let Some(posted) = post["posted_uptime_seconds"]
+            .as_f64()
+            .filter(|_| post["status"] == "posted")
+        else {
+            return Sent::Failed(format!("Quartz could not post frame {frame}: {post}").into());
+        };
+        let gap = self.previous_post.map_or(0.0, |previous| posted - previous);
+        self.previous_post = Some(posted);
+        post["seconds_since_previous_post"] = json!(gap);
+        match wait_frame(client, child, frame) {
+            Ok(observed) => Sent::Observed(post, observed),
+            Err(error) => Sent::Undelivered(frame, post, error),
+        }
+    }
+}
+
+/// Move the outline back to the edge a discarded gesture started from.
+fn return_to_edge(
+    session: &mut Session,
+    client: &Path,
+    child: &mut ChildGuard,
+    edge: f64,
+    limit: f64,
+) -> Result<Value> {
+    // Positive deltas scroll toward the top.
+    let toward = if edge.abs() <= TOLERANCE { 1 } else { -1 };
+    let mut events = Vec::new();
+    let mut last = None;
+    for (phase, delta) in [
+        ("touch-began", toward),
+        ("touch-changed", TO_EDGE * toward),
+        ("touch-ended", toward),
+    ] {
+        match session.send(phase, delta, client, child) {
+            Sent::Observed(post, observed) => {
+                last = Some(observed["offsets_and_limits"].clone());
+                events.push(json!({"posted": post, "observed": observed}));
+            }
+            Sent::Blocked(frame, post) | Sent::Undelivered(frame, post, _) => {
+                return Err(format!(
+                    "the outline could not return to its edge at frame {frame}: {post}"
+                )
+                .into());
+            }
+            Sent::Failed(error) => return Err(error),
+        }
+    }
+    let offsets: [[f64; 2]; 4] = serde_json::from_value(last.unwrap_or_default())?;
+    if !offsets.iter().all(|&[offset, observed_limit]| {
+        (offset - edge).abs() <= TOLERANCE && (observed_limit - limit).abs() <= TOLERANCE
+    }) {
+        return Err(format!(
+            "the outline did not return to its edge before the gesture was repeated: {offsets:?}"
+        )
+        .into());
+    }
+    Ok(json!(events))
 }
 
 /// The poster's JSON answers, one per line, read on their own thread so a
@@ -357,7 +523,25 @@ fn verify_frame(
 
 #[cfg(test)]
 mod tests {
-    use super::{Position, json, verify_frame};
+    use super::{Position, STEPS, gestures, json, verify_frame};
+
+    #[test]
+    fn a_late_event_repeats_only_the_gesture_it_belongs_to() {
+        let starts: Vec<_> = gestures(&STEPS)
+            .iter()
+            .map(|gesture| (gesture[0].0, gesture[gesture.len() - 1].0, gesture.len()))
+            .collect();
+        assert_eq!(
+            starts,
+            [
+                ("touch-began", "touch-ended", 5),
+                ("momentum-began", "momentum-ended", 3),
+                ("touch-began", "touch-ended", 5),
+                ("momentum-began", "momentum-ended", 3),
+                ("touch-began", "touch-ended", 3),
+            ]
+        );
+    }
 
     #[test]
     fn rejects_a_transient_overshoot_that_lands_back_on_the_edge() {
