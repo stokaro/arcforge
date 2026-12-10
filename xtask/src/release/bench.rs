@@ -295,8 +295,22 @@ fn machine() -> Value {
                 (key.trim() == name).then(|| value.trim().to_owned())
             })
         };
-        let cpu = field("model name").or_else(|| {
-            // ARM64 Linux names the core by implementer and part only.
+        // ARM64 Linux names the core in /proc/cpuinfo by implementer and
+        // part only; lscpu knows the common names.
+        let lscpu = || {
+            let output = Command::new("/usr/bin/lscpu")
+                .env("LC_ALL", "C")
+                .output()
+                .ok()?;
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    (key.trim() == "Model name").then(|| value.trim().to_owned())
+                })
+                .filter(|name| !name.is_empty() && name != "-")
+        };
+        let cpu = field("model name").or_else(lscpu).or_else(|| {
             Some(format!(
                 "implementer {} part {}",
                 field("CPU implementer")?,
