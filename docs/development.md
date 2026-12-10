@@ -193,6 +193,39 @@ helper. The unknown type uses the platform's generic document or ArcForge's fall
 The type lookup uses each row's suffix or the folder type. It does not open or
 extract an archive member.
 
+### CI captures and the `ci-screenshots` label
+
+On a pull request, CI runs the native GUI captures only when the pull request
+has the `ci-screenshots` label. Without it the native legs skip `gui-capture`,
+`type-capture` and the Linux packages only they use, and the macOS 26 job
+(with its archive pointer and outline scroll checks) does not run. Pushes to
+main, runs started by hand, the release workflow and tags always capture.
+
+Adding the label to an open pull request starts a run with the captures; later
+pushes capture while the label stays. Any other label starts a run that skips
+every job and cancels nothing. Its skipped jobs have the same names as the real
+ones, so the pull request may list them as skipped in place of results that
+had finished; the earlier run keeps those results, and the next push or
+`ci-screenshots` run replaces the list. A re-run keeps the labels of its
+original event, so add the label instead of re-running an older run.
+
+Checks that assert other behavior run either way, though they take pictures
+too: Quick Look, the macOS open-documents check, the Windows native input and
+Explorer preview checks, and the MSI lifecycle. They keep the Windows software
+OpenGL driver.
+
+The captures also check the interface; a scene that misbehaves fails the run.
+A pull request that changes the interface must carry `ci-screenshots` before
+it is merged, and needs a green run with the label; a green run without it is
+not enough. Interface changes touch `crates/ui-egui`, the platform shells
+(`crates/platform-linux`, `crates/platform-macos`, `crates/platform-windows`,
+`crates/alert-gtk`), `apps/arcforge`, the preview hosts
+(`crates/preview-windows`, `crates/quicklook-macos`), the capture scenes and
+their scripts (`xtask/src/gui_capture*`, `scripts/capture_*`,
+`scripts/run_linux_gui_capture.sh`, `scripts/run_windows_native_desktop.ps1`),
+or theme, font and icon assets (`assets/`). On an unlabeled pull request that
+touches these paths, the first CI job writes a notice; it does not fail the run.
+
 ### macOS open-documents check
 
 `scripts/check_macos_open_documents.py` opens archives in the packaged

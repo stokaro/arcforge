@@ -145,8 +145,13 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archives inside an archive](nested-archives/README.md) | The copy of an inner ZIP with its progress and Stop, the inner ZIP in the same window with its chain in the title and path bar and its read-only Info, and Back to the parent with the entry selected, on macOS 26, Windows and Linux |
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
+| [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
 | [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
+
+## Captures from CI
+
+Every push to main captures the native scenes. A pull request captures them only with the `ci-screenshots` label: add it to the open pull request to start a run with the captures, and download the `native-gui-<target>` artifacts from that run. The captures also check the interface, so a pull request that changes it must carry the label and needs a green run with the label before it is merged; a green run without the label is not enough. [CI captures](../docs/development.md#ci-captures-and-the-ci-screenshots-label) lists the paths that count as interface changes.
 
 ## Add or update a scene
 
