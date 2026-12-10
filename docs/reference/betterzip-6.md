@@ -529,6 +529,7 @@ Assistive technology reads the purpose, the value and the pop-up role, for
 example "Checksum algorithm, CRC32, pop-up button" (#665). Before this, the
 checksum button announced only "CRC32", and the other choices were egui
 combo boxes, which drew their own list in every OS.
+[Evidence](../../screenshots/native-pickers/README.md).
 
 **ArcForge decision (#664):** when the AppKit shell cannot attach to the
 window, ArcForge keeps the window working rather than quitting. The window
@@ -540,7 +541,10 @@ Finder has no visible standard error, so the former message there alone
 left the user with a window without menus. Quitting at once would have
 lost the archive the user asked to open, and a drawn fallback is the same
 one the other platforms already use. This is a recorded exception to the
-native-controls rule for a failure state only.
+native-controls rule for a failure state only. The drawn menu bar starts
+below the title bar, and the side panes are painted because no AppKit
+material lies behind them.
+[Evidence](../../screenshots/macos-shell-failure/README.md).
 
 The conflict review is an attached AppKit sheet on macOS and an owned dialog
 with a system list on Windows. The Arrow keys select an item in the table.

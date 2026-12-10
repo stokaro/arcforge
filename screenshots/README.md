@@ -45,6 +45,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, Settings, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
+| [Pop-up buttons and their menus](native-pickers/README.md) | Inspector filename encoding with the AppKit and Win32 menus, and the drawn Linux menus of the encoding and Extract policy buttons |
+| [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Command availability](command-availability/README.md) | Owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |
