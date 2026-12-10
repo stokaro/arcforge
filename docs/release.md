@@ -492,8 +492,8 @@ show the same lifecycle, through its own install route:
 | Edition | Install, update, uninstall | Status |
 | --- | --- | --- |
 | Free GitHub build, ad hoc signed | Disk image, Finder copy and Replace, Trash | Checked natively, below |
-| Paid direct download, Developer ID and notarized | The same disk image route; Gatekeeper opens the app without Open Anyway | Not verified (#61): run the check below on the notarized image, and confirm that the first open registers the extension without a Gatekeeper alert |
-| Mac App Store, reduced (no Open in ArcForge, no sandbox exception) | The App Store installs into `/Applications` and updates in place; deletion from `/Applications` or Launchpad | Not verified (#635): the six points above through the store's install, an update the store applies, and deletion from Launchpad and from Finder; that the store's update keeps the user's election; and that the extension carries no temporary sandbox exception |
+| Paid direct download, Developer ID and notarized | The same disk image route; Gatekeeper opens the app without Open Anyway | Not verified (#61): run the check below on the notarized image, and the manual test #667 on a real install: the first open registers the extension without a Gatekeeper alert |
+| Mac App Store, reduced (no Open in ArcForge, no sandbox exception) | The App Store installs into `/Applications` and updates in place; deletion from `/Applications` or Launchpad | Not verified (#635), manual test #668: the six points above through the store's install, an update the store applies, and deletion from Launchpad and from Finder; that the store's update keeps the user's election; and that the extension carries no temporary sandbox exception |
 
 [scripts/check_macos_quicklook_lifecycle.py](../scripts/check_macos_quicklook_lifecycle.py)
 checks the free build's disk image, the build a test Mac can install. Like
@@ -523,7 +523,9 @@ and uploads `report.json` and the captures as
 `quicklook-lifecycle-evidence-aarch64-apple-darwin`. Before a release, a
 probe workflow runs it on both images, on Apple silicon macOS 15 and 26 and
 on Intel macOS 15; [its evidence](../screenshots/quicklook-lifecycle/README.md)
-records such a run and what macOS did.
+records such a run and what macOS did. What no runner or test VM can
+show has a manual test: macOS 11 to 14 (#666) and another archive app's
+extension beside ArcForge's (#669).
 
 ## macOS Developer ID signing
 

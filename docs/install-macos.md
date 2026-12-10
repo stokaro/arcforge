@@ -55,9 +55,9 @@ on a new Mac, opens in ArcForge on double-click.
 
 The Quick Look extension comes with the app: select an archive in Finder
 and press Space. macOS registers the extension when you open ArcForge for
-the first time, not when you copy it to Applications, and then shows the
-notification "Quick Look Previewer Extension Added". Until then, Space
-shows only the system's generic preview.
+the first time, not when you copy it to Applications; macOS 15 and 26 may
+then show the notification "Quick Look Previewer Extension Added". Until
+then, Space shows only the system's generic preview.
 
 To turn it off or on, open System Settings → General → Login Items &
 Extensions and scroll to Extensions:
