@@ -1327,8 +1327,8 @@ the user when a type has no chosen program. The
 rejected alternatives, and the
 [installer captures](../../screenshots/windows-msi/README.md) show both
 architectures. Open gap: a small signed bootstrapper with a task dialog
-(for me or for everyone, PATH) would be a better first run than the basic
-progress window; it waits for signing in #61.
+(for me or for everyone, PATH) would be a better first run than Windows
+Installer's own progress window; it waits for signing in #61.
 
 ## State inventory
 

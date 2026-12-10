@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "started": "2026-12-10T01:09:21.4974760Z",
+  "started": "2026-12-10T08:36:54.8683026Z",
   "os": {
     "caption": "Microsoft Windows Server 2025 Datacenter",
     "version": "10.0.26100",
@@ -13,7 +13,7 @@
   },
   "msi": {
     "file": "arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi",
-    "sha256": "8c9a5e59210485a7fa8c28645bf8bb7780bb12f73aca11f9a75554bda10bd1de",
+    "sha256": "92c606646d1fd447d26637db0dd22a91f80eb4bfbacb1480a7ab49596910c205",
     "product_version": "0.1.0",
     "upgrade_code": "{3A54B8F6-9669-4567-A390-A9CC07B4AE19}",
     "template": "x64;1033",
@@ -74,7 +74,7 @@
         ],
         "binary_table_rows": 0,
         "files": 108,
-        "registry_values": 134,
+        "registry_values": 132,
         "extensions": 22
       }
     },
@@ -92,7 +92,7 @@
       "status": "passed",
       "details": {
         "install": {
-          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-4360-1796864902530395000-1\\failing.msi\"",
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\failing.msi\"",
           "exit_code": 1603,
           "log": "logs/01-failing-install.log"
         }
@@ -108,13 +108,13 @@
           "log": "logs/02-per-user-install.log"
         },
         "product": {
-          "product_code": "{71A0E05A-DD9F-443D-9C29-95C4B375216D}",
+          "product_code": "{FFE1AE13-0543-4DCF-95E8-D02A148D2B73}",
           "version": "0.1.0",
           "assignment": "0",
           "location": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\ArcForge\\"
         },
         "files": 108,
-        "registry_values": 116,
+        "registry_values": 115,
         "arcforge": {
           "machine": "x64",
           "subsystem": 2
@@ -200,6 +200,7 @@
         "class": "Window Class",
         "console_windows": 0,
         "console_hosts": 0,
+        "logoff_allowed": true,
         "exit_code": null
       }
     },
@@ -216,8 +217,35 @@
       "status": "passed",
       "details": {
         "screenshot": "06-open-with-dialog.png",
-        "window": null,
-        "texts": []
+        "found_by": "FindWindowEx",
+        "process": "OpenWith",
+        "window": "Open With ''",
+        "child_windows": [
+          "InputSiteWindowClass"
+        ],
+        "list_read": true,
+        "texts": [
+          "Minimize",
+          "Maximize",
+          "Context help",
+          "Close",
+          "Select an app to open this .zip file",
+          "Default app",
+          "File Explorer",
+          "Suggested apps",
+          "ArcForge, new",
+          "ArcForge",
+          "New",
+          "Notepad, new",
+          "Notepad",
+          "More options",
+          "Firefox",
+          "Microsoft Visual Studio Version Selector",
+          "Paint",
+          "Windows Media Player Legacy",
+          "Choose an app on your PC",
+          "Just once"
+        ]
       }
     },
     {
@@ -238,7 +266,7 @@
       "status": "passed",
       "details": {
         "attempt": {
-          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-4360-1796864902530395000-1\\older.msi\"",
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\"",
           "exit_code": 1603,
           "log": "logs/05-downgrade-attempt.log"
         }
@@ -249,12 +277,12 @@
       "status": "passed",
       "details": {
         "older": {
-          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-4360-1796864902530395000-1\\older.msi\"",
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\"",
           "exit_code": 0,
           "log": "logs/07-older-install.log"
         },
         "failing_upgrade": {
-          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-4360-1796864902530395000-1\\failing.msi\"",
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\failing.msi\"",
           "exit_code": 1603,
           "log": "logs/08-failing-upgrade.log"
         },
@@ -271,24 +299,24 @@
           "log": "logs/09-upgrade.log"
         },
         "restart_manager": [
-          "MSI (s) (80:A8) [01:13:21:879]: RESTART MANAGER: Session opened.",
-          "MSI (s) (80:A8) [01:13:22:189]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
-          "MSI (c) (DC:90) [01:13:22:191]: RESTART MANAGER: Session opened.",
-          "MSI (s) (80:A8) [01:13:22:216]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
-          "MSI (c) (DC:90) [01:13:22:216]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
-          "MSI (s) (80:30) [01:13:52:344]: RESTART MANAGER: Session opened.",
-          "MSI (s) (80:30) [01:13:52:488]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
-          "MSI (c) (DC:90) [01:13:52:489]: RESTART MANAGER: Session opened.",
-          "MSI (s) (80:30) [01:13:52:504]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
-          "MSI (c) (DC:90) [01:13:52:504]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
-          "MSI (s) (80:54) [01:13:55:087]: RESTART MANAGER: Previously shut down applications have been restarted.",
-          "MSI (s) (80:54) [01:13:55:089]: RESTART MANAGER: Session closed.",
-          "MSI (s) (80:54) [01:13:55:091]: RESTART MANAGER: Previously shut down applications have been restarted.",
-          "MSI (s) (80:54) [01:13:55:091]: RESTART MANAGER: Session closed.",
-          "MSI (c) (DC:90) [01:13:55:128]: RESTART MANAGER: Previously shut down applications have been restarted.",
-          "MSI (c) (DC:90) [01:13:55:128]: RESTART MANAGER: Session closed.",
-          "MSI (c) (DC:90) [01:13:55:132]: RESTART MANAGER: Previously shut down applications have been restarted.",
-          "MSI (c) (DC:90) [01:13:55:132]: RESTART MANAGER: Session closed."
+          "MSI (s) (0C:B0) [08:40:47:185]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:B0) [08:40:47:604]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
+          "MSI (c) (A8:18) [08:40:47:608]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:B0) [08:40:47:640]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
+          "MSI (c) (A8:18) [08:40:47:642]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
+          "MSI (s) (0C:44) [08:41:17:789]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:44) [08:41:17:989]: RESTART MANAGER: Will attempt to shut down and restart applications in no UI modes.",
+          "MSI (c) (A8:18) [08:41:17:989]: RESTART MANAGER: Session opened.",
+          "MSI (s) (0C:44) [08:41:18:011]: RESTART MANAGER: Successfully shut down all applications in the service's session that held files in use.",
+          "MSI (c) (A8:18) [08:41:18:011]: RESTART MANAGER: Successfully shut down all applications that held files in use.",
+          "MSI (s) (0C:68) [08:41:21:314]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (s) (0C:68) [08:41:21:314]: RESTART MANAGER: Session closed.",
+          "MSI (s) (0C:68) [08:41:21:316]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (s) (0C:68) [08:41:21:318]: RESTART MANAGER: Session closed.",
+          "MSI (c) (A8:18) [08:41:21:366]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (c) (A8:18) [08:41:21:366]: RESTART MANAGER: Session closed.",
+          "MSI (c) (A8:18) [08:41:21:372]: RESTART MANAGER: Previously shut down applications have been restarted.",
+          "MSI (c) (A8:18) [08:41:21:372]: RESTART MANAGER: Session closed."
         ],
         "closed_running_application": true,
         "restarted": true,
@@ -309,7 +337,7 @@
         "off": {
           "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" ADD_CLI_TO_PATH=0 REINSTALL=ALL REINSTALLMODE=omus",
           "exit_code": 0,
-          "log": "logs/12-path-off.log"
+          "log": "logs/11-path-off.log"
         }
       }
     },
@@ -320,13 +348,81 @@
         "install": {
           "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" ADD_CLI_TO_PATH=1",
           "exit_code": 0,
-          "log": "logs/14-path-install.log"
+          "log": "logs/13-path-install.log"
         },
         "uninstall": {
           "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
           "exit_code": 0,
-          "log": "logs/15-path-install-uninstall.log"
+          "log": "logs/14-path-install-uninstall.log"
         }
+      }
+    },
+    {
+      "name": "upgrade-keeps-folder-and-path",
+      "status": "passed",
+      "details": {
+        "folder": "C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新",
+        "older": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\" ADD_CLI_TO_PATH=1 INSTALLFOLDER=\"C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新\"",
+          "exit_code": 0,
+          "log": "logs/15-user-older-with-choices.log"
+        },
+        "upgrade": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/16-user-upgrade-without-choices.log"
+        },
+        "location": "C:\\Users\\runneradmin\\AppData\\Local\\ArcForge Обновление 更新\\",
+        "path_entries": 1,
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/17-user-upgrade-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "per-machine-upgrade-keeps-folder-and-path",
+      "status": "passed",
+      "details": {
+        "folder": "C:\\Program Files\\ArcForge Обновление 更新",
+        "older": {
+          "arguments": "/i \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-delivery-7360-1796891738952033500-1\\older.msi\" MSIINSTALLPERUSER=\"\" ADD_CLI_TO_PATH=1 INSTALLFOLDER=\"C:\\Program Files\\ArcForge Обновление 更新\"",
+          "exit_code": 0,
+          "log": "logs/18-machine-older-with-choices.log"
+        },
+        "upgrade": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" MSIINSTALLPERUSER=\"\"",
+          "exit_code": 0,
+          "log": "logs/19-machine-upgrade-without-choices.log"
+        },
+        "location": "C:\\Program Files\\ArcForge Обновление 更新\\",
+        "path_entries": 1,
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/20-machine-upgrade-uninstall.log"
+        }
+      }
+    },
+    {
+      "name": "portable-registration-kept",
+      "status": "passed",
+      "details": {
+        "install": {
+          "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/21-portable-registration-install.log"
+        },
+        "uninstall": {
+          "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
+          "exit_code": 0,
+          "log": "logs/22-portable-registration-uninstall.log"
+        },
+        "command_kept": true,
+        "subkeys_after": [
+          "shell"
+        ]
       }
     },
     {
@@ -336,15 +432,15 @@
         "install": {
           "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" MSIINSTALLPERUSER=\"\"",
           "exit_code": 0,
-          "log": "logs/16-per-machine-install.log"
+          "log": "logs/23-per-machine-install.log"
         },
         "product": {
-          "product_code": "{71A0E05A-DD9F-443D-9C29-95C4B375216D}",
+          "product_code": "{FFE1AE13-0543-4DCF-95E8-D02A148D2B73}",
           "version": "0.1.0",
           "assignment": "1",
           "location": "C:\\Program Files\\ArcForge\\"
         },
-        "registry_values": 116,
+        "registry_values": 115,
         "windows_asks": [
           ".7z ArchiveFolder -> Unknown",
           ".br Unknown -> ArcForge.brotli",
@@ -379,7 +475,7 @@
         "uninstall": {
           "arguments": "/x \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\"",
           "exit_code": 0,
-          "log": "logs/17-per-machine-uninstall.log"
+          "log": "logs/24-per-machine-uninstall.log"
         }
       }
     },
@@ -391,7 +487,7 @@
         "install": {
           "arguments": "/i \"D:\\a\\arcforge\\arcforge\\dist\\arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi\" INSTALLFOLDER=\"C:\\Users\\runneradmin\\AppData\\Local\\Arc Forge Тест 测试\"",
           "exit_code": 0,
-          "log": "logs/18-non-ascii-install.log"
+          "log": "logs/25-non-ascii-install.log"
         },
         "cli": {
           "version": "ArcForge 0.1.0-dev (zip-staged-editing)",
@@ -409,18 +505,18 @@
       "status": "passed",
       "details": {
         "install": {
-          "arguments": "/i \"C:\\Users\\Public\\arcforge-msi-afmsi72348\\arcforge.msi\"",
+          "arguments": "/i \"C:\\Users\\Public\\arcforge-msi-afmsi45131\\arcforge.msi\"",
           "user": "standard",
           "exit_code": 0,
-          "log": "logs/20-standard-user-install.log"
+          "log": "logs/27-standard-user-install.log"
         },
         "uninstall": {
-          "arguments": "/x \"C:\\Users\\Public\\arcforge-msi-afmsi72348\\arcforge.msi\"",
+          "arguments": "/x \"C:\\Users\\Public\\arcforge-msi-afmsi45131\\arcforge.msi\"",
           "user": "standard",
           "exit_code": 0,
-          "log": "logs/21-standard-user-uninstall.log"
+          "log": "logs/28-standard-user-uninstall.log"
         },
-        "folder": "C:\\Users\\afmsi72348\\AppData\\Local\\Programs\\ArcForge",
+        "folder": "C:\\Users\\afmsi45131\\AppData\\Local\\Programs\\ArcForge",
         "groups": [
           "Users"
         ],
@@ -429,11 +525,17 @@
       }
     },
     {
-      "name": "competitor-restored",
+      "name": "machine-state-restored",
       "status": "passed",
       "details": {
-        "zip_progid": "CompressedFolder",
-        "zip_command": "C:\\Windows\\Explorer.exe /idlist,%I,%L"
+        "zip_progid_with_competitor": "CompressedFolder",
+        "zip_progid_restored": "CompressedFolder",
+        "keys": [
+          "HKCU\\Software\\Classes\\.zip",
+          "HKCU\\Software\\Classes\\ArcForgeProbe.Competitor",
+          "HKCU\\Software\\Classes\\Applications\\arcforge.exe",
+          "HKLM\\Software\\Policies\\Microsoft\\Windows\\Installer"
+        ]
       }
     }
   ],
@@ -441,17 +543,17 @@
     {
       "path": "arcforge_preview.dll",
       "size": 12733440,
-      "sha256": "292a9af151bd8881b956892a6bcf2b7260369b6f95020ebf8d17e69aa9fc39dc"
+      "sha256": "58cbe43b8999d00f357b5b6edfef13a3efdefa2b3a6e948367412ec8cb78c274"
     },
     {
       "path": "arcforge-cli.exe",
       "size": 16273408,
-      "sha256": "665d9da4cd9ae8fa3a7db7367c17ab9a29deccf28e54cd7cfc0cbadc3afde3af"
+      "sha256": "71e12de9dca08ed43d86a47c9df599a8adf5f5a79e0e018a1ff78b7d7b601c3e"
     },
     {
       "path": "arcforge.exe",
-      "size": 39299072,
-      "sha256": "d4e792ab6f68e5b6a6f44ac805cb238834eb7ca7aa4474081605efb2d0f7a745"
+      "size": 39301632,
+      "sha256": "7e1b2e45460350503e95b4fa21fcdc30a8428ba0d3050c7f079a5ff97d7f7d7d"
     },
     {
       "path": "ArcForge.ico",
@@ -461,7 +563,7 @@
     {
       "path": "BUILD-INFO.json",
       "size": 273,
-      "sha256": "9243d5857236f4a7489bcf2beb089ead8b7ffa3f3c4176d6007a28fbdbd8c5ea"
+      "sha256": "c357992c80910f308062784b5099ac022181ddf1a6df72c26021630d5426069e"
     },
     {
       "path": "DEPENDENCIES.json",
@@ -540,8 +642,8 @@
     },
     {
       "path": "docs/decisions/windows-installer.md",
-      "size": 9700,
-      "sha256": "626fa9a32de3c3c88707526b434f7dd145a48f89f051dfb5b6a3f749927d0ef6"
+      "size": 11366,
+      "sha256": "b50c33b891c443ca0b7f1715c95a56afc5a607040e4f0ecb7b06828d70003e15"
     },
     {
       "path": "docs/development.md",
@@ -615,8 +717,8 @@
     },
     {
       "path": "docs/reference/betterzip-6.md",
-      "size": 135202,
-      "sha256": "bb27b215efe66b18b252c1688a9d7d8bf807e6b66995e331a316317652a4a520"
+      "size": 136329,
+      "sha256": "3c4fd7b7c8016e2ef571ef4d2656d623db334e2a68264070e599f023531f68a0"
     },
     {
       "path": "docs/reference/eframe-accesskit.md",
@@ -665,8 +767,8 @@
     },
     {
       "path": "docs/release.md",
-      "size": 32368,
-      "sha256": "8db0549f8d37ea4da5dfe50c3377224e4bf5c75d74cf4cf63293eb6dde858e3a"
+      "size": 34086,
+      "sha256": "3ed21dcbb74ac34dd9bedacfbf4a3a1d55ea82f573c8f0dd8a19e5b203deb187"
     },
     {
       "path": "docs/sevenz.md",
@@ -731,7 +833,7 @@
     {
       "path": "licenses/dependencies.lock.json",
       "size": 12514,
-      "sha256": "1d6d5ab017d5f890b83dfffcd0e815b061342a8d90a2b68e1ee7cd1f111249d0"
+      "sha256": "a2837038f8b6fd9a40b08a13e312b224baf2d08fbf1ecea3884e1f7aed7719fb"
     },
     {
       "path": "licenses/dependencies.md",
@@ -984,7 +1086,8 @@
       "file": "01-installer-progress.png",
       "size": "398x151",
       "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
-      "description": "Windows Installer basic UI: the progress window after double-clicking the MSI, per user"
+      "description": "Windows Installer at its full UI level, as after double-clicking the MSI: its progress window, per user",
+      "progress_bar": true
     },
     {
       "file": "02-programs-and-features.png",
@@ -1012,8 +1115,8 @@
     },
     {
       "file": "06-open-with-dialog.png",
-      "size": "1024x768",
-      "method": "screen copy of the primary display",
+      "size": "448x624",
+      "method": "screen copy of the dialog's frame, found by FindWindowEx",
       "description": "How do you want to open this file, from OpenAs_RunDLL, after installation"
     },
     {
@@ -1023,8 +1126,6 @@
       "description": "ArcForge installed under a folder with spaces, Cyrillic and Chinese, showing a Cyrillic archive name"
     }
   ],
-  "notes": [
-    "No Open with window was found; captured the screen. Windows: 7508 Shell_TrayWnd ''; 2572 PseudoConsoleWindow ''; 2864 CASCADIA_HOSTING_WINDOW_CLASS 'C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent'; 5692 #32770 'System Properties'; 7508 DummyDWMListenerWindow ''; 7508 EdgeUiInputTopWndClass ''; 7508 DummyDWMListenerWindow ''; 7508 DummyDWMListenerWindow ''; 7508 DummyDWMListenerWindow ''; 7508 DummyDWMListenerWindow ''; 7508 Progman 'Program Manager'"
-  ],
-  "finished": "2026-12-10T01:16:51.6154018Z"
+  "notes": [],
+  "finished": "2026-12-10T08:46:17.4681773Z"
 }

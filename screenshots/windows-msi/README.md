@@ -11,14 +11,14 @@ lists the lifecycle checks.
 
 | Scene | Windows 11 ARM64, build 26200 | Windows Server 2025 x64, build 26100 |
 | --- | --- | --- |
-| Double-clicking the MSI: Windows Installer's progress window, per user | [PNG](windows-11-arm64/01-installer-progress.png) | [PNG](windows-server-2025-x64/01-installer-progress.png) |
+| The MSI at the full UI level a double click uses: Windows Installer's progress window, per user | [PNG](windows-11-arm64/01-installer-progress.png) | [PNG](windows-server-2025-x64/01-installer-progress.png) |
 | Programs and Features lists ArcForge with its icon and publisher | [PNG](windows-11-arm64/02-programs-and-features.png) | [PNG](windows-server-2025-x64/02-programs-and-features.png) |
 | The installed ArcForge without OpenGL 2.0: the startup failure dialog | [PNG](windows-11-arm64/03-startup-failure-dialog.png) | [PNG](windows-server-2025-x64/03-startup-failure-dialog.png) |
 | First launch from the Start menu shortcut, with no console | [PNG](windows-11-arm64/04-first-launch.png) | [PNG](windows-server-2025-x64/04-first-launch.png) |
 | `Архив sample.zip` opened through the registered open command | [PNG](windows-11-arm64/05-open-archive.png) | [PNG](windows-server-2025-x64/05-open-archive.png) |
 | The system's Open with dialog for the archive after installation | [PNG](windows-11-arm64/06-open-with-dialog.png) | [PNG](windows-server-2025-x64/06-open-with-dialog.png) |
 | ArcForge installed in `Arc Forge Тест 测试`, the same archive open | [PNG](windows-11-arm64/07-non-ascii-install-path.png) | [PNG](windows-server-2025-x64/07-non-ascii-install-path.png) |
-| All 20 lifecycle checks, with the installed inventory | [JSON](windows-11-arm64/msi-lifecycle.json) | [JSON](windows-server-2025-x64/msi-lifecycle.json) |
+| All 23 lifecycle checks, with the installed inventory | [JSON](windows-11-arm64/msi-lifecycle.json) | [JSON](windows-server-2025-x64/msi-lifecycle.json) |
 
 ![ArcForge under Suggested apps in the Open with dialog on Windows 11 ARM64](windows-11-arm64/06-open-with-dialog.png)
 
@@ -26,14 +26,16 @@ lists the lifecycle checks.
 
 ## How the images were made
 
-[Run 48444261940](https://github.com/stokaro/arcforge/actions/runs/48444261940)
+[Run 48503675642](https://github.com/stokaro/arcforge/actions/runs/48503675642)
 of a probe workflow on the GitHub-hosted `windows-11-arm` and `windows-2025`
 runners: Windows 11 Enterprise 10.0.26200.9974 on ARM64 and Windows Server
 2025 Datacenter 10.0.26100.33828 on x64, both native, with a 1024 × 768
 display, the light appearance and the runner's display scale. The product
-source is `2bafc241` on `feat/windows-msi-59` (with `037de0d6` and
-`a7420284` below it); the probe commit `808cfe38` adds only the workflow
-and a diagnostic script. Each job ran:
+source is `05339945` on `feat/windows-msi-59`; the probe commit `aaa8a6b6`
+adds only the workflow. The next commit, `e9e2e8aa`, only drops the Open
+with check's fallback for a dialog whose list UI Automation cannot read;
+in this run both dialogs' lists were read, so the run took the path that
+remains. Each job ran:
 
 ```sh
 cargo xtask package --target <target>
@@ -42,10 +44,15 @@ cargo xtask verify-msi --target <target> --msi-evidence <dir> --opengl <Mesa ope
 ```
 
 The packages were `arcforge-0.1.0-dev-x86_64-pc-windows-msvc.msi`, SHA-256
-`8c9a5e59210485a7fa8c28645bf8bb7780bb12f73aca11f9a75554bda10bd1de`, and
+`92c606646d1fd447d26637db0dd22a91f80eb4bfbacb1480a7ab49596910c205`, and
 `arcforge-0.1.0-dev-aarch64-pc-windows-msvc.msi`, SHA-256
-`e0a3498191f9835e6b0bc34a7230ae7f9f98cc16f61b2ccbacc1becca7ce84c0`. Each
-installs 108 files.
+`fb2a91b7962495e778a77023afc49ff54fef71887f756142eb8caadf6cf5c76c`. Each
+installs 108 files. Besides the captured scenes, the run upgraded an older
+version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII `INSTALLFOLDER`
+per user and per machine, and kept both choices; kept a portable copy's
+`Applications\arcforge.exe` open command through installation and
+uninstallation; and restored every key it had changed, ending with every
+type opening as before the run.
 [check_windows_msi.ps1](../../scripts/check_windows_msi.ps1) took the
 images in the order of its checks. Its fixture is a text file
 `Заметки notes.txt` in `Documents\ArcForge MSI Проверка 测试`; the installed
@@ -60,20 +67,24 @@ with the bundle without it and removes it before uninstalling.
 
 Images 01 to 05 and 07 are PrintWindow (`PW_RENDERFULLCONTENT`) captures
 of one window with its native frame, so they work while another window has
-the focus. ArcForge opens larger than the runners' display, so the script
-moves its window to the work area and shrinks it to 1024 × 720 before
-capturing. The Open with dialog (06) is not among the visible top-level
-windows that EnumWindows reports, so 06 is a copy of the whole screen:
-behind the dialog are the runner's console on x64 and the Windows 11 setup
-window the hosted ARM64 image keeps open.
+the focus. 01 is taken once the installer window shows its progress bar.
+ArcForge opens larger than the runners' display, so the script moves its
+window to the work area and shrinks it to 1024 × 720 before capturing. The
+Open with dialog (06) belongs to `OpenWith.exe` and is not among the
+windows EnumWindows reports; the script finds it with FindWindowEx and
+copies the screen under its frame, 448 × 624. UI Automation reads its list
+through the XAML island child window (`InputSiteWindowClass`), and the
+check requires ArcForge in it.
 
 ## Review against the quality bar
 
-**Installer progress (01).** This is Windows Installer's basic UI, which
-the package uses instead of WixUI. The caption is the product name, the
-text is in the system font and crisp, and Cancel is the only choice. The
-generic package icon and the classic progress bar are dated, but they are
-the system's own and say only what is true.
+**Installer progress (01).** This is Windows Installer's own window at the
+full UI level, which the package uses instead of WixUI; it is what a
+double click shows. The caption is the product name, the text is in the
+system font and crisp, and Cancel is the only choice. On ARM64 the
+progress line reads "Gathering required information...". The generic
+package icon and the classic progress bar are dated, but they are the
+system's own and say only what is true.
 
 **Programs and Features (02).** ArcForge appears with its own icon,
 publisher Stokaro and the installation date among the runner's software.
@@ -99,8 +110,8 @@ run, with no installer-specific screen.
 
 **Open with (06).** The system dialog keeps File Explorer as the default
 app, the runner's own choice for `.zip`, and lists ArcForge with its icon
-under Suggested apps, marked New. Nothing in the dialog was chosen; the
-check closed it.
+under Suggested apps, marked New, as UI Automation also read it ("ArcForge,
+new"). Nothing in the dialog was chosen; the check closed it.
 
 **Gaps.** The windows were captured shrunk to the display, at one scale
 and in the light appearance only. A consumer Windows 11 x64 machine was
@@ -116,9 +127,9 @@ units, their bitmaps are fixed-size images that blur when Windows scales
 them, and the layout is the wizard of Windows 2000. Next to Windows 11's
 own dialogs they look dated, and the folder check in the common WixUI sets
 needs WiX's custom action DLL, which would put MS-RL binaries into the
-package. The basic UI in 01 is plain, but it is native and asks nothing:
-the defaults are per user, no PATH entry, no change to any default
-program.
+package. Windows Installer's own window in 01 is plain, but it is native
+and asks nothing: the defaults are per user, no PATH entry, no change to
+any default program.
 
 The better first run is a small native bootstrapper: one task dialog that
 offers Install for me (default) or Install for everyone (with the
