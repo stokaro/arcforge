@@ -774,21 +774,31 @@ its own complete source/notice inventory.
 The macOS 26 hosted capture also opens a separate synthetic archive with
 100 numbered rows. The driver confirms that Quartz event posting is
 available and that the expected window is the top window owned by the
-launched ArcForge process at the outline position. A desktop accessibility
-hit test also confirms that ArcForge owns the point and is the active app.
-The driver posts precise touch and momentum phases through the HID event tap.
-The application checks focus and pointer position, then records the phase and
-delta received by its normal input path and the laid-out row origin over the
-next four frames. The check requires a hard stop during outward trackpad motion
-and momentum at both ends, and movement on the first update after a reverse
-gesture.
+launched ArcForge process at the outline position. Where a gesture begins, a
+desktop accessibility hit test also confirms that ArcForge owns the point and
+is the active app. One helper process posts the whole sequence of precise
+touch and momentum phases through the HID event tap and reports when it posted
+each one. The application checks focus and pointer position, then records the
+phase and delta received by its normal input path and the laid-out row origin
+over the next four frames. The check requires a hard stop during outward
+trackpad motion and momentum at both ends, and movement on the first update
+after a reverse gesture.
 
-The run report records the two boundary frames and the scroll trace. An
-unavailable event-posting permission or a window that no longer owns the
-target point is recorded as blocked. The runner reports an error if it posts
-a phase that does not reach the application, if the observed list drifts
-outside its range, or if the ZIP changes. The test only posts input on the
-disposable GitHub-hosted desktop.
+egui ends a trackpad gesture when no event arrives for a second and then
+smooths the next move over several frames (#706). An event that comes more
+than 0.9 seconds after the previous one of its gesture therefore tests the
+runner, not ArcForge. The driver finishes that gesture without judging it,
+returns the outline to the edge the gesture started from and repeats it, up
+to three attempts. The window captures at the top and bottom are taken
+between gestures for the same reason.
+
+The run report records the two boundary frames, the scroll trace, and each
+discarded attempt with its gaps. An unavailable event-posting permission or a
+window that no longer owns the target point is recorded as blocked. The
+runner reports an error if it posts a phase that does not reach the
+application, if the observed list drifts outside its range, if every attempt
+of a gesture had a late event, or if the ZIP changes. The test only posts
+input on the disposable GitHub-hosted desktop.
 
 ## Type comparison with the native list
 
