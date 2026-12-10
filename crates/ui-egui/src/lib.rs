@@ -8287,6 +8287,11 @@ impl ArchiveWorkspace {
                                 let row_widgets = ui.new_child(
                                     egui::UiBuilder::new().accessibility_parent(table_id),
                                 );
+                                // Screen readers follow the keyboard-selected row
+                                // through the focused node's active descendant (#681).
+                                let active_row = self
+                                    .archive_focus_holder(ui.ctx())
+                                    .zip(self.active_row_key());
                                 for index in range {
                                     let row = self.rows[index];
                                     let key = row_key(&document, row);
@@ -8344,6 +8349,14 @@ impl ArchiveWorkspace {
                                             node.set_level(row.depth);
                                         }
                                     });
+                                    if let Some((holder, active)) = &active_row
+                                        && *active == key
+                                    {
+                                        let row = response.id.accesskit_id();
+                                        ui.ctx().accesskit_node_builder(*holder, |node| {
+                                            node.set_active_descendant(row);
+                                        });
+                                    }
                                     let native_colors = self.native_workspace_colors.as_ref();
                                     let fill = if selected {
                                         native_colors.map_or_else(

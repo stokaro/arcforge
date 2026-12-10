@@ -449,6 +449,15 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "linux")]
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+        // Screen readers follow the keyboard-selected item (#681).
+        if selected
+            && self.active_row_key().as_ref() == Some(&key)
+            && let Some(holder) = self.archive_focus_holder(ui.ctx())
+        {
+            let item = response.id.accesskit_id();
+            ui.ctx()
+                .accesskit_node_builder(holder, |node| node.set_active_descendant(item));
+        }
         #[cfg(feature = "native-capture")]
         self.capture_rows.push((row_full_path(document, row), rect));
         let response = if self.context_menu.is_none() && !self.drawn_menu_open() {
@@ -516,10 +525,10 @@ impl ArchiveWorkspace {
             return;
         }
         let rect = Rect::from_min_max(pos2(bounds.left(), start), bounds.max);
-        let response = ui.interact(
+        let response = super::pointer_only(
+            ui,
             rect,
             ui.scope_id().with(("spatial_empty", folder.as_str())),
-            Sense::click_and_drag(),
         );
         self.start_marquee(&response, None);
         if folder == self.applied_folder.as_deref().unwrap_or_default() {
@@ -568,6 +577,16 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The selected row that the arrow keys move from.
+    pub(super) fn active_row_key(&self) -> Option<RowKey> {
+        self.selected_folder
+            .clone()
+            .map(RowKey::Folder)
+            .or_else(|| self.selected.map(RowKey::Entry))
+            .or_else(|| self.selection_anchor.clone())
+            .filter(|key| self.row_selected(key))
+    }
+
     pub(super) fn archive_arrow_keys(&mut self, ui: &mut Ui) {
         let Some(document) = self.document.clone().filter(|_| !self.rows.is_empty()) else {
             return;
@@ -588,20 +607,11 @@ impl ArchiveWorkspace {
         }) else {
             return;
         };
-        let active = self
-            .selected_folder
-            .clone()
-            .map(RowKey::Folder)
-            .or_else(|| self.selected.map(RowKey::Entry))
-            .or_else(|| self.selection_anchor.clone());
-        let selected = active
-            .as_ref()
-            .filter(|key| self.row_selected(key))
-            .and_then(|key| {
-                self.rows
-                    .iter()
-                    .position(|row| row_key(&document, *row) == *key)
-            });
+        let selected = self.active_row_key().and_then(|key| {
+            self.rows
+                .iter()
+                .position(|row| row_key(&document, *row) == key)
+        });
         let target = if let Some(index) = selected {
             self.arrow_target(&document, index, key, ui.ctx())
         } else if matches!(key, Key::ArrowUp | Key::ArrowDown) {

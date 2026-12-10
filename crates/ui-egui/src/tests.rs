@@ -12201,3 +12201,67 @@ fn archive_controls_have_names_and_roles() {
         "a command is not a toggle: {commands:?}"
     );
 }
+
+/// #681: screen readers follow the row the arrow keys select, through the
+/// focused node's active descendant, and not while a text field has focus.
+#[test]
+fn a_keyboard_selected_row_takes_accessibility_focus() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    // The name of the node a screen reader treats as focused.
+    let focused_name = |workspace: &mut ArchiveWorkspace, frame, events| {
+        let output = native_workspace_frame(&context, workspace, size, frame, events);
+        let update = output.platform_output.accesskit_update.unwrap();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+                .expect("the node is in the update")
+        };
+        let focus = node(update.focus);
+        let focus = focus.active_descendant().map_or(focus, node);
+        (focus.role(), focus.label().unwrap_or_default().to_owned())
+    };
+    focused_name(&mut workspace, 1, Vec::new());
+    let after = |workspace: &mut ArchiveWorkspace, frame, event| {
+        focused_name(workspace, frame, vec![event]);
+        focused_name(workspace, frame + 1, Vec::new())
+    };
+    let (role, name) = after(&mut workspace, 2, key(egui::Key::ArrowDown));
+    assert_eq!(role, egui::accesskit::Role::Row);
+    assert!(name.starts_with("first.txt"), "{name}");
+    let (_, name) = after(&mut workspace, 4, key(egui::Key::ArrowDown));
+    assert!(name.starts_with("second.txt"), "{name}");
+    let (_, name) = after(&mut workspace, 6, key(egui::Key::ArrowUp));
+    assert!(name.starts_with("first.txt"), "{name}");
+
+    workspace.show_search = true;
+    focused_name(&mut workspace, 8, Vec::new());
+    context.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+    // The field locks the arrow keys once it has drawn with focus.
+    focused_name(&mut workspace, 9, Vec::new());
+    let (role, name) = after(&mut workspace, 10, key(egui::Key::ArrowDown));
+    assert_eq!(
+        (role, name.as_str()),
+        (egui::accesskit::Role::TextInput, "Search archive"),
+        "a text field keeps focus"
+    );
+}
