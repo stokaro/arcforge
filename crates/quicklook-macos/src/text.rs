@@ -24,8 +24,12 @@ pub trait Formats {
     /// A file size inside a sentence, such as the summary line: always a
     /// number, so an empty size reads "0 bytes" in every language.
     fn bytes_in_sentence(&self, value: u64) -> String;
-    /// A modification time as recorded, without a time zone conversion.
-    fn date(&self, time: &CivilTime) -> String;
+    /// A clock time, given as the seconds since 1970-01-01 00:00 on that
+    /// clock.
+    fn date(&self, clock: i64) -> String;
+    /// The time on the user's clock at `utc_seconds` since 1970-01-01 00:00
+    /// UTC, for `date`.
+    fn local(&self, utc_seconds: i64) -> i64;
     /// The platform's description of an item kind, such as Finder's Kind.
     fn kind(&self, kind: ItemKind<'_>) -> String;
 }
@@ -264,82 +268,41 @@ pub fn size(node: &PreviewNode, formats: &impl Formats) -> String {
         .map_or_else(|| NO_VALUE.to_owned(), |bytes| formats.bytes(bytes))
 }
 
-/// The Date Modified column. Inferred folders and records without a time
-/// show `--`; a time in an unexpected form is shown as recorded.
+/// The Date Modified column. A moment in UTC shows on the user's clock, as
+/// in Finder. A ZIP MS-DOS time shows as recorded: it is the clock of
+/// whoever made the archive, in a zone the archive does not name. Inferred
+/// folders and records without a time show `--`.
 pub fn date(node: &PreviewNode, formats: &impl Formats) -> String {
-    let Some(text) = node
-        .record
-        .as_ref()
-        .and_then(|record| record.modified.as_deref())
-    else {
+    let Some(record) = &node.record else {
         return NO_VALUE.to_owned();
     };
-    CivilTime::parse(text).map_or_else(|| text.to_owned(), |time| formats.date(&time))
+    let time = record.modified_time;
+    time.utc_seconds
+        .map(|seconds| formats.local(seconds))
+        .or(time.dos_seconds)
+        .map_or_else(|| NO_VALUE.to_owned(), |clock| formats.date(clock))
 }
 
-/// A calendar date and wall-clock time as the archive records it.
-///
-/// Core writes `YYYY-MM-DD HH:MM:SS`: ZIP MS-DOS times in the creator's
-/// unrecorded time zone, other formats in UTC. ArcForge shows that wall
-/// clock unchanged, so the preview formats it in UTC and never shifts it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CivilTime {
-    pub year: i32,
-    pub month: u8,
-    pub day: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub second: u8,
-}
-
-impl CivilTime {
-    pub fn parse(text: &str) -> Option<Self> {
-        let (date, time) = text.split_once(' ')?;
-        let mut date = date.splitn(3, '-');
-        let mut time = time.splitn(3, ':');
-        let number = |part: Option<&str>, digits: usize| {
-            part.filter(|part| part.len() == digits && part.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|part| part.parse::<u32>().ok())
-        };
-        let value = Self {
-            year: i32::try_from(number(date.next(), 4)?).ok()?,
-            month: u8::try_from(number(date.next(), 2)?).ok()?,
-            day: u8::try_from(number(date.next(), 2)?).ok()?,
-            hour: u8::try_from(number(time.next(), 2)?).ok()?,
-            minute: u8::try_from(number(time.next(), 2)?).ok()?,
-            second: u8::try_from(number(time.next(), 2)?).ok()?,
-        };
-        let days_in_month = match value.month {
-            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-            4 | 6 | 9 | 11 => 30,
-            2 if value.year % 4 == 0 && (value.year % 100 != 0 || value.year % 400 == 0) => 29,
-            2 => 28,
-            _ => return None,
-        };
-        (value.day >= 1
-            && value.day <= days_in_month
-            && value.hour < 24
-            && value.minute < 60
-            && value.second < 60)
-            .then_some(value)
-    }
-
-    /// Seconds since 1970-01-01 00:00:00 if this wall clock were UTC.
-    pub fn seconds_as_utc(&self) -> i64 {
-        // Howard Hinnant's days-from-civil algorithm.
-        let year = i64::from(self.year) - i64::from(self.month <= 2);
-        let era = year.div_euclid(400);
-        let year_of_era = year - era * 400;
-        let month = i64::from(self.month);
-        let day_of_year =
-            (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(self.day) - 1;
-        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-        let days = era * 146_097 + day_of_era - 719_468;
-        days * 86_400
-            + i64::from(self.hour) * 3_600
-            + i64::from(self.minute) * 60
-            + i64::from(self.second)
-    }
+/// `seconds` since 1970-01-01 00:00 as `YYYY-MM-DD HH:MM:SS`, for tests.
+#[cfg(test)]
+pub fn plain_date(seconds: i64) -> String {
+    let (days, time) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Howard Hinnant's civil-from-days algorithm.
+    let shifted = days + 719_468;
+    let (era, day_of_era) = (shifted.div_euclid(146_097), shifted.rem_euclid(146_097));
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let month = (month_index + 2) % 12 + 1;
+    format!(
+        "{:04}-{month:02}-{:02} {:02}:{:02}:{:02}",
+        year_of_era + era * 400 + i64::from(month <= 2),
+        day_of_year - (153 * month_index + 2) / 5 + 1,
+        time / 3_600,
+        time / 60 % 60,
+        time % 60
+    )
 }
 
 #[cfg(test)]
@@ -363,11 +326,11 @@ mod tests {
         fn bytes_in_sentence(&self, value: u64) -> String {
             format!("{value} B")
         }
-        fn date(&self, time: &CivilTime) -> String {
-            format!(
-                "{}/{}/{} {}:{:02}",
-                time.month, time.day, time.year, time.hour, time.minute
-            )
+        fn date(&self, clock: i64) -> String {
+            plain_date(clock)
+        }
+        fn local(&self, utc_seconds: i64) -> i64 {
+            utc_seconds + 2 * 3_600
         }
         fn kind(&self, kind: ItemKind<'_>) -> String {
             format!("{kind:?}")
@@ -686,7 +649,7 @@ mod tests {
         let model = preview_fixture();
         let cafe = node(&model, "café.txt");
         assert_eq!(size(&cafe, &Plain), "6 B");
-        assert_eq!(date(&cafe, &Plain), "1/2/2024 3:04");
+        assert_eq!(date(&cafe, &Plain), "2024-01-02 03:04:06");
         let beach = node(&model, "Beach");
         assert_eq!(size(&beach, &Plain), NO_VALUE);
         assert_eq!(
@@ -696,46 +659,16 @@ mod tests {
         );
         let trip = node(&model, "Trip Photos");
         assert_eq!(size(&trip, &Plain), NO_VALUE);
-        assert_eq!(date(&trip, &Plain), "1/2/2024 3:04");
+        assert_eq!(date(&trip, &Plain), "2024-01-02 03:04:06");
         let mut odd = cafe.clone();
-        odd.record.as_mut().unwrap().modified = Some("sometime".into());
-        assert_eq!(date(&odd, &Plain), "sometime");
-        odd.record.as_mut().unwrap().original_size = None;
+        let record = odd.record.as_mut().unwrap();
+        // A recorded moment goes to the user's clock, two hours ahead here.
+        record.modified_time.utc_seconds = Some(1_704_164_646);
+        record.original_size = None;
+        assert_eq!(date(&odd, &Plain), "2024-01-02 05:04:06");
         assert_eq!(size(&odd, &Plain), NO_VALUE);
-    }
-
-    #[test]
-    fn civil_times_parse_strictly_and_convert_without_a_zone() {
-        let time = CivilTime::parse("2024-01-02 03:04:06").unwrap();
-        assert_eq!(time.seconds_as_utc(), 1_704_164_646);
-        assert_eq!(
-            CivilTime::parse("1970-01-01 00:00:00")
-                .unwrap()
-                .seconds_as_utc(),
-            0
-        );
-        assert_eq!(
-            CivilTime::parse("1969-12-31 23:59:59")
-                .unwrap()
-                .seconds_as_utc(),
-            -1
-        );
-        assert_eq!(
-            CivilTime::parse("2000-02-29 12:00:00")
-                .unwrap()
-                .seconds_as_utc(),
-            951_825_600
-        );
-        for invalid in [
-            "2023-02-29 00:00:00",
-            "2024-13-01 00:00:00",
-            "2024-01-01 24:00:00",
-            "2024-1-01 00:00:00",
-            "2024-01-01T00:00:00",
-            "",
-        ] {
-            assert_eq!(CivilTime::parse(invalid), None, "{invalid}");
-        }
+        odd.record.as_mut().unwrap().modified_time = Default::default();
+        assert_eq!(date(&odd, &Plain), NO_VALUE);
     }
 
     #[test]

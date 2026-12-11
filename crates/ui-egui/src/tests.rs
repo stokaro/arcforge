@@ -8885,10 +8885,14 @@ fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
     let size = egui::vec2(1280.0, 800.0);
     let first = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let second = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let label = "1970-01-01 00:16:40 UTC";
+    let time = arcforge_core::archive::ModifiedTime {
+        utc_seconds: Some(1_000),
+        dos_seconds: None,
+    };
+    let label = &time.in_zone(&jiff::tz::TimeZone::system()).unwrap();
     let (text, clip) = painted_text_rect(&second, label)
         .or_else(|| painted_text_rect(&first, label))
-        .expect("the exact UTC time is painted in the archive row");
+        .expect("the local time is painted in the archive row");
     assert!(
         clip.contains_rect(text),
         "{label} clips at {clip:?}: {text:?}"

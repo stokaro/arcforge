@@ -8,9 +8,9 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
     ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview, ExtractionTimeAction,
-    MetadataPolicy, OutputAction, escape_display,
+    MetadataPolicy, ModifiedTime, OutputAction, escape_display,
 };
-use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -265,11 +265,14 @@ fn short_path(path: &str) -> std::borrow::Cow<'_, str> {
 fn time_description(time: ExtractionTimeAction) -> String {
     match time {
         ExtractionTimeAction::Restore { utc_seconds } => {
-            let timestamp = Timestamp::from_second(utc_seconds).map_or_else(
-                |_| format!("{utc_seconds} seconds from the Unix epoch"),
-                |time| time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
-            );
-            format!("Set modification time to {timestamp}")
+            let time = ModifiedTime {
+                utc_seconds: Some(utc_seconds),
+                dos_seconds: None,
+            };
+            let clock = time
+                .in_zone(&TimeZone::system())
+                .unwrap_or_else(|| format!("{utc_seconds} seconds from the Unix epoch"));
+            format!("Set modification time to {clock}")
         }
         ExtractionTimeAction::Unsupported { .. } => {
             "Archive time unsupported on this platform".into()

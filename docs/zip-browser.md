@@ -1638,9 +1638,17 @@ planner captures the time zone for the ZIP date fields, which cover 1980
 through 2107 at two-second precision. An extended timestamp records UTC for
 nonnegative signed 32-bit Unix seconds. A time that fits only one format
 uses that field alone. A time outside both ranges or unavailable on disk
-leaves both fields absent. For an entry with only a UTC time, the archive
-outline, inspector and listing show it with the UTC zone. JSON plan entries
-report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+leaves both fields absent.
+
+The list, the Inspector and the extraction review show a time recorded in UTC
+on the user's own clock, as Finder and File Explorer show a file's time, and so
+do the Quick Look and Explorer previews. An MS-DOS time shows as recorded,
+because the archive does not say in which zone it is
+([#744](https://github.com/stokaro/arcforge/issues/744)). `arcforge list` keeps
+UTC: an entry with only a UTC time shows it with the mark `UTC`, and JSON has
+both fields in `modified_time`.
+
+JSON plan entries report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
 `unsupported_range` or `unknown`. `metadata.permissions` identifies the
 observed POSIX mode or read-only attribute. `metadata.disk_mode` is the
 projected mode to store. Creation and additions strip set-user-ID,

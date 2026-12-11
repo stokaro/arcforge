@@ -8,7 +8,7 @@ use arcforge_core::archive::{ArchivePreviewModel, PreviewRequests};
 
 use crate::columns::ItemKind;
 use crate::outline::VisibleTree;
-use crate::text::{CivilTime, Formats, date, size, state_message, summary};
+use crate::text::{Formats, date, plain_date, size, state_message, summary};
 
 struct Plain;
 
@@ -22,11 +22,11 @@ impl Formats for Plain {
     fn bytes_in_sentence(&self, value: u64) -> String {
         self.bytes(value)
     }
-    fn date(&self, time: &CivilTime) -> String {
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            time.year, time.month, time.day, time.hour, time.minute, time.second
-        )
+    fn date(&self, clock: i64) -> String {
+        plain_date(clock)
+    }
+    fn local(&self, utc_seconds: i64) -> i64 {
+        utc_seconds
     }
     fn kind(&self, kind: ItemKind<'_>) -> String {
         format!("{kind:?}")

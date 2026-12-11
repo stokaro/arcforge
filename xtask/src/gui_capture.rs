@@ -903,6 +903,8 @@ fn capture(
         .env("TMPDIR", &temporary)
         .env("TMP", &temporary)
         .env("TEMP", &temporary)
+        // The window shows recorded moments in the local time zone (#744).
+        .env("TZ", "UTC")
         .stdin(Stdio::null())
         .stdout(File::create(&stdout)?)
         .stderr(File::create(&stderr)?);

@@ -233,6 +233,20 @@ pub struct ModifiedTime {
     pub dos_seconds: Option<i64>,
 }
 
+impl ModifiedTime {
+    /// The recorded moment on the clock of `zone`. `None` for an MS-DOS
+    /// time: it already is a clock time, of a zone the archive does not
+    /// record, so nothing can convert it.
+    pub fn in_zone(self, zone: &jiff::tz::TimeZone) -> Option<String> {
+        let moment = jiff::Timestamp::from_second(self.utc_seconds?).ok()?;
+        Some(
+            zone.to_datetime(moment)
+                .strftime("%Y-%m-%d %H:%M:%S")
+                .to_string(),
+        )
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ArchiveSnapshot {
     pub id: String,

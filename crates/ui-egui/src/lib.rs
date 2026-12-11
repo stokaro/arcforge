@@ -9991,10 +9991,7 @@ impl ArchiveWorkspace {
                 ("Size", total_size(own.size, own.size_unknown)),
                 ("Compressed", compressed_total(own)),
             ];
-            rows.push((
-                "Modified",
-                entry.modified.as_deref().unwrap_or("Unknown").into(),
-            ));
+            rows.push(("Modified", columns::modified(entry)));
             rows.push(("Attributes", unix_permissions(entry)));
             if !own.pending_compression {
                 rows.push(("Ratio", known_ratio(size, packed)));
@@ -10209,10 +10206,7 @@ impl ArchiveWorkspace {
             ];
             if !document.edits.files().added.contains_key(path) {
                 rows.push(("Compressed", known_size(copy.recorded_packed_size())));
-                rows.push((
-                    "Modified",
-                    copy.modified.as_deref().unwrap_or("Unknown").into(),
-                ));
+                rows.push(("Modified", columns::modified(copy)));
             }
             self.inspector_properties(ui, &rows, MACOS_PROPERTY_ROW_HEIGHT);
             ui.add_space(12.0);
@@ -12468,7 +12462,7 @@ fn table_columns(
                 .filter(|column| mask & column.bit() != 0)
                 .map(|column| {
                     let mut content = if column == Column::Modified {
-                        measure("8888-88-88 88:88:88 UTC".into(), body_font.clone())
+                        measure("8888-88-88 88:88:88".into(), body_font.clone())
                     } else {
                         0.0
                     };

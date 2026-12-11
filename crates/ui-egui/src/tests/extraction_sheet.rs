@@ -247,7 +247,12 @@ fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
         let preview = &recorded[pass * 2 + 1];
         let rows = preview.details.as_deref().expect("scrollable metadata");
         assert!(rows.contains("script.sh"), "{rows}");
-        assert!(rows.contains("2020-09-13 12:26:40 UTC"), "{rows}");
+        let time = arcforge_core::archive::ModifiedTime {
+            utc_seconds: Some(1_600_000_000),
+            dos_seconds: None,
+        };
+        let shown = time.in_zone(&jiff::tz::TimeZone::system()).unwrap();
+        assert!(rows.contains(&format!("to {shown}")), "{rows}");
         if cfg!(unix) {
             assert!(rows.contains("0755 from archive mode 0777"), "{rows}");
         }

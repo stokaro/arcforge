@@ -12,6 +12,8 @@ No version has been released yet. Development bundles contain the following.
 - Preview text and images in small entries, checked against their CRC.
 - A large photo or scan has a preview at a reduced size: JPEG, PNG and TIFF pictures are made smaller while they are decoded, whatever their size in pixels. For another format that needs too much memory, the preview says how much and offers the default image app or Hex.
 - On macOS, Space in Finder shows an archive's folders and files in Quick Look, with an Open in ArcForge button. `arcforge-cli quicklook status` says whether macOS has registered the extension, whether it is on, which other extensions preview the same types, and what to do next.
+- Dates in the list, the Inspector and Quick Look are in your time zone, as in Finder and File Explorer, where the archive records the moment (TAR, 7z, RAR 5 and most ZIP files). A ZIP entry that records only an MS-DOS date shows it as written, because its time zone is unknown. `arcforge-cli` keeps UTC.
+- Names that cannot be decoded show each unreadable byte once, as `\x81`, in previews and in `arcforge-cli list`. A name such as `../notes.txt` no longer counts as hidden in Quick Look and Explorer previews, and Explorer's preview calls a cut ZIP file damaged instead of unsupported.
 - Choose how legacy filenames are read (CP437, CP850 and others) and review conflicting names before anything is written.
 - Export the archive listing as CSV or text.
 - Open an entry in its default application, or with another application from Open With, through a temporary copy that keeps the download mark.
