@@ -14,11 +14,18 @@
 # column of the preview lies outside its list, or when the summary overlaps
 # the Show hidden items check box.
 #
+# With -Installed the handler is already registered by the installer, for
+# the user or the machine. The script then registers and removes nothing
+# and checks three archives in Explorer; -Upgrade runs msiexec with these
+# arguments while a preview is on the screen, and previews again.
+#
 # It changes the user's registry and Explorer settings, so it runs only on a
 # disposable GitHub-hosted runner.
 param(
     [Parameter(Mandatory)][string]$Dll,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [ValidateSet('', 'user', 'machine')][string]$Installed = '',
+    [string]$Upgrade = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1298,12 +1305,14 @@ function Get-KeyValue([string]$Path, [string]$Name) {
     $key.GetValue($Name)
 }
 
-# Every value of ArcForge's per-user registration that exists.
+# Every value of ArcForge's registration that exists in the hive: the
+# user's, or the machine's after an installation for all users.
+$Hive = if ($Installed -eq 'machine') { 'HKLM:' } else { 'HKCU:' }
 function Get-Registration {
-    $class = "HKCU:\Software\Classes\CLSID\$Clsid"
+    $class = "$Hive\Software\Classes\CLSID\$Clsid"
     $result = [ordered]@{
         class = $null
-        previewHandlersValue = Get-KeyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers' $Clsid
+        previewHandlersValue = Get-KeyValue "$Hive\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers" $Clsid
         associations = [ordered]@{}
         foreignAssociations = [ordered]@{}
     }
@@ -1316,7 +1325,7 @@ function Get-Registration {
             ThreadingModel = Get-KeyValue "$class\InprocServer32" 'ThreadingModel'
         }
     }
-    $root = 'HKCU:\Software\Classes\SystemFileAssociations'
+    $root = "$Hive\Software\Classes\SystemFileAssociations"
     if (Test-Path -LiteralPath $root) {
         foreach ($extension in Get-ChildItem -LiteralPath $root) {
             $value = Get-KeyValue (Join-Path $extension.PSPath "shellex\$PreviewShellex") ''
@@ -1674,13 +1683,16 @@ try {
     $Report.fixtures = @(Get-ChildItem -LiteralPath $Folder | ForEach-Object { [ordered]@{ name = $_.Name; bytes = $_.Length } })
 
     # Registration, twice: the second run must change nothing.
+    $Report.installed = $Installed
     $Report.registry = [ordered]@{ before = Get-Registration }
-    $Report.regsvr32 = [ordered]@{ register = Invoke-Regsvr32 @('/s') }
-    $Registered = $true
+    if (-not $Installed) {
+        $Report.regsvr32 = [ordered]@{ register = Invoke-Regsvr32 @('/s') }
+        $Registered = $true
+    }
     $Report.registry.registered = Get-Registration
-    $Report.regsvr32.registerAgain = Invoke-Regsvr32 @('/s')
+    if (-not $Installed) { $Report.regsvr32.registerAgain = Invoke-Regsvr32 @('/s') }
     $Report.registry.registeredAgain = Get-Registration
-    if ($Report.regsvr32.register -ne 0 -or $Report.regsvr32.registerAgain -ne 0) { throw 'regsvr32 failed to register the DLL.' }
+    if (-not $Installed -and ($Report.regsvr32.register -ne 0 -or $Report.regsvr32.registerAgain -ne 0)) { throw 'regsvr32 failed to register the DLL.' }
     if (-not $Report.registry.registered.class -or $Report.registry.registered.class.InprocServer32 -ne $Dll) {
         throw 'The registration did not name the DLL.'
     }
@@ -1693,7 +1705,7 @@ try {
     # The handler in this process first, with its own message loop: each
     # call's result and what the view shows, without Explorer.
     $Report.inProcess = [ordered]@{}
-    foreach ($file in 'Vacation Photos.zip', 'Solid.7z') {
+    foreach ($file in @(if (-not $Installed) { 'Vacation Photos.zip', 'Solid.7z' })) {
         $hosted = [ArcForgePreviewPane]::HostInProcess($Clsid, (Join-Path $Folder $file), 3000)
         if ($hosted.ContainsKey('error') -and $hosted['error'] -like '*did not finish*') {
             $hosted['dumpError'] = [ArcForgePreviewPane]::WriteDump([uint32]$PID, (Join-Path $Output 'in-process.dmp'))
@@ -1787,6 +1799,42 @@ try {
     if (-not $Report.firstPreview.settled) {
         $Report.hang = Save-HangDiagnostics $first.ProcessId
         throw "The ArcForge preview window did not settle: status '$($first.Status)', list visible $($first.ListVisible), rows $($first.Rows)."
+    }
+
+    if ($Installed) {
+        $Report.scenes = $Scenes
+        # The last selection stays on the screen for the upgrade.
+        foreach ($file in 'Solid.7z', 'Field Notes.rar', 'Vacation Photos.zip') {
+            $state = Show-Scene $file "installed-$([IO.Path]::GetExtension($file).TrimStart('.'))" { param($s) $s.ListVisible }
+            if (-not $state -or -not $Settled) { throw "The installed handler showed no outline of $file." }
+        }
+        if ($Upgrade) {
+            $log = Join-Path $Output 'upgrade-while-previewing.log'
+            $during = [ordered]@{
+                arguments = $Upgrade
+                prevhost_before = [ArcForgePreviewPane]::ProcessInfo((Read-Preview 0).ProcessId, 'arcforge_preview')
+                sha256_before = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            $Report.upgrade = $during
+            $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') `
+                -ArgumentList "$Upgrade /qn /l*v `"$log`"" -PassThru
+            $null = $process.Handle
+            if (-not $process.WaitForExit(600000)) { $process.Kill(); throw 'The upgrade did not finish in 10 minutes.' }
+            $during.exit_code = $process.ExitCode
+            $during.files_in_use = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'RESTART MANAGER|in use|reboot|Reboot' } |
+                ForEach-Object { $_.Trim() } | Select-Object -First 30)
+            $during.after = Save-Capture 'after-the-upgrade'
+            $during.sha256_after = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($during.exit_code -ne 0) { throw "The upgrade returned $($during.exit_code); 3010 means a file in use waits for a restart." }
+            if ($during.sha256_after -eq $during.sha256_before) { throw 'The upgrade left the older handler.' }
+            $state = Show-Scene 'Solid.7z' 'upgraded-7z' { param($s) $s.ListVisible }
+            if (-not $state -or -not $Settled) { throw 'No preview after the upgrade.' }
+            $during.prevhost_after = [ArcForgePreviewPane]::ProcessInfo($state.ProcessId, 'arcforge_preview')
+        }
+        if ($Report.errors.Count -gt 0) { throw 'The installed handler differs from the contract.' }
+        $Report.status = 'captured'
+        # The finally block closes Explorer and restores its settings.
+        return
     }
 
     # Every format and state, one selection each.

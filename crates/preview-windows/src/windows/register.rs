@@ -2,7 +2,8 @@
 //! [`crate::registration`].
 //!
 //! Registration writes an extension's association only when no other
-//! handler holds it in the user's hive, and leaves a held one as it is.
+//! handler holds it for the user or the machine, and leaves a held one as
+//! it is: the user's association would otherwise hide the machine's.
 //! Removal walks every extension under the user's `SystemFileAssociations`,
 //! so it also finds an association an earlier build wrote for an extension
 //! this one no longer lists, and deletes each only while it still names
@@ -14,9 +15,9 @@ use windows_api::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, WIN32_ERROR,
 };
 use windows_api::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteKeyW, RegDeleteTreeW, RegEnumKeyExW,
-    RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE,
+    REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteKeyW,
+    RegDeleteTreeW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW,
 };
 use windows_api::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use windows_api::core::{HRESULT, PCWSTR, PWSTR};
@@ -97,6 +98,10 @@ fn set(key: &Key, name: Option<&str>, data: &str) -> windows_core::Result<()> {
 
 /// The string at `path`'s value `name`, the default value when None.
 fn read(path: &str, name: Option<&str>) -> windows_core::Result<Option<String>> {
+    read_in(HKEY_CURRENT_USER, path, name)
+}
+
+fn read_in(hive: HKEY, path: &str, name: Option<&str>) -> windows_core::Result<Option<String>> {
     let path = wide(path);
     let name = name.map(wide);
     let name = name
@@ -106,7 +111,7 @@ fn read(path: &str, name: Option<&str>) -> windows_core::Result<Option<String>> 
     // SAFETY: Ask for the size: no buffer, a writable size.
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            hive,
             PCWSTR(path.as_ptr()),
             name,
             RRF_RT_REG_SZ,
@@ -124,7 +129,7 @@ fn read(path: &str, name: Option<&str>) -> windows_core::Result<Option<String>> 
     // SAFETY: The buffer is writable for `size` bytes.
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            hive,
             PCWSTR(path.as_ptr()),
             name,
             RRF_RT_REG_SZ,
@@ -249,12 +254,14 @@ fn notify() {
 /// Whether another handler holds `extension`'s association. A value that
 /// cannot be read as a string is not ArcForge's, so it counts as held.
 fn held_by_another(roots: &Roots<'_>, extension: &str) -> bool {
-    match read(&roots.association_key(extension), None) {
-        Ok(current) => {
-            current.is_some_and(|current| !current.trim().is_empty() && !names_handler(&current))
-        }
-        Err(_) => true,
-    }
+    let key = roots.association_key(extension);
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .any(|hive| match read_in(hive, &key, None) {
+            Ok(current) => current
+                .is_some_and(|current| !current.trim().is_empty() && !names_handler(&current)),
+            Err(_) => true,
+        })
 }
 
 /// Register the DLL at `dll` for the current user under `roots`, for every

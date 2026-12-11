@@ -209,9 +209,15 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         dist.join(format!("{}.sha256", target.filename())),
         format!("{digest}  {}\n", target.filename()),
     )?;
+    // A bundle's native evidence names its preview extension, if it has one.
+    let mut evidence = evidence_fixture(target, build, &digest);
+    let extensions = super::extensions::records(&staging.0, target)?;
+    if !extensions.is_empty() {
+        evidence["preview_extensions"] = json!(extensions);
+    }
     fs::write(
         dist.join(target.evidence_filename()),
-        serde_json::to_vec(&evidence_fixture(target, build, &digest))?,
+        serde_json::to_vec(&evidence)?,
     )?;
     if let (Some(installer), Some(evidence)) = (
         target.installer_filename(),
@@ -238,13 +244,6 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
-        // A macOS bundle's native evidence names its Quick Look extension.
-        let mut evidence = evidence_fixture(target, build, &digest);
-        evidence["preview_extensions"] = json!(super::extensions::records(&unpacked.0, target)?);
-        fs::write(
-            dist.join(target.evidence_filename()),
-            serde_json::to_vec(&evidence)?,
-        )?;
         let path = dist.join(&image);
         fs::write(&path, format!("fixture disk image for {}", target.target))?;
         let image_digest = crate::package::hash_file(&path)?;

@@ -568,9 +568,16 @@ function Get-Property([string]$Path, [string]$Name) {
 $UpgradeCode = Get-Property $Msi 'UpgradeCode'
 $Version = Get-Property $Msi 'ProductVersion'
 $OlderVersion = Get-Property $OlderMsi 'ProductVersion'
+# The Explorer preview handler (#98): its class and the key that names an
+# extension's handler.
+$PreviewClass = '{204aa67f-c8c6-40db-b501-418ea1aa8498}'
+$PreviewKey = '{8895b1c6-b41f-4c1c-a562-0d564250836f}'
 # Root -1 is HKMU: HKCU per user, HKLM per machine.
-# Key, Name and Value are reserved words in MSI SQL.
+# Key, Name and Value are reserved words in MSI SQL. The key of a preview
+# association ends in a property, which names another key while another
+# program's handler holds the extension.
 $Rows = [ArcForgeMsi]::Query($Msi, 'SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`')
+foreach ($row in $Rows) { $row[1] = $row[1] -replace '\[ArcForgePreviewKey_\w+\]$', $PreviewKey }
 $Optional = @('UserCommandLinePath', 'MachineCommandLinePath')
 # Names +, - and * without data only mark a key to create or delete.
 $Owned = @($Rows | Where-Object {
@@ -580,6 +587,11 @@ $Extensions = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(\.[^\
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
 $ProgIds = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(ArcForge\.[^\\]+)$' } |
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+$Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemFileAssociations\\(\.[^\\]+)\\shellex\\' } |
+    ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+# The rows of the ExplorerPreview feature, and the rest.
+$PreviewRows = @($Owned | Where-Object { $_[4] -like 'ExplorerPreview*' })
+$OtherRows = @($Owned | Where-Object { $_[4] -notlike 'ExplorerPreview*' })
 
 $os = Get-CimInstance Win32_OperatingSystem
 $Report.os = [ordered]@{
@@ -769,9 +781,9 @@ function Resolve-Data([string]$Value, [string]$Folder) {
     if ($Value -match '^#(\d+)$') { return [int]$Matches[1] }
     $Value.Replace('[INSTALLFOLDER]', $Folder)
 }
-function Get-OwnedState([string]$Hive, [string]$Folder) {
+function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
     $present = @(); $missing = @(); $wrong = @()
-    foreach ($row in $Owned) {
+    foreach ($row in $Expected) {
         $key = "$($Hives[$Hive])\$($row[1])"
         $name = if ($null -eq $row[2]) { '' } else { $row[2] }
         $actual = Get-Value $key $name
@@ -784,6 +796,7 @@ function Get-OwnedState([string]$Hive, [string]$Folder) {
     }
     $keys = @(@($ProgIds | ForEach-Object { "Software\Classes\$_" }) + @(
         'Software\Classes\Applications\arcforge.exe',
+        "Software\Classes\CLSID\$PreviewClass",
         'Software\Stokaro\ArcForge',
         'Software\Microsoft\Windows\CurrentVersion\App Paths\arcforge.exe'
     ) | Where-Object { Test-Path -LiteralPath "$($Hives[$Hive])\$_" })
@@ -805,6 +818,62 @@ function Assert-Unregistered {
         $saved = @(Get-ValueNames "$($Hives[$hive])\Software\Stokaro\ArcForge")
         Assert ($saved.Count -eq 0) "Left $hive values under Software\Stokaro\ArcForge: $($saved -join ', ')"
     }
+}
+
+# What each extension's preview association key and the keys above it hold,
+# for both hives: the handler, and whether the keys exist.
+function Get-Previews {
+    $state = [ordered]@{}
+    foreach ($hive in 'user', 'machine') {
+        foreach ($extension in $Previewed) {
+            $parent = "$($Hives[$hive])\Software\Classes\SystemFileAssociations\$extension"
+            $state["$hive $extension"] = "$(Get-Value "$parent\shellex\$PreviewKey" '')" +
+                "|$(Test-Path -LiteralPath "$parent\shellex\$PreviewKey")|$(Test-Path -LiteralPath "$parent\shellex")|$(Test-Path -LiteralPath $parent)"
+        }
+    }
+    $state
+}
+function Compare-Previews($Before, [string]$Stage) {
+    $after = Get-Previews
+    $changes = @($Before.Keys | Where-Object { $Before[$_] -ne $after[$_] } | ForEach-Object { "$_ '$($Before[$_])' -> '$($after[$_])'" })
+    Assert ($changes.Count -eq 0) "$Stage changed the preview associations: $($changes -join '; ')"
+}
+function Get-Handler([string]$Hive, [string]$Extension) {
+    Get-Value "$($Hives[$Hive])\Software\Classes\SystemFileAssociations\$Extension\shellex\$PreviewKey" ''
+}
+function Set-Handler([string]$Hive, [string]$Extension, [string]$Class) {
+    $key = "$($Hives[$Hive])\Software\Classes\SystemFileAssociations\$Extension\shellex\$PreviewKey"
+    if (-not (Test-Path -LiteralPath $key)) { New-Item -Force -Path $key | Out-Null }
+    Set-Item -LiteralPath $key -Value $Class
+}
+function Remove-Handler([string]$Hive, [string]$Extension) {
+    $root = "$($Hives[$Hive])\Software\Classes\SystemFileAssociations"
+    Remove-Item -LiteralPath "$root\$Extension\shellex\$PreviewKey" -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($key in "$root\$Extension\shellex", "$root\$Extension") {
+        $item = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
+        if ($item -and $item.SubKeyCount -eq 0 -and $item.ValueCount -eq 0) { Remove-Item -LiteralPath $key -Force }
+    }
+}
+# File Explorer previews archives with the installed handler, and goes on
+# after an upgrade that arrives while a preview is on the screen.
+function Test-ExplorerPreview([string]$Hive, [string]$Folder, [string]$Upgrade) {
+    $evidence = Join-Path $Output "explorer-$Hive"
+    $arguments = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'check_windows_preview_handler.ps1'),
+        '-Dll', (Join-Path $Folder 'arcforge_preview.dll'), '-Output', $evidence, '-Installed', $Hive)
+    if ($Upgrade) { $arguments += @('-Upgrade', $Upgrade) }
+    & (Join-Path $PSHOME 'pwsh.exe') @arguments | Out-Host
+    $code = $LASTEXITCODE
+    $path = Join-Path $evidence 'preview-handler.json'
+    Assert (Test-Path -LiteralPath $path) "The Explorer check wrote no report (exit code $code)."
+    $seen = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+    Assert ($code -eq 0 -and $seen.status -eq 'captured') "Explorer did not preview with the installed handler: $($seen.errors -join '; ')"
+    $details = [ordered]@{
+        report = "explorer-$Hive/preview-handler.json"
+        prevhost = $seen.prevhost
+        previews = @($seen.scenes.Keys)
+    }
+    if ($Upgrade) { $details.upgrade = $seen.upgrade }
+    $details
 }
 
 $UserPrograms = Join-Path $env:LOCALAPPDATA 'Programs\ArcForge'
@@ -1044,6 +1113,7 @@ Invoke-Check 'package-contents' {
     $intrusive = @($applications | Where-Object { $_[1] -like '*\shell*' -or ($_[2] -in @('-', '*') -and [string]::IsNullOrEmpty($_[3])) })
     Assert ($applications.Count -gt 0 -and $intrusive.Count -eq 0) "Applications\arcforge.exe rows: $(($applications | ForEach-Object { "$($_[1])\$($_[2])" }) -join ', ')"
     Assert ($Extensions.Count -gt 0 -and $ProgIds.Count -gt 0) 'The package registers no archive type.'
+    Assert (($Previewed -join ' ') -eq ($Extensions -join ' ')) "The package previews $($Previewed -join ' '), not $($Extensions -join ' ')."
     $template = $Report.msi.template
     $expected = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64;1033' } else { 'x64;1033' }
     Assert ($template -eq $expected) "The package targets $template on a $($env:PROCESSOR_ARCHITECTURE) machine."
@@ -1077,6 +1147,8 @@ Invoke-Check 'competing-default-handler' {
     [ordered]@{ zip_progid = $script:Before['.zip'].progid; zip_command = $script:Before['.zip'].command; user_choice = $script:Before['.zip'].user_choice }
 }
 
+$PreviewsBefore = Get-Previews
+Save-Json $PreviewsBefore 'previews-before.json'
 Invoke-Check 'failed-install-rollback' {
     $run = Invoke-Msiexec "/i `"$FailingMsi`"" 'failing-install'
     Assert ($run.exit_code -eq 1603) "The failing package returned $($run.exit_code), not 1603."
@@ -1084,6 +1156,7 @@ Invoke-Check 'failed-install-rollback' {
     Assert-DefaultsKept $Before (Get-Associations) 'A rolled-back installation' -Exact | Out-Null
     $log = Get-Content -LiteralPath (Join-Path $Output $run.log) -Raw
     Assert ($log -match 'Rollback') 'The log shows no rollback.'
+    Compare-Previews $PreviewsBefore 'A rolled-back installation'
     [ordered]@{ install = $run }
 }
 
@@ -1249,6 +1322,152 @@ Invoke-Check 'per-user-uninstall' {
     Assert (Test-Path -LiteralPath $Sample) 'A user document was removed.'
     Assert ((Test-Path -LiteralPath $Settings) -eq $settingsBefore) 'Uninstallation changed the user settings.'
     [ordered]@{ uninstall = $run; settings_kept = $settingsBefore; zip_progid = $after['.zip'].progid }
+}
+
+# The installer registers what the library registers itself: the same keys,
+# values and extensions.
+Invoke-Check 'explorer-preview-matches-regsvr32' {
+    $library = Join-Path $Bundle 'arcforge_preview.dll'
+    $regsvr32 = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
+    Compare-Previews $PreviewsBefore 'An earlier step'
+    $register = (Start-Process -FilePath $regsvr32 -ArgumentList "/s `"$library`"" -Wait -PassThru).ExitCode
+    Assert ($register -eq 0) "regsvr32 returned $register."
+    try {
+        $rows = @($PreviewRows | Where-Object { $_[1] -notlike 'Software\Stokaro\*' })
+        $state = Get-OwnedState 'user' ($Bundle.TrimEnd('\') + '\') $rows
+        Assert ($state.missing.Count -eq 0 -and $state.wrong.Count -eq 0) "regsvr32 and the installer differ: $($state.missing + $state.wrong -join '; ')"
+        $written = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes\SystemFileAssociations' |
+            Where-Object { (Get-Handler 'user' $_.PSChildName) -eq $PreviewClass } | ForEach-Object { $_.PSChildName } | Sort-Object)
+        Assert (($written -join ' ') -eq ($Previewed -join ' ')) "regsvr32 registers $($written -join ' '), the installer $($Previewed -join ' ')."
+    } finally {
+        $unregister = (Start-Process -FilePath $regsvr32 -ArgumentList "/u /s `"$library`"" -Wait -PassThru).ExitCode
+    }
+    Assert ($unregister -eq 0) "regsvr32 /u returned $unregister."
+    Compare-Previews $PreviewsBefore 'regsvr32 /u'
+    [ordered]@{ values = $rows.Count; extensions = $written.Count }
+}
+
+# The previews are a feature of their own: left out, added and removed
+# again, each twice, and an upgrade keeps the choice.
+Invoke-Check 'explorer-preview-on-and-off' {
+    $steps = [ordered]@{}
+    $apply = {
+        param([string]$Name, [string]$Arguments, [bool]$On)
+        $steps[$Name] = Invoke-Msiexec $Arguments "preview-$Name"
+        Assert ($steps[$Name].exit_code -eq 0) "$Name returned $($steps[$Name].exit_code)."
+        $folder = $UserPrograms + '\'
+        $rest = Get-OwnedState 'user' $folder $OtherRows
+        Assert ($rest.missing.Count -eq 0 -and $rest.wrong.Count -eq 0) "$Name changed other registrations: $($rest.missing + $rest.wrong -join '; ')"
+        $previews = Get-OwnedState 'user' $(if ($On) { $folder } else { $null }) $PreviewRows
+        if ($On) {
+            Assert ($previews.missing.Count -eq 0 -and $previews.wrong.Count -eq 0) "$Name left previews incomplete: $($previews.missing + $previews.wrong -join '; ')"
+        } else {
+            Assert ($previews.present.Count -eq 0) "$Name left preview registrations: $($previews.present -join '; ')"
+            Compare-Previews $PreviewsBefore $Name
+        }
+        Assert (Test-Path -LiteralPath (Join-Path $UserPrograms 'arcforge_preview.dll')) "$Name removed the library."
+    }
+    & $apply 'older-installed-without' "/i `"$OlderMsi`" ADDLOCAL=ArcForge" $false
+    & $apply 'upgraded-without' "/i `"$Msi`"" $false
+    & $apply 'repaired-without' "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" $false
+    & $apply 'added' "/i `"$Msi`" ADDLOCAL=ExplorerPreview" $true
+    & $apply 'added-again' "/i `"$Msi`" ADDLOCAL=ExplorerPreview" $true
+    & $apply 'installed-again' "/i `"$Msi`"" $true
+    & $apply 'repaired' "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" $true
+    & $apply 'removed' "/i `"$Msi`" REMOVE=ExplorerPreview" $false
+    & $apply 'removed-again' "/i `"$Msi`" REMOVE=ExplorerPreview" $false
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'preview-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $UserPrograms $UserShortcut
+    Compare-Previews $PreviewsBefore 'The uninstallation'
+    [ordered]@{ steps = $steps; uninstall = $remove }
+}
+
+# Other programs' preview handlers stay: for the user or the machine, held
+# before the installation or taken while ArcForge is installed, through a
+# repair, an upgrade and the uninstallation.
+Invoke-Check 'other-preview-handlers-kept' {
+    $other = '{0f3a7c52-5d0e-4a4c-9a57-6b1f2f0c9d11}'
+    $foreign = @(@('user', '.7z'), @('machine', '.rar'))
+    $later = @('user', '.tar')
+    foreach ($place in $foreign + , $later) {
+        Assert (-not (Get-Handler $place[0] $place[1])) "$($place[1]) has a $($place[0]) preview handler before the check."
+    }
+    $details = [ordered]@{}
+    $expect = {
+        param([string]$Stage, [string]$Hive, [string[]]$Not)
+        foreach ($place in $held) {
+            Assert ((Get-Handler $place[0] $place[1]) -eq $other) "$Stage changed the $($place[0]) handler of $($place[1]) to '$(Get-Handler $place[0] $place[1])'."
+        }
+        foreach ($extension in $Previewed) {
+            $handler = Get-Handler $Hive $extension
+            $ours = $handler -eq $PreviewClass
+            if ($Not -contains $extension) { Assert (-not $ours) "$Stage registered $extension beside another handler." }
+            else { Assert $ours "$Stage left $extension with '$handler'." }
+        }
+    }
+    try {
+        foreach ($place in $foreign) { Set-Handler $place[0] $place[1] $other }
+        $held = $foreign
+        $details.older = Invoke-Msiexec "/i `"$OlderMsi`"" 'other-handlers-older'
+        Assert ($details.older.exit_code -eq 0) "Installation returned $($details.older.exit_code)."
+        & $expect 'The installation' 'user' @('.7z', '.rar')
+        # Another program takes .tar from ArcForge.
+        Set-Handler $later[0] $later[1] $other
+        $held = $foreign + , $later
+        $details.upgrade = Invoke-Msiexec "/i `"$Msi`"" 'other-handlers-upgrade'
+        Assert ($details.upgrade.exit_code -eq 0) "The upgrade returned $($details.upgrade.exit_code)."
+        & $expect 'The upgrade' 'user' @('.7z', '.rar', '.tar')
+        $details.repair = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'other-handlers-repair'
+        Assert ($details.repair.exit_code -eq 0) "The repair returned $($details.repair.exit_code)."
+        & $expect 'The repair' 'user' @('.7z', '.rar', '.tar')
+        # The machine's handler goes: a repair registers .rar for the user.
+        Remove-Handler 'machine' '.rar'
+        $held = @(@('user', '.7z'), $later)
+        $details.repair_after_removal = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'other-handlers-repair-again'
+        Assert ($details.repair_after_removal.exit_code -eq 0) "The second repair returned $($details.repair_after_removal.exit_code)."
+        & $expect 'The second repair' 'user' @('.7z', '.tar')
+        $details.uninstall = Invoke-Msiexec "/x `"$Msi`"" 'other-handlers-uninstall'
+        Assert ($details.uninstall.exit_code -eq 0) "Uninstallation returned $($details.uninstall.exit_code)."
+        foreach ($place in $held) {
+            Assert ((Get-Handler $place[0] $place[1]) -eq $other) "The uninstallation removed another program's handler of $($place[1])."
+        }
+        # For all users, only the machine's handlers count.
+        Set-Handler 'machine' '.rar' $other
+        $held = @(@('user', '.7z'), $later, @('machine', '.rar'))
+        $details.machine = Invoke-Msiexec "/i `"$Msi`" MSIINSTALLPERUSER=`"`"" 'other-handlers-machine'
+        Assert ($details.machine.exit_code -eq 0) "The per-machine installation returned $($details.machine.exit_code)."
+        & $expect 'The per-machine installation' 'machine' @('.rar')
+        $details.machine_uninstall = Invoke-Msiexec "/x `"$Msi`"" 'other-handlers-machine-uninstall'
+        Assert ($details.machine_uninstall.exit_code -eq 0) "The per-machine uninstallation returned $($details.machine_uninstall.exit_code)."
+        foreach ($place in $held) {
+            Assert ((Get-Handler $place[0] $place[1]) -eq $other) "The per-machine uninstallation removed another program's handler of $($place[1])."
+        }
+    } finally {
+        foreach ($place in $foreign + , $later) {
+            if ((Get-Handler $place[0] $place[1]) -eq $other) { Remove-Handler $place[0] $place[1] }
+        }
+    }
+    Assert-NotInstalled
+    Compare-Previews $PreviewsBefore 'The check'
+    $details
+}
+
+# The upgrade arrives while File Explorer shows a preview, whose host holds
+# the library open.
+Invoke-Check 'explorer-previews-installed' {
+    if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
+    $older = Invoke-Msiexec "/i `"$OlderMsi`"" 'explorer-older'
+    Assert ($older.exit_code -eq 0) "Installation returned $($older.exit_code)."
+    $seen = Test-ExplorerPreview 'user' $UserPrograms "/i `"$Msi`""
+    Compare-Inventory (Get-Inventory $UserPrograms) $BundleInventory
+    Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
+    $remove = Invoke-Msiexec "/x `"$Msi`"" 'explorer-uninstall'
+    Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
+    Assert-Removed $UserPrograms $UserShortcut
+    Compare-Previews $PreviewsBefore 'The uninstallation'
+    $seen.uninstall = $remove
+    $seen
 }
 
 Invoke-Check 'downgrade-refused' {
@@ -1439,11 +1658,13 @@ Invoke-Check 'per-machine-install' {
     $values = Assert-Registered 'machine' ($MachinePrograms + '\')
     $decided = @(Assert-DefaultsKept $Before (Get-Associations) 'The per-machine installation')
     $cli = Test-ArchiveWorkflow $MachinePrograms
+    $explorer = if ($NoDesktop) { $null } else { Test-ExplorerPreview 'machine' $MachinePrograms }
     $remove = Invoke-Msiexec "/x `"$Msi`"" 'per-machine-uninstall'
     Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
     Assert-Removed $MachinePrograms $MachineShortcut
     Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' -Exact | Out-Null
-    [ordered]@{ install = $run; product = $product; registry_values = $values; windows_asks = $decided; cli = $cli; uninstall = $remove }
+    Compare-Previews $PreviewsBefore 'The per-machine uninstallation'
+    [ordered]@{ install = $run; product = $product; registry_values = $values; windows_asks = $decided; cli = $cli; explorer = $explorer; uninstall = $remove }
 }
 
 # Windows Installer upgrades only within one context, so a per-user
@@ -1571,6 +1792,7 @@ Invoke-Check 'machine-state-restored' {
     Save-Json $after 'associations-final.json'
     Assert-DefaultsKept $Before $after 'The whole run' -Exact | Out-Null
     Assert-Unregistered
+    Compare-Previews $PreviewsBefore 'The whole run'
     $problems = @(Restore-SavedState)
     $script:Restored = $true
     Assert ($problems.Count -eq 0) "Restoring the saved state failed: $($problems -join '; ')"

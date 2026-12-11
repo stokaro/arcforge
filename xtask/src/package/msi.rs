@@ -1,7 +1,8 @@
 //! The Windows installer (#59): an MSI built with WiX Toolset 5 from the
 //! files of the development bundle. `release/windows/ArcForge.wxs` holds the
 //! package; this module generates the file associations from the formats
-//! the packaged CLI lists, runs WiX and validates the result.
+//! the packaged CLI lists, runs WiX and validates the result. The sibling
+//! `explorer_preview` generates the preview handler's registration.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -230,10 +231,14 @@ pub(crate) struct Sources<'a> {
     pub package: &'a Path,
     /// The generated association fragment.
     pub associations: &'a Path,
+    /// The generated registration of the Explorer preview handler.
+    pub explorer_preview: &'a Path,
     /// The staged bundle whose files the package installs.
     pub payload: &'a Path,
     /// The `arcforge.exe` it installs: the bundle's, or another build's.
     pub application: &'a Path,
+    /// The `arcforge_preview.dll` it installs, likewise.
+    pub preview_library: &'a Path,
     pub icon: &'a Path,
 }
 
@@ -261,6 +266,7 @@ pub(crate) fn build_arguments(
     };
     define("PayloadDir", sources.payload.as_os_str());
     define("ApplicationExe", sources.application.as_os_str());
+    define("PreviewLibrary", sources.preview_library.as_os_str());
     define("IconFile", sources.icon.as_os_str());
     define("ProductVersion", version.as_ref());
     if variant.older {
@@ -272,6 +278,7 @@ pub(crate) fn build_arguments(
     arguments.extend([
         sources.package.into(),
         sources.associations.into(),
+        sources.explorer_preview.into(),
         "-o".into(),
         output.into(),
     ]);
@@ -457,20 +464,25 @@ pub(crate) fn build(
         fs::remove_dir_all(&work)?;
     }
     fs::create_dir_all(&work)?;
+    let listed = listed_associations(cli)?;
     let associations = work.join("Associations.wxs");
-    fs::write(
-        &associations,
-        associations_source(&listed_associations(cli)?),
-    )?;
+    fs::write(&associations, associations_source(&listed))?;
+    let explorer_preview = work.join("ExplorerPreview.wxs");
+    fs::write(&explorer_preview, super::explorer_preview::source(&listed))?;
     let mut application = payload.join("arcforge.exe");
+    let mut preview_library = payload.join(super::explorer_preview::LIBRARY);
     if variant.older {
-        // A different build of the program, as in a real older release: the
-        // upgrade must replace the file, and close it while it runs. The
+        // Different builds of the program and the preview handler, as in a
+        // real older release: the upgrade must replace the files, also
+        // while the window or Explorer's preview host has them open. The
         // loader ignores bytes after the image.
-        let mut bytes = fs::read(&application)?;
-        bytes.extend_from_slice(b"\0ArcForge lifecycle check: older build\0");
-        application = work.join("arcforge.exe");
-        fs::write(&application, bytes)?;
+        for file in [&mut application, &mut preview_library] {
+            let mut bytes = fs::read(&*file)?;
+            bytes.extend_from_slice(b"\0ArcForge lifecycle check: older build\0");
+            let name = file.file_name().ok_or("invalid payload file")?;
+            *file = work.join(name);
+            fs::write(&*file, bytes)?;
+        }
     }
     // WiX picks its backend by the extension, so the partial file keeps .msi.
     let partial = output.with_extension("partial.msi");
@@ -480,8 +492,10 @@ pub(crate) fn build(
         &Sources {
             package: &root.join(SOURCE),
             associations: &associations,
+            explorer_preview: &explorer_preview,
             payload,
             application: &application,
+            preview_library: &preview_library,
             icon: &root.join("assets/brand/ArcForge.ico"),
         },
         version,
@@ -791,8 +805,10 @@ mod tests {
                 &Sources {
                     package: Path::new("ArcForge.wxs"),
                     associations: Path::new("Associations.wxs"),
+                    explorer_preview: Path::new("ExplorerPreview.wxs"),
                     payload: Path::new("C:\\bundle with space"),
                     application: Path::new("C:\\bundle with space\\arcforge.exe"),
+                    preview_library: Path::new("C:\\bundle with space\\arcforge_preview.dll"),
                     icon: Path::new("ArcForge.ico"),
                 },
                 "0.1.0",
@@ -811,7 +827,9 @@ mod tests {
         assert!(release.contains("-arch x64 "), "{release}");
         assert!(release.contains("-d PayloadDir=C:\\bundle with space "));
         assert!(release.contains("-d ApplicationExe=C:\\bundle with space\\arcforge.exe "));
+        assert!(release.contains("-d PreviewLibrary=C:\\bundle with space\\arcforge_preview.dll "));
         assert!(release.contains("-d ProductVersion=0.1.0 "));
+        assert!(release.contains(" Associations.wxs ExplorerPreview.wxs "));
         assert!(!release.contains("ArcForgeTest"), "{release}");
         let test = arguments(
             "aarch64-pc-windows-msvc",
