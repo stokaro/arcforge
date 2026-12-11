@@ -1891,8 +1891,19 @@ do {
             pause(0.3)
             try key(Key.returnKey, name: "Return (Extract)")
             let form = try awaitState("The progress sheet did not appear") { sheet(withButton: ["Cancel Extraction"]) }
-            capture("27-extraction-progress")
+            // The bar is the share of the bytes, 0 to 1000.
+            func progress() -> String {
+                let nodes = descendants(form, limit: 200)
+                let bar = nodes.first { text($0, "AXRole") == "AXProgressIndicator" }
+                let counts = nodes.compactMap { text($0, "AXValue") }.first { $0.contains("entries ·") }
+                return "\(bar.flatMap { text($0, "AXValue") } ?? "no value") of \(bar.flatMap { text($0, "AXMaxValue") } ?? "?"); \(counts ?? "no counts")"
+            }
+            var samples = [progress()]
             let order = try tabOrder(in: form, maximum: 6)
+            pause(0.5)
+            samples.append(progress())
+            capture("27-extraction-progress")
+            samples.append(progress())
             let during = sheet(withButton: ["Cancel Extraction"]) != nil
             try key(Key.space, name: "Space (Cancel Extraction)")
             let after = try awaitState("The extraction did not stop", timeout: 30) { () -> [String]? in
@@ -1902,7 +1913,7 @@ do {
             try require(during, "The extraction ended before Tab was checked")
             try require(order.missed.isEmpty,
                         "Tab does not reach \(order.missed) in the progress sheet; it visits \(order.visited)")
-            return ["tab_order": order.visited, "sheet_after_cancel": after]
+            return ["tab_order": order.visited, "sheet_after_cancel": after, "progress": samples]
         }
     } else {
         failures.append("The progress sheet was not checked, because the conflict sheet is not open")
