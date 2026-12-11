@@ -9,6 +9,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
+use super::extraction_form::accessibility_label;
 use super::{InputReview, ShellTarget, present_input_review};
 
 pub(super) struct SettingsPanel {
@@ -58,6 +59,7 @@ impl SettingsPanel {
             rect(24.0, 105.0, 306.0, 25.0),
             false,
         );
+        accessibility_label(&options, "Archive filename fallback");
         options.addItemWithTitle(&NSString::from_str("Automatic (use filename evidence)"));
         for label in codecs {
             options.addItemWithTitle(&NSString::from_str(label));
@@ -99,6 +101,7 @@ impl SettingsPanel {
         place(&content, &commands, 24.0, 24.0, 174.0, 24.0);
         place(&content, &reset, 216.0, 24.0, 208.0, 24.0);
         panel.setInitialFirstResponder(Some(&options));
+        panel.recalculateKeyViewLoop();
 
         Self {
             panel,

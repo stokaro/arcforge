@@ -1,0 +1,2338 @@
+{
+  "audits" : [
+    {
+      "file" : "ax-workspace-opened.json",
+      "state" : "workspace-opened",
+      "status" : 0,
+      "summary" : "workspace-opened: 1 windows, 53 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-workspace-information.json",
+      "state" : "workspace-information",
+      "status" : 0,
+      "summary" : "workspace-information: 1 windows, 59 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-workspace-staged-rename.json",
+      "state" : "workspace-staged-rename",
+      "status" : 0,
+      "summary" : "workspace-staged-rename: 1 windows, 65 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-settings.json",
+      "state" : "settings",
+      "status" : 0,
+      "summary" : "settings: 2 windows, 73 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-unsaved-changes-alert.json",
+      "state" : "unsaved-changes-alert",
+      "status" : 0,
+      "summary" : "unsaved-changes-alert: 1 windows, 67 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-save-as-panel.json",
+      "state" : "save-as-panel",
+      "status" : 0,
+      "summary" : "save-as-panel: 1 windows, 70 interactive, 1 findings"
+    },
+    {
+      "file" : "ax-extraction-options.json",
+      "state" : "extraction-options",
+      "status" : 0,
+      "summary" : "extraction-options: 1 windows, 62 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-extraction-review.json",
+      "state" : "extraction-review",
+      "status" : 0,
+      "summary" : "extraction-review: 1 windows, 56 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-extraction-report.json",
+      "state" : "extraction-report",
+      "status" : 0,
+      "summary" : "extraction-report: 1 windows, 57 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-command-availability.json",
+      "state" : "command-availability",
+      "status" : 0,
+      "summary" : "command-availability: 2 windows, 67 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-filename-review.json",
+      "state" : "filename-review",
+      "status" : 0,
+      "summary" : "filename-review: 1 windows, 65 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-new-archive-save-panel.json",
+      "state" : "new-archive-save-panel",
+      "status" : 0,
+      "summary" : "new-archive-save-panel: 1 windows, 60 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-new-archive-password.json",
+      "state" : "new-archive-password",
+      "status" : 0,
+      "summary" : "new-archive-password: 1 windows, 60 interactive, 0 findings"
+    },
+    {
+      "file" : "ax-extraction-conflicts.json",
+      "state" : "extraction-conflicts",
+      "status" : 0,
+      "summary" : "extraction-conflicts: 1 windows, 65 interactive, 0 findings"
+    }
+  ],
+  "backing_scale" : 1,
+  "command_availability_text" : {
+    "areas" : [
+      {
+        "bar_starts_at" : 1015,
+        "name" : "Details",
+        "scroll_area" : [
+          570,
+          460
+        ],
+        "scroll_bar" : [
+          1014,
+          17
+        ],
+        "text" : [
+          570,
+          445
+        ],
+        "under_the_scroll_bar" : false
+      }
+    ],
+    "formats" : {
+      "end_x" : 643.12109375,
+      "first_line" : 10,
+      "last_line" : 11
+    }
+  },
+  "control_f2" : {
+    "after_the_open_panel" : {
+      "highlighted" : "Apple",
+      "tries" : 1
+    },
+    "before_the_open_panel" : {
+      "highlighted" : "Apple",
+      "tries" : 1
+    },
+    "judged" : "pass"
+  },
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "down_works_right_after_search_escape" : true,
+  "failures" : [
+
+  ],
+  "frames" : [
+    "01-empty-start",
+    "02-open-panel",
+    "03-opened",
+    "04-browse",
+    "05-tab-into-list",
+    "06-files-tree",
+    "07-inspector-information",
+    "08-search",
+    "09-rename-field",
+    "10-rename-staged",
+    "11-settings",
+    "12-unsaved-changes-alert",
+    "13-save-as-panel",
+    "14-saved-copy",
+    "15-extract-folder-panel",
+    "16-extraction-options",
+    "17-extraction-review",
+    "18-extraction-report",
+    "19-sort-by-menu",
+    "20-sorted-by-size",
+    "21-closed",
+    "28-command-availability",
+    "22-filename-review",
+    "24-open-by-path",
+    "23-new-archive-save-panel",
+    "25-new-archive-password",
+    "26-extraction-conflicts",
+    "27-extraction-progress"
+  ],
+  "go_to_the_extraction_folder" : {
+    "field_appeared" : true,
+    "field_closed" : true,
+    "path_shown" : true,
+    "seconds_to_close" : 0.48999999999999999
+  },
+  "input" : "Quartz keyboard events posted to the HID event tap; no pointer events. One AXPress, on File > Open by Path…, after the workflow",
+  "os" : "Version 15.8.2 (Build 24H232)",
+  "runner_limits" : [
+
+  ],
+  "source_commit" : "3999e21f7e4ece5ed3c4ccd7b4b65b685e6c6ec5",
+  "stage" : "Tab through the extraction progress",
+  "status" : "passed",
+  "steps" : [
+    {
+      "detail" : {
+        "title" : "Untitled"
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+
+      ],
+      "name" : "empty start",
+      "ok" : true,
+      "rows" : [
+
+      ],
+      "seconds" : 3.3999999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Untitled"
+    },
+    {
+      "detail" : {
+        "go_to_folder" : {
+          "field_appeared" : true,
+          "field_closed" : true,
+          "path_shown" : true,
+          "seconds_to_close" : 0.66000000000000003
+        },
+        "panel_buttons" : [
+          "Cancel",
+          "Open",
+          "back",
+          "forward",
+          "search"
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-O",
+        "Command-Shift-G",
+        "Command-V archive path",
+        "Return (go to the file)",
+        "Return (Open)"
+      ],
+      "name" : "open with Command-O and the AppKit panel",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 6.6399999999999997,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "focus" : {
+          "label" : "Archive contents",
+          "role" : "AXOutline"
+        },
+        "selected" : [
+
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+
+      ],
+      "name" : "focus after an archive opens",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 0.050000000000000003,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "after_the_open_panel" : {
+          "highlighted" : "Apple",
+          "tries" : 1
+        },
+        "before_the_open_panel" : {
+          "highlighted" : "Apple",
+          "tries" : 1
+        },
+        "judged" : "pass"
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Control-F2"
+      ],
+      "name" : "Control-F2 in a fresh window",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 0.94999999999999996,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "first_selected" : "Guide.txt",
+        "pop_up_buttons" : [
+
+        ],
+        "rows" : {
+          "Guide.txt" : {
+            "label" : "Guide.txt",
+            "role" : "AXRow",
+            "selected" : "true",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          },
+          "Notes.txt" : {
+            "label" : "Notes.txt",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          }
+        },
+        "selected_row" : {
+          "container_label" : "Archive contents",
+          "container_role" : "AXOutline",
+          "is_focused_element" : true,
+          "label" : "Guide.txt",
+          "role" : "AXRow",
+          "selected" : true,
+          "subrole" : "AXOutlineRow"
+        }
+      },
+      "focus" : {
+        "label" : "Guide.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Down",
+        "Down",
+        "Up"
+      ],
+      "name" : "browse with the arrow keys",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 1.6699999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "archive_name_stops" : 1,
+        "first_stop_is_selected_row" : true,
+        "list_stops" : 1,
+        "loop_closed" : true,
+        "shift_tab" : [
+          {
+            "frame" : [
+              481,
+              163,
+              117,
+              20
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : true,
+            "is_selected_row" : false,
+            "key" : "Shift-Tab",
+            "label" : "Desktop smoke.zip",
+            "parent" : {
+              "label" : "Archive",
+              "role" : "AXGroup"
+            },
+            "place" : "archive name",
+            "role" : "AXButton"
+          }
+        ],
+        "stuck" : false,
+        "trail" : [
+          {
+            "frame" : [
+              481,
+              163,
+              117,
+              20
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : true,
+            "is_selected_row" : false,
+            "key" : "start",
+            "label" : "Desktop smoke.zip",
+            "parent" : {
+              "label" : "Archive",
+              "role" : "AXGroup"
+            },
+            "place" : "archive name",
+            "role" : "AXButton"
+          },
+          {
+            "frame" : [
+              396,
+              224,
+              615,
+              20
+            ],
+            "in_archive_contents" : true,
+            "is_archive_name" : false,
+            "is_selected_row" : true,
+            "key" : "Tab",
+            "label" : "Guide.txt",
+            "parent" : {
+              "label" : "Archive contents",
+              "role" : "AXOutline"
+            },
+            "place" : "archive list",
+            "role" : "AXRow",
+            "subrole" : "AXOutlineRow"
+          },
+          {
+            "frame" : [
+              168,
+              835,
+              179,
+              28
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Search Files",
+            "parent" : {
+              "label" : "Desktop smoke.zip",
+              "role" : "AXWindow",
+              "subrole" : "AXStandardWindow"
+            },
+            "place" : "Search Files",
+            "role" : "AXTextField",
+            "subrole" : "AXSearchField"
+          },
+          {
+            "frame" : [
+              169,
+              867,
+              29,
+              27
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Pin Folder to Sidebar",
+            "parent" : {
+              "label" : "Files sidebar",
+              "role" : "AXGroup"
+            },
+            "place" : "AXButton: Pin Folder to Sidebar",
+            "role" : "AXButton"
+          },
+          {
+            "frame" : [
+              169,
+              242,
+              212,
+              24
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Downloads",
+            "parent" : {
+              "label" : "Files",
+              "role" : "AXOutline"
+            },
+            "place" : "Files tree",
+            "role" : "AXRow",
+            "subrole" : "AXOutlineRow"
+          },
+          {
+            "frame" : [
+              387,
+              153,
+              6,
+              748
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Resize panel",
+            "parent" : {
+              "role" : "AXGroup"
+            },
+            "place" : "AXSplitter: Resize panel",
+            "role" : "AXSplitter",
+            "value" : "0.1800048798322678"
+          },
+          {
+            "frame" : [
+              1030,
+              860,
+              187,
+              21
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Filename and archive metadata",
+            "parent" : {
+              "label" : "Inspector",
+              "role" : "AXGroup"
+            },
+            "place" : "AXButton: Filename and archive metadata",
+            "role" : "AXButton"
+          },
+          {
+            "frame" : [
+              1015,
+              153,
+              6,
+              748
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : false,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Resize panel",
+            "parent" : {
+              "role" : "AXGroup"
+            },
+            "place" : "AXSplitter: Resize panel",
+            "role" : "AXSplitter",
+            "value" : "0.402447372674942"
+          },
+          {
+            "frame" : [
+              481,
+              163,
+              117,
+              20
+            ],
+            "in_archive_contents" : false,
+            "is_archive_name" : true,
+            "is_selected_row" : false,
+            "key" : "Tab",
+            "label" : "Desktop smoke.zip",
+            "parent" : {
+              "label" : "Archive",
+              "role" : "AXGroup"
+            },
+            "place" : "archive name",
+            "role" : "AXButton"
+          }
+        ]
+      },
+      "focus" : {
+        "label" : "Desktop smoke.zip",
+        "role" : "AXButton"
+      },
+      "keys" : [
+        "Shift-Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab"
+      ],
+      "name" : "Tab trail through the archive list",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 9.0099999999999998,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "elements" : {
+          "Archive contents" : [
+            {
+              "label" : "Archive contents",
+              "role" : "AXOutline"
+            }
+          ],
+          "Files" : [
+            {
+              "label" : "Files",
+              "role" : "AXOutline"
+            }
+          ]
+        },
+        "folder_calls_while_idle" : [
+
+        ],
+        "folder_calls_while_moving" : [
+
+        ],
+        "folder_calls_while_opening" : [
+          "10:06:07.777948  open              F=12       (R_____N____X__)  \/Users\/runner\/Downloads                                                                                                                                       0.000105   arcforge.8657",
+          "10:06:07.778641  stat64                                 \/Users\/runner\/Downloads                                                                                                                                               0.000015   arcforge.8657",
+          "10:06:07.780960  stat64                                 \/Users\/runner\/Desktop                                                                                                                                                 0.000092   arcforge.8655",
+          "10:06:07.781069  getattrlist                            \/Users\/runner\/Desktop                                                                                                                                                 0.000063   arcforge.8655",
+          "10:06:07.784324  stat64                                 \/Users\/runner\/Documents                                                                                                                                               0.000035   arcforge.8655",
+          "10:06:07.784394  getattrlist                            \/Users\/runner\/Documents                                                                                                                                               0.000055   arcforge.8655",
+          "10:06:07.785372  stat64                                 \/Users\/runner\/Downloads                                                                                                                                               0.000010   arcforge.8655",
+          "10:06:07.785421  getattrlist                            \/Users\/runner\/Downloads                                                                                                                                               0.000038   arcforge.8655"
+        ],
+        "moves" : [
+          {
+            "expected" : "Desktop",
+            "focus" : "Desktop",
+            "key" : "Home",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          },
+          {
+            "expected" : "Documents",
+            "focus" : "Documents",
+            "key" : "Down",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          },
+          {
+            "expected" : "Downloads",
+            "focus" : "Downloads",
+            "key" : "Down",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          },
+          {
+            "expected" : "Documents",
+            "focus" : "Documents",
+            "key" : "Up",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          },
+          {
+            "expected" : "Downloads",
+            "focus" : "Downloads",
+            "key" : "End",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          },
+          {
+            "expected" : "Desktop",
+            "focus" : "Desktop",
+            "key" : "Home",
+            "prompts" : [
+
+            ],
+            "reached" : true,
+            "rows_unchanged" : true
+          }
+        ],
+        "rows" : [
+          {
+            "expanded" : "false",
+            "label" : "Desktop",
+            "level" : "0",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow"
+          },
+          {
+            "expanded" : "false",
+            "label" : "Documents",
+            "level" : "0",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow"
+          },
+          {
+            "expanded" : "false",
+            "label" : "Downloads",
+            "level" : "0",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow"
+          }
+        ],
+        "toggles" : [
+          {
+            "key" : "none",
+            "notice_shown" : false,
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          },
+          {
+            "changed" : true,
+            "expected_open" : true,
+            "key" : "Right",
+            "prompts" : [
+
+            ],
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          },
+          {
+            "changed" : true,
+            "expected_open" : false,
+            "key" : "Left",
+            "prompts" : [
+
+            ],
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          },
+          {
+            "changed" : true,
+            "expected_open" : true,
+            "key" : "Return",
+            "prompts" : [
+
+            ],
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          },
+          {
+            "changed" : true,
+            "expected_open" : false,
+            "key" : "Return",
+            "prompts" : [
+
+            ],
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          },
+          {
+            "changed" : true,
+            "expected_open" : true,
+            "key" : "Right",
+            "prompts" : [
+
+            ],
+            "rows" : [
+              "Desktop",
+              "Documents",
+              "Downloads"
+            ]
+          }
+        ],
+        "trace_proves_no_listing" : true
+      },
+      "focus" : {
+        "label" : "Downloads",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Home (Files)",
+        "Down (Files)",
+        "Down (Files)",
+        "Up (Files)",
+        "End (Files)",
+        "Home (Files)",
+        "Down (to Downloads)",
+        "Down (to Downloads)",
+        "Right (Files)",
+        "Left (Files)",
+        "Return (Files)",
+        "Return (Files)",
+        "Right (Files)"
+      ],
+      "name" : "Files tree from the keyboard",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 20.879999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "page_control" : {
+          "actions" : [
+
+          ],
+          "description" : "",
+          "frame" : [
+            1031,
+            167,
+            395,
+            20
+          ],
+          "parent_role" : "AXWindow",
+          "role" : "AXRadioGroup",
+          "segments" : [
+            {
+              "label" : "Overview",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "1"
+            },
+            {
+              "label" : "Information",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "0"
+            },
+            {
+              "label" : "Hex",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "0"
+            }
+          ],
+          "title" : ""
+        },
+        "path_bar" : {
+          "actions" : [
+            "AXShowMenu"
+          ],
+          "description" : "path",
+          "frame" : [
+            395,
+            873,
+            617,
+            29
+          ],
+          "items" : [
+            {
+              "label" : "Desktop smoke.zip",
+              "role" : "AXStaticText",
+              "value" : "Desktop smoke.zip"
+            },
+            {
+              "label" : "Guide.txt",
+              "role" : "AXStaticText",
+              "value" : "Guide.txt"
+            }
+          ],
+          "label" : "path",
+          "parent_role" : "AXWindow",
+          "role" : "AXList",
+          "title" : ""
+        },
+        "refresh" : {
+          "actions" : [
+            "AXPress"
+          ],
+          "description" : "Refresh Folder",
+          "frame" : [
+            352,
+            835,
+            30,
+            27
+          ],
+          "label" : "Refresh Folder",
+          "parent_role" : "AXWindow",
+          "role" : "AXButton",
+          "title" : ""
+        },
+        "search_files" : {
+          "actions" : [
+            "AXShowMenu",
+            "AXConfirm"
+          ],
+          "description" : "Search Files",
+          "frame" : [
+            168,
+            835,
+            179,
+            28
+          ],
+          "label" : "Search Files",
+          "parent_role" : "AXWindow",
+          "role" : "AXTextField",
+          "subrole" : "AXSearchField",
+          "title" : ""
+        },
+        "window_children" : [
+          "AXSplitGroup: split group",
+          "AXGroup: group",
+          "AXTextField: Search Files",
+          "AXButton: Refresh Folder",
+          "AXList: path",
+          "AXRadioGroup: radio group",
+          "AXButton: Open Preview Window",
+          "AXToolbar: toolbar",
+          "AXButton: close button",
+          "AXButton: full screen button",
+          "AXButton: minimize button",
+          "AXStaticText: Desktop smoke.zip"
+        ]
+      },
+      "focus" : {
+        "label" : "Downloads",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+
+      ],
+      "name" : "AppKit controls in the window's AX tree",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 0.040000000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "back_to_overview" : {
+          "control_f2_tries" : 1,
+          "downs_to_submenu" : 11,
+          "items" : [
+            "Overview",
+            "Information",
+            "Hex"
+          ],
+          "marks_before" : {
+            "Hex" : "",
+            "Information" : "✓",
+            "Overview" : ""
+          },
+          "menu_bar_first" : "Apple",
+          "opened_with" : "Control-F2",
+          "rights_to_view" : 4
+        },
+        "checksum_pop_up" : {
+          "description" : "",
+          "label" : "Checksum algorithm",
+          "role" : "AXPopUpButton",
+          "role_description" : "pop up button",
+          "title" : "Checksum algorithm",
+          "value" : "CRC32"
+        },
+        "control_f2_tries" : 1,
+        "downs_to_submenu" : 11,
+        "items" : [
+          "Overview",
+          "Information",
+          "Hex"
+        ],
+        "marks_before" : {
+          "Hex" : "",
+          "Information" : "",
+          "Overview" : "✓"
+        },
+        "menu_bar_first" : "Apple",
+        "opened_with" : "Control-F2",
+        "page_control" : {
+          "actions" : [
+
+          ],
+          "description" : "",
+          "frame" : [
+            1031,
+            167,
+            395,
+            20
+          ],
+          "parent_role" : "AXWindow",
+          "role" : "AXRadioGroup",
+          "segments" : [
+            {
+              "label" : "Overview",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "0"
+            },
+            {
+              "label" : "Information",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "1"
+            },
+            {
+              "label" : "Hex",
+              "role" : "AXRadioButton",
+              "selected" : "",
+              "subrole" : "AXSegment",
+              "value" : "0"
+            }
+          ],
+          "title" : ""
+        },
+        "rights_to_view" : 4
+      },
+      "focus" : {
+        "label" : "Downloads",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Control-F2",
+        "Right",
+        "Right",
+        "Right",
+        "Right",
+        "Down (open View)",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Right (open Inspector)",
+        "Down",
+        "Return (Information)",
+        "Control-F2",
+        "Right",
+        "Right",
+        "Right",
+        "Right",
+        "Down (open View)",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Right (open Inspector)",
+        "Return (Overview)"
+      ],
+      "name" : "View > Inspector > Information from the keyboard",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 25.859999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "field" : {
+          "role" : "AXTextField",
+          "subrole" : "AXSearchField"
+        },
+        "focus_after_escape" : {
+          "label" : "Archive contents",
+          "role" : "AXOutline"
+        },
+        "place_after_escape" : "archive list"
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-F",
+        "type notes",
+        "Escape (clear)"
+      ],
+      "name" : "search with Command-F",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 3.0699999999999998,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "attempts" : [
+          {
+            "down_moved_selection" : true,
+            "focus_before_down" : {
+              "label" : "Archive contents",
+              "role" : "AXOutline"
+            },
+            "key" : "none"
+          }
+        ],
+        "focus" : {
+          "label" : "Notes.txt",
+          "role" : "AXRow",
+          "subrole" : "AXOutlineRow"
+        }
+      },
+      "focus" : {
+        "label" : "Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Down",
+        "Down"
+      ],
+      "name" : "return to the archive rows",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 1.0600000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "moves" : [
+          {
+            "expected" : "toolbar search",
+            "from" : "archive list",
+            "key" : "Command-F",
+            "ok" : true,
+            "to" : "toolbar search"
+          },
+          {
+            "expected" : "archive list",
+            "from" : "toolbar search",
+            "key" : "Escape",
+            "ok" : true,
+            "to" : "archive list"
+          },
+          {
+            "expected" : "toolbar search",
+            "from" : "archive list",
+            "key" : "Command-F",
+            "ok" : true,
+            "to" : "toolbar search"
+          },
+          {
+            "expected" : "archive list",
+            "from" : "toolbar search",
+            "key" : "Tab",
+            "ok" : true,
+            "to" : "archive list"
+          },
+          {
+            "expected" : "toolbar search",
+            "from" : "archive list",
+            "key" : "Command-F",
+            "ok" : true,
+            "to" : "toolbar search"
+          },
+          {
+            "expected" : "archive list",
+            "from" : "toolbar search",
+            "key" : "Shift-Tab",
+            "ok" : true,
+            "to" : "archive list"
+          },
+          {
+            "expected" : "Search Files",
+            "from" : "archive list",
+            "key" : "Tab",
+            "ok" : true,
+            "to" : "Search Files"
+          },
+          {
+            "expected" : "archive list",
+            "from" : "Search Files",
+            "key" : "Shift-Tab",
+            "ok" : true,
+            "to" : "archive list"
+          },
+          {
+            "expected" : "Search Files",
+            "from" : "archive list",
+            "key" : "Tab",
+            "ok" : true,
+            "to" : "Search Files"
+          },
+          {
+            "expected" : "AXButton: Pin Folder to Sidebar",
+            "from" : "Search Files",
+            "key" : "Tab",
+            "ok" : true,
+            "to" : "AXButton: Pin Folder to Sidebar"
+          },
+          {
+            "expected" : "toolbar search",
+            "from" : "AXButton: Pin Folder to Sidebar",
+            "key" : "Command-F",
+            "ok" : true,
+            "to" : "toolbar search"
+          },
+          {
+            "expected" : "archive list",
+            "from" : "toolbar search",
+            "key" : "Escape",
+            "ok" : true,
+            "to" : "archive list"
+          }
+        ]
+      },
+      "focus" : {
+        "label" : "Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Command-F",
+        "Escape",
+        "Command-F",
+        "Tab",
+        "Command-F",
+        "Shift-Tab",
+        "Tab",
+        "Shift-Tab",
+        "Tab",
+        "Tab",
+        "Command-F",
+        "Escape"
+      ],
+      "name" : "Escape and Tab leave the search fields",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 7.7800000000000002,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "after_down" : [
+          "Guide.txt"
+        ],
+        "focus" : {
+          "label" : "Archive contents",
+          "role" : "AXOutline"
+        },
+        "selected" : [
+
+        ]
+      },
+      "focus" : {
+        "label" : "Guide.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Up",
+        "Command-F",
+        "type notes",
+        "Escape (clear)",
+        "Down"
+      ],
+      "name" : "focus after a search hides the selection",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 4.7999999999999998,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "command_o_opens_the_panel" : true,
+        "delete" : [
+          "Guide.txt"
+        ],
+        "keys" : [
+          {
+            "key" : "Control-Command-O",
+            "rows" : [
+              "Guide.txt",
+              "Notes.txt"
+            ],
+            "sheets" : [
+
+            ],
+            "title" : "Desktop smoke.zip"
+          },
+          {
+            "key" : "Control-Command-R",
+            "rows" : [
+              "Guide.txt",
+              "Notes.txt"
+            ],
+            "sheets" : [
+
+            ],
+            "title" : "Desktop smoke.zip"
+          },
+          {
+            "key" : "Option-Delete",
+            "rows" : [
+              "Guide.txt",
+              "Notes.txt"
+            ],
+            "sheets" : [
+
+            ],
+            "title" : "Desktop smoke.zip"
+          }
+        ],
+        "rows_before" : [
+          "Guide.txt",
+          "Notes.txt"
+        ],
+        "undo" : [
+          "Guide.txt",
+          "Notes.txt"
+        ]
+      },
+      "focus" : {
+        "label" : "Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Down",
+        "Control-Command-O",
+        "Control-Command-R",
+        "Option-Delete",
+        "Delete",
+        "Command-Z",
+        "Command-O",
+        "Escape (close the panel)",
+        "Down",
+        "Down"
+      ],
+      "name" : "keys with an extra modifier do nothing",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 12.029999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "editor" : {
+          "label" : "New name",
+          "role" : "AXTextField",
+          "value" : "Notes.txt"
+        },
+        "rows" : {
+          "Guide.txt" : {
+            "label" : "Guide.txt",
+            "role" : "AXRow",
+            "selected" : "false",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          },
+          "Notes renamed.txt, Renamed from Notes.txt" : {
+            "label" : "Notes renamed.txt, Renamed from Notes.txt",
+            "role" : "AXRow",
+            "selected" : "true",
+            "subrole" : "AXOutlineRow",
+            "value" : "none"
+          }
+        },
+        "typed" : "Notes renamed.txt"
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Return (rename)",
+        "Command-Right",
+        "Command-Shift-Left",
+        "type Notes renamed.txt",
+        "Return (confirm)"
+      ],
+      "name" : "rename with Return",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 8.0999999999999996,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "settings_buttons" : [
+          "Review…",
+          "Command Availability…",
+          "Reset Workspace Settings…"
+        ],
+        "settings_pop_up_buttons" : [
+          {
+            "description" : "Archive filename fallback",
+            "identifier" : "",
+            "name" : "Archive filename fallback",
+            "title" : "",
+            "value" : "Automatic (use filename evidence)"
+          }
+        ],
+        "settings_title" : "ArcForge Settings"
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Command-Comma",
+        "Command-W (close Settings)"
+      ],
+      "name" : "Settings with Command-Comma",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 2.3500000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "alert_buttons" : [
+          "Save",
+          "Don't Save",
+          "Cancel"
+        ]
+      },
+      "focus" : {
+        "label" : "Notes renamed.txt, Renamed from Notes.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow"
+      },
+      "keys" : [
+        "Command-W",
+        "Escape (Cancel)"
+      ],
+      "name" : "unsaved-changes alert from Command-W",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt, Renamed from Notes.txt"
+      ],
+      "seconds" : 2.1800000000000002,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip – Edited"
+    },
+    {
+      "detail" : {
+        "name_field" : {
+          "label" : "Save As:",
+          "role" : "AXTextField",
+          "value" : "Desktop smoke edited"
+        },
+        "panel_buttons" : [
+          "Cancel",
+          "Save"
+        ],
+        "panel_pop_up_buttons" : [
+          {
+            "description" : "",
+            "identifier" : "where popup",
+            "name" : "Where:",
+            "title" : "Where:",
+            "value" : "Archive fixtures"
+          }
+        ],
+        "saved_entries" : {
+          "Guide.txt" : "778b3576a2cbd4a74dbe308472258462570b101112287a56c0d5296ba7f71c06",
+          "Notes renamed.txt" : "c750df21fb7c260a37920272d3a5ea1be3db6f8bfc9b062f33ef764df87ef4ae"
+        }
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-Shift-S",
+        "Command-Right",
+        "Command-Shift-Left",
+        "type Desktop smoke edited.zip",
+        "Return (Save)"
+      ],
+      "name" : "Save As with Command-Shift-S",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt"
+      ],
+      "seconds" : 11.42,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke edited.zip"
+    },
+    {
+      "detail" : {
+        "form_buttons" : [
+          "Choose…",
+          "Cancel",
+          "Continue…"
+        ],
+        "form_focus" : {
+          "label" : "Folder name",
+          "role" : "AXTextField",
+          "value" : "Desktop smoke edited-extracted"
+        },
+        "native_form" : true,
+        "panel_buttons" : [
+          "New Folder",
+          "Cancel",
+          "Open",
+          "back",
+          "forward",
+          "search"
+        ],
+        "report_buttons" : [
+          "Done",
+          "Copy Destination"
+        ],
+        "review_buttons" : [
+          "Extract",
+          "Review Metadata…",
+          "Cancel"
+        ],
+        "start" : "Continue…",
+        "tab_order" : [
+
+        ],
+        "written" : {
+          "Guide.txt" : "Desktop smoke edited-extracted\/Guide.txt",
+          "Notes renamed.txt" : "Desktop smoke edited-extracted\/Notes renamed.txt"
+        }
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-R",
+        "Command-Shift-G",
+        "Command-V destination path",
+        "Return (go to the folder)",
+        "Return (choose the folder)",
+        "Return (Continue…)",
+        "Return (default button)",
+        "Return (report default)"
+      ],
+      "name" : "Extract All with Command-R",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt"
+      ],
+      "seconds" : 10.76,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke edited.zip"
+    },
+    {
+      "detail" : {
+        "control_f2_tries" : 1,
+        "downs_to_submenu" : 6,
+        "items" : [
+          "Archive Order",
+          "Name",
+          "Modified",
+          "Size",
+          "Kind",
+          "Ratio",
+          "Ascending",
+          "Descending"
+        ],
+        "marks_before" : {
+          "Archive Order" : "✓",
+          "Ascending" : "",
+          "Descending" : "",
+          "Kind" : "",
+          "Modified" : "",
+          "Name" : "",
+          "Ratio" : "",
+          "Size" : ""
+        },
+        "marks_closed" : {
+          "Archive Order" : "",
+          "Ascending" : "✓",
+          "Descending" : "",
+          "Kind" : "",
+          "Modified" : "",
+          "Name" : "",
+          "Ratio" : "",
+          "Size" : "✓"
+        },
+        "marks_open" : {
+          "Archive Order" : "",
+          "Ascending" : "✓",
+          "Descending" : "",
+          "Kind" : "",
+          "Modified" : "",
+          "Name" : "",
+          "Ratio" : "",
+          "Size" : "✓"
+        },
+        "menu_bar_first" : "Apple",
+        "opened_with" : "Control-F2",
+        "order_after" : [
+          "Notes renamed.txt",
+          "Guide.txt"
+        ],
+        "order_before" : [
+          "Guide.txt",
+          "Notes renamed.txt"
+        ],
+        "reopen" : {
+          "control_f2_tries" : 1,
+          "downs_to_submenu" : 6,
+          "items" : [
+            "Archive Order",
+            "Name",
+            "Modified",
+            "Size",
+            "Kind",
+            "Ratio",
+            "Ascending",
+            "Descending"
+          ],
+          "menu_bar_first" : "Apple",
+          "opened_with" : "Control-F2",
+          "rights_to_view" : 4
+        },
+        "rights_to_view" : 4
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Control-F2",
+        "Right",
+        "Right",
+        "Right",
+        "Right",
+        "Down (open View)",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Right (open Sort By)",
+        "Down",
+        "Down",
+        "Down",
+        "Return (Size)",
+        "Control-F2",
+        "Right",
+        "Right",
+        "Right",
+        "Right",
+        "Down (open View)",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Right (open Sort By)",
+        "Escape (close menu)"
+      ],
+      "name" : "View > Sort By > Size from the keyboard",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes renamed.txt"
+      ],
+      "seconds" : 18.640000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke edited.zip"
+    },
+    {
+      "detail" : {
+        "extraction_recovered" : false,
+        "title" : "Untitled"
+      },
+      "focus" : {
+        "role" : "none"
+      },
+      "keys" : [
+        "Command-W"
+      ],
+      "name" : "close with Command-W",
+      "ok" : true,
+      "rows" : [
+
+      ],
+      "seconds" : 1.1899999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Untitled"
+    },
+    {
+      "detail" : {
+        "full_keyboard_access" : true,
+        "keyboard_access_before" : "not set"
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+
+      ],
+      "name" : "start again with Full Keyboard Access",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 2.0299999999999998,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "tab_order" : [
+          "AXPopUpButton: Archive filename fallback",
+          "AXButton: Review…",
+          "AXButton: Command Availability…",
+          "AXButton: Reset Workspace Settings…"
+        ]
+      },
+      "focus" : {
+        "label" : "Archive filename fallback",
+        "role" : "AXPopUpButton",
+        "value" : "Automatic (use filename evidence)"
+      },
+      "keys" : [
+        "Command-Comma",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab"
+      ],
+      "name" : "Tab through Settings",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 2.7200000000000002,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "focus_before_return" : {
+          "label" : "Done",
+          "role" : "AXButton"
+        },
+        "open_after_escape" : true,
+        "returns_to_close" : 1,
+        "tab_order" : [
+          "AXButton: Done",
+          "AXTextArea: Details",
+          "AXScrollBar: "
+        ],
+        "tables_and_text_areas" : [
+          "AXTextArea: Details"
+        ]
+      },
+      "focus" : {
+        "label" : "Command Availability…",
+        "role" : "AXButton"
+      },
+      "keys" : [
+        "Tab",
+        "Tab",
+        "Space (Command Availability…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Escape (no Cancel button)",
+        "Return (Done)"
+      ],
+      "name" : "Command Availability alert",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 7.1699999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "focus" : {
+          "label" : "Encoding",
+          "role" : "AXPopUpButton",
+          "value" : "Automatic"
+        },
+        "opened_from" : "Settings > Review…",
+        "pop_up_buttons" : [
+          {
+            "description" : "Scope",
+            "identifier" : "",
+            "name" : "Scope",
+            "title" : "",
+            "value" : "Entire archive"
+          },
+          {
+            "description" : "Encoding",
+            "identifier" : "",
+            "name" : "Encoding",
+            "title" : "",
+            "value" : "Automatic"
+          }
+        ],
+        "sheet_buttons" : [
+          "Reset",
+          "Cancel",
+          "Apply",
+          "Current Path",
+          "Proposed Path"
+        ],
+        "tab_order" : [
+          "AXPopUpButton: Encoding",
+          "AXTable: Paths",
+          "AXTextArea: Selected path",
+          "AXCheckBox: Remember for this archive",
+          "AXButton: Reset",
+          "AXButton: Cancel",
+          "AXButton: Apply",
+          "AXPopUpButton: Scope"
+        ],
+        "tables_and_text_areas" : [
+          "AXTable: Paths",
+          "AXTextArea: Selected path"
+        ],
+        "text_and_scroll_bar" : [
+          {
+            "name" : "Selected path",
+            "scroll_bar" : "none",
+            "text" : [
+              532,
+              536
+            ]
+          }
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Tab",
+        "Tab",
+        "Tab",
+        "Space (Review…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Escape (Cancel)"
+      ],
+      "name" : "filename review",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 6.9199999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "tab_order" : [
+          "AXTextField: Archive path",
+          "AXButton: Cancel",
+          "AXButton: Open"
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "AXPress on File > Open by Path…",
+        "type x",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Escape (recover)"
+      ],
+      "name" : "Tab through Open by Path",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 3.3399999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "pop_up_buttons" : [
+          {
+            "description" : "Scope",
+            "identifier" : "",
+            "name" : "Scope",
+            "title" : "",
+            "value" : "All Entries (2)"
+          },
+          {
+            "description" : "Placement",
+            "identifier" : "",
+            "name" : "Placement",
+            "title" : "",
+            "value" : "In a New Folder"
+          }
+        ],
+        "tab_order" : [
+          "AXPopUpButton: Scope",
+          "AXButton: Choose…",
+          "AXPopUpButton: Placement",
+          "AXTextField: Folder name",
+          "AXCheckBox: Leave out the archive’s folders",
+          "AXCheckBox: Leave out empty folders",
+          "AXCheckBox: Show Extraction Limits",
+          "AXButton: Cancel",
+          "AXButton: Continue…"
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-R",
+        "Return (choose the folder)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Escape (recover)"
+      ],
+      "name" : "Tab through the extraction options",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 8.0899999999999999,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "focus" : {
+          "label" : "Save As:",
+          "role" : "AXTextField",
+          "value" : "Untitled.zip"
+        },
+        "panel_buttons" : [
+          "Cancel",
+          "Save"
+        ],
+        "pop_up_buttons" : [
+          {
+            "description" : "",
+            "identifier" : "where popup",
+            "name" : "Where:",
+            "title" : "Where:",
+            "value" : "Archive fixtures"
+          },
+          {
+            "description" : "Format",
+            "identifier" : "",
+            "name" : "Format",
+            "title" : "",
+            "value" : "ZIP archive (.zip)"
+          }
+        ],
+        "review_buttons" : [
+          "Choose Destination…",
+          "Add More Inputs…",
+          "Options…",
+          "Cancel"
+        ],
+        "tab_order" : [
+          "AXTextField: Save As:",
+          "AXTextField: tag editor",
+          "AXPopUpButton: Where:",
+          "AXDisclosureTriangle: show more options",
+          "AXPopUpButton: Format",
+          "AXButton: Cancel",
+          "AXButton: Save"
+        ],
+        "tab_order_of_the_first_alert" : [
+          "AXButton: Review Contents…",
+          "AXButton: Cancel",
+          "AXButton: Add Files…",
+          "AXButton: Add Folders…"
+        ]
+      },
+      "focus" : {
+        "label" : "Save As:",
+        "role" : "AXTextField",
+        "value" : "Untitled.zip"
+      },
+      "keys" : [
+        "Command-N",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Space (Review Contents…)",
+        "Return (Choose Destination…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab"
+      ],
+      "name" : "Save panel of New Archive",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 8.4399999999999995,
+      "sheets" : [
+        [
+          "Cancel",
+          "Save"
+        ]
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "tab_order" : [
+          "AXTextField: Password",
+          "AXTextField: Verify",
+          "AXCheckBox: Show Password",
+          "AXButton: Suggest Password",
+          "AXCheckBox: Remember this password in my keychain",
+          "AXButton: Cancel"
+        ]
+      },
+      "focus" : {
+        "label" : "Archive contents",
+        "role" : "AXOutline"
+      },
+      "keys" : [
+        "Command-Right",
+        "Command-Shift-Left",
+        "type Locked.rar",
+        "Return (Save)",
+        "Return (default)",
+        "Return (default)",
+        "Return (default)",
+        "Space (Options…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Space (Password…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Space (Encrypt Files…)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Escape (leave New Archive)",
+        "Escape (leave New Archive)",
+        "Escape (leave New Archive)"
+      ],
+      "name" : "Tab through the password sheet of a new RAR archive",
+      "ok" : true,
+      "rows" : [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "seconds" : 21.280000000000001,
+      "sheets" : [
+
+      ],
+      "title" : "Desktop smoke.zip"
+    },
+    {
+      "detail" : {
+        "pop_up_buttons" : [
+          {
+            "description" : "Action for selection",
+            "identifier" : "",
+            "name" : "Action for selection",
+            "title" : "",
+            "value" : "Choose…"
+          }
+        ],
+        "tab_order" : [
+          "AXTable: Existing items",
+          "AXPopUpButton: Action for selection",
+          "AXButton: Back",
+          "AXButton: Cancel",
+          "AXTextArea: Note",
+          "AXButton: Replace",
+          "AXButton: Keep both",
+          "AXButton: Skip"
+        ],
+        "tables_and_text_areas" : [
+          "AXTextArea: Note",
+          "AXTable: Existing items"
+        ],
+        "text_and_scroll_bar" : [
+          {
+            "name" : "Note",
+            "scroll_bar" : "none",
+            "text" : [
+              522,
+              553
+            ]
+          }
+        ]
+      },
+      "focus" : {
+        "label" : "Existing items",
+        "role" : "AXTable"
+      },
+      "keys" : [
+        "Command-R",
+        "Command-Shift-G",
+        "Command-V destination path",
+        "Return (go to the folder)",
+        "Return (choose the folder)",
+        "Return (Continue…)",
+        "Return (Extract)",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab"
+      ],
+      "name" : "Tab through the extraction conflicts",
+      "ok" : true,
+      "rows" : [
+        "Docs"
+      ],
+      "seconds" : 18.850000000000001,
+      "sheets" : [
+        [
+          "Replace",
+          "Keep both",
+          "Skip",
+          "Back",
+          "Cancel",
+          "Extract",
+          "Path",
+          "Existing Item",
+          "Action"
+        ]
+      ],
+      "title" : "Conflict.zip"
+    },
+    {
+      "detail" : {
+        "progress" : [
+          "0.18 of 1; 1 of 2 entries · 696.4 MiB of 4.00 GiB",
+          "0.322 of 1; 1 of 2 entries · 1.29 GiB of 4.00 GiB",
+          "0.322 of 1; 1 of 2 entries · 1.29 GiB of 4.00 GiB"
+        ],
+        "sheet_after_cancel" : [
+          "Done",
+          "Copy Destination"
+        ],
+        "tab_order" : [
+          "AXButton: Cancel Extraction"
+        ]
+      },
+      "focus" : {
+        "label" : "Copy Destination",
+        "role" : "AXButton"
+      },
+      "keys" : [
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Space (Keep both)",
+        "Return (Extract)",
+        "Tab",
+        "Space (Cancel Extraction)"
+      ],
+      "name" : "Tab through the extraction progress",
+      "ok" : true,
+      "rows" : [
+        "Docs"
+      ],
+      "seconds" : 8.4199999999999999,
+      "sheets" : [
+        [
+          "Done",
+          "Copy Destination"
+        ]
+      ],
+      "title" : "Conflict.zip"
+    }
+  ],
+  "window_points" : [
+    1280,
+    800
+  ],
+  "windows_with_the_extract_sheet" : [
+    {
+      "bounds" : {
+        "Height" : 326,
+        "Width" : 516,
+        "X" : 542,
+        "Y" : 338
+      },
+      "layer" : 0,
+      "name" : "",
+      "owner" : "ArcForge",
+      "pid" : 1952
+    }
+  ]
+}

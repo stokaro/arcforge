@@ -1,5 +1,6 @@
 # Audit what UI Automation clients, such as Narrator, reach in ArcForge (#41).
-# The replay moves between scenes with keyboard input only. In each scene it
+# The replay moves between scenes with keyboard input, except in the stage
+# that checks what a pointer click does to the focus. In each scene it
 # records every element of the window's control view: its control type,
 # name, patterns, keyboard focusability and enabled state. Interactive
 # elements without a name or without an action pattern are findings; the
@@ -40,6 +41,7 @@ $report = [ordered]@{
     known_issues = [ordered]@{}
     problems = [Collections.Generic.List[string]]::new()
     scenes = [Collections.Generic.List[object]]::new()
+    hit_tests = [ordered]@{}
 }
 $app = $null
 $workspace = [IntPtr]::Zero
@@ -170,6 +172,19 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     })
 }
 
+# The controls next to the two lists, one row of each list and the disclosure
+# button over the Docs row: the center of each must belong to it (#738). The
+# archive's name is a button in the location bar and, with a row selected, in
+# the path bar. The other controls of the window are recorded only.
+function Add-HitTests([string]$View, [object[]]$Rows) {
+    $tests = @(Get-HitTests $workspace (@(@('Edit', 'Search Files'), @('Button', 'Refresh folder'),
+        @('Button', 'Pin Folder to Sidebar'), @('Button', 'Unpin Folder'), @('Button', 'Rename Pinned Folder'),
+        @('Button', 'Move Location Up'), @('Button', 'Move Location Down'), @('Button', 'Back'), @('Button', 'Forward'),
+        @('Button', 'Accessibility audit.zip'), @('TreeItem', 'Documents')) + $Rows))
+    $report.hit_tests[$View] = [ordered]@{ listed = $tests; all_drawn = Get-DrawnHitTests $workspace }
+    foreach ($problem in Test-HitTests $tests) { $report.problems.Add("${View}: $problem") }
+}
+
 function Wait-Workspace([string]$Expected) {
     Wait-For "$Expected in the foreground" {
         $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
@@ -196,6 +211,8 @@ try {
         }
     }
     [ArcForgeDesktop]::MoveIntoView($workspace)
+    # An earlier check leaves the pointer over the first row.
+    Move-PointerAside $workspace
     $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
 
@@ -210,6 +227,7 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+    Add-HitTests 'Outline' @(@('TreeItem', 'Guide.txt'), @('TreeItem', 'Docs'), @('Button', 'Expand Docs'))
 
     $report.stage = 'rename editor'
     Press 'F2'
@@ -245,6 +263,7 @@ try {
     $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
     Start-Sleep -Milliseconds 600
     Audit-Window '02-list-view' $workspace 'List view chosen with Ctrl+1'
+    Add-HitTests 'List view' @(@('ListItem', 'Guide.txt'), @('ListItem', 'Docs/Notes.txt'))
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600
@@ -268,6 +287,81 @@ try {
     foreach ($problem in $trip.tab_problems) { $report.problems.Add("Tab cycle: $problem") }
     if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
+
+    # After a click on a row no control has the focus, yet Tab and Shift+Tab
+    # leave from the list (#703): one Shift+Tab reaches the archive name and
+    # one Tab the stop that follows the list in the Tab cycle.
+    $report.stage = 'focus after a click'
+    $click = [ordered]@{}
+    $report.pointer_focus = $click
+    $cycle = @($trip.tab_cycle)
+    $after = $null
+    for ($i = 0; $i -lt $cycle.Count; $i++) {
+        if ($cycle[$i].list -eq 'archive') { $after = $cycle[($i + 1) % $cycle.Count] }
+    }
+    $rect = (Find-Row $workspace 'Guide.txt').Current.BoundingRectangle
+    $rowX = [int]($rect.X + $rect.Width / 2)
+    $rowY = [int]($rect.Y + $rect.Height / 2)
+    foreach ($step in @(@('Shift+Tab', 'Button', 'Accessibility audit.zip'), @('Tab', $after.control_type, $after.name))) {
+        [ArcForgeDesktop]::ClickAt($workspace, $rowX, $rowY)
+        # Longer than a double click, which would open the preview.
+        Start-Sleep -Milliseconds 1200
+        $clicked = Describe-Element (Get-Focused $app.Id)
+        if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('A click on Guide.txt did not select it.') }
+        Press $step[0]
+        Start-Sleep -Milliseconds 400
+        $reached = Describe-Element (Get-Focused $app.Id)
+        $click["after_click_$($step[0])"] = [ordered]@{ focus_after_click = $clicked; expected = "$($step[1]) $($step[2])"; reached = $reached }
+        if (-not $reached -or $reached.control_type -ne $step[1] -or $reached.name -cne $step[2]) {
+            $report.problems.Add("After a click on a row, $($step[0]) reached $($reached.control_type) $($reached.name), not $($step[1]) $($step[2]).")
+        }
+    }
+
+    # A click gives the Files tree the focus without a focus ring, and the
+    # next key press shows it. Home keeps the first item, so both readings
+    # compare the same row. The pointer moves off it, away from its tooltip.
+    $first = Get-FilesItems $workspace | Select-Object -First 1
+    $rect = $first.Current.BoundingRectangle
+    $click.files_item = $first.Current.Name
+    [ArcForgeDesktop]::ClickAt($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    [ArcForgeDesktop]::MovePointer($rowX, $rowY + 150)
+    Start-Sleep -Milliseconds 1500
+    $click.focus_after_files_click = Describe-Element (Get-Focused $app.Id)
+    $click.files_after_click = Get-FocusedFilesItem $app.Id
+    $click.files_rows_after_click = Get-FilesRaw $workspace $app.Id
+    foreach ($problem in Test-FilesRaw $click.files_rows_after_click $click.files_item $false) { $report.problems.Add("Files, after a click: $problem") }
+    $click.ring_pixels_after_click = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+    $click.frame_after_click = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-clicked.png'))
+    Press 'Home'
+    Start-Sleep -Milliseconds 500
+    $click.focus_after_files_key = Describe-Element (Get-Focused $app.Id)
+    $click.files_after_key = Get-FocusedFilesItem $app.Id
+    $click.ring_pixels_after_key = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+    $click.frame_after_key = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '02-files-key.png'))
+    foreach ($key in 'files_after_click', 'files_after_key') {
+        if (-not $click[$key] -or $click[$key].name -cne $click.files_item) {
+            $report.problems.Add("${key}: the focus is not on the Files item $($click.files_item).")
+        }
+    }
+    # The ring is one pixel wide around a row of about 160 x 26 pixels.
+    if ($click.ring_pixels_after_click -gt 20) { $report.problems.Add("A click on a Files item shows a focus ring ($($click.ring_pixels_after_click) blue pixels).") }
+    if ($click.ring_pixels_after_key -lt 150) { $report.problems.Add("A key press after the click shows no focus ring ($($click.ring_pixels_after_key) blue pixels).") }
+
+    # From the Files tree, a click on a row also gives the archive list the
+    # arrow keys (#720). Docs is the row before Guide.txt.
+    $rect = (Find-Row $workspace 'Docs').Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    Start-Sleep -Milliseconds 1200
+    $click.folder_click_from_files = [ordered]@{ docs_selected = Test-Selected $workspace 'Docs'
+        focused = Describe-Element (Get-Focused $app.Id) }
+    Press 'Down'
+    Start-Sleep -Milliseconds 400
+    $click.down_after_folder_click = [ordered]@{ guide_selected = Test-Selected $workspace 'Guide.txt'
+        docs_selected = Test-Selected $workspace 'Docs'; focused = Describe-Element (Get-Focused $app.Id) }
+    if (-not $click.folder_click_from_files.docs_selected) { $report.problems.Add('A click on Docs from the Files tree did not select it.') }
+    if (-not $click.down_after_folder_click.guide_selected -or $click.down_after_folder_click.docs_selected) {
+        $report.problems.Add('After a click on Docs from the Files tree, Down did not move the selection to Guide.txt.')
+    }
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'

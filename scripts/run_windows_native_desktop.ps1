@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -216,6 +216,11 @@ if ($ChildDesktop) {
                 $reportFile = 'dead-keys.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_dead_keys.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'InputMethod' {
+                $reportFile = 'ime.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_ime.ps1" -Application $application -Output $Output *> $commandLog
             }
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {

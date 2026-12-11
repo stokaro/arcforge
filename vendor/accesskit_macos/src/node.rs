@@ -27,9 +27,12 @@ use objc2_foundation::{
     NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSString,
     NSUInteger, NSURL, ns_string,
 };
-use std::rc::{Rc, Weak};
+use std::{
+    cell::OnceCell,
+    rc::{Rc, Weak},
+};
 
-use crate::{context::Context, filters::filter, util::*};
+use crate::{context::Context, filters::filter, outline_column::OutlineColumn, util::*};
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
 
@@ -297,6 +300,20 @@ fn ns_sub_role(node: &NodeRef) -> Option<&'static NSAccessibilitySubrole> {
     }
 }
 
+/// Whether the view gets the keys that its window gets.
+fn view_has_keyboard(context: &Context) -> bool {
+    let Some(view) = context.view.load() else {
+        return false;
+    };
+    let Some(window) = view.window() else {
+        return false;
+    };
+    let view: &NSResponder = &view;
+    window
+        .firstResponder()
+        .is_some_and(|responder| std::ptr::eq(&*responder, view))
+}
+
 pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
     filter(node) == FilterResult::Include && node.role() != Role::Window
 }
@@ -382,6 +399,11 @@ impl NodeWrapper<'_> {
         self.0.is_item_like() && self.0.role() != Role::Tab
     }
 
+    // ArcForge addition: an outline whose rows have no cells has one column.
+    fn has_column(&self) -> bool {
+        self.0.role() == Role::Tree && self.is_container_with_selectable_children()
+    }
+
     // ArcForge addition: the number of rows directly in an open outline row.
     // A file, a closed row and a row without a number have none.
     fn disclosed_row_count(&self) -> Option<usize> {
@@ -422,6 +444,7 @@ fn downcast_ref<T: ClassType>(obj: &NSObject) -> Option<&T> {
 pub(crate) struct PlatformNodeIvars {
     context: Weak<Context>,
     node_id: FullNodeId,
+    column: OnceCell<Id<OutlineColumn>>,
 }
 
 declare_class!(
@@ -682,8 +705,13 @@ declare_class!(
 
         #[method(isAccessibilityFocused)]
         fn is_focused(&self) -> bool {
-            self.resolve(|node| node.is_focused() && can_be_focused(node))
-                .unwrap_or(false)
+            // ArcForge addition: an AppKit control beside the view can have the
+            // keyboard. The element under it must not claim the focus then, or
+            // VoiceOver does not ask for it.
+            self.resolve_with_context(|node, _, context| {
+                node.is_focused() && can_be_focused(node) && view_has_keyboard(context)
+            })
+            .unwrap_or(false)
         }
 
         #[method(isAccessibilityEnabled)]
@@ -693,6 +721,21 @@ declare_class!(
 
         #[method(setAccessibilityFocused:)]
         fn set_focused(&self, focused: bool) {
+            // ArcForge addition: take the keyboard from an AppKit control beside
+            // the view, as an AppKit view does. AppKit can ask the view for its
+            // focused element meanwhile, so nothing is borrowed here.
+            if focused && self.resolve(|node| node.is_focusable(&filter)) == Some(true) {
+                let view = self
+                    .ivars()
+                    .context
+                    .upgrade()
+                    .and_then(|context| context.view.load());
+                if let Some(view) = view {
+                    if let Some(window) = view.window() {
+                        window.makeFirstResponder(Some(&view));
+                    }
+                }
+            }
             self.resolve_with_context(|node, tree, context| {
                 if focused {
                     if node.is_focusable(&filter) {
@@ -1139,20 +1182,22 @@ declare_class!(
         // NSOutlineView does.
         #[method(isAccessibilityDisclosed)]
         fn is_disclosed(&self) -> bool {
-            self.resolve(|node| node.data().is_expanded() == Some(true))
+            self.resolve_with_context(|node, _, context| context.is_disclosed(node))
+                .flatten()
                 .unwrap_or(false)
         }
 
         #[method(setAccessibilityDisclosed:)]
         fn set_disclosed(&self, disclosed: bool) {
             self.resolve_with_context(|node, tree, context| {
-                let Some(current) = node.data().is_expanded() else {
+                let Some(current) = context.is_disclosed(node) else {
                     return;
                 };
                 if current == disclosed || node.is_disabled() {
                     return;
                 }
                 if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
+                    context.disclosure_requested(node.id(), disclosed);
                     context.do_action(ActionRequest {
                         action: if disclosed {
                             Action::Expand
@@ -1276,6 +1321,18 @@ declare_class!(
                 Some(NSArray::from_vec(platform_nodes))
             })
             .flatten()
+        }
+
+        // An outline always has a column in AppKit. The rows have no cells, so
+        // it is one column of rows.
+        #[method_id(accessibilityColumns)]
+        fn columns(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+            self.columns_internal()
+        }
+
+        #[method_id(accessibilityVisibleColumns)]
+        fn visible_columns(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+            self.columns_internal()
         }
 
         #[method(accessibilityPerformPick)]
@@ -1437,6 +1494,11 @@ declare_class!(
                     let wrapper = NodeWrapper(node);
                     return wrapper.is_container_with_selectable_children()
                 }
+                if selector == sel!(accessibilityColumns)
+                    || selector == sel!(accessibilityVisibleColumns)
+                {
+                    return NodeWrapper(node).has_column();
+                }
                 if selector == sel!(setAccessibilitySelected:)
                     || selector == sel!(accessibilityPerformPick)
                 {
@@ -1494,7 +1556,11 @@ declare_class!(
 
 impl PlatformNode {
     pub(crate) fn new(context: Weak<Context>, node_id: FullNodeId) -> Id<Self> {
-        let this = Self::alloc().set_ivars(PlatformNodeIvars { context, node_id });
+        let this = Self::alloc().set_ivars(PlatformNodeIvars {
+            context,
+            node_id,
+            column: OnceCell::new(),
+        });
 
         unsafe { msg_send_id![super(this), init] }
     }
@@ -1515,6 +1581,31 @@ impl PlatformNode {
         F: FnOnce(&NodeRef) -> T,
     {
         self.resolve_with_context(|node, _, _| f(node))
+    }
+
+    /// Tell clients that the element is gone, and its column if a client has
+    /// asked for it.
+    pub(crate) fn post_destroyed(&self) {
+        unsafe {
+            if let Some(column) = self.ivars().column.get() {
+                NSAccessibilityPostNotification(
+                    column,
+                    NSAccessibilityUIElementDestroyedNotification,
+                );
+            }
+            NSAccessibilityPostNotification(self, NSAccessibilityUIElementDestroyedNotification);
+        }
+    }
+
+    fn columns_internal(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+        self.resolve(|node| NodeWrapper(node).has_column())?
+            .then(|| {
+                let column = self
+                    .ivars()
+                    .column
+                    .get_or_init(|| OutlineColumn::new(self));
+                NSArray::from_vec(vec![column.clone()])
+            })
     }
 
     fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {

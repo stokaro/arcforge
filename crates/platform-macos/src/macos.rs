@@ -167,6 +167,17 @@ pub fn review_inputs(
     Ok(())
 }
 
+/// Put a text view into its scroll view, as wide as the visible part. A scroll
+/// bar that is always shown takes part of the width, and macOS 15 does not make
+/// the text narrower for it (#769). The scroll bar can be there already, or
+/// come later with the text or with a mouse.
+fn show_scrolled_text(scroll: &NSScrollView, text: &NSTextView) {
+    scroll.setDocumentView(Some(text));
+    let height = text.frame().size.height;
+    text.setFrameSize(NSSize::new(scroll.contentSize().width, height));
+    text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+}
+
 fn present_input_review(
     window: Retained<NSWindow>,
     review: InputReview<'_>,
@@ -185,6 +196,7 @@ fn present_input_review(
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
         let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        extraction_form::accessibility_label(&text, "Details");
         text.setEditable(false);
         text.setSelectable(true);
         text.setVerticallyResizable(true);
@@ -193,7 +205,7 @@ fn present_input_review(
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         text.setString(&NSString::from_str(review.entries));
-        scroll.setDocumentView(Some(&text));
+        show_scrolled_text(&scroll, &text);
         alert.setAccessoryView(Some(&scroll));
     }
 

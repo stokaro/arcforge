@@ -12,6 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use super::ShellTarget;
+use super::extraction_form::accessibility_label;
 use crate::{FilenameReviewForm, FilenameReviewRows};
 
 const WIDTH: f64 = 584.0;
@@ -64,6 +65,7 @@ impl FilenameReviewSheet {
             rect(144.0, 356.0, 416.0, 24.0),
             sel!(filenameScopeChanged:),
         );
+        accessibility_label(&scope, "Scope");
         let encoding = popup(
             &content,
             target,
@@ -132,6 +134,7 @@ impl FilenameReviewSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 150.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
+        accessibility_label(&table, "Paths");
         for heading in ["Current Path", "Proposed Path"] {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
@@ -158,6 +161,7 @@ impl FilenameReviewSheet {
         details.setHasVerticalScroller(true);
         details.setAutohidesScrollers(true);
         let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 40.0));
+        accessibility_label(&detail, "Selected path");
         detail.setEditable(false);
         detail.setSelectable(true);
         detail.setDrawsBackground(false);
@@ -165,8 +169,9 @@ impl FilenameReviewSheet {
         detail.setHorizontallyResizable(false);
         detail.setMaxSize(NSSize::new(BODY, 1_000_000.0));
         detail.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-        details.setDocumentView(Some(&detail));
+        super::show_scrolled_text(&details, &detail);
         content.addSubview(&details);
+        panel.recalculateKeyViewLoop();
 
         Self {
             panel,
@@ -207,6 +212,7 @@ impl FilenameReviewSheet {
         set_label(&self.title, title);
         set_label(&self.explanation, explanation);
         set_label(&self.encoding_label, label);
+        accessibility_label(&self.encoding, label);
         set_label(&self.status, form.summary);
         self.recovery.setTitle(&NSString::from_str(recovery));
         self.apply.setTitle(&NSString::from_str(if form.conversion {

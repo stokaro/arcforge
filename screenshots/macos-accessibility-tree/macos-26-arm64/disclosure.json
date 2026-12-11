@@ -1,0 +1,254 @@
+{
+  "cases" : [
+    {
+      "at_the_end" : "open",
+      "case" : "ArcForge, Docs, VoiceOver",
+      "cursor" : "Docs collapsed outline row",
+      "heard" : [
+        "312 ms: 4 visible rows · 3 archive entries"
+      ],
+      "key" : "first VO-Backslash",
+      "notices" : [
+        "260 ms: AXRowExpanded Docs",
+        "284 ms: AXAnnouncementRequested 4 visible rows · 3 archive entries"
+      ],
+      "reads" : 15,
+      "states" : [
+        "before: closed",
+        "630 ms: open",
+        "at the end: open"
+      ],
+      "turn" : 1
+    },
+    {
+      "at_the_end" : "closed",
+      "case" : "ArcForge, Docs, VoiceOver",
+      "cursor" : "Docs collapsed outline row",
+      "heard" : [
+        "304 ms: collapsing Docs collapsed outline row",
+        "307 ms: row 1 collapsed",
+        "310 ms: 3 visible rows · 3 archive entries"
+      ],
+      "key" : "second VO-Backslash",
+      "notices" : [
+        "278 ms: AXRowCollapsed Docs",
+        "288 ms: AXAnnouncementRequested 3 visible rows · 3 archive entries"
+      ],
+      "reads" : 16,
+      "states" : [
+        "before: open",
+        "597 ms: closed",
+        "at the end: closed"
+      ],
+      "turn" : 1
+    },
+    {
+      "at_the_end" : "open",
+      "case" : "ArcForge, Downloads, VoiceOver",
+      "cursor" : "Downloads collapsed outline row",
+      "heard" : [
+        "322 ms: expanding Downloads expanded. 1 item enclosed. outline row",
+        "328 ms: row 3 expanded"
+      ],
+      "key" : "first VO-Backslash",
+      "notices" : [
+        "271 ms: AXRowExpanded Downloads"
+      ],
+      "reads" : 15,
+      "states" : [
+        "before: closed",
+        "692 ms: open",
+        "at the end: open"
+      ],
+      "turn" : 1
+    },
+    {
+      "at_the_end" : "closed",
+      "case" : "ArcForge, Downloads, VoiceOver",
+      "cursor" : "Downloads collapsed outline row",
+      "heard" : [
+        "270 ms: row 3 collapsed"
+      ],
+      "key" : "second VO-Backslash",
+      "notices" : [
+        "240 ms: AXRowCollapsed Downloads"
+      ],
+      "reads" : 16,
+      "states" : [
+        "before: open",
+        "558 ms: closed",
+        "at the end: closed"
+      ],
+      "turn" : 1
+    },
+    {
+      "at_the_end" : "open",
+      "case" : "ArcForge, Docs, VoiceOver",
+      "cursor" : "Docs collapsed outline row",
+      "heard" : [
+        "353 ms: row 1 expanded"
+      ],
+      "key" : "first VO-Backslash",
+      "notices" : [
+        "304 ms: AXAnnouncementRequested 4 visible rows · 3 archive entries",
+        "306 ms: AXRowExpanded Docs"
+      ],
+      "reads" : 15,
+      "states" : [
+        "before: closed",
+        "659 ms: open",
+        "at the end: open"
+      ],
+      "turn" : 2
+    },
+    {
+      "at_the_end" : "closed",
+      "case" : "ArcForge, Docs, VoiceOver",
+      "cursor" : "Docs collapsed outline row",
+      "heard" : [
+        "266 ms: collapsing Docs collapsed outline row",
+        "272 ms: 3 visible rows · 3 archive entries"
+      ],
+      "key" : "second VO-Backslash",
+      "notices" : [
+        "245 ms: AXRowCollapsed Docs",
+        "252 ms: AXAnnouncementRequested 3 visible rows · 3 archive entries"
+      ],
+      "reads" : 16,
+      "states" : [
+        "before: open",
+        "557 ms: closed",
+        "at the end: closed"
+      ],
+      "turn" : 2
+    },
+    {
+      "at_the_end" : "open",
+      "case" : "ArcForge, Downloads, VoiceOver",
+      "cursor" : "Downloads collapsed outline row",
+      "heard" : [
+        "251 ms: row 3 expanded"
+      ],
+      "key" : "first VO-Backslash",
+      "notices" : [
+        "216 ms: AXRowExpanded Downloads"
+      ],
+      "reads" : 15,
+      "states" : [
+        "before: closed",
+        "627 ms: open",
+        "at the end: open"
+      ],
+      "turn" : 2
+    },
+    {
+      "at_the_end" : "closed",
+      "case" : "ArcForge, Downloads, VoiceOver",
+      "cursor" : "Downloads collapsed outline row",
+      "heard" : [
+        "238 ms: row 3 collapsed"
+      ],
+      "key" : "second VO-Backslash",
+      "notices" : [
+        "219 ms: AXRowCollapsed Downloads"
+      ],
+      "reads" : 16,
+      "states" : [
+        "before: open",
+        "579 ms: closed",
+        "at the end: closed"
+      ],
+      "turn" : 2
+    },
+    {
+      "calls" : [
+        "207 ms: reads AXDisclosing of Folder: false",
+        "207 ms: SETS AXDisclosing of Folder to true",
+        "208 ms: reads AXDisclosing of Folder: false",
+        "208 ms: reads AXDisclosing of Folder: false",
+        "212 ms: reads AXDisclosing of Folder: false",
+        "213 ms: reads AXDisclosing of Folder: false",
+        "213 ms: SETS AXDisclosing of Folder to true",
+        "257 ms: the list is OPEN"
+      ],
+      "case" : "drawn list, fast",
+      "cursor" : "Folder collapsed outline row",
+      "heard" : "row 1 expanded",
+      "key" : "first VO-Backslash",
+      "states" : [
+        "at the end: open"
+      ],
+      "turn" : 1
+    },
+    {
+      "calls" : [
+        "203 ms: reads AXDisclosing of Folder: true",
+        "203 ms: SETS AXDisclosing of Folder to false",
+        "204 ms: reads AXDisclosing of Folder: true",
+        "205 ms: reads AXDisclosing of Folder: true",
+        "208 ms: reads AXDisclosing of Folder: true",
+        "209 ms: reads AXDisclosing of Folder: true",
+        "209 ms: SETS AXDisclosing of Folder to false",
+        "238 ms: the list is CLOSED"
+      ],
+      "case" : "drawn list, fast",
+      "cursor" : "Folder collapsed outline row",
+      "heard" : "row 1 collapsed",
+      "key" : "second VO-Backslash",
+      "states" : [
+        "at the end: closed"
+      ],
+      "turn" : 1
+    },
+    {
+      "calls" : [
+        "201 ms: reads AXDisclosing of Folder: false",
+        "201 ms: SETS AXDisclosing of Folder to true",
+        "201 ms: reads AXDisclosing of Folder: false",
+        "202 ms: reads AXDisclosing of Folder: false",
+        "207 ms: reads AXDisclosing of Folder: false",
+        "207 ms: reads AXDisclosing of Folder: false",
+        "208 ms: SETS AXDisclosing of Folder to true",
+        "249 ms: the list is OPEN"
+      ],
+      "case" : "drawn list, fast",
+      "cursor" : "Folder collapsed outline row",
+      "heard" : "row 1 expanded",
+      "key" : "first VO-Backslash",
+      "states" : [
+        "at the end: open"
+      ],
+      "turn" : 2
+    },
+    {
+      "calls" : [
+        "188 ms: reads AXDisclosing of Folder: true",
+        "188 ms: SETS AXDisclosing of Folder to false",
+        "189 ms: reads AXDisclosing of Folder: true",
+        "190 ms: reads AXDisclosing of Folder: true",
+        "195 ms: reads AXDisclosing of Folder: true",
+        "195 ms: reads AXDisclosing of Folder: true",
+        "196 ms: SETS AXDisclosing of Folder to false",
+        "236 ms: the list is CLOSED"
+      ],
+      "case" : "drawn list, fast",
+      "cursor" : "Folder collapsed outline row",
+      "heard" : "row 1 collapsed",
+      "key" : "second VO-Backslash",
+      "states" : [
+        "at the end: closed"
+      ],
+      "turn" : 2
+    },
+    {
+      "case" : "end"
+    }
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "problems" : [
+
+  ],
+  "unheard" : [
+    "Docs, turn 1, first VO-Backslash: [\"4 visible rows · 3 archive entries\"]"
+  ]
+}

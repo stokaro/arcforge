@@ -343,6 +343,9 @@ impl EpiIntegration {
             }
         }
 
+        let corrected = focus_event(event, || window.has_focus());
+        let event = corrected.as_ref().unwrap_or(event);
+
         egui_winit.on_window_event(window, event)
     }
 
@@ -532,6 +535,22 @@ fn load_default_egui_icon() -> egui::IconData {
     crate::icon_data::from_png_bytes(&include_bytes!("../../data/icon.png")[..]).unwrap()
 }
 
+/// ArcForge change: the event to pass on in place of a focus event on macOS.
+///
+/// winit sends `Focused(false)` for each new window, and the event can come
+/// after the window got the keyboard (winit#4371). egui-winit asks the window
+/// instead, but passes the event to AccessKit as it is, which then reports no
+/// focused element. `is_key_window` is AppKit's answer, `NSWindow.isKeyWindow`.
+fn focus_event(
+    event: &winit::event::WindowEvent,
+    is_key_window: impl FnOnce() -> bool,
+) -> Option<winit::event::WindowEvent> {
+    use winit::event::WindowEvent;
+
+    (cfg!(target_os = "macos") && matches!(event, WindowEvent::Focused(_)))
+        .then(|| WindowEvent::Focused(is_key_window()))
+}
+
 #[cfg(feature = "persistence")]
 const STORAGE_EGUI_MEMORY_KEY: &str = "egui";
 
@@ -556,4 +575,39 @@ pub fn load_egui_memory(_storage: Option<&dyn epi::Storage>) -> Option<egui::Mem
     }
     #[cfg(not(feature = "persistence"))]
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use winit::event::WindowEvent;
+
+    use super::focus_event;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_focus_event_has_the_state_of_the_window() {
+        for sent in [false, true] {
+            for key in [false, true] {
+                assert_eq!(
+                    focus_event(&WindowEvent::Focused(sent), || key),
+                    Some(WindowEvent::Focused(key))
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_focus_event_stays_as_the_platform_sent_it() {
+        for sent in [false, true] {
+            assert_eq!(focus_event(&WindowEvent::Focused(sent), || !sent), None);
+        }
+    }
+
+    #[test]
+    fn other_events_do_not_ask_the_window() {
+        let ask = || panic!("the window was asked");
+        assert_eq!(focus_event(&WindowEvent::CloseRequested, ask), None);
+        assert_eq!(focus_event(&WindowEvent::Occluded(true), ask), None);
+    }
 }

@@ -1,5 +1,5 @@
 {
-  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "source_commit": "e10871583736f66e3d27a57b13dac5f383ba53a4",
   "desktop": "GNOME",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
   "status": "passed",
@@ -13,6 +13,78 @@
       "caption": "Open archive",
       "role": "file chooser"
     },
+    "chooser_confirmations": [
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Save",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      },
+      {
+        "button": "Select",
+        "offered_actions": [
+          "click"
+        ],
+        "input": "AT-SPI click"
+      }
+    ],
     "open_picker_button": "Select",
     "preview_clipboard_bytes": 36,
     "preview_focus_and_selection_restored": true,
@@ -32,11 +104,50 @@
       "Guide.txt",
       "Notes.txt"
     ],
-    "source_unchanged": true
+    "source_unchanged": true,
+    "split_zip_opened_from_first_volume": true,
+    "split_zip_visible_inspector_text": "Archive metadata\nProvider zip-rs 9.8.2\nVolumes 3\nSave copy Unavailable\n\n1. Field.z01, 64 KiB\n\nVolume files (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 1 KiB (1,046 bytes)\n\n. 129 KiB\nSize of all volumes (132,094 bytes)\nOpened from volume 1 (Field.z01)\nNative Riict\n",
+    "split_zip_configured_inspector_width": 300,
+    "split_zip_visible_exact_bytes": [
+      65536,
+      65512,
+      1046,
+      132094
+    ],
+    "incomplete_zip_alert_provider": "arcforge-alert-gtk",
+    "incomplete_zip_dismissal_restored_workspace_focus": true,
+    "recovered_zip_saving_reason": "ZIP (recovered entries) does not support saving. Saving a recovered listing would publish unconfirmed metadata.",
+    "recovered_zip_entries": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "split_zip_and_incomplete_sources_unchanged": true,
+    "recovery_kept_incomplete_source": true,
+    "source_changed_notice": "The archive changed on disk after it was opened. ArcForge did not overwrite it.",
+    "source_conflict_kept_both_versions": true,
+    "folder_picker_button": "Select",
+    "extraction_conflict": "2 items already exist. Choose what to do with each.",
+    "extraction_kept_both": [
+      "Guide (2).txt",
+      "Notes (2).txt"
+    ],
+    "password_question": "Enter the password for \u201cLocked.rar\u201d.",
+    "password_retry": "The password is not correct. Try again.",
+    "encrypted_archive_opened_after_retry": true
   },
   "frames": [
-    "01-file-menu"
+    "01-file-menu",
+    "10-split-zip-read-only",
+    "11-incomplete-zip-alert",
+    "12-recovered-entries",
+    "13-source-changed",
+    "14-extract-options",
+    "15-extract-conflicts",
+    "16-extraction-kept-both",
+    "17-password-prompt",
+    "18-wrong-password-retry",
+    "19-encrypted-archive"
   ],
-  "last_stage": "01-file-menu",
-  "last_text": "dec8 15:15 arcforge - a x file edit view go help new archive... ctrl+n 1 extract ih) it} bb view~ q gb inspector open archive. ctrl+ en recent open by path. ena \u00bbse archive reve! saved ena archive. move archive ~ 7 ave save a a ac archive epai archive rebuild slur pr d file here. a a drop an \u2018ck he pen e add fol open archive. add file: odate fi di new archive. ale cleanup. filenai e encoding. onvert filenai e: zip write limits, macos metadata in archive:"
+  "last_stage": "the rows of the shared archive",
+  "last_text": "dec 11 03:51 shared notes.zip \u2014 arcforge - a x file edit view go help 7 files \u00a35 open 4 add files 1 extract ih) it} bb view~ q. gi inspector ar 1 archiv close search si s shared note utline files ip { inge | hex = home name modified size kind ratic guide.tet 2026-01-15 1 36b plain text 1009 archive info notes.txt 2026-01-15 1 26b plain text 1009 entries size 2 by' compressed byte: select an item to see its properties and preview. comment omment > archive metadata irch fil red ble tries"
 }
