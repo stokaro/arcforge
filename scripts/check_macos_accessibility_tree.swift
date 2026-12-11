@@ -199,7 +199,10 @@ func audit(_ root: AXUIElement, walk: inout Walk) -> [String: Any] {
                 || entry["selected_settable"] as? Bool == true
                 || (role == "AXRow" && entry["focusable"] as? Bool == true)
             var reasons: [String] = []
-            if entry["label"] == nil { reasons.append("no label") }
+            // AppKit names the parts of its scroll bars by their role description.
+            let partOfAScrollBar = ["AXIncrementArrow", "AXDecrementArrow", "AXIncrementPage", "AXDecrementPage"]
+                .contains(entry["subrole"] as? String ?? "")
+            if entry["label"] == nil && !partOfAScrollBar { reasons.append("no label") }
             if entry["enabled"] as? Bool != false && !operable { reasons.append("no action or settable value") }
             if !reasons.isEmpty {
                 var finding = entry
