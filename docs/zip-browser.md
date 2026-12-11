@@ -147,9 +147,13 @@ shows (#738). A reader that moves to one row of a larger selection gives that
 row the keyboard, and all rows stay selected (#733). On an open folder,
 VoiceOver says how many items are directly in it, also when most of them are
 out of view (#739). The VoiceOver cursor goes into the list or the tree while
-nothing is selected, and it selects and opens nothing on its way (#746). The
-tooltip of a control is no element of its own, so VoiceOver names the control
-and then says its help (#747).
+nothing is selected. In the archive list it selects the row it reaches, as in a
+native list, and the list takes the keyboard (#746, #753). In Files it selects
+and opens nothing. The tooltip of a control is no element of its own, so
+VoiceOver names the control and then says its help (#747). A preview that
+starts with the selection is not announced on macOS, because its status took
+the place of the file's name. A preview that you ask for is (#755). In the
+Icons view each item is one element (#754).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a

@@ -27,6 +27,16 @@ a key pressed with Super, the Windows key, is not passed to egui on Windows and
 Linux. egui has no flag for that key and would act on the key alone
 ([#729](https://github.com/stokaro/arcforge/issues/729)).
 
+In the same file a focus event on macOS gets the state that AppKit reports for
+the window. winit 0.30.13 sends a "focus lost" for each new window, and that
+event can come after the window got the keyboard (winit issue 4371).
+egui-winit asks the window itself, but passes the event to AccessKit as it is.
+ArcForge then had no focused element after 4 of 24 starts on macOS 26, until
+the user went to another app and back
+([#752](https://github.com/stokaro/arcforge/issues/752)). Run the unit tests
+of both changes with `cargo test --lib --no-default-features --features
+accesskit,default_fonts,glow` in a copy of the directory outside the workspace.
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at
@@ -133,9 +143,12 @@ selection." and stays on the outline
 macOS 15.8 and 26.7 in an AppKit window without ArcForge, with one of these
 parts at a time. With a column the cursor goes to the row, so VoiceOver still
 says its state and its number of items. With a cell it goes to the cell and
-says only the name. The local copy adds no setter for `AXSelectedRows`: with
-one, VoiceOver selected each row that its cursor reached, and in Files a
-selection opens the folder or the archive.
+says only the name. In the archive list VoiceOver then selects the row with a
+click, as it selects a row of a native outline, and the list takes the keyboard
+([#753](https://github.com/stokaro/arcforge/issues/753)). The rows of Files
+offer no selection, and the local copy adds no setter for `AXSelectedRows`:
+with one, VoiceOver selected each row that its cursor reached, and in Files
+that opens the folder or the archive.
 
 A native row also reports the row that discloses it. ArcForge leaves that out:
 the row can be outside the viewport, and VoiceOver said the same without it. A
