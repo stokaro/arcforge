@@ -516,6 +516,12 @@ do {
     for _ in 0..<6 where focusDescription(app)["AXTitle"] != "Downloads" { press(125, [], "Down (to Downloads)", phase: "files", listening: 1) }
     let archiveTitle = URL(fileURLWithPath: CommandLine.arguments[2]).lastPathComponent
     press(124, [], "Right (opens Downloads)", phase: "files", listening: 2)
+    press(125, [], "Down (into Downloads)", phase: "files", listening: 1.5)
+    let heardOnDownloads = press(126, [], "Up (back to the open Downloads)", phase: "files", listening: 2.5)
+    let filesRows = rowStates(app, in: "Files")
+    let downloadsAt = filesRows.firstIndex { $0["name"] == "Downloads" } ?? 0
+    let inDownloads = filesRows.dropFirst(downloadsAt + 1).prefix { ($0["AXDisclosureLevel"] ?? "0") != "0" }.count
+    files["open_downloads"] = ["heard": heardOnDownloads, "rows_inside": inDownloads] as [String: Any]
     for _ in 0..<4 where focusDescription(app)["AXTitle"]?.hasPrefix(archiveTitle) != true { press(125, [], "Down (to the archive)", phase: "files", listening: 1) }
     // Away and back, then long enough for a help text.
     press(126, [], "Up", phase: "files", listening: 1.5)
@@ -851,12 +857,20 @@ do {
     application.terminate()
     application.waitUntilExit()
 
-    // A new ArcForge with the archive open, nothing selected, and a
+    // A new ArcForge with an archive open, nothing selected, and a
     // VoiceOver cursor that has not been in either list. Does it reach the
     // rows when it enters them? Recorded only.
+    let longArchive = output.deletingLastPathComponent().appendingPathComponent("voiceover/Long folder.zip")
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "w") as archive:
+        for name in [f"Big/Item {number:03}.txt" for number in range(1, 201)] + ["Guide.txt", "Notes.txt"]:
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for VoiceOver.\\n")
+    """, longArchive.path], timeout: 30)
+    if made.0 != 0 { note("long archive", ["status": made.0, "output": made.1]) }
     let fresh = Process()
     fresh.executableURL = application.executableURL
-    fresh.arguments = application.arguments
+    fresh.arguments = [longArchive.path]
     fresh.environment = application.environment
     try fresh.run()
     target = AXUIElementCreateApplication(fresh.processIdentifier)
@@ -871,6 +885,27 @@ do {
     firstEntry["selected_after"] = selection(target)
     firstEntry["focus_after"] = focusDescription(target)
     report["first_entry"] = firstEntry
+    // A folder of 200 files, of which the list has only the visible rows:
+    // how many does VoiceOver count (#739)?
+    toArchiveList("long folder")
+    press(115, [], "Home (to Big)", phase: "long folder", listening: 1.6)
+    _ = cursorToFocus("long folder")
+    press(124, [], "Right (opens Big)", phase: "long folder", listening: 2)
+    press(125, [], "Down (into Big)", phase: "long folder", listening: 2)
+    let heardOnBig = press(126, [], "Up (back to the open Big)", phase: "long folder", listening: 2.5)
+    report["long_folder"] = ["heard": heardOnBig, "rows_in_the_tree": rowLabels(target).count] as [String: Any]
+    if spokeRow {
+        // The words VoiceOver uses in a native outline.
+        func spoken(_ heard: [String], _ count: Int) -> Bool {
+            heard.contains { $0.contains(" \(count) item\(count == 1 ? "" : "s") enclosed") }
+        }
+        let onDocs = ((report["folder"] as? [String: Any])?["arrows"] as? [[String: Any]] ?? [])
+            .first { ($0["key"] as? String)?.hasPrefix("Up (back to the open") == true }?["heard"] as? [String] ?? []
+        for (name, heard, count) in [("Docs", onDocs, 1), ("Downloads in Files", heardOnDownloads, inDownloads), ("Big", heardOnBig, 200)] as [(String, [String], Int)]
+        where !spoken(heard, count) {
+            problems.append("\(name) is open with \(count) items, and VoiceOver says \(heard) (#739)")
+        }
+    }
     fresh.terminate()
     fresh.waitUntilExit()
 
@@ -887,6 +922,11 @@ do {
     _ = NSRunningApplication(processIdentifier: native.processIdentifier)?.activate()
     pause(2)
     let spokenInArcForge = phrases
+    // The same first entry as in ArcForge, with nothing selected.
+    var nativeEntry: [String: Any] = ["selected_before": selection(target)]
+    nativeEntry["groups_entered"] = sweep(entering: true, phase: "native first entry", limit: 14)["groups_entered"] ?? []
+    nativeEntry["selected_after"] = selection(target)
+    report["native_first_entry"] = nativeEntry
     press(125, [], "Down", phase: "native folder", listening: 2)
     report["native_folder"] = folderCheck("native folder")
     report["native_multiple_selection"] = multipleSelectionCheck("native multiple selection")
@@ -894,25 +934,15 @@ do {
     // The same sweep as in ArcForge, entering each group on the way.
     press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: "native sweep", listening: 1.5, extra: .maskSecondaryFn)
     for _ in 0..<12 { press(124, vo, "VO-Right", phase: "native sweep", listening: 1.2) }
-    // Files reports no selected row on macOS. What do the same keys do in a
-    // native outline with nothing selected?
-    if let box = outline(target, "Archive contents").flatMap(frame) {
-        let blank = CGPoint(x: box.midX, y: box.maxY - 12)
-        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: blank, mouseButton: .left)?.post(tap: .cghidEventTap)
-            pause(0.1)
-        }
-        pause(0.5)
-        let phase = "native list without a selection"
-        var entry: [String: Any] = ["selected": selection(target)]
-        press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: phase, listening: 1.5, extra: .maskSecondaryFn)
-        for _ in 0..<8 where entry["list"] == nil {
-            let heard = press(124, vo, "VO-Right", phase: phase, listening: 1.2)
-            guard let first = heard.first, first.hasPrefix("Archive contents") else { continue }
-            entry["list"] = first
-            entry.merge(insideList(phase)) { _, new in new }
-        }
-        report["native_list_without_a_selection"] = entry
+    // A native row under the pointer, beside the two rows in `controls`.
+    if let list = outline(target, "Archive contents"),
+       let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == "Guide.txt" }), let box = frame(row) {
+        let center = CGPoint(x: box.midX, y: box.midY)
+        CGWarpMouseCursorPosition(center)
+        pause(0.6)
+        let under = elementsAt(center, in: target)
+        let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on Guide.txt", phase: "native sweep", listening: 2.5, extra: .maskSecondaryFn)
+        report["native_row_under_the_pointer"] = ["heard": heard, "vo_cursor": log.last?["vo_cursor"] ?? "", "under_the_pointer": under] as [String: Any]
     }
     var containers: [String: Any] = [:]
     for title in ["Inside group", "Inside unknown"] {

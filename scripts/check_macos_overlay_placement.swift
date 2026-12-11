@@ -157,10 +157,10 @@ func python(_ source: String, _ arguments: [String]) throws {
 }
 
 /// Start ArcForge on the fixture and wait until it is in front.
-func launch() throws -> Process {
+func launch(_ archive: URL = fixture) throws -> Process {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    process.arguments = [fixture.path]
+    process.arguments = [archive.path]
     process.environment = environment.merging(
         ["ARCFORGE_PORTABLE_HOME": output.appendingPathComponent("settings").path]) { _, new in new }
     process.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
@@ -359,7 +359,7 @@ func hitTest(_ control: AXUIElement) -> [String: Any] {
 func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [String: Any] {
     guard let window = mainWindow() else { return ["problem": "no window"] }
     let roles: Set<String> = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField",
-                              "AXSearchField", "AXDisclosureTriangle", "AXRow", "AXLink"]
+                              "AXSearchField", "AXDisclosureTriangle", "AXRow", "AXCell", "AXLink"]
     var nodes: [(area: CGRect, pane: String, node: AXUIElement)] = []
     var containers: [String: Any] = [:]
     for group in children(window).flatMap({ descendants($0) }) where text(group, "AXRole") == "AXGroup" {
@@ -378,13 +378,18 @@ func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [Strin
     where !nodes.contains(where: { CFEqual($0.node, node) }) {
         if let area = bounds(window) { nodes.append((area, "AppKit", node)) }
     }
+    // The dividers between the panes. AppKit has splitters of its own
+    // without a name, which are only recorded.
+    let dividers = descendants(window).filter { text($0, "AXRole") == "AXSplitter" }
+    for node in dividers { if let area = bounds(window) { nodes.append((area, "divider", node)) } }
     var entries: [[String: Any]] = []
     var wrong: [String] = []
     var seen: Set<String> = []
     for (area, pane, node) in nodes {
         guard let frame = bounds(node) else { continue }
         let visible = frame.intersection(area)
-        guard !visible.isNull, visible.width >= 4, visible.height >= 4 else { continue }
+        // A row out of view keeps a line of one point at the edge.
+        guard !visible.isNull, visible.width > 2, visible.height > 2 else { continue }
         let point = CGPoint(x: visible.midX, y: visible.midY)
         var hit: AXUIElement?
         let result = AXUIElementCopyElementAtPosition(appElement, Float(point.x), Float(point.y), &hit)
@@ -395,7 +400,7 @@ func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [Strin
         seen.insert(name)
         entries.append(["pane": pane, "control": describe(node), "frame": rect(frame), "point": [Int(point.x), Int(point.y)],
                         "result": result.rawValue, "returned": describe(hit), "returned_frame": rect(hit.flatMap(bounds)), "ok": inside])
-        if !inside {
+        if !inside, text(node, "AXRole") != "AXSplitter" || !name.isEmpty {
             let target = describe(hit)
             wrong.append("\(name) \(rect(frame)) returns \(target["role"] ?? "nothing") \(target["label"] ?? "") \(rect(hit.flatMap(bounds)))")
         }
@@ -430,11 +435,14 @@ func layout(_ name: String) -> [String: Any] {
     entry["title_text"] = titleText(window)
     let toolbar = toolbarFrame()
     entry["toolbar"] = rect(toolbar)
-    guard let list = found.list.flatMap(bounds) else {
-        entry["problems"] = ["no archive list"]
+    // The list has the bounds of its rows (#738); its pane is the group.
+    entry["archive_list"] = rect(found.list.flatMap(bounds))
+    let pane = descendants(window).first { text($0, "AXRole") == "AXGroup" && label($0) == "Archive" }
+    guard found.list != nil, let list = pane.flatMap(bounds) else {
+        entry["problems"] = ["no archive list or pane"]
         return entry
     }
-    entry["archive_list"] = rect(list)
+    entry["archive_pane"] = rect(list)
     let named: [(String, AXUIElement?)] = [("search_files", found.search), ("refresh", found.refresh),
                                           ("path_bar", found.path), ("page_control", found.page)]
     var controls: [String: Any] = [:]
@@ -1243,6 +1251,40 @@ func outlineRows(_ title: String) -> [[String: Any]] {
 
 func plain(_ rows: [[String: Any]]) -> [[String: Any]] { rows.map { $0.filter { $0.key != "element" } } }
 
+/// AXDisclosedRows of a row through every call a client has for it (#739).
+func disclosedRows(_ row: AXUIElement) -> [String: Any] {
+    let name = "AXDisclosedRows" as CFString
+    var names: CFArray?
+    AXUIElementCopyAttributeNames(row, &names)
+    var count: CFIndex = -1
+    let counted = AXUIElementGetAttributeValueCount(row, name, &count)
+    var value: CFTypeRef?
+    let copied = AXUIElementCopyAttributeValue(row, name, &value)
+    var part: CFArray?
+    let ranged = AXUIElementCopyAttributeValues(row, name, 0, 100, &part)
+    let rows: [AXUIElement] = value as? [AXUIElement] ?? []
+    let partCount: Int = (part as? [AnyObject])?.count ?? -1
+    var entry: [String: Any] = ["listed": (names as? [String] ?? []).contains("AXDisclosedRows")]
+    entry["count"] = ["result": Int(counted.rawValue), "value": count]
+    entry["copy"] = ["result": Int(copied.rawValue), "rows": rows.compactMap { label($0) }]
+    entry["range_0_100"] = ["result": Int(ranged.rawValue), "rows": partCount]
+    return entry
+}
+
+/// An open folder counts all its rows and returns the ones that exist.
+func disclosedRowsProblem(_ name: String, _ facts: [String: Any], count expected: Int, complete: Bool) -> String? {
+    let count = facts["count"] as? [String: Int] ?? [:]
+    let rows = (facts["copy"] as? [String: Any])?["rows"] as? [String] ?? []
+    let range = facts["range_0_100"] as? [String: Int] ?? [:]
+    let found = complete ? rows.count == expected : (1...expected).contains(rows.count)
+    let good = facts["listed"] as? Bool == true && count["value"] == expected && found && range["result"] == 0
+    return good ? nil : "\(name) has \(expected) rows and AXDisclosedRows is \(facts) (#739)"
+}
+func noDisclosedRowsProblem(_ name: String, _ facts: [String: Any]) -> String? {
+    facts["listed"] as? Bool == false && (facts["copy"] as? [String: Any])?["result"] as? Int != 0
+        ? nil : "\(name) is not an open folder and AXDisclosedRows is \(facts) (#739)"
+}
+
 /// Opens a folder and then closes it through AXDisclosing, with its state,
 /// the level of its child and the index of every row checked each time.
 func disclosureCheck(_ title: String, folder: String, child: String, frame: String) throws -> [String: Any] {
@@ -1258,6 +1300,19 @@ func disclosureCheck(_ title: String, folder: String, child: String, frame: Stri
         }) != nil
         let state = outlineRows(title)
         entry[open ? "opened" : "closed"] = plain(state)
+        // Every row below the folder until the next one of its level.
+        let start = state.firstIndex { ($0["name"] as? String)?.hasPrefix(folder) == true } ?? 0
+        let below = state.dropFirst(start + 1).prefix { ($0["level"] as? Int ?? 0) > 0 }.count
+        var facts: [String: Any] = [:]
+        for name in open ? [folder, child] : [folder] {
+            guard let element = named(name)?["element"] else { continue }
+            let value = disclosedRows(element as! AXUIElement)
+            facts[name] = value
+            let problem = open && name == folder ? disclosedRowsProblem("\(title): \(name)", value, count: below, complete: true)
+                : noDisclosedRowsProblem("\(title): \(name)", value)
+            if let problem { disclosureProblems.append(problem) }
+        }
+        entry[open ? "disclosed_rows_open" : "disclosed_rows_closed"] = facts
         try require(done, "\(title): setting AXDisclosing to \(open) on \(folder) (result \(result.rawValue)) "
             + "did not \(open ? "open" : "close") it: \(plain(state))")
         try require(state.enumerated().allSatisfy { $0.offset == $0.element["index"] as? Int },
@@ -1308,6 +1363,60 @@ func disclosureDuringSearch() throws -> [String: Any] {
     leafSettable["Docs during a search"] = folder?["settable"] as? Bool
     try require(folder?["open"] as? Bool == true, "Docs does not report an open folder during a search: \(seen)")
     return ["rows": seen]
+}
+
+/// A folder of 200 files in a narrow window: more rows than the list draws,
+/// and rows wider than the list. AXDisclosedRows has the true number (#739),
+/// and no row is in front of the headings, the Inspector or a divider (#738).
+func longFolder() throws -> [String: Any] {
+    let archive = output.appendingPathComponent("Long folder.zip")
+    try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "w") as archive:
+        for name in [f"Big/Item {number:03}.txt" for number in range(1, 201)] + ["Guide.txt", "Notes.txt"]:
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
+    """, [archive.path])
+    application = try launch(archive)
+    var entry: [String: Any] = [:]
+    func row(_ name: String) -> AXUIElement? { rows().first { $0.0.hasPrefix(name) }?.1 }
+    var size = CGSize(width: 1000, height: 720)
+    if let window = mainWindow(), let value = AXValueCreate(.cgSize, &size) {
+        AXUIElementSetAttributeValue(window, "AXSize" as CFString, value)
+    }
+    _ = try stableFrame { _ in true }
+    entry["window"] = rect(mainWindow().flatMap(bounds))
+    try selectGuide()
+    guard let big = row("Big") else { throw Failure("No Big row") }
+    entry["closed"] = disclosedRows(big)
+    if let problem = noDisclosedRowsProblem("Big, closed", disclosedRows(big)) { disclosureProblems.append(problem) }
+    AXUIElementSetAttributeValue(big, "AXDisclosing" as CFString, kCFBooleanTrue)
+    _ = try awaitState("Big did not open", timeout: 6) { row("Item 001.txt") }
+    pause(0.6)
+    if let open = row("Big") {
+        let facts = disclosedRows(open)
+        entry["open"] = facts
+        entry["rows_in_the_tree"] = rows().count
+        if let problem = disclosedRowsProblem("Big", facts, count: 200, complete: false) { disclosureProblems.append(problem) }
+    }
+    capture("20-long-folder")
+    let names = ["Back", "Name", "Item 001.txt"] + pageNames
+    entry["positions_at_the_top"] = elementsAtTheirPositions("long folder in a narrow window", expect: names)
+    // Scroll by a part of a row, so that the first row is cut off.
+    if let list = findControls().list.flatMap(bounds) {
+        mouse(.mouseMoved, CGPoint(x: list.minX + 60, y: list.midY))
+        for _ in 0..<3 {
+            let event = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 1, wheel1: -50, wheel2: 0, wheel3: 0)
+            event?.post(tap: .cghidEventTap)
+            pause(0.2)
+        }
+        pause(0.8)
+        mouse(.mouseMoved, CGPoint(x: 20, y: 60))
+        pause(0.8)
+    }
+    capture("21-long-folder-scrolled")
+    entry["rows_after_scrolling"] = rows().prefix(4).map { ["name": $0.0, "frame": rect(bounds($0.1))] as [String: Any] }
+    entry["positions_after_scrolling"] = elementsAtTheirPositions("long folder after scrolling", expect: ["Back", "Name"] + pageNames)
+    return entry
 }
 
 func stableFrame(_ check: (CGRect) -> Bool) throws -> CGRect {
@@ -1488,6 +1597,11 @@ do {
     application = try launch()
     report["files_highlight"] = try filesHighlight()
 } catch { failures.append(String(describing: error)) }
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+do { report["long_folder"] = try longFolder() } catch { failures.append("Long folder: \(error)") }
 if application.isRunning {
     application.terminate()
     application.waitUntilExit()
