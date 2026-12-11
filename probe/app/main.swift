@@ -565,8 +565,12 @@ func archive(_ folder: String, _ name: String = "sample.zip") throws -> URL {
     return file
 }
 
+var starts = 0
 func start() throws {
-    run("/usr/bin/open", ["-a", bundle])
+    // The application's own messages, for a step that went wrong.
+    starts += 1
+    let log = output.appendingPathComponent(String(format: "%02d-stderr-%d.txt", order, starts)).path
+    run("/usr/bin/open", ["-a", bundle, "--stderr", log, "--stdout", log])
     try attach()
 }
 
@@ -855,6 +859,12 @@ func extraction(_ answers: [Answer] = [], seconds: Int = 30) throws -> [String: 
             let next = left.removeFirst()
             questions.append(try answer(next))
             quiet = 0
+            // What the window shows right after the answer.
+            for wait in [0.5, 1.5] {
+                pause(wait)
+                seen.append(["after \(next) +\(wait)s"] + (mainWindow().map(texts) ?? []).filter { !$0.hasPrefix("Button: ") } + sheets().flatMap(texts))
+                capture(String(format: "%02d-answered-%.1f", order, wait))
+            }
             if case .cancel = next { pause(1); seen.append(["after cancel"] + sheets().flatMap(texts)); capture(String(format: "%02d-after-cancel", order)); break }
             continue
         }
@@ -1147,6 +1157,14 @@ step("extract-beside") {
     detail.merge(summary(file)) { _, new in new }
     detail["source_unchanged"] = digest(file) == before
     if !sheets().isEmpty { try key(Key.escape, name: "Escape") }
+    pause(1)
+    if !sheets().isEmpty {
+        // Keep what was seen; the step cannot go on.
+        detail["stuck"] = sheets().map(texts)
+        detail["window"] = mainWindow().map(texts) ?? []
+        quit()
+        return detail
+    }
     try restart {
         for name in listing(file.deletingLastPathComponent()) where !name.hasSuffix(".zip") && !name.contains("/") {
             try FileManager.default.removeItem(at: file.deletingLastPathComponent().appendingPathComponent(name))
