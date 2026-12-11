@@ -1,11 +1,14 @@
 //! Readers ArcForge did not write, for what ArcForge writes: CPython's
 //! `zipfile`, `tarfile`, `gzip`, `zlib`, `bz2`, `lzma` and
-//! `compression.zstd`, and the `zstd`, `brotli` and `lzip` programs and
-//! 7-Zip (`7zz` or `7z`) where they are installed. Each runs as a separate process.
+//! `compression.zstd`, the `zstd`, `brotli` and `lzip` programs, 7-Zip
+//! (`7zz` or `7z`) where it is installed, and the UnRAR program that
+//! `ARCFORGE_UNRAR` names. Each runs as a separate process.
 //!
-//! CPython is required in CI, as for the TAR interoperability tests; a
-//! missing program is reported as unavailable, so the case stays visibly
-//! unverified for that target instead of passing.
+//! A missing reader is reported as `unavailable`, and the case's own
+//! outcome stays what ArcForge's reading gave, so the harness runs without
+//! the programs on a developer's machine. A report is held to more: in CI
+//! the run that writes one fails, and `verify-release` refuses it, unless
+//! the manifest's `reader_exceptions` names the format and the target.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,8 +43,6 @@ pub(super) enum Attempt {
     Read(Reading),
     /// The reader is not on this machine, with what is missing.
     Unavailable(String),
-    /// The reader lives elsewhere, such as another branch.
-    Deferred(String),
     /// The reader ran and refused the output.
     Refused {
         name: String,
@@ -58,9 +59,6 @@ pub(super) fn read_with(readers: &[String], path: &Path, scratch: &Path) -> Atte
         let attempt = match reader.split_once(':') {
             Some(("python", module)) => python_reader(module, path),
             Some(("tool", program)) => tool_reader(program, path, scratch),
-            Some(("deferred", place)) => {
-                return Attempt::Deferred(format!("the independent reader is on {place}"));
-            }
             _ => panic!("unknown reader {reader}"),
         };
         match attempt {
@@ -71,7 +69,7 @@ pub(super) fn read_with(readers: &[String], path: &Path, scratch: &Path) -> Atte
     Attempt::Unavailable(missing.join("; "))
 }
 
-fn in_ci() -> bool {
+pub(super) fn in_ci() -> bool {
     std::env::var_os("CI").is_some()
 }
 
@@ -93,9 +91,23 @@ pub(super) fn python() -> Option<&'static (PathBuf, String)> {
     found.as_ref()
 }
 
-/// Where a program runs from: its name on `PATH`, or for 7-Zip also its
-/// usual Windows folder, which the hosted runners do not put on `PATH`.
+/// The variable that names the UnRAR program. It is never looked up on
+/// `PATH`, where `unrar` may be another program.
+const UNRAR_VARIABLE: &str = "ARCFORGE_UNRAR";
+
+fn unrar() -> Option<PathBuf> {
+    std::env::var_os(UNRAR_VARIABLE)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where a program runs from: its name on `PATH`, for 7-Zip also its
+/// usual Windows folder, which the hosted runners do not put on `PATH`,
+/// and for UnRAR only [`UNRAR_VARIABLE`].
 fn program_path(program: &str) -> Vec<PathBuf> {
+    if program == "unrar" {
+        return unrar().into_iter().collect();
+    }
     let mut candidates = vec![PathBuf::from(program)];
     if program == "7zz" {
         candidates.push(PathBuf::from("7z"));
@@ -106,16 +118,24 @@ fn program_path(program: &str) -> Vec<PathBuf> {
     candidates
 }
 
-/// A program's path and version, or `None` when it does not run.
+/// A program's path and version, or `None` when it does not run. A path
+/// that was set by hand must run: it is a mistake, not a missing program.
 pub(super) fn tool(program: &str) -> Option<(PathBuf, String)> {
-    program_path(program)
+    let found = program_path(program)
         .into_iter()
-        .find_map(|path| Some((path.clone(), version_of(program, &path)?)))
+        .find_map(|path| Some((path.clone(), version_of(program, &path)?)));
+    if let (None, "unrar", Some(path)) = (&found, program, unrar()) {
+        panic!(
+            "{UNRAR_VARIABLE} names {}, which is not UnRAR",
+            path.display()
+        );
+    }
+    found
 }
 
 fn version_of(program: &str, path: &Path) -> Option<String> {
     let arguments: &[&str] = match program {
-        "7zz" => &[],
+        "7zz" | "unrar" => &[],
         _ => &["--version"],
     };
     let output = Command::new(path).args(arguments).output().ok()?;
@@ -126,6 +146,7 @@ fn version_of(program: &str, path: &Path) -> Option<String> {
         "zstd" => "Zstandard",
         "brotli" => "brotli",
         "lzip" => "lzip",
+        "unrar" => "UNRAR",
         _ => "",
     };
     // The first dotted number on the program's banner line.
@@ -165,8 +186,9 @@ fn reading(what: &str, output: &Output) -> Attempt {
 }
 
 /// An lzip decoder in CPython: lzip's framing around a raw LZMA stream,
-/// which CPython's `lzma` (liblzma) decodes, with the trailer's CRC32 and
-/// size checked. Lzip itself is rarely installed.
+/// which CPython's `lzma` (liblzma) decodes, with all three fields of the
+/// trailer checked: the data's CRC32 and size, and the member's size. Lzip
+/// itself is rarely installed.
 const LZIP: &str = r#"
 def lzip_decompress(data):
     import lzma, struct, zlib
@@ -183,11 +205,12 @@ def lzip_decompress(data):
         rest = decoder.unused_data
         if not decoder.eof or len(rest) < 20:
             raise ValueError("the lzip member is cut short")
-        crc, length, _ = struct.unpack("<IQQ", rest[:20])
-        if zlib.crc32(chunk) != crc or len(chunk) != length:
+        crc, length, member = struct.unpack("<IQQ", rest[:20])
+        end = len(data) - len(rest) + 20
+        if zlib.crc32(chunk) != crc or len(chunk) != length or member != end - at:
             raise ValueError("the lzip check failed")
         out += chunk
-        at = len(data) - len(rest) + 20
+        at = end
     return bytes(out)
 "#;
 
@@ -329,14 +352,19 @@ fn label(program: &str) -> &str {
     match program {
         "7zz" => "7-Zip",
         "zstd" => "Zstandard",
+        "unrar" => "UnRAR",
         other => other,
     }
 }
 
-/// `tool:<program>`: a stream decoder, or 7-Zip extracting into `scratch`.
+/// `tool:<program>`: a stream decoder, or 7-Zip or UnRAR extracting into
+/// `scratch`.
 fn tool_reader(program: &str, path: &Path, scratch: &Path) -> Attempt {
     let Some((executable, version)) = tool(program) else {
-        return Attempt::Unavailable(format!("{program} is not installed"));
+        return Attempt::Unavailable(match program {
+            "unrar" => format!("{UNRAR_VARIABLE} names no UnRAR"),
+            _ => format!("{program} is not installed"),
+        });
     };
     match program {
         "zstd" | "brotli" | "lzip" => {
@@ -391,6 +419,34 @@ fn tool_reader(program: &str, path: &Path, scratch: &Path) -> Attempt {
                     name: label(program).into(),
                     version,
                     reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                };
+            }
+            Attempt::Read(Reading {
+                name: label(program).into(),
+                version,
+                entries: tree(&output_dir),
+            })
+        }
+        "unrar" => {
+            let output_dir = scratch.join("unrar");
+            fs::create_dir(&output_dir).unwrap();
+            // `-p-` answers a password prompt with none, and the trailing
+            // separator marks the destination as a folder.
+            let output = Command::new(&executable)
+                .args(["x", "-idq", "-y", "-p-"])
+                .arg(path)
+                .arg(output_dir.join(""))
+                .output()
+                .expect("UnRAR ran a moment ago");
+            if !output.status.success() {
+                return Attempt::Refused {
+                    name: label(program).into(),
+                    version,
+                    reason: format!(
+                        "{}: {}",
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
                 };
             }
             Attempt::Read(Reading {

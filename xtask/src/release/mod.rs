@@ -193,6 +193,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
             &mut conformance,
             &std::path::absolute(output)?,
             &package,
+            &target.target,
         )?;
     }
     let cases = conformance.cases.len();
@@ -389,7 +390,7 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     }
     let reports = match &options.conformance_reports {
         Some(directory) => {
-            let manifest_digest = conformance::manifest_sha256(root)?;
+            let expected = conformance::CoreManifest::read(root)?;
             let mut cases = 0;
             let mut recording = 0;
             for target in &manifest.targets {
@@ -399,12 +400,8 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
                         format!("{}: no provider conformance report: {error}", target.target)
                     })?,
                 )?;
-                cases += conformance::validate_core_report(
-                    &report,
-                    &target.target,
-                    commit,
-                    &manifest_digest,
-                )?;
+                cases +=
+                    conformance::validate_core_report(&report, &target.target, commit, &expected)?;
                 // A dispatched run that records support evidence lets stale
                 // evidence through; the release workflow never records.
                 recording += usize::from(report["recording"] == true);
@@ -1506,7 +1503,7 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         }
     }
     backends::validate(&evidence["backends"])
-        .and_then(|()| conformance::validate(&evidence["conformance"]))
+        .and_then(|()| conformance::validate(&evidence["conformance"], &target.target))
         .map_err(|error| format!("{}: {error}", target.target).into())
 }
 

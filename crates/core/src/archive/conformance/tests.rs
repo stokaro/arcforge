@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::manifest::{Manifest, REQUIRED_CATEGORIES, load, repository, sha256, source_bytes};
 use super::mutate::{Mutation, apply};
-use super::readers::ReadEntry;
+use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
 use super::run::{Run, compare_tree};
 use crate::archive::builtin_registry;
@@ -20,6 +20,18 @@ const FIXTURE_OPERATIONS: [&str; 6] = [
     "raw_extract",
     "test",
 ];
+
+/// The targets `release/targets.json` says ArcForge is released for.
+fn release_targets() -> Vec<String> {
+    let path = repository().join("release/targets.json");
+    let targets: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|target| target["target"].as_str().unwrap().to_owned())
+        .collect()
+}
 
 fn operation_names() -> BTreeSet<&'static str> {
     SupportOperation::ALL
@@ -147,8 +159,49 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             case.id
         );
     }
+    for case in &manifest.negative {
+        assert_eq!(
+            case.source
+                .as_deref()
+                .map(|source| sha256(&source_bytes(source))),
+            case.source_sha256,
+            "{}: the source's bytes changed; run scripts/update_conformance_manifest.py",
+            case.id
+        );
+        let expect = &case.expect;
+        match expect.operation.as_str() {
+            // Which files must fail says that the others must not.
+            "read_stream" => assert!(
+                expect.error.is_some() && !expect.fails.is_empty(),
+                "{}: a read names the files that fail and their error",
+                case.id
+            ),
+            "test" => assert!(
+                expect.test.is_some(),
+                "{}: a test names its outcome",
+                case.id
+            ),
+            _ => assert!(
+                expect.fails.is_empty(),
+                "{}: only read_stream and test fail by file",
+                case.id
+            ),
+        }
+        assert_eq!(
+            expect.contained && expect.operation == "raw_extract",
+            !expect.written.is_empty(),
+            "{}: an extraction that succeeds names what it writes",
+            case.id
+        );
+    }
     for write in &manifest.writes {
         assert!(ids.insert(write.id.as_str()), "{} twice", write.id);
+        // A rewrite is named for its fixture, so a set that names the
+        // fixture's cases has the fixture in its digest.
+        if let Some(fixture) = &write.fixture {
+            assert_eq!(write.id, format!("{fixture}/rewrite"));
+            manifest.fixture(fixture);
+        }
         assert!(
             write.id.starts_with(&format!("{}/", write.format))
                 && write.id.ends_with(&format!("/{}", write.operation)),
@@ -180,7 +233,7 @@ fn manifest_inputs_are_pinned_and_well_formed() {
         for reader in &write.readers {
             let (kind, name) = reader.split_once(':').unwrap_or_default();
             assert!(
-                ["python", "tool", "deferred"].contains(&kind) && !name.is_empty(),
+                ["python", "tool"].contains(&kind) && !name.is_empty(),
                 "{}: {reader}",
                 write.id
             );
@@ -195,6 +248,86 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             item.category
         );
     }
+}
+
+/// An exception says which written format no independent reader can read on
+/// which release target, and why.
+#[test]
+fn reader_exceptions_name_a_written_format_a_release_target_and_a_reason() {
+    let manifest = load();
+    let targets = release_targets();
+    let mut seen = BTreeSet::new();
+    for item in &manifest.reader_exceptions {
+        let name = format!("{} on {}", item.format, item.target);
+        assert!(
+            manifest
+                .writes
+                .iter()
+                .any(|write| write.format == item.format),
+            "{name}: ArcForge does not write that format"
+        );
+        assert!(targets.contains(&item.target), "{name}: no release target");
+        assert!(!item.reason.is_empty(), "{name}");
+        assert!(seen.insert(name.clone()), "{name} twice");
+    }
+}
+
+/// A write without an independent reader that passed is reported, on every
+/// target but the excepted ones; an exception that is not needed any more
+/// is reported too.
+#[test]
+fn a_write_without_a_passing_reader_is_reported_unless_excepted() {
+    let manifest = load();
+    let exception = &manifest.reader_exceptions[0];
+    let mut run = Run::new(&manifest);
+    let write = manifest
+        .writes
+        .iter()
+        .find(|write| write.format == exception.format)
+        .unwrap();
+    run.write(write);
+    let mut case = run.cases.remove(0);
+    let mut unread = |outcome: Option<&'static str>, target: &str| {
+        case.independent_reader = outcome.map(|outcome| report::ReaderOutcome {
+            name: "UnRAR".into(),
+            version: "7.23".into(),
+            outcome,
+            reason: String::new(),
+        });
+        report::unread_writes(&manifest, std::slice::from_ref(&case), Some(target)).len()
+    };
+    let (elsewhere, excepted) = ("aarch64-apple-darwin", exception.target.as_str());
+    assert_ne!(elsewhere, excepted);
+    assert_eq!(unread(Some("passed"), elsewhere), 0);
+    assert_eq!(unread(Some("unavailable"), elsewhere), 1);
+    assert_eq!(unread(None, elsewhere), 1);
+    assert_eq!(unread(Some("unavailable"), excepted), 0);
+    assert_eq!(unread(Some("failed"), excepted), 1);
+    assert_eq!(unread(Some("passed"), excepted), 1);
+}
+
+/// The lzip trailer ends with the member's own size, and the reader checks
+/// it as lzip does.
+#[test]
+fn the_lzip_reader_refuses_a_wrong_member_size() {
+    if readers::python().is_none() {
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("arcforge-lzip-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("text.lz");
+    let mut bytes = source_bytes("tests/fixtures/stream-corpus.txt#lzip/text.lz");
+    let read = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        readers::read_with(&["python:lzip".into()], &path, &folder)
+    };
+    let before = read(&bytes);
+    let member_size = bytes.len() - 8;
+    bytes[member_size] ^= 1;
+    let after = read(&bytes);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(matches!(before, Attempt::Read(_)), "{before:?}");
+    assert!(matches!(after, Attempt::Refused { .. }), "{after:?}");
 }
 
 /// Every provider the application registers, each format it opens, and
@@ -365,10 +498,18 @@ fn providers_conform_on_reference_fixtures() {
     for write in &manifest.writes {
         run.write(write);
     }
+    let mut failed = failures(&run);
+    failed.extend(report::evidence_without_cases(&run.cases));
     if let Some(path) = report::write(&run.cases) {
         eprintln!("conformance report: {}", path.display());
+        if readers::in_ci() {
+            failed.extend(report::unread_writes(
+                &manifest,
+                &run.cases,
+                report::target(),
+            ));
+        }
     }
-    let failed = failures(&run);
     assert!(
         failed.is_empty(),
         "{} cases failed:\n{}",
@@ -440,7 +581,8 @@ fn reseal_leaves_a_sealed_fixture_as_it_was() {
 #[test]
 fn mutations_change_only_what_they_name() {
     let bytes = b"abcdefabc".to_vec();
-    let cases: [(Mutation, &[u8]); 7] = [
+    let cases: [(Mutation, &[u8]); 8] = [
+        (Mutation::DropFirst(7), b"bc"),
         (Mutation::Truncate(-2), b"abcdefa"),
         (Mutation::Truncate(3), b"abc"),
         (
@@ -526,6 +668,87 @@ fn tree_comparison_names_each_difference() {
     }
 }
 
+/// A writer that stores a path twice is caught even when the last entry
+/// of that name is the right one.
+#[test]
+fn tree_comparison_names_a_repeated_path() {
+    let expected = vec![
+        entry("a.txt", "file", Some("a")),
+        entry("Notes", "directory", None),
+    ];
+    let mut found = expected.clone();
+    found.insert(0, entry("a.txt", "file", Some("another")));
+    found.push(entry("Notes", "directory", None));
+    let problems = compare_tree(&expected, &found).join("\n");
+    for needle in [
+        "file a.txt is there 2 times",
+        "directory Notes is there 2 times",
+    ] {
+        assert!(problems.contains(needle), "{needle} in {problems:?}");
+    }
+    // One name for a file and a folder is a repeated path too.
+    let found = [&expected[..], &[entry("Notes", "file", Some(""))]].concat();
+    assert!(!compare_tree(&expected, &found).is_empty());
+}
+
+/// What a case is includes the shared inputs when it archives them, so
+/// changing an input changes the digest of every `create` case and of no
+/// other.
+#[test]
+fn a_create_case_is_defined_by_the_inputs_it_archives() {
+    let manifest = load();
+    let digest = |id: &str, cut: bool| {
+        let mut run = Run::new(&manifest);
+        if cut {
+            let tree = run.raw["inputs"]["tree"].as_array_mut().unwrap();
+            assert!(tree.len() > 1);
+            tree.truncate(1);
+        }
+        let write = manifest.writes.iter().find(|write| write.id == id);
+        run.write(write.unwrap());
+        run.cases.remove(0).case_sha256
+    };
+    for (id, archives_inputs) in [
+        ("zip/manifest-inputs/create", true),
+        ("gzip/manifest-inputs/create", true),
+        ("zip/cpython-zipfile/rewrite", false),
+    ] {
+        assert_eq!(
+            digest(id, false) != digest(id, true),
+            archives_inputs,
+            "{id}"
+        );
+    }
+}
+
+/// A read that must fail for one entry fails the case when it fails for
+/// the others too: here every entry claims the method that only one does.
+#[test]
+fn a_read_that_refuses_every_entry_fails_its_case() {
+    let manifest = load();
+    let mut case = manifest
+        .negative
+        .iter()
+        .find(|case| case.id == "zip/cpython-zipfile/unsupported_method")
+        .unwrap()
+        .clone();
+    let bytes = manifest.bytes(manifest.fixture(&case.from));
+    let directory = bytes.windows(4).position(|at| at == b"PK\x01\x02").unwrap();
+    // The first entry, hello.txt, at offset 8 of its local header and 10
+    // of its central record.
+    for offset in [8, directory + 10] {
+        case.mutation.push(Mutation::Set {
+            offset: i64::try_from(offset).unwrap(),
+            hex: "1200".into(),
+        });
+    }
+    let mut run = Run::new(&manifest);
+    run.negative(&case);
+    assert_eq!(run.cases[0].outcome, Outcome::Failed);
+    let problems = run.cases[0].problems.join("\n");
+    assert!(problems.contains("hello.txt"), "{problems}");
+}
+
 #[test]
 fn the_report_carries_the_packaged_evidence_fields() {
     let manifest = load();
@@ -540,6 +763,20 @@ fn the_report_carries_the_packaged_evidence_fields() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(value["schema"], report::REPORT_SCHEMA);
     assert_eq!(value["version"], report::REPORT_VERSION);
+    assert_eq!(
+        value.get("translation").and_then(|value| value.as_str()),
+        report::translation()
+    );
+    // Each evidence set lists the cases it names, so a report that lost one
+    // is told apart from a complete one.
+    let zip = value["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|set| set["id"] == "zip")
+        .unwrap();
+    let ids: Vec<&str> = run.cases.iter().map(|case| case.id.as_str()).collect();
+    assert_eq!(zip["cases"], serde_json::json!(ids));
     let case = &value["cases"][0];
     for field in [
         "id",

@@ -327,7 +327,7 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
     json!({
         "schema_version": EVIDENCE_SCHEMA,
         "backends": backends::passing_section(),
-        "conformance": conformance::passing_section().expect("the conformance plan"),
+        "conformance": conformance::passing_section(&target.target).expect("the conformance plan"),
         "evidence_class": EVIDENCE_CLASS,
         "archive": target.filename(),
         "archive_sha256": digest,
@@ -1427,120 +1427,205 @@ fn packaged_conformance_passes_with_a_built_cli() -> Result<()> {
     let mut run = conformance::run(&bundle.0, name.to_str().ok_or("non-UTF-8 CLI name")?)?;
     if std::env::var_os("ARCFORGE_CONFORMANCE_READERS").is_some() {
         let output = bundle.0.join("readers");
+        let root = crate::workspace_root()?;
+        let target = crate::package::host_target(&root)?;
         conformance::read_independently(
-            &crate::workspace_root()?,
+            &root,
             &mut run,
             &output,
             &json!({"schema_version": 1}),
+            &target,
         )?;
-        conformance::validate(&conformance::section(run.cases.clone()))?;
+        conformance::validate(&conformance::section(run.cases.clone()), &target)?;
         println!("{}", serde_json::to_string_pretty(&run.cases)?);
     }
     Ok(())
 }
 
+const LINUX: &str = "x86_64-unknown-linux-gnu";
+/// The one target without an UnRAR program, as the manifest's
+/// `reader_exceptions` says.
+const WITHOUT_UNRAR: &str = "aarch64-unknown-linux-gnu";
+
+/// A packaged write counts only with an independent reader that passed,
+/// on every target; a missing one is accepted where the manifest says that
+/// the target has none, and there a reader that passed means the exception
+/// must go.
 #[test]
-fn packaged_writes_need_an_independent_reader_or_a_recorded_reason() -> Result<()> {
-    conformance::validate(&conformance::passing_section()?)?;
-    let set_reader = |id: &str, reader: Value| -> Result<Value> {
-        let mut section = conformance::passing_section()?;
+fn packaged_writes_need_an_independent_reader_that_passed() -> Result<()> {
+    let check = |id: &str, target: &str, reader: Value| -> Result<()> {
+        let mut section = conformance::passing_section(target)?;
         let case = section["cases"]
             .as_array_mut()
             .and_then(|cases| cases.iter_mut().find(|case| case["id"] == id))
             .ok_or("no such case")?;
         case["independent_reader"] = reader;
-        Ok(section)
+        conformance::validate(&section, target)
     };
-    let deferred = json!({"outcome": "deferred", "reason": "RAR read-back runs on feat/rar-wave3"});
-    // RAR alone may defer its reader to the branch that covers it.
-    conformance::validate(&set_reader("rar/packaged-inputs/create", deferred.clone())?)?;
-    assert!(conformance::validate(&set_reader("gzip/packaged-inputs/create", deferred)?).is_err());
-    assert!(
-        conformance::validate(&set_reader(
-            "rar/packaged-inputs/create",
-            json!({"outcome": "deferred"})
-        )?)
-        .is_err()
-    );
-    // A reader may be missing only where the plan allows it, with a reason.
-    let unavailable = json!({"outcome": "unavailable", "reason": "no brotli program"});
-    conformance::validate(&set_reader(
-        "brotli/packaged-inputs/create",
-        unavailable.clone(),
-    )?)?;
-    assert!(
-        conformance::validate(&set_reader(
+    let passed = json!({"name": "UnRAR", "version": "7.23", "outcome": "passed"});
+    let missing = json!({"outcome": "unavailable", "reason": "no program"});
+    for target in [LINUX, WITHOUT_UNRAR] {
+        conformance::validate(&conformance::passing_section(target)?, target)?;
+        for id in [
+            "brotli/packaged-inputs/create",
             "tar-pax/packaged-inputs-gzip/create",
-            unavailable
-        )?)
-        .is_err()
-    );
+        ] {
+            check(id, target, passed.clone())?;
+            for reader in [
+                missing.clone(),
+                Value::Null,
+                json!({"outcome": "not_run"}),
+                json!({"outcome": "deferred", "reason": "read on another branch"}),
+                json!({"name": "", "version": "1", "outcome": "passed"}),
+                json!({"name": "zstd", "version": "", "outcome": "passed"}),
+            ] {
+                let text = reader.to_string();
+                assert!(check(id, target, reader).is_err(), "{id} {target} {text}");
+            }
+        }
+    }
+    let rar = "rar/packaged-inputs/create";
+    check(rar, LINUX, passed.clone())?;
+    assert!(check(rar, LINUX, missing.clone()).is_err());
+    check(rar, WITHOUT_UNRAR, missing)?;
+    assert!(check(rar, WITHOUT_UNRAR, json!({"outcome": "unavailable"})).is_err());
+    let error = check(rar, WITHOUT_UNRAR, passed).expect_err("a needless exception");
     assert!(
-        conformance::validate(&set_reader(
-            "tar-pax/packaged-inputs-gzip/create",
-            json!({"outcome": "not_run"})
-        )?)
-        .is_err()
+        error.to_string().contains("remove the exception"),
+        "{error}"
     );
-    let mut short = conformance::passing_section()?;
+
+    let mut short = conformance::passing_section(LINUX)?;
     short["cases"].as_array_mut().ok_or("no cases")?.pop();
-    assert!(conformance::validate(&short).is_err());
-    let mut failed = conformance::passing_section()?;
+    assert!(conformance::validate(&short, LINUX).is_err());
+    let mut failed = conformance::passing_section(LINUX)?;
     failed["cases"][0]["outcome"] = json!("failed");
-    assert!(conformance::validate(&failed).is_err());
+    assert!(conformance::validate(&failed, LINUX).is_err());
     Ok(())
 }
 
-fn core_report() -> Value {
-    json!({
-        "schema": "arcforge.conformance-report",
-        "version": 1,
-        "manifest": "tests/fixtures/conformance-manifest.json",
-        "manifest_sha256": "m".repeat(64),
-        "source": {"revision": COMMIT, "dirty": false},
-        "target": "x86_64-unknown-linux-gnu",
-        "os": "linux",
-        "arch": "x86_64",
-        "passed": 3,
-        "failed": 0,
-        "cases": [
-            {"id": "tar-pax/pax.tar/list", "format": "tar-pax", "case_sha256": "a".repeat(64), "outcome": "passed"},
-            {"id": "gzip/manifest-inputs/create", "format": "gzip", "case_sha256": "b".repeat(64), "outcome": "passed",
-             "independent_reader": {"name": "CPython gzip", "version": "3.12", "outcome": "passed"}},
-            {"id": "rar/manifest-inputs/create", "format": "rar", "case_sha256": "c".repeat(64), "outcome": "passed",
-             "independent_reader": {"name": "UnRAR", "version": "", "outcome": "deferred", "reason": "feat/rar-wave3"}},
-        ],
-    })
+/// Change a complete passing report and say why the release check refuses
+/// it, or that it does not.
+fn refused_core_report(target: &str, change: impl FnOnce(&mut Value)) -> Result<Option<String>> {
+    let (mut report, manifest) = conformance::passing_core_report(target, COMMIT)?;
+    change(&mut report);
+    let checked = conformance::validate_core_report(&report, target, COMMIT, &manifest);
+    Ok(checked.err().map(|error| error.to_string()))
+}
+
+fn core_case<'a>(report: &'a mut Value, id: &str) -> &'a mut Value {
+    report["cases"]
+        .as_array_mut()
+        .expect("cases")
+        .iter_mut()
+        .find(|case| case["id"] == id)
+        .expect(id)
 }
 
 #[test]
 fn release_conformance_reports_must_come_from_this_revision_and_pass() -> Result<()> {
-    let target = "x86_64-unknown-linux-gnu";
-    let manifest = "m".repeat(64);
-    let check =
-        |report: &Value| conformance::validate_core_report(report, target, COMMIT, &manifest);
-    assert_eq!(check(&core_report())?, 3);
-    let broken: [(&str, Value); 9] = [
-        ("/target", json!("aarch64-unknown-linux-gnu")),
-        ("/source/revision", json!("0".repeat(40))),
-        ("/source/dirty", json!(true)),
-        ("/manifest_sha256", json!("n".repeat(64))),
-        ("/failed", json!(1)),
-        ("/cases/0/outcome", json!("failed")),
-        ("/cases/1/id", json!("tar-pax/pax.tar/list")),
-        ("/cases/1/independent_reader/outcome", json!("deferred")),
-        ("/cases/2/independent_reader/reason", json!("")),
-    ];
-    for (pointer, value) in broken {
-        let mut report = core_report();
-        *report.pointer_mut(pointer).ok_or(pointer)? = value;
-        let error = check(&report).expect_err(pointer).to_string();
-        assert!(error.starts_with(target), "{pointer}: {error}");
+    for target in [LINUX, WITHOUT_UNRAR, "x86_64-apple-darwin"] {
+        assert_eq!(refused_core_report(target, |_| ())?, None);
     }
-    let mut unavailable = core_report();
-    unavailable["cases"][1]["independent_reader"] =
-        json!({"name": "zstd", "version": "", "outcome": "unavailable", "reason": "not installed"});
-    check(&unavailable)?;
+    let broken: [(&str, Value); 8] = [
+        ("target", json!(WITHOUT_UNRAR)),
+        (
+            "source",
+            json!({"revision": "0".repeat(40), "dirty": false}),
+        ),
+        ("source", json!({"revision": COMMIT, "dirty": true})),
+        ("manifest_sha256", json!("n".repeat(64))),
+        ("failed", json!(1)),
+        ("passed", json!(3)),
+        ("version", json!(2)),
+        ("translation", json!("rosetta-2")),
+    ];
+    for (name, value) in broken {
+        let error = refused_core_report(LINUX, |report| report[name] = value)?.expect(name);
+        assert!(error.starts_with(LINUX), "{name}: {error}");
+    }
+    // Only x86_64 macOS is released from a machine that translates it.
+    let rosetta = |report: &mut Value| report["translation"] = json!("rosetta-2");
+    assert_eq!(refused_core_report("x86_64-apple-darwin", rosetta)?, None);
+    Ok(())
+}
+
+/// A report that leaves cases out proves nothing about them, however many
+/// of its own cases passed; and a case must be the one the manifest
+/// describes now.
+#[test]
+fn a_core_report_must_hold_every_case_of_the_manifest() -> Result<()> {
+    let one = refused_core_report(LINUX, |report| {
+        report["cases"].as_array_mut().expect("cases").truncate(1);
+        report["passed"] = json!(1);
+    })?
+    .expect("one case stands for all");
+    assert!(one.contains("gzip/no-name.gz/detect"), "{one}");
+    let added = refused_core_report(LINUX, |report| {
+        let case = report["cases"][0].clone();
+        let cases = report["cases"].as_array_mut().expect("cases");
+        cases.push(case);
+        let count = cases.len();
+        report["passed"] = json!(count);
+    })?;
+    assert!(added.expect("a case twice").contains("twice"));
+    for (id, name, value) in [
+        ("zip/cpython-zipfile/list", "outcome", json!("failed")),
+        (
+            "zip/cpython-zipfile/list",
+            "case_sha256",
+            json!("0".repeat(64)),
+        ),
+        (
+            "zip/cpython-zipfile/list",
+            "input_sha256",
+            json!("0".repeat(64)),
+        ),
+        ("zip/cpython-zipfile/list", "fixture", json!("other.zip")),
+        ("zip/cpython-zipfile/list", "provider", json!("zip-scan")),
+        ("zip/cpython-zipfile/raw_extract", "assertion", Value::Null),
+        ("zip/cpython-zipfile/truncated", "category", Value::Null),
+        ("zip/cpython-zipfile/truncated", "input_sha256", Value::Null),
+        ("zip/cpython-zipfile/truncated", "operation", json!("list")),
+    ] {
+        let error = refused_core_report(LINUX, |report| core_case(report, id)[name] = value)?
+            .unwrap_or_else(|| panic!("{id} {name} is accepted"));
+        assert!(error.contains(id), "{name}: {error}");
+    }
+    Ok(())
+}
+
+/// A report from a machine without the reading programs, and one whose
+/// writes name no reader at all.
+#[test]
+fn a_core_report_needs_an_independent_reader_that_passed_for_every_write() -> Result<()> {
+    let missing =
+        json!({"name": "", "version": "", "outcome": "unavailable", "reason": "not installed"});
+    let with_readers = |target: &str, formats: Option<&str>, reader: &Value| {
+        refused_core_report(target, |report| {
+            for case in report["cases"].as_array_mut().expect("cases") {
+                let wanted = formats.is_none_or(|format| case["format"] == format);
+                if wanted && case.get("independent_reader").is_some() {
+                    case["independent_reader"] = reader.clone();
+                }
+            }
+        })
+    };
+    for reader in [&missing, &Value::Null] {
+        for format in [None, Some("zip"), Some("rar")] {
+            let refused = with_readers(LINUX, format, reader)?;
+            assert!(refused.is_some(), "{format:?} {reader}");
+        }
+    }
+    assert_eq!(with_readers(WITHOUT_UNRAR, Some("rar"), &missing)?, None);
+    assert!(with_readers(WITHOUT_UNRAR, Some("zip"), &missing)?.is_some());
+    let passed = json!({"name": "UnRAR", "version": "7.23", "outcome": "passed"});
+    let needless = with_readers(WITHOUT_UNRAR, Some("rar"), &passed)?;
+    assert!(
+        needless
+            .expect("a needless exception")
+            .contains("remove the exception")
+    );
     Ok(())
 }
 
@@ -1560,7 +1645,7 @@ fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
         &report,
         &crate::package::host_target(&root)?,
         &commit.ok_or("no commit")?,
-        &conformance::manifest_sha256(&root)?,
+        &conformance::CoreManifest::read(&root)?,
     )?;
     println!("{cases} cases");
     Ok(())
