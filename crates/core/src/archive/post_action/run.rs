@@ -255,7 +255,10 @@ impl PreparedPostActions {
                 },
             })
             .collect();
-        PostActions::new(self, files, Evidence::Written(archives))
+        let hides_names = archives.iter().any(WrittenArchive::hides_names);
+        let mut actions = PostActions::new(self, files, Evidence::Written(archives));
+        actions.hides_names = hides_names;
+        actions
     }
 
     /// The operation wrote nothing, because it failed, was stopped or had
@@ -285,6 +288,7 @@ impl PreparedPostActions {
         let whole = extracted::check_whole(snapshot, report);
         let finished = report.status == ExtractionStatus::Completed;
         let mut actions = PostActions::new(self, files, Evidence::Extracted(whole));
+        actions.hides_names = snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
         if !finished {
             actions.refuse_all("the extraction did not finish");
         }
@@ -349,6 +353,7 @@ pub struct PostActions {
     report: PostActionReport,
     /// Why nothing runs at all.
     refused: Option<String>,
+    hides_names: bool,
 }
 
 impl PostActions {
@@ -373,6 +378,7 @@ impl PostActions {
             evidence,
             report: PostActionReport { steps },
             refused: None,
+            hides_names: false,
         }
     }
 
@@ -387,6 +393,26 @@ impl PostActions {
 
     pub fn report(&self) -> &PostActionReport {
         &self.report
+    }
+
+    pub fn plan(&self) -> &PostActionPlan {
+        &self.prepared.plan
+    }
+
+    pub fn operation(&self) -> PostActionOperation {
+        self.prepared.operation
+    }
+
+    /// The archives the operation wrote or extracted, the first file of a
+    /// set for each.
+    pub fn archives(&self) -> &[PathBuf] {
+        &self.prepared.archives
+    }
+
+    /// Whether an archive keeps its list of names secret. The reasons in the
+    /// report can have such names, so a log must leave them out.
+    pub fn hides_names(&self) -> bool {
+        self.hides_names
     }
 
     /// The actions that can be tried again: those that did not succeed and

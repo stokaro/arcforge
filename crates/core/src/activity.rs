@@ -43,10 +43,12 @@ pub enum ActivityKind {
     ExportListing,
     Repair,
     RebuildVolumes,
+    /// What ran after one of the others, because the user asked for it.
+    PostActions,
 }
 
 impl ActivityKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Extract,
         Self::Create,
         Self::Save,
@@ -54,6 +56,7 @@ impl ActivityKind {
         Self::ExportListing,
         Self::Repair,
         Self::RebuildVolumes,
+        Self::PostActions,
     ];
 
     fn key(self) -> &'static str {
@@ -65,6 +68,7 @@ impl ActivityKind {
             Self::ExportListing => "export_listing",
             Self::Repair => "repair",
             Self::RebuildVolumes => "rebuild_volumes",
+            Self::PostActions => "post_actions",
         }
     }
 
@@ -78,6 +82,7 @@ impl ActivityKind {
             Self::ExportListing => "Export Listing",
             Self::Repair => "Repair",
             Self::RebuildVolumes => "Rebuild Volumes",
+            Self::PostActions => "Afterward",
         }
     }
 }

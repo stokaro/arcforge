@@ -17,7 +17,8 @@ pub const TRASH: &str = if cfg!(windows) {
     "the Trash"
 };
 
-const FILE_MANAGER: &str = if cfg!(target_os = "macos") {
+/// The file manager as the platform names it, inside a sentence.
+pub const FILE_MANAGER: &str = if cfg!(target_os = "macos") {
     "Finder"
 } else if cfg!(windows) {
     "File Explorer"
