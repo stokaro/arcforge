@@ -795,8 +795,10 @@ func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [Stri
         }
     }
     let controls: Set<String> = ["AXButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField"]
+    // Nor does Tab stop at the headings of a native table.
     let ofTheWindow: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
-                                    "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"]
+                                    "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow",
+                                    "AXSortButton"]
     let enabled = descendants(root, limit: 1500).filter {
         controls.contains(text($0, "AXRole") ?? "") && text($0, "AXEnabled") == "true"
             && !ofTheWindow.contains(text($0, "AXSubrole") ?? "") && label($0) != nil

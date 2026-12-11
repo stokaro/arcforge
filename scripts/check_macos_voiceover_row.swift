@@ -594,6 +594,17 @@ main: do {
                 "vo_cursor": log.last?["vo_cursor"] ?? "", "under_the_pointer": elementsAt(center, in: target)]
     }
 
+    /// Open the menu of the pop-up button under the VoiceOver cursor and
+    /// choose an item. Down goes from the top, and VoiceOver says each item.
+    func choose(_ item: String, phase: String) -> [String: Any] {
+        let opened = press(49, vo, "VO-Space (opens the menu)", phase: phase, listening: 2.5)
+        var items: [[String]] = []
+        func reached() -> Bool { items.last?.contains { $0.contains(item) } ?? false }
+        for _ in 0..<20 where !reached() { items.append(press(125, [], "Down (to \(item))", phase: phase, listening: 1.5)) }
+        return ["opened": opened, "down": items, "reached": reached(),
+                "chosen": press(36, [], "Return (chooses it)", phase: phase, listening: 3)]
+    }
+
     /// The pop-up buttons of the Inspector: what VoiceOver says for the
     /// button, for its menu and after a choice (#678).
     func popUpButtons() throws -> [String: Any] {
@@ -609,16 +620,23 @@ main: do {
         result["information"] = cursorTo("Information", "AXRadioButton", phase: phase)
         press(49, vo, "VO-Space (Information)", phase: phase, listening: 1.5)
         result["checksum"] = cursorTo("Checksum algorithm", "AXPopUpButton", phase: phase)
-        result["checksum_menu"] = [
-            "opened": press(49, vo, "VO-Space (opens the menu)", phase: phase, listening: 2.5),
-            "down": press(125, [], "Down (to SHA-256)", phase: phase, listening: 2),
-            "chosen": press(36, [], "Return (chooses it)", phase: phase, listening: 3),
-        ]
+        result["checksum_menu"] = choose("SHA-256", phase: phase)
         result["checksum_after"] = cursorTo("Checksum algorithm", "AXPopUpButton", phase: phase)
+        // The filename section is on the Overview page. Its check box opens
+        // the filename review, and the section has the encoding pop-up
+        // button once the review is applied.
+        result["overview"] = cursorTo("Overview", "AXRadioButton", phase: phase)
+        press(49, vo, "VO-Space (Overview)", phase: phase, listening: 1.5)
         result["metadata"] = cursorTo("Filename and archive metadata", phase: phase)
         press(49, vo, "VO-Space (opens the section)", phase: phase, listening: 1.5)
         result["override"] = cursorTo("Override this entry's filename interpretation", "AXCheckBox", phase: phase)
-        result["override_pressed"] = press(49, vo, "VO-Space (turns it on)", phase: phase, listening: 2.5)
+        result["override_pressed"] = press(49, vo, "VO-Space (turns it on)", phase: phase, listening: 4)
+        result["review_scope"] = cursorTo("Scope", "AXPopUpButton", phase: phase)
+        result["review_encoding"] = cursorTo("Encoding", "AXPopUpButton", phase: phase)
+        result["review_encoding_menu"] = choose("UTF-8", phase: phase)
+        result["review_encoding_after"] = cursorTo("Encoding", "AXPopUpButton", phase: phase)
+        _ = run("/usr/sbin/screencapture", ["-x", output.deletingLastPathComponent().appendingPathComponent("voiceover-filename-review.png").path])
+        result["review_applied"] = press(36, [], "Return (Apply)", phase: phase, listening: 4)
         result["encoding"] = cursorTo("Filename encoding", "AXPopUpButton", phase: phase)
         result["encoding_menu"] = [
             "opened": press(49, vo, "VO-Space (opens the menu)", phase: phase, listening: 2.5),
@@ -628,10 +646,12 @@ main: do {
         result["cursor_after_escape"] = log.last?["vo_cursor"] ?? ""
         result["windows"] = (attribute(target, "AXWindows") as? [AXUIElement] ?? []).map { name($0) ?? "" }
         _ = run("/usr/sbin/screencapture", ["-x", output.deletingLastPathComponent().appendingPathComponent("voiceover-encoding.png").path])
-        for (key, title, value) in [("checksum", "Checksum algorithm", "CRC32"), ("checksum_after", "Checksum algorithm", "SHA-256"),
-                                    ("encoding", "Filename encoding", "Automatic")] {
+        for (key, title, expected) in [("checksum", "Checksum algorithm", "CRC32"), ("checksum_after", "Checksum algorithm", "SHA-256"),
+                                       ("review_scope", "Scope", ""), ("review_encoding", "Encoding", "Automatic"),
+                                       ("review_encoding_after", "Encoding", "UTF-8"), ("encoding", "Filename encoding", "UTF-8")] {
             let heard = (result[key] as? [String: Any])?["heard"] as? [String] ?? []
-            if !heard.contains(where: { $0.contains(title) && $0.contains(value) }) {
+            let value = expected.isEmpty ? (result[key] as? [String: Any])?["value"] as? String ?? "" : expected
+            if value.isEmpty || !heard.contains(where: { $0.contains(title) && $0.contains(value) }) {
                 problems.append("\(phase), \(key): VoiceOver does not say \(title) with \(value): \(result[key] ?? "")")
             }
         }
@@ -639,7 +659,7 @@ main: do {
     }
 
     /// A file over the automatic preview limit of 25 MiB: what does
-    /// VoiceOver say after Load preview?
+    /// VoiceOver say after Load Full Preview?
     func loadPreview() throws -> [String: Any] {
         let phase = "load preview"
         let large = output.deletingLastPathComponent().appendingPathComponent("voiceover/Large file.zip")
@@ -660,9 +680,30 @@ main: do {
         for _ in 0..<3 where selection(target) != ["Large.txt"] { press(125, [], "Down (to Large.txt)", phase: phase, listening: 2.5) }
         result["selected"] = selection(target)
         result["heard_on_the_file"] = log.last?["heard"] ?? []
-        result["button"] = cursorTo("Load preview", "AXButton", phase: phase)
-        result["heard_after_the_request"] = press(49, vo, "VO-Space (Load preview)", phase: phase, listening: 9)
+        result["button"] = cursorTo("Load Full Preview", "AXButton", phase: phase)
+        result["heard_after_the_request"] = press(49, vo, "VO-Space (Load Full Preview)", phase: phase, listening: 9)
+        if (result["button"] as? [String: Any])?["found"] as? Bool != true { problems.append("\(phase): the check found no Load Full Preview") }
         return result
+    }
+
+    /// Enter the list on a row that is already selected, from Search Files:
+    /// where is the keyboard, and does a plain Down move the selection?
+    func entryOnASelectedRow(_ phase: String, selected: () -> [String]) -> [String: Any] {
+        var entry: [String: Any] = ["focus_before": focusDescription(target), "selected_before": selected()]
+        let (_, entering) = walkToTheList(phase, selected: selected)
+        entry["keyboard_before_the_list"] = log.last { $0["phase"] as? String == phase && ($0["key"] as? String)?.hasPrefix("VO-Right") == true }?["focus"] ?? [:]
+        entry["keys_in_the_list"] = entering + walk([(125, [], "Down")], phase: phase, selected: selected)
+        return entry
+    }
+    func arcForgeEntryOnASelectedRow() throws -> [String: Any] {
+        let phase = "entry on a selected row"
+        let instance = try startArcForge(CommandLine.arguments[2], view: "outline", row: "Guide.txt")
+        defer {
+            instance.terminate()
+            instance.waitUntilExit()
+        }
+        for _ in 0..<4 where selection(target) != ["Guide.txt"] { press(125, [], "Down (to Guide.txt)", phase: phase + ", before", listening: 1) }
+        return entryOnASelectedRow(phase) { selection(target) }
     }
 
     /// An archive view in a new ArcForge: enter the Archive group from the
@@ -761,6 +802,7 @@ main: do {
         entries["outline, an open folder selected"] = try viewEntry("outline", after: [down, (124, "Right")])
         entries["outline, text in Search Files"] = try viewEntry("outline", searching: true)
         report["view_entries"] = entries
+        report["entry_on_a_selected_row"] = try arcForgeEntryOnASelectedRow()
         report["pop_up_buttons"] = try popUpButtons()
         report["load_preview"] = try loadPreview()
     }
@@ -1263,6 +1305,8 @@ main: do {
     besideSearch["keys_in_the_list"] = nativeEntering + walk([(125, vo, "VO-Down"), (125, [], "Down"), (126, vo, "VO-Up"), (126, [], "Up")],
                                                             phase: "native, keyboard in the search field", selected: nativeSelection)
     report["native_keyboard_in_search"] = besideSearch
+    for _ in 0..<4 where selection(target) != ["Guide.txt"] { press(125, [], "Down (to Guide.txt)", phase: "native, on a selected row, before", listening: 1) }
+    report["native_entry_on_a_selected_row"] = entryOnASelectedRow("native, on a selected row", selected: nativeSelection)
     searching.terminate()
     searching.waitUntilExit()
 
