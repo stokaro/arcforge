@@ -4,12 +4,13 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use super::PresetSetting;
+use crate::archive::creation::written_format;
 use crate::archive::rar::{
     RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
 };
 use crate::archive::sevenz::{SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS};
 use crate::archive::stream::StreamFormat;
-use crate::archive::{CreateFormat, ZIP_DEFLATE_LEVELS};
+use crate::archive::{CreateFormat, FormatCapabilities, ZIP_DEFLATE_LEVELS};
 
 /// The format of a new archive, as one choice of a menu or one word of a
 /// preset.
@@ -211,9 +212,17 @@ impl PresetFormat {
             S::TarFormat => matches!(self, Self::Tar(_)),
             S::Solid | S::VolumeSize | S::RecoveryRecord => rar,
             S::RecoveryVolumes => self == Self::Rar(RarVersion::Rar5),
-            S::Password | S::EncryptNames => rar,
+            S::Password => self.written_as(|format| !format.write_encryption.is_empty()),
+            S::EncryptNames => self.written_as(|format| {
+                !format.write_encryption.is_empty() && format.encrypted_headers
+            }),
             _ => true,
         }
+    }
+
+    /// Ask the provider that writes this format about it.
+    fn written_as(self, asks: impl FnOnce(&FormatCapabilities) -> bool) -> bool {
+        written_format(&self.extension()).is_some_and(asks)
     }
 
     /// Whether one archive for each selected item can have this format.

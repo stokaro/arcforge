@@ -39,7 +39,9 @@ fn every_matrix_row_has_a_record_and_aliases_are_not_formats() {
     assert_eq!(MATRIX_ROWS.len(), 47);
     for row in MATRIX_ROWS {
         assert!(
-            RECORDS.iter().any(|record| record.matrix_row == *row),
+            RECORDS
+                .iter()
+                .any(|record| record.matrix_rows().any(|known| known == *row)),
             "{row}"
         );
     }
@@ -692,11 +694,16 @@ fn zip_record() -> FormatRecord {
 fn validate_one(record: FormatRecord) -> Vec<String> {
     let records = [record];
     let descriptors = compiled();
-    validate(&records, PROVIDERS, &descriptors, &[record.matrix_row])
-        .iter()
-        .filter(|problem| problem.record == record.id)
-        .map(|problem| problem.problem.clone())
-        .collect()
+    validate(
+        &records,
+        PROVIDERS,
+        &descriptors,
+        &record.matrix_rows().collect::<Vec<_>>(),
+    )
+    .iter()
+    .filter(|problem| problem.record == record.id)
+    .map(|problem| problem.problem.clone())
+    .collect()
 }
 
 fn with_operation(operation: OperationRecord) -> FormatRecord {

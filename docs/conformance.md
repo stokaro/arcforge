@@ -316,7 +316,9 @@ process, on first use: `flate2` (Deflate), `bzip2`, `lzma-rust2` (LZMA and
 LZMA2), `ruzstd` (Zstandard) and `brotli`. Each check decodes rows of
 `tests/fixtures/stream-corpus.txt` that reference tools wrote and compares
 the result with the payload's SHA-256, then encodes a payload at the lowest
-level ArcForge writes and decodes it again. Unix compress is ArcForge's own
+level ArcForge writes and decodes it again. `deflate64` and `ppmd-rust`,
+which only read ZIP entries, decode an entry that 7-Zip wrote
+(`tests/fixtures/zip-method-corpus.hex`). Unix compress is ArcForge's own
 code and is covered by the stream tests.
 
 A library that fails, whether absent from the build, giving wrong bytes or

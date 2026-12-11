@@ -8,20 +8,23 @@ use std::time::{Duration, Instant};
 use same_file::Handle;
 use zip::result::ZipError;
 use zip::write::FullFileOptions;
-use zip::{CompressionMethod, DateTime, System, ZipWriter};
+use zip::{AesMode, CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
-    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveProvider, ArchiveSnapshot,
-    CancellationToken, CreateCompression, CreateOptions, CreatePhase, CreateProgress, CreateReport,
-    CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveInputs,
-    StagedInput, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveProvider,
+    ArchiveSnapshot, CancellationToken, CreateCompression, CreateOptions, CreatePhase,
+    CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES,
+    NameState, NewArchiveEncryption, NewArchiveInputs, StagedInput, StreamLimits,
+    ZIP_DEFLATE_LEVELS, ZipSizeMode,
 };
+use super::crypt::AesField;
 use super::headers::{checked_write_end, u16_at, u32_at, u64_at};
-use super::rewrite::{StagingZip, archive_footer, external_attributes};
+use super::payload::SessionPassword;
+use super::rewrite::{PlainCrc32, StagingZip, archive_footer, external_attributes};
 use super::stream::begin_zip_stream;
 use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
@@ -30,22 +33,29 @@ pub(in crate::archive) fn create_zip(
     inputs: &NewArchiveInputs,
     destination: &Path,
     options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
     let started = Instant::now();
-    check_zip_creation(inputs, options, limits, cancel)?;
+    check_zip_creation(inputs, options, encryption.is_some(), limits, cancel)?;
     let target = new_zip_destination(destination)?;
-    create_zip_at(inputs, &target, options, limits, started, cancel, progress)
-        .map(|(archive, _)| archive)
+    create_zip_at(
+        inputs, &target, options, encryption, limits, started, cancel, progress,
+    )
+    .map(|(archive, _)| archive)
 }
 
 /// Publish one preflighted output and report its actual verification reads.
+/// With a password every file is encrypted with AES-256, and folders, which
+/// have no data, are not.
+#[allow(clippy::too_many_arguments)] // One output of a batch shares its budget.
 pub(in crate::archive) fn create_zip_at(
     inputs: &NewArchiveInputs,
     target: &DestinationParent,
     options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
     limits: &StreamLimits,
     started: Instant,
     cancel: &CancellationToken,
@@ -88,7 +98,10 @@ pub(in crate::archive) fn create_zip_at(
         cancel.check()?;
         remaining_time(started, limits)?;
         let time = input.zip_time();
-        let file_options = entry_options(input, options, time)?;
+        let password = encryption
+            .filter(|_| !input.directory)
+            .map(|encryption| &encryption.password);
+        let file_options = entry_options(input, options, password, time)?;
         let crc32 = if input.directory {
             added::verify_directory(input)?;
             writer
@@ -116,6 +129,7 @@ pub(in crate::archive) fn create_zip_at(
         checksums.push(EntryVerification {
             crc32,
             method,
+            encrypted: password.is_some(),
             time,
         });
         progress_sample.entries_done += 1;
@@ -207,6 +221,14 @@ pub(in crate::archive) fn create_zip_at(
         .cloned()
         .ok_or_else(|| ArchiveError::Unsupported(format!("no provider descriptor for {format}")))?;
 
+    // The verification decrypts the output with the password, and the
+    // returned document keeps it.
+    opened
+        .source
+        .set_password(encryption.map(|encryption| SessionPassword {
+            password: encryption.password.share(),
+            checked: true,
+        }));
     let mut verifier_limits = limits.clone();
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
     verifier_limits.max_read_bytes =
@@ -452,6 +474,7 @@ pub(in crate::archive) fn check_zip_destination(
 pub(in crate::archive) fn check_zip_creation(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
+    encrypted: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
@@ -499,7 +522,7 @@ pub(in crate::archive) fn check_zip_creation(
         if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded("new ZIP entry size".into()));
         }
-        if classic && input.size > MAX_CLASSIC_FILE_BYTES {
+        if classic && stored_size(input, encrypted) > MAX_CLASSIC_FILE_BYTES {
             return Err(ArchiveError::LimitExceeded(
                 "new ZIP entry size would require ZIP64".into(),
             ));
@@ -508,11 +531,22 @@ pub(in crate::archive) fn check_zip_creation(
     Ok(())
 }
 
-fn entry_options(
+/// The bytes `input` takes when it does not compress.
+fn stored_size(input: &StagedInput, encrypted: bool) -> u64 {
+    let added = if encrypted && !input.directory {
+        AesField::written(added::STORED).overhead()
+    } else {
+        0
+    };
+    input.size.saturating_add(added)
+}
+
+fn entry_options<'a>(
     input: &StagedInput,
     options: &CreateOptions,
+    password: Option<&'a ArchivePassword>,
     time: EntryTime,
-) -> Result<FullFileOptions<'static, 'static>, ArchiveError> {
+) -> Result<FullFileOptions<'a, 'static>, ArchiveError> {
     let (date, clock) = time.dos_datetime();
     let modified = if !time.has_dos_date() {
         DateTime::default()
@@ -529,7 +563,7 @@ fn entry_options(
     };
     // The uncompressed size is already known. In Auto mode the descriptor
     // can still widen if the compressed size turns out to require it.
-    let needs_wide_size = input.size > MAX_CLASSIC_FILE_BYTES;
+    let needs_wide_size = stored_size(input, password.is_some()) > MAX_CLASSIC_FILE_BYTES;
     let mut result = FullFileOptions::default()
         .compression_method(method)
         .compression_level(level)
@@ -538,6 +572,9 @@ fn entry_options(
         .system(System::Unix)
         .external_attributes(external_attributes(input.mode, input.directory))
         .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
+    if let Some(password) = password {
+        result = result.with_aes_encryption_bytes(AesMode::Aes256, password.expose());
+    }
     if let Some(seconds) = time.utc_seconds() {
         let mut payload = [1_u8, 0, 0, 0, 0];
         payload[1..].copy_from_slice(&seconds.to_le_bytes());
@@ -549,8 +586,10 @@ fn entry_options(
 }
 
 struct EntryVerification {
+    /// Of the plain data, as it was read from disk.
     crc32: u32,
     method: u16,
+    encrypted: bool,
     time: EntryTime,
 }
 
@@ -583,8 +622,10 @@ fn verify_contents(
             || entry.name.display != name
             || entry.is_directory != input.directory
             || entry.size != input.size
-            || entry.crc32 != expected.crc32
-            || entry.compression_method != expected.method
+            || entry.encrypted != expected.encrypted
+            // An AE-2 entry records no CRC-32; its data is compared below.
+            || entry.crc32 != if expected.encrypted { 0 } else { expected.crc32 }
+            || record.method() != expected.method
             || entry.posix_permissions != Some(input.mode)
             || creation_versions(record).needs_patch()
             || !added::metadata_matches(entry, record, expected.time, input.mode)
@@ -593,11 +634,17 @@ fn verify_contents(
                 "written ZIP entry differs from the plan: {name:?}"
             )));
         }
+        let mut found = PlainCrc32::default();
         stream
-            .copy_entry(entry.id, &mut io::sink(), &mut |sample| {
+            .copy_entry(entry.id, &mut found, &mut |sample| {
                 progress(entry.id, checked_bytes + sample.entry_bytes_written);
             })
             .map_err(staged_error)?;
+        if found.finalize() != expected.crc32 {
+            return Err(ArchiveError::InvalidArchive(format!(
+                "written ZIP entry holds other data than its file: {name:?}"
+            )));
+        }
         checked_bytes += entry.size;
         progress(entry.id + 1, checked_bytes);
     }

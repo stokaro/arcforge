@@ -21,7 +21,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 | Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
+| `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
@@ -32,7 +32,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 ### ZIP (`zip`)
 
-Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload operations cover Stored and Deflate entries that are not encrypted.
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments; ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT. Provider: `zip-rs`. Also: z01, jar, war, ear, epub, apk, docx, xlsx, pptx, cbz. A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -44,13 +44,13 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload o
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `cedabbc828cc` |  |
 | create | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `cedabbc828cc` |  |
-| rewrite | partial |  | Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options. |
+| rewrite | partial |  | Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones. It refuses an archive that keeps an entry it cannot read, a link or special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
-| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
+| header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
 | volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
@@ -60,18 +60,22 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload o
 | --- | --- | --- | --- | --- |
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
-| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
+| bzip2 | partial | unsupported |  | Method 12. Read only. |
+| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
+| xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
+| ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |
 
 Evidence `zip`: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; conformance cases `zip/cpython-zipfile/`, `zip64/cpython-zip64/`, `zip/manifest-inputs/create`; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-encryption`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads`, `crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read`, `crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes`, `crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors`, `crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data`, `crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified`, `crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome`, `crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input`; conformance cases `zip/7zip-26.06-aes256/`, `zip/7zip-26.06-zipcrypto/`, `zip/manifest-inputs-aes256/create`; targets none; source not recorded.
 
 Evidence `split-zip`: fixtures `tests/fixtures/split-zip-sets.hex`; tests `crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists`, `crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set`, `crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget`, `crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place`, `crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice`, `crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named`, `crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed`, `crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
 
 Evidence `zip-comments`: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-methods`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers`, `crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read`, `crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused`, `crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much`, `crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted`; conformance cases `zip/7zip-26.06-methods/`; targets none; source not recorded.
 
 ### ZIP64 (`zip64`)
 
@@ -92,8 +96,8 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
-| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
+| header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
 | volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
@@ -103,18 +107,22 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 | --- | --- | --- | --- | --- |
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
-| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
-| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
+| bzip2 | partial | unsupported |  | Method 12. Read only. |
+| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
+| xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
+| ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |
 
 Evidence `zip`: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; conformance cases `zip/cpython-zipfile/`, `zip64/cpython-zip64/`, `zip/manifest-inputs/create`; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-encryption`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads`, `crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read`, `crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes`, `crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors`, `crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier`, `crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data`, `crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified`, `crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome`, `crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files`, `crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input`; conformance cases `zip/7zip-26.06-aes256/`, `zip/7zip-26.06-zipcrypto/`, `zip/manifest-inputs-aes256/create`; targets none; source not recorded.
 
 Evidence `split-zip`: fixtures `tests/fixtures/split-zip-sets.hex`; tests `crates/core/src/archive/provider_tests/split_zip.rs::info_zip_and_zip4j_sets_open_from_any_file_and_list_what_7_zip_lists`, `crates/core/src/archive/provider_tests/split_zip.rs::preview_test_and_extract_read_entries_across_the_files_of_a_set`, `crates/core/src/archive/provider_tests/split_zip.rs::the_open_charges_every_file_of_the_set_to_its_budget`, `crates/core/src/archive/provider_tests/split_zip.rs::a_missing_file_is_named_and_a_chosen_one_takes_its_place`, `crates/core/src/archive/provider_tests/split_zip.rs::a_wrong_file_chosen_for_a_part_is_refused_as_the_choice`, `crates/core/src/archive/provider_tests/split_zip.rs::swapped_repeated_and_cut_files_are_named`, `crates/core/src/archive/provider_tests/split_zip.rs::a_file_replaced_during_the_open_or_a_read_fails_with_source_changed`, `crates/core/src/archive/source/split_zip.rs::disks_near_two_to_the_64_bytes_map_or_are_refused`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_lists_tests_and_extracts_from_any_of_its_files`, `apps/arcforge-cli/tests/archive/layouts.rs::a_split_zip_names_a_missing_given_or_swapped_file`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
 
 Evidence `zip-comments`: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; conformance cases none; targets aarch64-apple-darwin, aarch64-pc-windows-msvc, aarch64-unknown-linux-gnu, x86_64-apple-darwin (under Rosetta 2), x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu; source `cedabbc828cca44d588fd59b3faac3bf6928f33a`.
+
+Evidence `zip-methods`: fixtures `tests/fixtures/zip-method-corpus.hex`; tests `crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers`, `crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read`, `crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused`, `crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much`, `crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read`, `apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted`; conformance cases `zip/7zip-26.06-methods/`; targets none; source not recorded.
 
 ### ZIP (recovered entries) (`zip-recovered`)
 
@@ -149,7 +157,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 
 ### 7z (`7z`)
 
-Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.
+Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Also: cb7. Built into the shared Rust engine. See [7z support](sevenz.md) for reproduction and limits.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -181,7 +189,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 
 ### TAR (USTAR) (`tar-ustar`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ustar, v7 tar, cbt. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -218,7 +226,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 ### TAR (PAX) (`tar-pax`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax, posix tar. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -255,7 +263,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR wit
 
 ### TAR (GNU) (`tar-gnu`)
 
-Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
+Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu tar, gtar. A TAR with a compressed stream around it. GNU multivolume sets, star's other extensions and devices are listed, never created.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -562,7 +570,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 
 ### RAR (`rar`)
 
-Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
+Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Also: rar5, cbr. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -602,8 +610,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| ZIP with extended codecs and encryption (`zip-extended`) | Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments |  | #77, #34, #35, #49, #7 | Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation. |
-| ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
 | Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #78, #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes (#78). Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
 | Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
 | Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
@@ -653,7 +659,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+65 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

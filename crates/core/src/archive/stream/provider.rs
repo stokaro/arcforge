@@ -55,6 +55,7 @@ fn variant(format: StreamFormat) -> FormatCapabilities {
         write_compression: if format.writes() { codec } else { Vec::new() },
         encrypted_content: false,
         multi_disk: false,
+        write_encryption: Vec::new(),
         encrypted_headers: false,
         solid_streams: false,
         metadata_policies,

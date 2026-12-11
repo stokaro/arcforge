@@ -195,9 +195,10 @@ fn a_folder_is_copied_with_its_records_children_new_folders_and_added_files() {
 }
 
 #[test]
-fn a_copy_survives_deleting_its_source_and_encrypted_entries_are_refused() {
+fn a_copy_survives_deleting_its_source_and_unreadable_entries_are_refused() {
     let mut locked = EntryFixture::stored(b"locked.bin", b"secret");
-    locked.flags = 1;
+    // PKWARE's strong encryption, which ArcForge cannot check.
+    locked.flags = 0x41;
     let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a"), locked], b"");
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();

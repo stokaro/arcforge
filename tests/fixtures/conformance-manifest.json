@@ -31,6 +31,68 @@
       "test": "verified"
     },
     {
+      "id": "zip/7zip-26.06-methods",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-plain.zip",
+      "name": "methods.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "7e140faf70f17dd6da8026531c6a17f3d4f227de9e2d032f8e074c44121f2b8d",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zip/7zip-26.06-aes256",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip",
+      "name": "aes256.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "45156debc7aaf29c05264bd65ff8049438e41db3e04d4faf6d40388a32e90313",
+      "password": "arcforge-77",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zip/7zip-26.06-zipcrypto",
+      "provider": "zip-rs",
+      "format": "zip",
+      "source": "tests/fixtures/zip-method-corpus.hex#7zip-zipcrypto.zip",
+      "name": "zipcrypto.zip",
+      "creator": {"name": "7-Zip", "version": "26.06", "generator": "scripts/generate_zip_method_fixtures.py"},
+      "input_sha256": "f709385409088a7c23b217d7b53fa47f4d4957ab213e44228b7b3ea27528b813",
+      "password": "arcforge-77",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "bzip2.txt", "kind": "file", "size": 663, "sha256": "e1ea2e05ca4d3f7624d2a693a21fdb27cef69ca78e07ee4bedd2a48d1bde4ba0"},
+        {"id": 1, "path": "copy.txt", "kind": "file", "size": 646, "sha256": "c811be6dfb7964542dbe54463f72213f14e2ca99b2a038fe4f2fc8985740da7c"},
+        {"id": 2, "path": "deflate.txt", "kind": "file", "size": 697, "sha256": "f7eb48cb49a93312b4d496c4070b9552828e0468e0cc8d36817b65b4d3915656"},
+        {"id": 3, "path": "deflate64.txt", "kind": "file", "size": 731, "sha256": "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b"},
+        {"id": 4, "path": "lzma.txt", "kind": "file", "size": 646, "sha256": "5124cc879304b0409e6f1d239b33ba83f77ca861e35da60c7d3267ac1da5e462"},
+        {"id": 5, "path": "ppmd.txt", "kind": "file", "size": 646, "sha256": "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c"},
+        {"id": 6, "path": "xz.txt", "kind": "file", "size": 612, "sha256": "97db8f4b87abda8ca2aa17a58987d07ad2f8ff05996302c296f1a693566e8f90"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "zip64/cpython-zip64",
       "provider": "zip-rs",
       "format": "zip64",
@@ -491,6 +553,14 @@
       "note": "The last file of a split ZIP that Info-ZIP wrote, without Field.z01 and Field.z02 beside it."
     },
     {
+      "id": "zip/7zip-26.06-aes256/wrong_password",
+      "category": "wrong_password",
+      "from": "zip/7zip-26.06-aes256",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The password verifier of WinZip AES refuses the session's password."
+    },
+    {
       "id": "zip-recovered/cpython-zipfile-no-directory/truncated",
       "category": "truncated",
       "from": "zip-recovered/cpython-zipfile-no-directory",
@@ -785,11 +855,6 @@
     }
   ],
   "not_applicable": [
-    {
-      "provider": "zip-rs",
-      "category": "wrong_password",
-      "reason": "ZIP decryption is planned (#77): an encrypted entry is refused with or without a password, so no password can be wrong. provider_tests::unsupported_compression_and_encryption_remain_listed_but_cannot_be_previewed covers the refusal."
-    },
     {"provider": "zip-scan", "category": "wrong_password", "reason": "Scan for Entries lists encrypted entries and refuses them; it never takes a password."},
     {"provider": "stream-rs", "category": "wrong_password", "reason": "None of the stream formats has encryption."},
     {"provider": "tar-rs", "category": "wrong_password", "reason": "TAR has no encryption."},
@@ -809,6 +874,16 @@
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
     {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
+    {
+      "id": "zip/manifest-inputs-aes256/create",
+      "provider": "zip-rs",
+      "format": "zip",
+      "operation": "create",
+      "create": {"writer": "zip"},
+      "password": "arcforge-77",
+      "readers": ["tool:7zz"]
+    },
+    {"id": "zip/7zip-26.06-aes256/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/7zip-26.06-aes256", "readers": ["tool:7zz"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
     {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},

@@ -587,11 +587,21 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         ),
         (
             CreatePreset {
+                format: Some(PresetFormat::SevenZip),
                 password: Some(PasswordPolicy::Ask),
                 ..empty()
             },
             PresetSetting::Password,
-            "Choose RAR",
+            "only into ZIP and RAR archives",
+        ),
+        (
+            CreatePreset {
+                password: Some(PasswordPolicy::Ask),
+                encrypt_names: Some(true),
+                ..empty()
+            },
+            PresetSetting::EncryptNames,
+            "cannot hide the names",
         ),
         (
             CreatePreset {

@@ -213,6 +213,7 @@ pub(super) fn descriptor() -> ProviderDescriptor {
             write_compression: Vec::new(),
             encrypted_content: false,
             multi_disk: false,
+            write_encryption: Vec::new(),
             encrypted_headers: false,
             solid_streams: false,
             metadata_policies: super::zip_metadata::policy::RECOVERED_METADATA_POLICIES.to_vec(),

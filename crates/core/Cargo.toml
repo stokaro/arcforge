@@ -16,13 +16,17 @@ native-capture = []
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-zip = { workspace = true, features = ["deflate-flate2"] }
+# "aes-crypto" only reads and writes AES; the other ZIP methods are decoded by
+# the crates below, under the decoder memory rule.
+zip = { workspace = true, features = ["aes-crypto", "deflate-flate2"] }
 sevenz-rust2 = { workspace = true, features = ["compress"] }
 flate2.workspace = true
 crc32fast.workspace = true
 bzip2.workspace = true
 lzma-rust2.workspace = true
 ruzstd.workspace = true
+deflate64.workspace = true
+ppmd-rust.workspace = true
 brotli.workspace = true
 sha2.workspace = true
 same-file.workspace = true

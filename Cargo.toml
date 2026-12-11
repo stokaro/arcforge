@@ -45,6 +45,10 @@ bzip2 = "=0.6.1"
 # Without "optimization", lzma-rust2 forbids unsafe code.
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
+# The Deflate64 and PPMd methods of ZIP (#77), both pure Rust. deflate64 forbids
+# unsafe code; ppmd-rust uses it for the memory of its model.
+deflate64 = { version = "=0.1.10", default-features = false }
+ppmd-rust = { version = "=1.5.0", default-features = false }
 brotli = { version = "=9.1.3", default-features = false, features = ["std"] }
 sha2 = "0.10"
 same-file = "1.0.6"

@@ -241,6 +241,7 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
         write_compression: write_codecs(),
         encrypted_content: false,
         multi_disk: false,
+        write_encryption: Vec::new(),
         encrypted_headers: false,
         solid_streams: true,
         metadata_policies: vec![

@@ -1334,14 +1334,26 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "copy_entries",
                         "new_folder",
                         "edit_comment",
+                        "change_password",
                         "test",
                         "add_files",
                         "hash"
                     ])
+                // The ZIP provider reads the methods of #77 and decrypts
+                // WinZip AES and ZipCrypto.
                 || value["data"]["providers"][0]["extraction_compression"]
-                    != json!(["stored", "deflate"])
+                    != json!([
+                        "stored",
+                        "deflate",
+                        "deflate64",
+                        "bzip2",
+                        "lzma",
+                        "zstd",
+                        "xz",
+                        "ppmd"
+                    ])
                 || value["data"]["providers"][0]["write"] != true
-                || value["data"]["providers"][0]["encrypted_content"] != false
+                || value["data"]["providers"][0]["encrypted_content"] != true
                 // The single-file stream provider reads and writes one file
                 // and takes no edits.
                 || value["data"]["providers"][1]["name"] != "stream-rs"

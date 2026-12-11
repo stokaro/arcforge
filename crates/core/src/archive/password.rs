@@ -13,8 +13,8 @@ use std::sync::Arc;
 use serde::Serialize;
 use zeroize::{Zeroize, Zeroizing};
 
-/// The password for an encrypted archive, as the UTF-8 bytes RAR derives
-/// its keys from.
+/// The password for an encrypted archive, as the UTF-8 bytes RAR and ZIP
+/// derive their keys from.
 ///
 /// It cannot be printed, logged or serialized by accident: it has no
 /// `Display` and no `Serialize`, and its `Debug` says only that a password
@@ -28,7 +28,7 @@ pub struct ArchivePassword(Arc<Zeroizing<Vec<u8>>>);
 pub enum PasswordInputError {
     /// Nothing was typed.
     Empty,
-    /// The bytes are not UTF-8 text, which RAR passwords are.
+    /// The bytes are not UTF-8 text, which ArcForge's passwords are.
     NotUtf8,
 }
 
@@ -102,17 +102,57 @@ impl fmt::Debug for ArchivePassword {
     }
 }
 
+/// A staged change of the password of an archive's files. The next save
+/// writes the data of every file again under the new password, or without
+/// one.
+pub enum PasswordChange {
+    Set(ArchivePassword),
+    Remove,
+}
+
+impl Clone for PasswordChange {
+    /// Another handle to the same bytes, as [`ArchivePassword::share`].
+    fn clone(&self) -> Self {
+        match self {
+            Self::Set(password) => Self::Set(password.share()),
+            Self::Remove => Self::Remove,
+        }
+    }
+}
+
+impl PartialEq for PasswordChange {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Set(one), Self::Set(other)) => one.matches(other.expose()),
+            (Self::Remove, Self::Remove) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for PasswordChange {}
+
+impl fmt::Debug for PasswordChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Set(_) => "Set(<redacted>)",
+            Self::Remove => "Remove",
+        })
+    }
+}
+
 /// How the provider found that a password does not open the data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PasswordEvidence {
     /// The format's own password check rejected it, before any data was
-    /// decrypted: RAR 5 stores a check value for that. The password is
-    /// wrong; the data is not to blame.
+    /// decrypted: RAR 5 and ZIP's AES store a check value for that, and
+    /// ZipCrypto one byte. The password is wrong; the data is not to blame.
     CheckValue,
     /// The decrypted data or header failed its checksum. The format has no
-    /// separate password check, so the password is wrong or the data is
-    /// damaged; the two cannot be told apart.
+    /// separate password check, or only ZipCrypto's one byte, which one
+    /// wrong password in 256 passes, so the password is wrong or the data
+    /// is damaged; the two cannot be told apart.
     Checksum,
 }
 

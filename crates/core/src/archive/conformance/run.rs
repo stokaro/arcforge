@@ -17,10 +17,10 @@ use crate::archive::{
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
     CreateOptions, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, Renames, SaveTarget, StreamLimits, Utf8Conversions, archive_properties,
-    create_archive, diagnose_open, entry_properties, export_entry, extract_archive_with,
-    open_archive_with_password, plan_new_archive_inputs, preview_entry, save_archive, scan_entries,
-    test_archive, write_archive_inventory,
+    NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
+    archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
+    extract_archive_with, open_archive_with_password, plan_new_archive_inputs, preview_entry,
+    save_archive, scan_entries, test_archive, write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -379,7 +379,11 @@ impl Run<'_> {
             Some(output) => {
                 let reader_scratch = scratch.path("reader");
                 fs::create_dir(&reader_scratch).unwrap();
-                let attempt = read_with(&write.readers, output, &reader_scratch);
+                let password = write
+                    .password
+                    .as_deref()
+                    .or_else(|| fixture.and_then(|fixture| fixture.password.as_deref()));
+                let attempt = read_with(&write.readers, output, password, &reader_scratch);
                 let outcome = reader_outcome(attempt, &expected, write.format.as_str());
                 if outcome.outcome == "failed" {
                     problems.push(format!("{}: {}", outcome.name, outcome.reason));
@@ -504,10 +508,15 @@ impl Run<'_> {
             format,
             ..CreateOptions::default()
         };
-        match create_archive(
+        let encryption = password(write.password.as_deref()).map(|password| NewArchiveEncryption {
+            password,
+            encrypt_names: false,
+        });
+        match create_archive_encrypted(
             &planned,
             &destination,
             &options,
+            encryption.as_ref(),
             &limits,
             &cancel,
             &mut |_| {},

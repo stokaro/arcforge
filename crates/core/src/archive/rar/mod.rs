@@ -166,6 +166,7 @@ fn variant() -> FormatCapabilities {
         // A volume set opens from any of its volumes, which are found by
         // name beside it or chosen by the user (#84).
         multi_disk: true,
+        write_encryption: ["aes-256", "aes-128"].map(str::to_owned).to_vec(),
         encrypted_headers: true,
         solid_streams: true,
         metadata_policies: vec![

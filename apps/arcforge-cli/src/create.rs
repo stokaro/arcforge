@@ -24,7 +24,7 @@ use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
     WorkProgress, WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
-    check_creation, create_archive_batch, create_archive_encrypted, escape_display,
+    check_creation, create_archive_batch_encrypted, create_archive_encrypted, escape_display,
     plan_create_batch, plan_filtered_archive_inputs,
 };
 use arcforge_core::settings::ZipWriteProfile;
@@ -72,7 +72,7 @@ impl Request {
             .map_or_else(String::new, |plan| plan.text().to_owned())
     }
 
-    /// "Encrypted with a password; the names too.", for an encrypted RAR.
+    /// "Encrypted with a password; the names too.", for an encrypted archive.
     fn encryption_text(&self) -> Option<&'static str> {
         match (self.password, self.encrypt_names) {
             (PasswordSource::None, _) => None,
@@ -103,7 +103,9 @@ impl Request {
                         "--ask-password needs a terminal; in a script use --password-stdin"
                     }));
                 }
-                match password::ask_new().map_err(|error| usage_error(&error))? {
+                match password::ask_new("Password for the new archive: ")
+                    .map_err(|error| usage_error(&error))?
+                {
                     password::Typed::Password(password) => password,
                     password::Typed::Nothing => {
                         return Err(Output {
@@ -458,8 +460,15 @@ fn separate(request: &Request, directory: &Path) -> Output {
     // each input's would become in a ZIP record, as for one stream.
     let zip = output == BatchOutput::Zip;
     if request.dry_run {
-        let blocked =
-            check_create_batch(&plan, directory, &request.options, &request.limits, &cancel).err();
+        let blocked = check_create_batch(
+            &plan,
+            directory,
+            &request.options,
+            request.password != PasswordSource::None,
+            &request.limits,
+            &cancel,
+        )
+        .err();
         if request.json {
             let mut plan_json = serde_json::to_value(&plan).unwrap_or_default();
             if !zip {
@@ -478,6 +487,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 "data": {
                     "directory": directory.to_string_lossy(),
                     "options": request.options,
+                    "encrypted": request.password != PasswordSource::None,
                     "blocked": blocked,
                     "plan": plan_json,
                 },
@@ -507,20 +517,28 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 options.level
             );
         }
+        if let Some(encryption) = request.encryption_text() {
+            let _ = writeln!(text, "{encryption}");
+        }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
             let _ = writeln!(text, "{}", escape_display(&error.to_string()));
         }
         return Output { code: 0, text };
     }
+    let encryption = match request.encryption() {
+        Ok(encryption) => encryption,
+        Err(output) => return output,
+    };
     let progress = super::work_progress::WorkLine::new(match output {
         BatchOutput::Zip => "Creating the archives",
         BatchOutput::Stream(_) => "Compressing the files",
     });
-    let created = create_archive_batch(
+    let created = create_archive_batch_encrypted(
         &plan,
         directory,
         &request.options,
+        encryption.as_ref(),
         &request.limits,
         &cancel,
         &mut |sample| report_creation(progress.sink(), sample.current),
@@ -536,7 +554,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
     }
     match created {
         Ok(batch) if request.json => {
-            request.json_output(serde_json::json!({"kind": "create-batch", "data": batch}))
+            let mut data = serde_json::to_value(batch).unwrap_or_default();
+            data["encrypted"] = encryption.is_some().into();
+            request.json_output(serde_json::json!({"kind": "create-batch", "data": data}))
         }
         Ok(batch) => {
             let mut text = String::new();
@@ -553,6 +573,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 for warning in &report.post_commit_warnings {
                     let _ = writeln!(text, "{}", escape_display(warning));
                 }
+            }
+            if let Some(encryption) = request.encryption_text() {
+                let _ = writeln!(text, "{encryption}");
             }
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);
@@ -772,12 +795,6 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--level smallest packs RAR 5 only (--format rar): {RAR_SMALLEST_CHOICE}"
         ));
     }
-    if password != PasswordSource::None && !matches!(format, Some(Requested::Rar(_))) {
-        return Err(
-            "ArcForge writes passwords only into RAR archives (--format rar or rar4); ZIP encryption is #77"
-                .into(),
-        );
-    }
     if encrypt_names && password == PasswordSource::None {
         return Err(
             "--encrypt-names needs a password: add --ask-password or --password-stdin".into(),
@@ -925,6 +942,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 compression,
             });
         }
+    }
+    if password != PasswordSource::None
+        && let Some(problem) = options.format.encryption_problem(encrypt_names)
+    {
+        return Err(problem);
     }
     // A create has no write limits unless the command sets them: like
     // extraction, it is work the user started, with progress, and it stops

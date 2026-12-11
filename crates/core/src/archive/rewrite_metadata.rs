@@ -112,6 +112,47 @@ pub struct RewriteStreamChange {
     pub detail: String,
 }
 
+/// What a save does to the encryption of a ZIP's files. Files that only
+/// keep theirs are not counted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteEncryption {
+    pub password: RewritePassword,
+    /// Files encrypted with AES-256.
+    pub files_encrypted: u64,
+    pub files_decrypted: u64,
+}
+
+impl RewriteEncryption {
+    /// One line for a review or a report, such as "New password; 3 files
+    /// encrypted with AES-256".
+    pub fn summary(&self) -> String {
+        let files = |count: u64| match count {
+            1 => "1 file".to_owned(),
+            count => format!("{count} files"),
+        };
+        let encrypted = format!("{} encrypted with AES-256", files(self.files_encrypted));
+        match self.password {
+            RewritePassword::Kept => format!("The archive's password; {encrypted}"),
+            RewritePassword::Set => format!("A password; {encrypted}"),
+            RewritePassword::Changed => format!("New password; {encrypted}"),
+            RewritePassword::Removed => {
+                format!("No password; {} decrypted", files(self.files_decrypted))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewritePassword {
+    /// The archive's password also encrypts the files the save writes.
+    Kept,
+    /// The archive had no encrypted files.
+    Set,
+    Changed,
+    Removed,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RewriteMetadataPreview {
     pub metadata_revision: String,
@@ -129,6 +170,8 @@ pub struct RewriteMetadataPreview {
     /// The compressed stream a compressed TAR is written in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<RewriteStream>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<RewriteEncryption>,
     pub file_metadata: RewriteFileMetadata,
 }
 

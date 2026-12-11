@@ -4,7 +4,8 @@
 //! A backend is checked by decoding streams that reference tools wrote
 //! (rows of `tests/fixtures/stream-corpus.txt`, compared by the payload's
 //! SHA-256) and, where ArcForge writes with it, by encoding a payload and
-//! decoding it again. `formats` and `doctor` name a backend that fails and
+//! decoding it again. The two that only ZIP entries use decode an entry of
+//! `tests/fixtures/zip-method-corpus.hex`. `formats` and `doctor` name a backend that fails and
 //! the reason, and `doctor` is not ready for archive operations, so a
 //! packaged build with a broken codec library fails its first `doctor`
 //! check instead of failing on a user's archive.
@@ -69,7 +70,7 @@ pub const BACKENDS: &[Backend] = &[
     },
     Backend {
         id: "lzma-rust2",
-        codecs: &["lzma", "lzma2"],
+        codecs: &["lzma", "lzma2", "xz"],
         check: || {
             known_answer(StreamFormat::Xz, XZ)?;
             known_answer(StreamFormat::LzmaAlone, LZMA)?;
@@ -92,6 +93,35 @@ pub const BACKENDS: &[Backend] = &[
         check: || {
             known_answer(StreamFormat::Brotli, BROTLI)?;
             round_trip(StreamFormat::Brotli)
+        },
+    },
+    Backend {
+        id: "deflate64",
+        codecs: &["deflate64"],
+        check: || {
+            let data = decode_hex(DEFLATE64);
+            zip_entry(
+                "Deflate64",
+                deflate64::Deflate64Decoder::new(&data[..]),
+                731,
+                DEFLATE64_SHA256,
+            )
+        },
+    },
+    Backend {
+        id: "ppmd-rust",
+        codecs: &["ppmd"],
+        check: || {
+            // An order of 8, 1 MiB of memory, and the model started again.
+            let data = decode_hex(PPMD);
+            let decoder = ppmd_rust::Ppmd8Decoder::new(
+                &data[2..],
+                8,
+                1 << 20,
+                ppmd_rust::RestoreMethod::Restart,
+            )
+            .map_err(|error| format!("PPMd decoder: {error}"))?;
+            zip_entry("PPMd", decoder, 646, PPMD_SHA256)
         },
     },
 ];
@@ -256,6 +286,24 @@ fn known_answer(format: StreamFormat, hex: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Read the data of a ZIP entry 7-Zip wrote and compare it with the file's.
+fn zip_entry(
+    name: &str,
+    decoder: impl std::io::Read,
+    size: u64,
+    sha256: &str,
+) -> Result<(), String> {
+    let mut output = Vec::new();
+    std::io::Read::read_to_end(&mut decoder.take(size), &mut output)
+        .map_err(|error| format!("{name} decoding failed: {error}"))?;
+    if output.len() as u64 != size || format!("{:x}", Sha256::digest(&output)) != sha256 {
+        return Err(format!(
+            "{name} decoding of a reference entry gave other bytes"
+        ));
+    }
+    Ok(())
+}
+
 /// Encode a payload at the format's default level and decode it again.
 fn round_trip(format: StreamFormat) -> Result<(), String> {
     let payload: Vec<u8> = (0..4096u32)
@@ -365,6 +413,22 @@ const BROTLI: &str = concat!(
     "e6144ecd69382da7e3f49a1d3891933899533835a7e1b49c8ed36bf6e0444ee2644ee1d49c86d3723a4e8ff9",
     "410222277132a7706a4ec369391da7d78ce0444ee2644ee1d49c86d3723a4e6f01",
 );
+
+/// The data of `deflate64.txt` in `7zip-plain.zip` of the ZIP method corpus.
+const DEFLATE64: &str = concat!(
+    "8dd2bd0e82301486e19dab385760a02d2db0b998b839bb29b442fc696c0eb1976f7a98d8befdc949f3bd9d7c",
+    "78ddd85b73e0cc031dd3788ae9e1e97abed0dbf31c270a4be635f9aaa618a81e88674fdf75199f744ff1f7a1",
+    "1033edce544d910d224d910a917d911a918d2dd42054b585b608d572d522d4c85b1d42ad0cd021b493557b84",
+    "6ad91f4aa58c582c96130be5724a2c146ca35030bd7d2da8d81f",
+);
+const DEFLATE64_SHA256: &str = "574af087697f635ce22977b188027ca6cd04a2d60ac63e44c611371ac5af231b";
+/// The data of `ppmd.txt` there: two bytes of parameters, then the stream.
+const PPMD: &str = concat!(
+    "07007000e93a37c1e4bfe5755dec206cfa82f9fef384dbb206f1d31574deaaac25399b234e5d7f287f3c75b1",
+    "a10608e77be427e6719ee4f6097f36a1c8dfc005dfeed098ff992d0a8575f59b044ef0342cd706be72882501",
+    "28d4b48c1aae56cb0add2e1b0825cbdcbc571e272ddb17b5efc08cd24639e864302ac02de7301a388894a900",
+);
+const PPMD_SHA256: &str = "b9bb243041f0f1a8fdeef8260b0234a368cfbcca7b94736b0ac6cef9a0ae6e1c";
 
 #[cfg(test)]
 mod tests;

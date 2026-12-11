@@ -14,8 +14,8 @@ use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
 use super::tar::TarWriteOptions;
 use super::{
-    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, NewArchiveInputs,
-    StreamLimits,
+    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, FormatCapabilities,
+    NewArchiveInputs, StreamLimits,
 };
 
 /// The levels accepted by the configured ZIP Deflate backend.
@@ -64,9 +64,42 @@ impl CreateFormat {
         }))
     }
 
+    /// What the provider that writes this format says about it.
+    fn capabilities(self) -> Option<&'static FormatCapabilities> {
+        written_format(self.extension())
+    }
+
     /// Whether a new archive in this format can have a password.
-    pub const fn encrypts(self) -> bool {
-        matches!(self, Self::Rar(_))
+    pub fn encrypts(self) -> bool {
+        self.capabilities()
+            .is_some_and(|format| !format.write_encryption.is_empty())
+    }
+
+    /// Why a new archive in this format cannot have a password, or, with
+    /// `names`, one that hides the names of its entries too.
+    pub fn encryption_problem(self, names: bool) -> Option<String> {
+        if !self.encrypts() {
+            Some(format!(
+                "ArcForge writes passwords only into {} archives, not into .{}",
+                password_formats(),
+                self.extension()
+            ))
+        } else if names && !self.encrypts_names() {
+            Some(format!(
+                "a .{} archive cannot hide the names of its entries: its password encrypts only their data",
+                self.extension()
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Whether the password can also hide the names of the entries.
+    pub fn encrypts_names(self) -> bool {
+        self.encrypts()
+            && self
+                .capabilities()
+                .is_some_and(|format| format.encrypted_headers)
     }
 
     /// The suffix a new file in this format gets, without the dot.
@@ -78,6 +111,36 @@ impl CreateFormat {
             Self::SevenZip(_) => "7z",
             Self::Tar(options) => options.extension(),
         }
+    }
+}
+
+/// What the provider that writes new archives with this suffix says about
+/// them.
+pub(super) fn written_format(extension: &str) -> Option<&'static FormatCapabilities> {
+    super::builtin_registry()
+        .descriptors()
+        .flat_map(|provider| &provider.variants)
+        .find(|format| format.write && format.extension == extension)
+}
+
+/// The formats a new archive can have a password in, for a sentence that
+/// says so, such as "ZIP and RAR".
+pub fn password_formats() -> String {
+    let mut seen = Vec::new();
+    let mut names = Vec::new();
+    for format in super::builtin_registry()
+        .descriptors()
+        .flat_map(|provider| &provider.variants)
+        .filter(|format| format.write && !format.write_encryption.is_empty())
+    {
+        if !seen.contains(&&format.extension) {
+            seen.push(&format.extension);
+            names.push(format.label.as_str());
+        }
+    }
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
     }
 }
 
@@ -177,8 +240,13 @@ pub fn check_creation_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    if encrypted && let Some(problem) = options.format.encryption_problem(false) {
+        return Err(ArchiveError::Unsupported(problem));
+    }
     match &options.format {
-        CreateFormat::Zip => super::provider::check_zip_creation(inputs, options, limits, cancel),
+        CreateFormat::Zip => {
+            super::provider::check_zip_creation(inputs, options, encrypted, limits, cancel)
+        }
         CreateFormat::SevenZip(sevenz) => {
             super::sevenz::check_creation(inputs, sevenz, options.skip_problems, limits, cancel)
         }
@@ -244,10 +312,22 @@ pub fn create_archive(
     create_archive_encrypted(inputs, destination, options, None, limits, cancel, progress)
 }
 
+fn check_encryption(
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+) -> Result<(), ArchiveError> {
+    match encryption
+        .and_then(|encryption| options.format.encryption_problem(encryption.encrypt_names))
+    {
+        Some(problem) => Err(ArchiveError::Unsupported(problem)),
+        None => Ok(()),
+    }
+}
+
 /// [`create_archive`], encrypting the new archive with `encryption` when it
-/// is given. Only RAR is written encrypted; ZIP encryption is #77. The new
-/// archive's snapshot keeps the password for the session, so it opens
-/// without asking again.
+/// is given. The formats that take one are those whose provider writes
+/// encrypted entries ([`CreateFormat::encrypts`]). The new archive's snapshot
+/// keeps the password for the session, so it opens without asking again.
 pub fn create_archive_encrypted(
     inputs: &NewArchiveInputs,
     destination: &Path,
@@ -257,16 +337,17 @@ pub fn create_archive_encrypted(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
-    if encryption.is_some() && !options.format.encrypts() {
-        return Err(ArchiveError::Unsupported(format!(
-            "ArcForge writes passwords only into RAR archives, not into .{} (#77)",
-            options.format.extension()
-        )));
-    }
+    check_encryption(options, encryption)?;
     match &options.format {
-        CreateFormat::Zip => {
-            super::provider::create_zip(inputs, destination, options, limits, cancel, progress)
-        }
+        CreateFormat::Zip => super::provider::create_zip(
+            inputs,
+            destination,
+            options,
+            encryption,
+            limits,
+            cancel,
+            progress,
+        ),
         CreateFormat::Stream(stream) => super::stream::create_stream(
             inputs,
             destination,

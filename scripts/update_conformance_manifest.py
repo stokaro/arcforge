@@ -8,7 +8,7 @@ and the path, kind, size and SHA-256 of every entry, as an independent reader
 finds them. A negative case with a reference file of its own gets that file's
 SHA-256.
 
-  zip, zip64      CPython zipfile
+  zip, zip64      CPython zipfile, or 7-Zip for a fixture whose expected_by names it
   tar-*           CPython tarfile (with lzma for .tar.xz)
   7z              7-Zip (7zz or 7z)
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
@@ -168,17 +168,18 @@ def tree_bytes(root):
     return found
 
 
-def read_7z(data, scratch):
+def read_7z(data, scratch, suffix, password):
     seven = program(["7zz", "7z"])
-    archive = scratch / "fixture.7z"
+    key = f"-p{password or ''}"
+    archive = scratch / f"fixture.{suffix}"
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", str(archive)], capture_output=True, text=True, check=True
+        [seven, "l", "-slt", "-ba", key, str(archive)], capture_output=True, text=True, check=True
     ).stdout
     out = scratch / "7z"
-    subprocess.run([seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)], check=True)
+    subprocess.run([seven, "x", "-y", "-bd", "-bso0", key, f"-o{out}", str(archive)], check=True)
     files = tree_bytes(out)
     entries = []
     for block in listing.strip().split("\n\n"):
@@ -256,12 +257,13 @@ def expectations(fixture, manifest, scratch):
         return data, parent["expected_by"], [dict(item) for item in parent["entries"]]
     data = mutate(fixture["id"], source_bytes(fixture["source"]), fixture.get("mutation", []))
     format_id = fixture["format"]
-    if format_id in ("zip", "zip64"):
+    if format_id == "7z" or fixture["expected_by"]["name"] == "7-Zip":
+        suffix = "7z" if format_id == "7z" else "zip"
+        reader, entries = read_7z(data, scratch, suffix, fixture.get("password"))
+    elif format_id in ("zip", "zip64"):
         reader, entries = read_zip(data)
     elif format_id.startswith("tar-"):
         reader, entries = read_tar(data)
-    elif format_id == "7z":
-        reader, entries = read_7z(data, scratch)
     elif format_id == "rar":
         reader, entries = read_rar(data, scratch, fixture.get("password"))
     elif format_id in STREAMS:

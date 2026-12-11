@@ -209,6 +209,9 @@ pub(in crate::archive) struct BudgetReader {
     position: u64,
     logical_len: u64,
     comment_length_offset: Option<u64>,
+    /// Offsets of extra-field tags the directory view shows as an unknown
+    /// field.
+    hidden_tags: Vec<u64>,
     frozen: Option<FrozenMetadata>,
     bytes_read: u64,
     max_read: u64,
@@ -235,6 +238,7 @@ impl BudgetReader {
             position: 0,
             logical_len: len,
             comment_length_offset: None,
+            hidden_tags: Vec::new(),
             frozen: None,
             bytes_read: 0,
             max_read: limits.max_read_bytes,
@@ -264,6 +268,7 @@ impl BudgetReader {
             position: 0,
             logical_len: len,
             comment_length_offset: None,
+            hidden_tags: Vec::new(),
             frozen: None,
             bytes_read: 0,
             max_read: limits.max_read_bytes,
@@ -431,9 +436,17 @@ impl BudgetReader {
         self.comment_length_offset = Some(eocd_offset + 20);
     }
 
+    /// Until the next call, or the end of the directory view, show the
+    /// 2-byte extra-field tags at these offsets as `0xffff`, which no field
+    /// has.
+    pub fn hide_tags(&mut self, offsets: Vec<u64>) {
+        self.hidden_tags = offsets;
+    }
+
     fn full_view(&mut self) {
         self.logical_len = self.len;
         self.comment_length_offset = None;
+        self.hidden_tags.clear();
     }
 
     /// The file offset of archive offset `offset`.
@@ -494,6 +507,13 @@ impl Read for BudgetReader {
             for offset in [comment, comment + 1] {
                 if offset >= self.position && offset - self.position < count as u64 {
                     buffer[(offset - self.position) as usize] = 0;
+                }
+            }
+        }
+        for &tag in &self.hidden_tags {
+            for offset in [tag, tag + 1] {
+                if offset >= self.position && offset - self.position < count as u64 {
+                    buffer[(offset - self.position) as usize] = 0xff;
                 }
             }
         }

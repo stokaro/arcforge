@@ -1021,7 +1021,7 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
 }
 
 #[test]
-fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit() -> Result<()> {
+fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<()> {
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
@@ -1030,10 +1030,11 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
             "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
-                "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
-            "extraction_compression":["stored","deflate"],
+                "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
+                "test","add_files","hash"],
+            "extraction_compression":["stored","deflate","deflate64","bzip2","lzma","zstd","xz","ppmd"],
             "write":true,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"stream-rs",
             "operations":["list","info","preview","create","extract","test","hash"],
@@ -1069,9 +1070,16 @@ fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit()
     let mut missing_create = doctor.clone();
     missing_create["data"]["providers"][0]["write"] = json!(false);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&missing_create)?).is_err());
-    let mut broadened = doctor.clone();
-    broadened["data"]["providers"][0]["encrypted_content"] = json!(true);
-    assert!(validate_smoke_output(2, &serde_json::to_vec(&broadened)?).is_err());
+    // A build whose ZIP provider cannot decrypt, or lacks a method, fails.
+    let mut narrowed = doctor.clone();
+    narrowed["data"]["providers"][0]["encrypted_content"] = json!(false);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&narrowed)?).is_err());
+    let mut without_ppmd = doctor.clone();
+    without_ppmd["data"]["providers"][0]["extraction_compression"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|value| value != "ppmd");
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&without_ppmd)?).is_err());
     // The stream provider takes no edits, and a build without it fails.
     let mut editable = doctor.clone();
     editable["data"]["providers"][1]["operations"]

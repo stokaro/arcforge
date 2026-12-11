@@ -858,7 +858,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, copy, new-folder, comment, convert-filenames and update options",
+            "delete, rename, move, copy, new-folder, comment, password, convert-filenames and update options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -2145,6 +2145,9 @@ mod recovery;
 
 #[path = "archive/passwords.rs"]
 mod passwords;
+
+#[path = "archive/zip_passwords.rs"]
+mod zip_passwords;
 
 #[path = "archive/nested.rs"]
 mod nested;

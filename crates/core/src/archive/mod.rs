@@ -63,6 +63,9 @@ mod zip_metadata;
 
 #[cfg(test)]
 mod provider_tests;
+#[cfg(test)]
+#[path = "../../../../tests/support/zip_method_corpus.rs"]
+mod zip_method_corpus;
 
 pub use apple_double::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleItem, AppleDoubleOf, AppleDoubleOutcome,
@@ -118,7 +121,9 @@ pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
 pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
-pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
+pub use password::{
+    ArchivePassword, PasswordChange, PasswordEvidence, PasswordInputError, PasswordStatus,
+};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use preview_host::*;
@@ -561,6 +566,9 @@ pub struct EditReport {
     /// Copies of entries written under new paths.
     pub entries_copied: usize,
     pub entries_retained: usize,
+    /// What the save encrypted or decrypted, in a ZIP.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<RewriteEncryption>,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
     /// Retained files whose packed data the save copied as it was, without

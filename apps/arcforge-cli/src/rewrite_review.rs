@@ -103,6 +103,9 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
             comment.original_bytes, comment.output_bytes
         );
     }
+    if let Some(encryption) = &preview.encryption {
+        let _ = writeln!(text, "Encryption · {}", encryption.summary());
+    }
     for entry in &preview.entries {
         let action = if entry.copy { "Copy" } else { "Edit" };
         let _ = writeln!(
