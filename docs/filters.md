@@ -123,4 +123,7 @@ A filter has at most 128 rules, groups 16 deep, patterns of 4,096 bytes and a fi
 
 - A folder goes in when the rules take it or something in it, so the files keep their folders.
 - `update --mode sync` does not delete what the filter leaves out, nor the folder it is in. A file that was not compared is no reason to remove the archive's copy.
-- `--gitignore` leaves out `.git` and what the `.gitignore` files in the selected folders name, with Git's own rules and whatever the system, in the same case. In a Git repository the files above the selection count too. ArcForge does not read Git's index: a file that Git tracks although a line names it stays out. It does not read `.git/info/exclude` and the user's Git configuration either.
+- `--gitignore` leaves out `.git` and what the `.gitignore` files in the selected folders name, with Git's own rules and whatever the system, in the same case. In a Git repository the files above the selection count too, up to the folder that has `.git`.
+- A folder with a `.git` of its own, as a folder or as the file of a submodule, is a repository of its own. Only the `.gitignore` files from that folder down count for what is in it, as Git does it.
+- What you select yourself goes in, although a line names it or a folder above it: `--gitignore` with `project/build/report` takes the report of an ignored `build`. The lines decide only about what is in a selected folder. `.git` stays out also when it is selected.
+- ArcForge does not read Git's index: a file that Git tracks although a line names it stays out. It does not read `.git/info/exclude` and the user's Git configuration either.

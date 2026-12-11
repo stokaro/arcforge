@@ -390,7 +390,8 @@ fn gitignore_files_leave_out_what_git_does() {
     assert_eq!(reason("repository/build/"), "skip:Ignored");
 
     // The same selection made from inside: the files of the folders above
-    // it count because they belong to one repository.
+    // it count because they belong to one repository. `rooted.txt` is named
+    // there, and by the user too.
     let inside = new_archive(
         &[
             root.join("sub/deeper"),
@@ -399,8 +400,153 @@ fn gitignore_files_leave_out_what_git_does() {
         ],
         &gitignore(),
     );
-    assert_eq!(added(&inside), ["deeper/.gitignore", "main.o"]);
-    assert_eq!(inside.summary().skipped, 2, "deeper/main.o and rooted.txt");
+    assert_eq!(
+        added(&inside),
+        ["deeper/.gitignore", "main.o", "rooted.txt"]
+    );
+    assert_eq!(inside.summary().skipped, 1, "deeper/main.o");
+}
+
+/// Run Git in `folder` without the user's configuration. `None` where this
+/// computer has no Git.
+fn git(folder: &Path, arguments: &[&str]) -> Option<String> {
+    let run = |arguments: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            command.env_remove(name);
+        }
+        command
+            .env("GIT_CONFIG_GLOBAL", folder.join("no-such-file"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "core.excludesFile=", "-c", "core.ignoreCase=false"])
+            .arg("-C")
+            .arg(folder)
+            .args(arguments)
+            .output()
+    };
+    run(&["--version"])
+        .ok()
+        .filter(|output| output.status.success())?;
+    let output = run(arguments).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    Some(String::from_utf8(output.stdout).unwrap())
+}
+
+/// The files Git would add in the repository `root`.
+fn git_keeps(root: &Path) -> Option<Vec<String>> {
+    let listed = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let mut listed: Vec<_> = listed.split_terminator('\0').map(str::to_owned).collect();
+    listed.sort();
+    Some(listed)
+}
+
+/// Dotfiles in a repository around every project, and a library with its own
+/// repository in a project: nothing but its own files counts in each.
+#[test]
+fn a_repository_inside_another_one_has_only_its_own_rules() {
+    let files = TempFiles::new();
+    let (home, site) = (files.path("home"), files.path("home/projects/site"));
+    let (project, library) = (files.path("project"), files.path("project/vendor/lib"));
+    write_file(&home.join(".gitignore"), b"*\n!.zshrc\n", None);
+    write_file(&site.join(".gitignore"), b"*.log\n", None);
+    write_file(&site.join("index.html"), b"data", None);
+    write_file(&site.join("debug.log"), b"data", None);
+    write_file(&project.join(".gitignore"), b"dist/\n*.tmp\n", None);
+    write_file(&project.join("dist/app.js"), b"data", None);
+    write_file(&project.join("main.js"), b"data", None);
+    write_file(&library.join(".gitignore"), b"*.map\n", None);
+    write_file(&library.join("dist/lib.js"), b"data", None);
+    write_file(&library.join("dist/lib.map"), b"data", None);
+    write_file(&library.join("src/lib.tmp"), b"data", None);
+    for root in [&home, &site, &project] {
+        if git(root.as_path(), &["init", "--quiet"]).is_none() {
+            write_file(&root.join(".git/HEAD"), b"ref: refs/heads/main\n", None);
+        }
+    }
+    // A submodule names its repository in a file.
+    let modules = files.path("modules");
+    let separate = format!("--separate-git-dir={}", modules.display());
+    if git(&library, &["init", "--quiet", &separate]).is_none() {
+        write_file(&library.join(".git"), b"gitdir: ../../modules\n", None);
+    }
+    assert!(library.join(".git").is_file());
+
+    let kept = |selected: &Path, below: &str| -> Vec<String> {
+        let plan = new_archive(&[selected.to_owned()], &gitignore());
+        let mut names: Vec<_> = added(&plan)
+            .into_iter()
+            .filter_map(|path| path.strip_prefix(below))
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names
+    };
+    let of_site = [".gitignore", "index.html"];
+    let of_library = [".gitignore", "dist/lib.js", "src/lib.tmp"];
+    assert_eq!(kept(&site, "site/"), of_site);
+    assert_eq!(kept(&library, "lib/"), of_library);
+    assert_eq!(kept(&project, "project/vendor/lib/"), of_library);
+    assert_eq!(
+        kept(&project, "project/")
+            .iter()
+            .filter(|path| !path.starts_with("vendor/"))
+            .collect::<Vec<_>>(),
+        [".gitignore", "main.js"]
+    );
+    // From the library's own folder too: its repository starts above.
+    assert_eq!(
+        kept(&library.join("dist"), "dist/"),
+        ["lib.js"],
+        "the project's line names dist"
+    );
+    for (root, expected) in [(&site, &of_site[..]), (&library, &of_library)] {
+        if let Some(listed) = git_keeps(root) {
+            assert_eq!(listed, expected, "what Git does in {}", root.display());
+        }
+    }
+}
+
+/// The user names the selected items too, so no line takes them away. The
+/// lines decide about what is in them, and `.git` never goes in.
+#[test]
+fn what_is_selected_goes_in_and_its_contents_are_looked_at() {
+    let files = TempFiles::new();
+    let root = files.path("project");
+    write_file(&root.join(".git/HEAD"), b"data", None);
+    write_file(&root.join(".gitignore"), b"build/\n*.o\nsecret.txt\n", None);
+    for name in [
+        "a.o",
+        "build/report/index.html",
+        "build/report/main.o",
+        "secret.txt",
+    ] {
+        write_file(&root.join(name), b"data", None);
+    }
+    let taken = |selected: &[&str]| -> Vec<String> {
+        let selected: Vec<_> = selected.iter().map(|name| root.join(name)).collect();
+        added(&new_archive(&selected, &gitignore()))
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(taken(&["build"]), ["build/report/index.html"]);
+    assert_eq!(taken(&["build/report"]), ["report/index.html"]);
+    assert_eq!(taken(&["secret.txt", "a.o"]), ["a.o", "secret.txt"]);
+    assert_eq!(taken(&[".git", "a.o"]), ["a.o"]);
+    let everything = new_archive(std::slice::from_ref(&root), &gitignore());
+    assert_eq!(added(&everything), ["project/.gitignore"]);
+    // Outside a repository a selected folder brings its file for all of it,
+    // also for a folder in it that is selected beside it.
+    let plain = files.path("plain");
+    write_file(&plain.join(".gitignore"), b"sub/\n*.o\n", None);
+    write_file(&plain.join("sub/a.c"), b"data", None);
+    write_file(&plain.join("sub/a.o"), b"data", None);
+    let both = new_archive(&[plain.clone(), plain.join("sub")], &gitignore());
+    assert!(
+        !added(&both).iter().any(|path| path.ends_with(".o")),
+        "{:?}",
+        added(&both)
+    );
 }
 
 /// `IGNORED` against Git itself: run it after a change of the table.
@@ -410,26 +556,8 @@ fn the_gitignore_table_is_what_git_does() {
     let files = TempFiles::new();
     let root = files.path("repository");
     repository(&root);
-    let git = |arguments: &[&str]| {
-        let output = std::process::Command::new("git")
-            .args([
-                "-c",
-                "core.excludesFile=",
-                "-c",
-                "core.ignoreCase=false",
-                "-C",
-            ])
-            .arg(&root)
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    git(&["init", "--quiet"]);
-    let listed = git(&["ls-files", "--others", "--exclude-standard", "-z"]);
-    let mut listed: Vec<_> = listed.split_terminator('\0').map(str::to_owned).collect();
-    listed.sort();
+    git(&root, &["init", "--quiet"]).expect("this computer has Git");
+    let listed = git_keeps(&root).unwrap();
     assert_eq!(listed, kept());
 }
 

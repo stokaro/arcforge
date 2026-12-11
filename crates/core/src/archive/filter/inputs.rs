@@ -23,6 +23,7 @@ pub struct InputFilter {
     /// Leave out what Git ignores: `.git` itself, and what the `.gitignore`
     /// files of the selected folders name. In a Git repository those of the
     /// folders above the selection count too, up to the repository's root.
+    /// What is selected goes in itself, whatever the files say about it.
     pub gitignore: bool,
 }
 
