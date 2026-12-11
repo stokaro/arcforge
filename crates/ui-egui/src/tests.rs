@@ -13634,6 +13634,95 @@ fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
     assert_eq!(settle(&mut workspace), drawn("Archive list"));
 }
 
+/// Tab goes from the toolbar's overflow button to the archive list, and
+/// Shift-Tab goes back while the keyboard is still on the list (#781).
+#[cfg(target_os = "macos")]
+#[test]
+fn shift_tab_returns_from_the_list_to_the_overflow_button() {
+    use super::pane_focus::Pane;
+    use NativeControl::{ArchivePath, ToolbarOverflow};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_keyboard_navigation(true);
+    let size = egui::vec2(1100.0, 700.0);
+    let frame = |workspace: &mut ArchiveWorkspace, events| {
+        native_workspace_frame(&context, workspace, size, 1, events);
+    };
+    // The AppKit control that has the keyboard after `events`, if any.
+    let press = |workspace: &mut ArchiveWorkspace, events, takes_it: bool| {
+        let mut native = None;
+        for events in [events, vec![], vec![], vec![]] {
+            frame(workspace, events);
+            workspace.enter_native_control(&context, |control| {
+                native = Some(control);
+                takes_it
+            });
+        }
+        native
+    };
+    let on_the_list = || context.memory(|memory| memory.has_focus(Pane::Archive.id()));
+    let tab = |modifiers| archive_key(egui::Key::Tab, modifiers);
+    let back = || tab(egui::Modifiers::SHIFT);
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+    press(&mut workspace, vec![], true);
+
+    // The stop before the list when the keyboard did not come from the button.
+    assert_eq!(press(&mut workspace, back(), true), None);
+    let before_the_list = context.memory(|memory| memory.focused());
+    assert!(before_the_list.is_some() && !on_the_list());
+
+    // Twice: the way back does not depend on where the focus was before.
+    for _ in 0..2 {
+        workspace.leave_native_control(ToolbarOverflow, true, &context);
+        assert_eq!(press(&mut workspace, vec![], true), None);
+        assert!(on_the_list());
+        // The keyboard stays on the list while it moves in it.
+        let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+        press(&mut workspace, down, true);
+        assert!(on_the_list());
+        assert_eq!(press(&mut workspace, back(), true), Some(ToolbarOverflow));
+        assert!(!on_the_list());
+    }
+
+    // When the button is gone, Shift-Tab goes on to the stop before the list.
+    workspace.leave_native_control(ToolbarOverflow, true, &context);
+    press(&mut workspace, vec![], true);
+    assert_eq!(press(&mut workspace, back(), false), Some(ToolbarOverflow));
+    assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
+
+    // After the keyboard has left the list, or has come to it from the search
+    // field, Shift-Tab does not lead to the toolbar.
+    for through_the_path in [true, false] {
+        workspace.leave_native_control(ToolbarOverflow, true, &context);
+        press(&mut workspace, vec![], true);
+        if through_the_path {
+            let next = press(&mut workspace, tab(egui::Modifiers::NONE), true);
+            assert_eq!(next, Some(ArchivePath));
+            workspace.leave_native_control(ArchivePath, false, &context);
+        } else {
+            workspace.leave_search(&context);
+        }
+        press(&mut workspace, vec![], true);
+        assert!(on_the_list());
+        assert_eq!(press(&mut workspace, back(), true), None);
+        assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
+    }
+
+    // Without "Keyboard navigation" the button is not a stop.
+    workspace.set_native_keyboard_navigation(false);
+    workspace.leave_native_control(ToolbarOverflow, true, &context);
+    press(&mut workspace, vec![], true);
+    assert!(on_the_list());
+    assert_eq!(press(&mut workspace, back(), true), None);
+    assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
+}
+
 /// The window can lose the keyboard just after Tab. No control takes it then,
 /// and the workspace must not ask them in turn until the window has it again.
 #[cfg(target_os = "macos")]

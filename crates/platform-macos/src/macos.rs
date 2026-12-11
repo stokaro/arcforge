@@ -1414,6 +1414,51 @@ impl ShellTarget {
         true
     }
 
+    /// Tab in the toolbar's search field goes to the overflow button, as in
+    /// other toolbars, when the buttons are Tab stops (#781). AppKit has it
+    /// after the field, and after it the first button of the toolbar again.
+    fn focus_overflow_button(&self, search: &NSControl) -> bool {
+        let (Some(toolbar), Some(window)) = (self.ivars().toolbar.get(), search.window()) else {
+            return false;
+        };
+        NSApplication::sharedApplication(self.mtm()).isFullKeyboardAccessEnabled()
+            && overflow_button(toolbar, search)
+                .is_some_and(|button| window.makeFirstResponder(Some(&button)))
+    }
+
+    /// Tab on the toolbar's buttons, where AppKit has another next stop. The
+    /// order is the buttons, the search field, the overflow button and the
+    /// archive list. After the overflow button AppKit starts the toolbar again,
+    /// and in full screen it has that button before the field (#781). False
+    /// leaves the key to AppKit.
+    fn tab_in_toolbar(&self, window: &NSWindow, focused: &NSView, forward: bool) -> bool {
+        let Some(toolbar) = self.ivars().toolbar.get() else {
+            return false;
+        };
+        let on_button = is_overflow_button(toolbar, focused);
+        if on_button && forward {
+            self.enqueue(Command::LeaveControl {
+                control: WorkspaceControl::ToolbarOverflow,
+                forward,
+            });
+            return true;
+        }
+        let Some(search) = search_field(toolbar) else {
+            return false;
+        };
+        // SAFETY: AppKit returns a live view of the window, or none.
+        let next = |view: &NSView| unsafe { view.nextValidKeyView() };
+        // The button AppKit has before the field in full screen.
+        let before_both = || {
+            !focused.isDescendantOf(&search)
+                && next(focused).is_some_and(|button| {
+                    is_overflow_button(toolbar, &button)
+                        && next(&button).is_some_and(|after| after.isDescendantOf(&search))
+                })
+        };
+        (on_button || (forward && before_both())) && focus_search_field(window, &search)
+    }
+
     /// Handles Escape and Tab in the two search fields. False leaves the
     /// command to AppKit.
     fn leave_search_field(&self, control: &NSControl, command: Sel) -> bool {
@@ -1423,6 +1468,9 @@ impl ShellTarget {
             return false;
         }
         let forward = command == sel!(insertTab:);
+        if forward && !files && self.focus_overflow_button(control) {
+            return true;
+        }
         if forward || command == sel!(insertBacktab:) {
             // The workspace is one view in the key view loop, which does
             // not lead from a search field back into it (#711).
@@ -2081,25 +2129,84 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
     Ok((found, without))
 }
 
-/// The menus of the toolbar's buttons for `action`, such as Move. The
-/// default toolbar has the item in a group.
-fn toolbar_menus(toolbar: &NSToolbar, action: Action) -> Vec<Retained<NSMenu>> {
-    fn find(item: &NSToolbarItem, tag: isize, found: &mut Vec<Retained<NSMenu>>) {
+/// The items of a toolbar that have a menu. The default toolbar has them in a
+/// group.
+fn menu_items(toolbar: &NSToolbar) -> Vec<Retained<NSMenuToolbarItem>> {
+    fn find(item: Retained<NSToolbarItem>, found: &mut Vec<Retained<NSMenuToolbarItem>>) {
         if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
             for item in group.subitems() {
-                find(&item, tag, found);
+                find(item, found);
             }
-        } else if item.tag() == tag
-            && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
-        {
-            found.push(item.menu());
+        } else if let Ok(item) = item.downcast::<NSMenuToolbarItem>() {
+            found.push(item);
         }
     }
     let mut found = Vec::new();
     for item in toolbar.items() {
-        find(&item, action as isize, &mut found);
+        find(item, &mut found);
     }
     found
+}
+
+/// The menus of the toolbar's buttons for `action`, such as Move.
+fn toolbar_menus(toolbar: &NSToolbar, action: Action) -> Vec<Retained<NSMenu>> {
+    menu_items(toolbar)
+        .iter()
+        .filter(|item| item.tag() == action as isize)
+        .map(|item| item.menu())
+        .collect()
+}
+
+/// The toolbar's search field, unless customization removed it.
+fn search_field(toolbar: &NSToolbar) -> Option<Retained<NSSearchField>> {
+    toolbar
+        .items()
+        .into_iter()
+        .find(|item| item.tag() == Action::Search as isize)
+        .and_then(|item| item.downcast::<NSSearchToolbarItem>().ok())
+        .map(|item| item.searchField())
+}
+
+/// Begin typing in the toolbar's search field, with its text selected.
+fn focus_search_field(window: &NSWindow, field: &NSSearchField) -> bool {
+    let focused = window.makeFirstResponder(Some(field));
+    // SAFETY: NSSearchField inherits NSTextField and accepts the documented
+    // optional sender for selectText:.
+    unsafe { field.selectText(None) };
+    focused
+}
+
+/// Whether `view` is the button that AppKit adds to a toolbar with hidden
+/// buttons. No method returns that button or names it. It is the one pop-up
+/// button of the window whose menu belongs to no toolbar item.
+fn is_overflow_button(toolbar: &NSToolbar, view: &NSView) -> bool {
+    view.downcast_ref::<NSPopUpButton>().is_some_and(|button| {
+        let menu = button.menu();
+        !menu_items(toolbar)
+            .iter()
+            .any(|item| Some(item.menu()) == menu)
+    })
+}
+
+/// The visible overflow button in the window of `near`, a view of the toolbar.
+/// In full screen the toolbar is in a window of its own.
+fn overflow_button(toolbar: &NSToolbar, near: &NSView) -> Option<Retained<NSView>> {
+    let mut top = near.retain();
+    // SAFETY: Every view here is in a window, whose views own each other, and
+    // this reads them on the main thread.
+    while let Some(view) = unsafe { top.superview() } {
+        top = view;
+    }
+    let mut views = vec![top];
+    while let Some(view) = views.pop() {
+        if !view.isHidden() {
+            if is_overflow_button(toolbar, &view) {
+                return Some(view);
+            }
+            views.extend(view.subviews());
+        }
+    }
+    None
 }
 
 /// The buttons of the default toolbar's groups, as (title, whether the button
@@ -2136,6 +2243,40 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
         }
     }
     Ok(found)
+}
+
+/// Whether the shell finds an overflow button in the default toolbar, for each
+/// width of a window that is never shown.
+pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+    let mtm = MainThreadMarker::new().ok_or("windows are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    // SAFETY: The caller is on the main thread, and the window is not released
+    // when it closes.
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1600.0, 500.0)),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable,
+            objc2_app_kit::NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe { window.setReleasedWhenClosed(false) };
+    let toolbar =
+        NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("overflow"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
+    window.setToolbar(Some(&toolbar));
+    let content = window.contentView().ok_or("the window has no content")?;
+    Ok(widths
+        .iter()
+        .map(|width| {
+            window.setContentSize(NSSize::new(*width, 500.0));
+            window.layoutIfNeeded();
+            window.displayIfNeeded();
+            overflow_button(&toolbar, &content).is_some()
+        })
+        .collect())
 }
 
 /// The Move menu of a toolbar made with `first` and then given `then`.
@@ -3998,6 +4139,13 @@ impl NativeShell {
             WorkspaceControl::InspectorPreview => &self.inspector_preview,
             WorkspaceControl::OpenArchive => &self.startup_buttons[0],
             WorkspaceControl::NewArchive => &self.startup_buttons[1],
+            WorkspaceControl::ToolbarOverflow => {
+                let search = search_field(&self.toolbar);
+                let near: &NSView = search.as_deref().map_or(&self.render_view, |view| view);
+                return self.window.isKeyWindow()
+                    && overflow_button(&self.toolbar, near)
+                        .is_some_and(|button| self.window.makeFirstResponder(Some(&button)));
+            }
         };
         self.window.isKeyWindow()
             && !view.isHidden()
@@ -4031,26 +4179,15 @@ impl NativeShell {
         if !self.toolbar.isVisible() {
             self.toolbar.setVisible(true);
         }
-        let search = |toolbar: &NSToolbar| {
-            toolbar
-                .items()
-                .into_iter()
-                .find(|item| item.tag() == Action::Search as isize)
-                .and_then(|item| item.downcast::<NSSearchToolbarItem>().ok())
-                .map(|item| item.searchField())
-        };
-        let search = search(&self.toolbar).or_else(|| {
+        let search = search_field(&self.toolbar).or_else(|| {
             let items = self.toolbar.items();
             let index = items.len();
             self.toolbar
                 .insertItemWithItemIdentifier_atIndex(&NSString::from_str(SEARCH), index as isize);
-            search(&self.toolbar)
+            search_field(&self.toolbar)
         });
         if let Some(search) = search {
-            self.window.makeFirstResponder(Some(&search));
-            // SAFETY: NSSearchField inherits NSTextField and accepts the
-            // documented optional sender for selectText:.
-            unsafe { search.selectText(None) };
+            focus_search_field(&self.window, &search);
         }
     }
 
@@ -4567,24 +4704,28 @@ fn monitor_control_tabs(
         let others = NSEventModifierFlags::Control
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
-        let control = (key.keyCode() == TAB
+        let forward = !modifiers.contains(NSEventModifierFlags::Shift);
+        let focused = (key.keyCode() == TAB
             && !modifiers.intersects(others)
             && key
                 .window(target.mtm())
                 .is_some_and(|owner| std::ptr::eq(&*owner, &*window)))
         .then(|| window.firstResponder())
         .flatten()
-        .and_then(|responder| responder.downcast::<NSView>().ok())
-        .and_then(|focused| {
-            controls
-                .iter()
-                .find(|(_, control)| focused.isDescendantOf(control))
-        });
+        .and_then(|responder| responder.downcast::<NSView>().ok());
+        let Some(focused) = focused else {
+            return event.as_ptr();
+        };
+        let control = controls
+            .iter()
+            .find(|(_, control)| focused.isDescendantOf(control));
         if let Some((control, _)) = control {
             target.enqueue(Command::LeaveControl {
                 control: *control,
-                forward: !modifiers.contains(NSEventModifierFlags::Shift),
+                forward,
             });
+            std::ptr::null_mut()
+        } else if target.tab_in_toolbar(&window, &focused, forward) {
             std::ptr::null_mut()
         } else {
             event.as_ptr()
