@@ -200,7 +200,9 @@ impl ArchiveWorkspace {
                 .iter()
                 .any(|pinned| pinned.path == place),
             place_expanded: self.expanded_places.contains(&place),
-            place_selected: self.selected_place.as_ref() == Some(&place),
+            place_selected: self
+                .files_selected_index()
+                .is_some_and(|index| rows[index].path == place),
             place_status: rows[start].status.clone(),
             place_row_visible: in_view(&rows[start]),
             rows: listed.clone().map(|index| label(&rows[index])).collect(),

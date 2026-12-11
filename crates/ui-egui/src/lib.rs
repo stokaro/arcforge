@@ -28,6 +28,7 @@ mod held_extraction;
 mod help;
 mod jobs;
 mod kdialog;
+mod keys;
 mod lifecycle;
 mod listing;
 mod marquee;
@@ -747,6 +748,11 @@ pub struct ArchiveWorkspace {
     /// A click gave the Files tree its focus and no key was pressed since, so
     /// the item has no focus ring, as in File Explorer and Finder.
     files_focused_by_pointer: bool,
+    /// The pane of the drawn search field that had the keyboard in the last
+    /// frame.
+    focused_search: Option<pane_focus::Pane>,
+    /// A row asked for the keyboard, which an AppKit control may have (#733).
+    render_view_requested: bool,
     show_file_archive_counts: bool,
     favorites_content_width: f32,
     favorites_names_only: bool,
@@ -1172,6 +1178,8 @@ impl ArchiveWorkspace {
             files_scroll_to_cursor: false,
             files_had_focus: false,
             files_focused_by_pointer: false,
+            focused_search: None,
+            render_view_requested: false,
             show_file_archive_counts: true,
             favorites_content_width: 0.0,
             favorites_names_only: false,
@@ -1645,7 +1653,10 @@ impl ArchiveWorkspace {
             self.filesystem_startup_expanded = true;
             // A protected place stays closed until the user opens it (#671).
             if let Some(place) = startup_place(browser.roots()) {
-                self.selected_place = Some(place.path.clone());
+                // Unless the user has chosen an item by now.
+                if self.files_cursor.is_none() {
+                    self.selected_place = Some(place.path.clone());
+                }
                 if place.list {
                     self.expanded_places.insert(place.path.clone());
                     if let Err(error) = browser.request(place.path) {
@@ -1674,10 +1685,12 @@ impl ArchiveWorkspace {
     }
 
     fn toggle_place(&mut self, path: PathBuf) {
+        if self.filesystem.is_some() {
+            self.select_files_folder(path.clone());
+        }
         let Some(browser) = &mut self.filesystem else {
             return;
         };
-        self.selected_place = Some(path.clone());
         if !self.expanded_places.remove(&path) {
             if self.expanded_places.len() == 32 {
                 self.filesystem_error = Some("Close a folder before opening another.".into());
@@ -1709,17 +1722,27 @@ impl ArchiveWorkspace {
         self.favorites_rows.iter().position(|row| row.is_at(cursor))
     }
 
-    /// Where the keyboard is in the Files tree: its item if it is still
-    /// shown, else the selected folder, the open archive or the first item.
+    /// The one selected item of the Files tree, which is the keyboard's item
+    /// (#727). Without one that is shown, it is the selected folder.
+    fn files_selected_index(&self) -> Option<usize> {
+        self.files_cursor_index().or_else(|| {
+            let place = self.selected_place.as_ref()?;
+            let rows = &self.favorites_rows;
+            let is_place = |row: &FavoritesRow| {
+                matches!(row.kind, FavoritesRowKind::Directory { .. }) && &row.path == place
+            };
+            // A pinned folder can also be shown inside another location.
+            rows.iter()
+                .position(|row| row.depth == 0 && is_place(row))
+                .or_else(|| rows.iter().position(is_place))
+        })
+    }
+
+    /// Where the keyboard is in the Files tree: the selected item, else the
+    /// open archive or the first item.
     fn files_keyboard_index(&self) -> Option<usize> {
         let rows = &self.favorites_rows;
-        self.files_cursor_index()
-            .or_else(|| {
-                let place = self.selected_place.as_ref()?;
-                rows.iter().position(|row| {
-                    matches!(row.kind, FavoritesRowKind::Directory { .. }) && &row.path == place
-                })
-            })
+        self.files_selected_index()
             .or_else(|| {
                 let current = self.document.as_ref()?.snapshot.path();
                 rows.iter().position(|row| {
@@ -1729,16 +1752,41 @@ impl ArchiveWorkspace {
             .or_else(|| rows.iter().position(FavoritesRow::is_item))
     }
 
-    /// Moves the keyboard to a Files item. A folder becomes the selected
-    /// folder, as in File Explorer's navigation pane; that lists nothing,
-    /// so no protected folder is read until the user opens it (#671).
-    fn move_files_cursor(&mut self, index: usize) {
+    /// Selects a Files item and gives it the keyboard, as in File Explorer's
+    /// navigation pane. That lists nothing, so no protected folder is read
+    /// until the user opens it (#671). Commands that need a folder work on the
+    /// one that holds a selected archive.
+    fn select_files_item(&mut self, index: usize) {
         let row = &self.favorites_rows[index];
-        if matches!(row.kind, FavoritesRowKind::Directory { .. }) {
-            self.selected_place = Some(row.path.clone());
-        }
+        self.selected_place = match row.kind {
+            FavoritesRowKind::Archive => row.path.parent().map(Path::to_path_buf),
+            _ => Some(row.path.clone()),
+        };
         self.files_cursor = Some(FilesCursor::of(row));
-        self.files_scroll_to_cursor = true;
+    }
+
+    /// Selects a folder that a command names without its item.
+    fn select_files_folder(&mut self, path: PathBuf) {
+        if self
+            .files_cursor
+            .as_ref()
+            .is_some_and(|cursor| cursor.path != path)
+        {
+            self.files_cursor = None;
+        }
+        self.selected_place = Some(path);
+    }
+
+    /// Selects nothing if the selected item is in a location that goes away.
+    fn deselect_files_under(&mut self, root: &Path) {
+        if self
+            .selected_place
+            .as_ref()
+            .is_some_and(|place| place.starts_with(root))
+        {
+            self.selected_place = None;
+            self.files_cursor = None;
+        }
     }
 
     /// The keys of the focused Files tree, as in a native tree view: Up,
@@ -1758,9 +1806,9 @@ impl ArchiveWorkspace {
             return;
         };
         if self.files_cursor_index() != Some(current) {
-            self.files_cursor = Some(FilesCursor::of(&self.favorites_rows[current]));
+            self.select_files_item(current);
         }
-        let pressed = |key| context.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
         let row = &self.favorites_rows[current];
         let (kind, path, depth, root_id) = (row.kind, row.path.clone(), row.depth, row.root_id);
         let rows = &self.favorites_rows;
@@ -1810,7 +1858,8 @@ impl ArchiveWorkspace {
             None
         };
         if let Some(target) = target {
-            self.move_files_cursor(target);
+            self.select_files_item(target);
+            self.files_scroll_to_cursor = true;
         }
     }
 
@@ -1821,11 +1870,20 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn selected_favorite_index(&self) -> Option<usize> {
-        let selected = self.selected_place.as_ref()?;
+    fn favorite_index(&self, path: &Path) -> Option<usize> {
         self.favorite_places
             .iter()
-            .position(|place| &place.path == selected)
+            .position(|place| place.path == path)
+    }
+
+    /// The pinned folder that Unpin, Rename and Move change. With an archive
+    /// selected there is none: its folder is not the selected item (#727).
+    fn selected_favorite_index(&self) -> Option<usize> {
+        let row = &self.favorites_rows[self.files_selected_index()?];
+        match row.kind {
+            FavoritesRowKind::Directory { .. } => self.favorite_index(&row.path),
+            _ => None,
+        }
     }
 
     fn request_add_favorite(&mut self) {
@@ -1863,19 +1921,22 @@ impl ArchiveWorkspace {
             path: path.clone(),
             label,
         });
-        self.selected_place = Some(path);
+        self.select_files_folder(path);
         self.persist_favorites(context);
     }
 
     fn remove_selected_favorite(&mut self, context: &egui::Context) {
-        let Some(index) = self.selected_favorite_index() else {
-            return;
-        };
+        if let Some(index) = self.selected_favorite_index() {
+            self.remove_favorite(index, context);
+        }
+    }
+
+    fn remove_favorite(&mut self, index: usize, context: &egui::Context) {
         let removed = self.favorite_places.remove(index).path;
         self.favorite_label_edit = None;
         self.expanded_places
             .retain(|path| !path.starts_with(&removed));
-        self.selected_place = None;
+        self.deselect_files_under(&removed);
         self.persist_favorites(context);
     }
 
@@ -3069,21 +3130,23 @@ impl ArchiveWorkspace {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        keys::drop_modified_activation(ui.ctx(), self.filename_review.open);
         if self.can_open_archive()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::O))
         {
             self.request_open_archive();
         }
         if !cfg!(target_os = "macos")
             && self.can_open_desktop_settings()
             && !self.drawn_menu_open()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
+            && ui
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Comma))
         {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
         }
         if !self.native_toolbar_attached
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::B))
         {
             self.show_sidebar = !self.show_sidebar;
         }
@@ -3142,18 +3205,18 @@ impl ArchiveWorkspace {
                 && !self.drawn_menu_open()
                 && self.toolbar_state().can_rename
                 && !checksum_control_focused(ui.ctx())
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, rename_key))
+                && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, rename_key))
             {
                 self.begin_inline_rename(ui.ctx());
             }
-            if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            if ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::A)) {
                 self.dispatch_command(WorkspaceCommand::SelectAll, ui.ctx());
             }
             if archive_receives_navigation
                 && !egui::Popup::is_any_open(ui.ctx())
                 && ui.input_mut(|input| {
-                    input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-                        || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Backspace)
+                        || keys::consume(input, egui::Modifiers::NONE, egui::Key::Delete)
                 })
             {
                 self.delete_selection(ui.ctx());
@@ -3227,7 +3290,7 @@ impl ArchiveWorkspace {
                 }
             }
             for (mode, _, key, _) in entry_views::VIEWS {
-                if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) {
+                if ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, key)) {
                     self.set_view(mode, ui.ctx());
                 }
             }
@@ -3237,17 +3300,17 @@ impl ArchiveWorkspace {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             // As commands, so a name being typed is staged first.
-            if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
+            if ui.input_mut(|input| keys::consume(input, command_shift, egui::Key::S)) {
                 self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
             } else if ui
-                .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::S))
             {
                 self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
             }
             // F1 opens help on Windows and GNOME; macOS has Command-? in
             // its Help menu.
             if cfg!(not(target_os = "macos"))
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+                && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::F1))
             {
                 self.dispatch_command(WorkspaceCommand::Help(HelpItem::Documentation), ui.ctx());
             }
@@ -3255,7 +3318,8 @@ impl ArchiveWorkspace {
             // Command-Period through the View menu.
             if cfg!(not(any(windows, target_os = "macos")))
                 && !ui.ctx().text_edit_focused()
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::H))
+                && ui
+                    .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::H))
             {
                 self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
             }
@@ -3284,12 +3348,13 @@ impl ArchiveWorkspace {
                         WorkspaceCommand::Undo,
                     ),
                 ] {
-                    if ui.input_mut(|input| input.consume_key(modifiers, key)) {
+                    if ui.input_mut(|input| keys::consume(input, modifiers, key)) {
                         self.dispatch_command(action, ui.ctx());
                     }
                 }
             }
         }
+        self.leave_search_with_escape(ui.ctx());
         // Escape still cancels a transition's own save.
         if self
             .transition
@@ -3297,7 +3362,7 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.marquee.is_some() {
                 self.cancel_marquee();
@@ -4772,10 +4837,12 @@ impl ArchiveWorkspace {
             .with_app_id("org.stokaro.arcforge")
             .with_active(true);
         let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
+            keys::drop_modified_activation(ui.ctx(), false);
             let native = class == egui::ViewportClass::Immediate;
             let close = (native && ui.input(|input| input.viewport().close_requested()))
-                || ui
-                    .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                })
                 || (native && take_preview_space(ui));
             if close {
                 if native {
@@ -6612,8 +6679,12 @@ impl ArchiveWorkspace {
         {
             self.filter(ui.ctx());
         }
-        if edit.has_focus() && self.search_composition.consume_return(ui.ctx(), &frame) {
-            edit.surrender_focus();
+        if edit.has_focus() {
+            self.focused_search = Some(pane_focus::Pane::Archive);
+            if self.search_composition.consume_return(ui.ctx(), &frame) {
+                edit.surrender_focus();
+                self.leave_search(ui.ctx());
+            }
         }
     }
 
@@ -7219,9 +7290,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Escape, Tab or Shift-Tab left the toolbar's search field, which has no
-    /// place in the workspace: the keyboard goes to the archive list (#711).
-    pub fn leave_native_search(&mut self, context: &egui::Context) {
+    /// The keyboard goes from the archive's search field to the list, also
+    /// when nothing is selected there (#711, #728).
+    pub fn leave_search(&mut self, context: &egui::Context) {
         self.files_search_focus_pending = false;
         self.last_workspace_pane = Some(pane_focus::Pane::Archive);
         self.pane_focus_requested = Some(pane_focus::Pane::Archive);
@@ -7365,6 +7436,9 @@ impl ArchiveWorkspace {
                             if edit.changed() {
                                 self.rebuild_favorites_rows();
                             }
+                            if edit.has_focus() {
+                                self.focused_search = Some(pane_focus::Pane::Files);
+                            }
                             if !compact
                                 && icon_button(
                                     ui,
@@ -7394,6 +7468,7 @@ impl ArchiveWorkspace {
                             LineIcon::More,
                             "Files actions",
                             can_manage || self.selected_place.is_some(),
+                            None,
                             search,
                         );
                         if actions.clicked() {
@@ -7401,8 +7476,11 @@ impl ArchiveWorkspace {
                         }
                         return;
                     }
+                    // A busy window turns all of them off and needs no reason.
+                    let needs_pin = (can_manage && selected.is_none())
+                        .then_some("Select a pinned folder first.");
                     let action = |ui: &mut egui::Ui, icon, label, enabled| {
-                        files_footer_button(ui, icon, label, enabled, search)
+                        files_footer_button(ui, icon, label, enabled, needs_pin, search)
                     };
                     let spacing = ui.spacing().item_spacing.x;
                     let compact_spacing = ((ui.available_width() - 5.0 * ICON_BUTTON_WIDTH) / 4.0)
@@ -7598,10 +7676,13 @@ impl ArchiveWorkspace {
                         // row so vertical scrolling cannot pull the horizontal
                         // position back when a long name leaves the viewport.
                         for row in &self.favorites_rows[range.clone()] {
+                            let open_here = matches!(row.kind, FavoritesRowKind::Archive)
+                                && current.as_ref() == Some(&row.path);
                             self.favorites_content_width = self
                                 .favorites_content_width
-                                .max(favorites_row_width(ui, row, prioritize_names));
+                                .max(favorites_row_width(ui, row, prioritize_names, open_here));
                         }
+                        let selected_item = self.files_selected_index();
                         let content_width = self.favorites_content_width.max(ui.available_width());
                         if std::mem::take(&mut self.files_scroll_to_cursor)
                             && let Some(cursor) = self.files_cursor_index()
@@ -7673,12 +7754,14 @@ impl ArchiveWorkspace {
                             {
                                 self.capture_favorites_rows.push((row.path.clone(), rect));
                             }
-                            let selected = match row.kind {
-                                FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
-                                FavoritesRowKind::Directory { .. } => {
-                                    self.selected_place.as_ref() == Some(&row.path)
-                                }
-                                FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => false,
+                            let selected = selected_item == Some(index);
+                            // The archive in this window has a bolder name.
+                            let open_here = matches!(row.kind, FavoritesRowKind::Archive)
+                                && current.as_ref() == Some(&row.path);
+                            let name_font = if open_here {
+                                typography::semibold(METRICS.body)
+                            } else {
+                                typography::regular(METRICS.body)
                             };
                             if selected {
                                 ui.painter()
@@ -7874,12 +7957,13 @@ impl ArchiveWorkspace {
                                     ui,
                                     text_rect.shrink2(egui::vec2(inset, 0.0)),
                                     &label,
+                                    name_font,
                                     color,
                                 );
                             } else if prioritize_names {
                                 let mut job = egui::text::LayoutJob::simple_singleline(
                                     label.to_string(),
-                                    typography::regular(METRICS.body),
+                                    name_font,
                                     color,
                                 );
                                 job.wrap.max_width = text_rect.width();
@@ -7892,7 +7976,21 @@ impl ArchiveWorkspace {
                                     .with_clip_rect(text_rect.intersect(ui.clip_rect()))
                                     .galley(position, galley, color);
                             } else {
-                                paint_clipped_cell(ui, text_rect, &label, color);
+                                // The sidebar's width moves as the pane opens and
+                                // closes. An ellipsis cut again on every frame
+                                // would flicker, so the text is clipped, as in
+                                // Explorer's navigation pane.
+                                let rect =
+                                    text_rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+                                ui.painter()
+                                    .with_clip_rect(rect.intersect(ui.clip_rect()))
+                                    .text(
+                                        rect.left_center(),
+                                        egui::Align2::LEFT_CENTER,
+                                        label.as_str(),
+                                        name_font,
+                                        color,
+                                    );
                             }
                             if let Some((edge, start)) = edge.zip(paint_start) {
                                 side_pane::fade_scroll_edge(ui, start, edge.clone());
@@ -7940,6 +8038,9 @@ impl ArchiveWorkspace {
                                     node.set_level(row.depth);
                                     node.set_position_in_set(position);
                                     node.add_action(Action::Focus);
+                                    if open_here {
+                                        node.set_description("Open in this window");
+                                    }
                                     if let Some(expanded) = expanded {
                                         // The pinned AT-SPI bridge does not export the
                                         // expanded state.
@@ -7987,7 +8088,7 @@ impl ArchiveWorkspace {
                                     focus_item = Some(index);
                                 }
                                 if disclose && enabled {
-                                    toggle = Some(row.path.clone());
+                                    toggle = Some(index);
                                 }
                             }
                             let tip = if let Some(status) = &row.status {
@@ -8056,7 +8157,17 @@ impl ArchiveWorkspace {
                                     ));
                                 }
                             }
-                            if response.on_hover_text(tip).clicked()
+                            let response = if row.is_item() {
+                                response.on_hover_text(tip)
+                            } else {
+                                // The hint is for the pointer. A reader finds no
+                                // action here, so it does not get the hint (#729).
+                                response.on_hover_ui(|ui| {
+                                    ui.set_max_width(ui.spacing().tooltip_width);
+                                    ui.label(tip);
+                                })
+                            };
+                            if response.clicked()
                                 && enabled
                                 && !context_click
                                 && !control_release
@@ -8067,9 +8178,7 @@ impl ArchiveWorkspace {
                                     focus_item = Some(index);
                                 }
                                 match row.kind {
-                                    FavoritesRowKind::Directory { .. } => {
-                                        toggle = Some(row.path.clone())
-                                    }
+                                    FavoritesRowKind::Directory { .. } => toggle = Some(index),
                                     FavoritesRowKind::Archive => open = Some(row.path.clone()),
                                     FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => {
                                         refresh = Some(row.path.clone())
@@ -8086,14 +8195,15 @@ impl ArchiveWorkspace {
                 // the item, and the pane takes the focus, as a tree does.
                 if let Some(index) = focus_item {
                     self.files_focused_by_pointer = ui.input(|input| input.pointer.any_click());
-                    self.files_cursor = Some(FilesCursor::of(&self.favorites_rows[index]));
-                    ui.memory_mut(|memory| memory.request_focus(pane_focus::Pane::Files.id()));
+                    self.select_files_item(index);
+                    self.focus_pane_from_row(pane_focus::Pane::Files, ui.ctx());
                 }
                 if let Some((row, anchor, focus)) = row_menu {
                     self.open_files_context_menu(row, anchor, ui.ctx(), focus);
                 }
-                if let Some(path) = toggle {
-                    self.toggle_place(path);
+                if let Some(index) = toggle {
+                    self.select_files_item(index);
+                    self.toggle_place(self.favorites_rows[index].path.clone());
                 }
                 if let Some(path) = refresh {
                     self.refresh_place(path);
@@ -8127,7 +8237,21 @@ impl ArchiveWorkspace {
             self.refuse_during_nested_open();
             return;
         }
-        self.selected_place = path.parent().map(Path::to_path_buf);
+        if self
+            .files_cursor
+            .as_ref()
+            .is_none_or(|cursor| cursor.path != path)
+        {
+            let item = self
+                .favorites_rows
+                .iter()
+                .position(|row| matches!(row.kind, FavoritesRowKind::Archive) && row.path == path);
+            if let Some(item) = item {
+                self.select_files_item(item);
+            } else if let Some(folder) = path.parent() {
+                self.select_files_folder(folder.to_path_buf());
+            }
+        }
         if self
             .document
             .as_ref()
@@ -8831,7 +8955,10 @@ impl ArchiveWorkspace {
                                     // The list takes the focus and the row becomes
                                     // the one it follows (#712).
                                     if ui.is_enabled() && focus_requested(ui, response.id) {
-                                        ui.memory_mut(|memory| memory.request_focus(table_id));
+                                        self.focus_pane_from_row(
+                                            pane_focus::Pane::Archive,
+                                            ui.ctx(),
+                                        );
                                         if !selected {
                                             clicked = Some((index, egui::Modifiers::NONE));
                                         }
@@ -10507,7 +10634,9 @@ impl ArchiveWorkspace {
             if show_image {
                 self.preview_all_text_selected = false;
             } else {
-                if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+                if ui
+                    .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::A))
+                {
                     self.preview_all_text_selected = true;
                 }
                 let copy =
@@ -10998,12 +11127,13 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge");
         context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
+            keys::drop_modified_activation(ui.ctx(), false);
             // The menu of a pop-up button in this window takes its keys first.
             self.show_drawn_menu(ui.ctx());
             let focus_archive = if ui.input(|input| input.viewport().close_requested())
                 || !egui::Popup::is_any_open(ui.ctx())
                     && ui.input_mut(|input| {
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                        keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
                     }) {
                 self.show_settings = false;
                 true
@@ -11114,8 +11244,11 @@ impl ArchiveWorkspace {
             .with_app_id("org.stokaro.arcforge");
         let archive_window = context.viewport_id();
         context.show_viewport_immediate(command_catalog_window_id(), builder, |ui, _| {
+            keys::drop_modified_activation(ui.ctx(), false);
             if ui.input(|input| input.viewport().close_requested())
-                || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                })
             {
                 self.show_commands = false;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -11798,23 +11931,34 @@ fn files_footer_button(
     icon: LineIcon,
     label: &str,
     enabled: bool,
+    // Why the button is off, for its tooltip and for screen readers.
+    reason: Option<&str>,
     search: Option<egui::Rect>,
 ) -> egui::Response {
-    let Some(search) = search else {
-        return icon_button(ui, icon, label, enabled, false);
+    let reason = reason.filter(|_| !enabled);
+    let tip = match reason {
+        Some(reason) => format!("{label}\n{reason}"),
+        None => label.to_owned(),
     };
     let response = draw_icon_button(ui, icon, label, enabled, false);
+    if let Some(reason) = reason {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(reason));
+    }
+    let Some(search) = search else {
+        return response
+            .on_hover_text(tip.as_str())
+            .on_disabled_hover_text(tip);
+    };
     if egui::Tooltip::should_show_tooltip(&response, false) {
         // AppKit search controls are above the egui renderer, including popups.
         let frame = egui::Frame::popup(ui.style());
         let margin = frame.total_margin();
         let bounds = ui.ctx().content_rect();
         let color = ui.visuals().text_color();
-        let text = ui.painter().layout_no_wrap(
-            label.to_owned(),
-            egui::TextStyle::Body.resolve(ui.style()),
-            color,
-        );
+        let text =
+            ui.painter()
+                .layout_no_wrap(tip, egui::TextStyle::Body.resolve(ui.style()), color);
         let x =
             (response.rect.left() + margin.left).min(bounds.right() - text.size().x - margin.right);
         let y = search.top() - margin.bottom - text.size().y - 6.0;
@@ -12507,8 +12651,6 @@ fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
 /// Where a list cuts text that does not fit its cell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Elision {
-    /// Clipped at the cell's edge, with no ellipsis.
-    None,
     Middle,
     End,
 }
@@ -12536,7 +12678,7 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
                 .x
         })
     };
-    if elision == Elision::None || measure(text.to_owned()) <= width {
+    if measure(text.to_owned()) <= width {
         return Cow::Borrowed(text);
     }
     let bounds: Vec<usize> = text
@@ -12546,7 +12688,7 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
         .collect();
     let characters = bounds.len() - 1;
     let cut = |keep: usize| match elision {
-        Elision::None | Elision::End => format!("{}…", &text[..bounds[keep]]),
+        Elision::End => format!("{}…", &text[..bounds[keep]]),
         Elision::Middle => {
             let tail = keep / 2;
             format!(
@@ -12578,14 +12720,6 @@ fn paint_cell(
     right: bool,
 ) -> egui::Rect {
     paint_elided_cell(ui, rect, text, color, right, Elision::End)
-}
-
-/// A sidebar row's text, clipped at its edge. The sidebar's width moves as
-/// the pane opens and closes; text cut again with an ellipsis on every frame
-/// of that motion would flicker, so the row is clipped, as Explorer's
-/// navigation pane clips it.
-fn paint_clipped_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32) {
-    paint_elided_cell(ui, rect, text, color, false, Elision::None);
 }
 
 /// A file name in its cell, cut as the platform's file list cuts it.
@@ -12640,25 +12774,26 @@ fn favorites_indent(depth: usize, compact: bool) -> f32 {
     if compact { indent.min(4.0) } else { indent }
 }
 
-fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool) -> f32 {
+fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool, open_here: bool) -> f32 {
     if matches!(row.kind, FavoritesRowKind::LoadMore) {
         return 0.0;
     }
     let text_color = ui.visuals().text_color();
-    let measure = |text, size| {
-        ui.fonts_mut(|fonts| {
-            fonts
-                .layout_no_wrap(text, typography::regular(size), text_color)
-                .size()
-                .x
-        })
+    let measure =
+        |text, font| ui.fonts_mut(|fonts| fonts.layout_no_wrap(text, font, text_color).size().x);
+    let name_font = if open_here {
+        typography::semibold(METRICS.body)
+    } else {
+        typography::regular(METRICS.body)
     };
-    let label = measure(favorites_display_label(row), METRICS.body);
+    let label = measure(favorites_display_label(row), name_font);
     let decorations = if compact {
         DISCLOSURE_WIDTH + 4.0
     } else {
         let trailing = match &row.status {
-            Some(status) => measure(bounded_display(status), METRICS.small) + 5.0,
+            Some(status) => {
+                measure(bounded_display(status), typography::regular(METRICS.small)) + 5.0
+            }
             None if matches!(row.kind, FavoritesRowKind::Directory { count: Some(_), .. }) => {
                 METRICS.small * 2.6 + 3.0
             }
@@ -12671,14 +12806,18 @@ fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool) -> f32 
 
 /// Fade the glyphs themselves so selection and the native material remain
 /// visible through the trailing edge.
-fn paint_sidebar_name(ui: &egui::Ui, rect: egui::Rect, name: &str, color: egui::Color32) {
+fn paint_sidebar_name(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    name: &str,
+    font: egui::FontId,
+    color: egui::Color32,
+) {
     let clip = rect.intersect(ui.clip_rect());
     if !clip.is_positive() {
         return;
     }
-    let mut galley =
-        ui.painter()
-            .layout_no_wrap(name.to_owned(), typography::regular(METRICS.body), color);
+    let mut galley = ui.painter().layout_no_wrap(name.to_owned(), font, color);
     let origin = rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0);
     let cutoff = clip.right() - origin.x;
     if galley.mesh_bounds.right() > cutoff {

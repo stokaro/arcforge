@@ -678,10 +678,9 @@ impl ArchiveWorkspace {
         self.favorite_label_edit = None;
         self.expanded_places
             .retain(|path| !custom.iter().any(|root| path.starts_with(root)));
-        self.selected_place = self
-            .selected_place
-            .take()
-            .filter(|path| !custom.iter().any(|root| path.starts_with(root)));
+        for root in &custom {
+            self.deselect_files_under(root);
+        }
         if let Some(browser) = &mut self.filesystem {
             if let Err(error) = browser.set_custom_places(&[]) {
                 self.filesystem_error = Some(error);

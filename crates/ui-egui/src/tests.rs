@@ -8310,8 +8310,14 @@ fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.add_space(150.0);
-                    let response =
-                        files_footer_button(ui, LineIcon::NewFolder, TOOLTIP, true, Some(search));
+                    let response = files_footer_button(
+                        ui,
+                        LineIcon::NewFolder,
+                        TOOLTIP,
+                        true,
+                        None,
+                        Some(search),
+                    );
                     button = response.rect.center();
                 });
             },
@@ -8917,7 +8923,7 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
         if from_files {
             workspace.leave_native_control(NativeControl::FilesSearch, true, &context);
         } else {
-            workspace.leave_native_search(&context);
+            workspace.leave_search(&context);
         }
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
@@ -11232,6 +11238,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod help;
 mod inline_rename;
+mod keyboard;
 mod large_open;
 mod layout;
 mod native_paths;
@@ -11547,19 +11554,24 @@ fn custom_favorites_add_rename_reorder_remove_and_restore_without_parsing_labels
     let base = std::env::current_dir().unwrap();
     let first = base.join("favorite-fixture-one");
     let second = base.join("favorite-fixture-two");
-    let mut workspace = ArchiveWorkspace::default();
+    let mut workspace = ArchiveWorkspace {
+        filesystem: Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap()),
+        ..Default::default()
+    };
     workspace.load_settings(settings_path.clone(), &context);
     workspace.add_favorite(first.clone(), &context);
     workspace.add_favorite(second.clone(), &context);
-    workspace.selected_place = Some(second.clone());
+    let selected = workspace.files_selected_index().unwrap();
+    assert_eq!(workspace.favorites_rows[selected].path, second);
     workspace.begin_favorite_label_edit();
     workspace.favorite_label_edit.as_mut().unwrap().1 = "Renamed / display only".into();
     workspace.apply_favorite_label(&context);
     workspace.move_selected_favorite(-1, &context);
     assert_eq!(workspace.favorite_places[0].path, second);
     assert_eq!(workspace.favorite_places[0].label, "Renamed / display only");
-    workspace.selected_place = Some(first.clone());
+    workspace.select_files_folder(first.clone());
     workspace.remove_selected_favorite(&context);
+    assert_eq!(workspace.files_selected_index(), None);
     drop(workspace);
 
     assert_eq!(
@@ -12063,6 +12075,7 @@ fn files_sidebar_fades_only_overflowing_glyphs_in_place() {
                 ui,
                 rect,
                 "A long synthetic filename.zip",
+                typography::regular(METRICS.body),
                 egui::Color32::WHITE,
             );
         });
@@ -13550,8 +13563,9 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
     if !cfg!(target_os = "macos") {
         assert_eq!(downloads.is_selected(), Some(true));
         assert_eq!(item("Desktop").is_selected(), Some(false));
-        assert_eq!(archive.is_selected(), Some(true), "the open archive");
+        assert_eq!(archive.is_selected(), Some(false), "one selected item");
     }
+    assert_eq!(archive.description(), Some("Open in this window"));
     // AppKit reads a label's text as its value.
     let notice = update
         .nodes
@@ -13997,6 +14011,28 @@ fn the_three_panes_are_named_groups_around_their_contents() {
     assert_eq!(group_of("second.txt"), Some("Archive"));
     assert_eq!(group_of("fixture.zip"), Some("Archive"));
     assert_eq!(group_of("Filename and archive metadata"), Some("Inspector"));
+    // The adapter reports an empty frame for an element without bounds, and
+    // each group has to lie around its contents.
+    let bounds = |name: &str| {
+        let mut named = nodes.values().filter(|node| node.label() == Some(name));
+        let node = named.next().unwrap_or_else(|| panic!("{name}"));
+        node.bounds()
+            .unwrap_or_else(|| panic!("{name} has no bounds"))
+    };
+    for (group, inside) in [
+        ("Files sidebar", "Desktop"),
+        ("Files sidebar", "Pin Folder to Sidebar"),
+        ("Archive", "second.txt"),
+        ("Inspector", "Filename and archive metadata"),
+    ] {
+        let (group, inside) = (bounds(group), bounds(inside));
+        // A row can be wider than the pane, which scrolls.
+        let (x, y) = (inside.x0 + 1.0, (inside.y0 + inside.y1) / 2.0);
+        assert!(
+            (group.x0..group.x1).contains(&x) && (group.y0..group.y1).contains(&y),
+            "{inside:?} starts outside {group:?}"
+        );
+    }
 }
 
 #[test]

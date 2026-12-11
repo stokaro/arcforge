@@ -2084,6 +2084,18 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&appearance, "Light", "", Action::AppearanceLight);
     target.add_menu_item(&appearance, "Dark", "", Action::AppearanceDark);
     add_submenu(&view, "Appearance", &appearance, mtm);
+    view.addItem(&NSMenuItem::separatorItem(mtm));
+    // AppKit adds this item by itself when it is missing, but then only with
+    // Globe-F. From an item with Control-Command-F it makes both keys work, and
+    // it shows Exit Full Screen at the right time (#732).
+    add_standard(
+        &view,
+        "Enter Full Screen",
+        "f",
+        sel!(toggleFullScreen:),
+        mtm,
+    )
+    .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
     add_submenu(&main, "View", &view, mtm);
 
     let go = new_menu(mtm, "Go");
