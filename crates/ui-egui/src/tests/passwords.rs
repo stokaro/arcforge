@@ -76,10 +76,12 @@ fn the_window_holds_still_under_the_password_prompt() {
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.password_on_screen());
     let under = enabled_buttons(&context, &mut workspace);
+    // "Open" on Windows and Linux, "Open Archive…" on macOS.
     for label in ["Open", "New"] {
-        assert!(!under.iter().any(|found| found == label), "{under:?}");
+        let shows = |labels: &[String]| labels.iter().any(|found| found.starts_with(label));
+        assert!(shows(&before), "{before:?}");
+        assert!(!shows(&under), "{under:?}");
     }
-    assert!(before.iter().any(|label| label == "Open"), "{before:?}");
     workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
     workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
     assert!(workspace.new_archive.is_none());
