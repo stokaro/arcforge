@@ -231,6 +231,20 @@ impl ArchiveWorkspace {
         self.render_view_requested = true;
     }
 
+    /// The Inspector showed something of the document that another one
+    /// replaces. The list has the keyboard for the new one (#775).
+    pub(super) fn leave_inspector_with_document(&mut self) {
+        if self.last_workspace_pane != Some(Pane::Inspector) {
+            return;
+        }
+        self.last_workspace_pane = None;
+        // After a click there no widget has the focus, and the list then has
+        // the keyboard without a ring.
+        if self.workspace_focus.is_some() {
+            self.pane_focus_requested = Some(Pane::Archive);
+        }
+    }
+
     /// Escape took the focus from a drawn search field. The list or tree that
     /// the field filters gets it; without this no widget has it (#728).
     pub(super) fn leave_search_with_escape(&mut self, context: &Context) {
