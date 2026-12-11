@@ -10,10 +10,10 @@ Every entry of the activity logs comes from a real operation in the run.
 
 ## macOS
 
-macOS 26.7.2 (25G332) and 15.8.2 (24H232) on ARM64 GitHub-hosted runners, with
-the release package of `910ea528` (`cargo xtask package --target
+macOS 26.7.3 (25G342) and 15.8.3 (24H241) on ARM64 GitHub-hosted runners, with
+the release package of `47c2dae0` (`cargo xtask package --target
 aarch64-apple-darwin`, Xcode 26.3). The source commit in each `BUILD-INFO.json`
-is `910ea528` with the workflow of the captures. The display is a virtual one of
+is `47c2dae0` with the workflow of the captures. The display is a virtual one of
 1480 × 960 points at 2×. Settings is 800 × 540 points, Activity 720 × 512 (720 ×
 508 on macOS 15) and the archive window 1180 × 760. Window pictures have the
 title bar of the system and no shadow. The menus, the questions of macOS and the
@@ -23,11 +23,8 @@ of the system was light or dark, and ArcForge followed it.
 [`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift)
 makes them and runs only on a GitHub-hosted Mac. It uses the keyboard, and the
 accessibility action or a click where a step of `report.json` says so. The
-pictures of macOS 26 are from [this
-run](https://github.com/stokaro/arcforge/actions/runs/48762911664), those of
-macOS 15 from a [second
-run](https://github.com/stokaro/arcforge/actions/runs/48766929713) with the same
-package.
+pictures of both systems are from [one
+run](https://github.com/stokaro/arcforge/actions/runs/48775954732).
 
 | Scene | macOS 26 | macOS 15 |
 | --- | --- | --- |
