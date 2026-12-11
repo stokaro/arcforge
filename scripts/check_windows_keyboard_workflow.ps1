@@ -430,13 +430,13 @@ try {
         if ($move[0]) { Press $move[0] } else {
             (Find-Typed $workspace $move[1] ([System.Windows.Automation.ControlType]::Button)).SetFocus()
         }
-        $keys = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
+        $pressed = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
         $reached = try { Wait-Heading $move[1] } catch { Describe-Element (Get-Focused $app.Id) }
-        $headings.Add([ordered]@{ keys = $keys; expected = $move[1]; reached = $reached })
+        $headings.Add([ordered]@{ keys = $pressed; expected = $move[1]; reached = $reached })
         if ($move[0] -eq 'Right') { Save-Frame $workspace '12-menu-bar' }
         if (-not $reached -or $reached.name -cne $move[1]) {
             $where = if ($reached) { "$($reached.control_type) $($reached.name)" } else { 'no element' }
-            $report.problems.Add("Menu bar: $keys reached $where, not the heading $($move[1]).")
+            $report.problems.Add("Menu bar: $pressed reached $where, not the heading $($move[1]).")
         }
     }
     Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go') ([ordered]@{ focused = $headings })
