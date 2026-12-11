@@ -143,9 +143,12 @@ selection." and stays on the outline
 macOS 15.8 and 26.7 in an AppKit window without ArcForge, with one of these
 parts at a time. With a column the cursor goes to the row, so VoiceOver still
 says its state and its number of items. With a cell it goes to the cell and
-says only the name. The local copy adds no setter for `AXSelectedRows`: with
-one, VoiceOver selected each row that its cursor reached, and in Files a
-selection opens the folder or the archive.
+says only the name. In the archive list VoiceOver then selects the row with a
+click, as it selects a row of a native outline, and the list takes the keyboard
+([#753](https://github.com/stokaro/arcforge/issues/753)). The rows of Files
+offer no selection, and the local copy adds no setter for `AXSelectedRows`:
+with one, VoiceOver selected each row that its cursor reached, and in Files
+that opens the folder or the archive.
 
 A native row also reports the row that discloses it. ArcForge leaves that out:
 the row can be outside the viewport, and VoiceOver said the same without it. A

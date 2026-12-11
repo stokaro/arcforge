@@ -95,14 +95,25 @@ impl Window {
 
     /// A screen reader's focus request.
     fn reader_focus(&mut self, node: NodeId) {
-        self.draw(vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Action::Focus,
-            target_tree: TreeId::ROOT,
-            target_node: node,
-            data: None,
-        })]);
+        self.draw(vec![reader_request(Action::Focus, node)]);
         finish_job(&mut self.workspace);
     }
+
+    /// A screen reader's click.
+    #[cfg(target_os = "macos")]
+    fn reader_click(&mut self, node: NodeId) {
+        self.draw(vec![reader_request(Action::Click, node)]);
+        finish_job(&mut self.workspace);
+    }
+}
+
+fn reader_request(action: Action, node: NodeId) -> egui::Event {
+    egui::Event::AccessKitActionRequest(ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: node,
+        data: None,
+    })
 }
 
 fn nodes(output: egui::FullOutput) -> TreeUpdate {
@@ -446,6 +457,42 @@ fn a_readers_focus_on_a_row_takes_the_keyboard_from_an_appkit_field() {
         let place = named(&update, reader_place(&update).label().unwrap()).0;
         assert_eq!(place, row);
         assert!(!window.workspace.take_render_view_request());
+    }
+}
+
+/// VoiceOver selects the row under its cursor with a click. The list then has
+/// the keyboard, also when an AppKit field had it, and the next key goes there.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_row_that_voiceover_selects_takes_the_keyboard_from_an_appkit_field() {
+    for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
+        let mut window = Window::new();
+        window.workspace.set_view(mode, &window.context);
+        finish_job(&mut window.workspace);
+        window.workspace.favorites_query = "Notes".to_owned();
+        window.workspace.set_native_text_editing(true);
+        window.workspace.set_native_files_search_focused(true);
+        let update = nodes(window.draw(vec![]));
+        assert!(!window.workspace.take_render_view_request());
+        window.reader_click(named(&update, "second.txt").0);
+        assert!(window.workspace.take_render_view_request(), "{mode:?}");
+        // The host ends the field.
+        window.workspace.set_native_text_editing(false);
+        window.workspace.set_native_files_search_focused(false);
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(window.focused(), Some(Pane::Archive.id()), "{mode:?}");
+        assert_eq!(
+            reader_place(&update).label(),
+            Some("second.txt"),
+            "{mode:?}"
+        );
+        let key = match mode {
+            ViewMode::Icons => Key::ArrowLeft,
+            _ => Key::ArrowUp,
+        };
+        let update = nodes(window.press(key, Modifiers::NONE));
+        assert_eq!(reader_place(&update).label(), Some("first.txt"), "{mode:?}");
+        assert_eq!(window.workspace.favorites_query, "Notes", "{mode:?}");
     }
 }
 

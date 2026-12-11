@@ -9339,6 +9339,12 @@ impl ArchiveWorkspace {
                                             opened = Some((index, entry.id));
                                         }
                                     } else if response.clicked() || response.double_clicked() {
+                                        if clicked_by_reader(ui, response.id) {
+                                            self.focus_pane_from_row(
+                                                pane_focus::Pane::Archive,
+                                                ui.ctx(),
+                                            );
+                                        }
                                         clicked = Some((index, ui.input(|input| input.modifiers)));
                                     }
                                 }
@@ -11704,6 +11710,14 @@ const ARCHIVE_ITEM_SENSE: egui::Sense = egui::Sense::CLICK.union(egui::Sense::DR
 /// Whether an accessibility client asks to focus the element `id` now.
 fn focus_requested(ui: &egui::Ui, id: egui::Id) -> bool {
     ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Focus))
+}
+
+/// Whether VoiceOver clicks the element `id` now. It selects a row this way
+/// when its cursor goes there, while the keyboard can be in an AppKit field,
+/// and the list then has to take the keyboard.
+fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
+    cfg!(target_os = "macos")
+        && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
 }
 
 /// Whether a control that Tab passes over has the focus, taking it if an
