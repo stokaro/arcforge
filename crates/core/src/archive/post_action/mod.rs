@@ -19,6 +19,8 @@ mod exclusive;
 mod extracted;
 mod files;
 mod host;
+mod interpreter;
+mod outputs;
 pub(in crate::archive) mod path;
 mod plan;
 mod process_tree;
@@ -41,6 +43,7 @@ pub use plan::{
     PlanError, PostActionOperation, PostActionPlan, PostActionStep, ProgramAction, ProgramArgument,
     SourceAction, SourceKind, shown as display_path,
 };
+pub use process_tree::end_running_programs;
 pub use report::{
     KeptReason, PostActionReport, ProgramReport, SourceOutcome, SourceReport, StepOutcome,
     StepReport,

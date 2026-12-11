@@ -1,6 +1,5 @@
 //! The keyboard in the windows the workspace draws on Linux.
 
-use arcforge_form::FormEvent;
 use egui::{Event, Key, Modifiers};
 
 use super::*;
@@ -491,6 +490,8 @@ fn a_filter_value_counts_while_the_field_has_the_keyboard() {
 }
 
 /// The filter window opens as high as its page, which then has no scroll bar.
+/// Only Linux shows the drawn window, so only its fonts count.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_page_of_the_filter_window_does_not_scroll() {
     let fixture = Fixture::new(b"unused.txt");
@@ -521,6 +522,8 @@ fn the_page_of_the_filter_window_does_not_scroll() {
 
 /// With every rule and every note, and for a saved filter before and after a
 /// change, the whole page is in view. No row comes or goes with a letter.
+/// Only Linux shows the drawn window, so only its fonts count.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_page_of_the_filter_window_fits_in_every_state() {
     let fixture = Fixture::new(b"unused.txt");
@@ -548,7 +551,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
         let mut rows = form.pages.into_iter().flat_map(|page| page.rows);
         rows.find(|row| row.label == label)
     };
-    let act = |drawn: &mut Drawn, event: FormEvent| {
+    let act = |drawn: &mut Drawn, event: arcforge_form::FormEvent| {
         drawn
             .workspace
             .apply_form_event(FormWindow::Filter, event, &context);
@@ -557,7 +560,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
     let type_in = |drawn: &mut Drawn, label: &str, text: &str| {
         let row = row(drawn, label).expect(label).key;
         let text = text.into();
-        act(drawn, FormEvent::Edit { row, text });
+        act(drawn, arcforge_form::FormEvent::Edit { row, text });
     };
     let labels = |drawn: &mut Drawn| {
         let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
@@ -598,7 +601,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
     for (option, name) in options.into_iter().enumerate() {
         act(
             &mut drawn,
-            FormEvent::Choose {
+            arcforge_form::FormEvent::Choose {
                 row: rule.key,
                 option,
             },

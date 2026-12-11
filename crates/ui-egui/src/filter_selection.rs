@@ -4,10 +4,12 @@
 //! Every button acts on the list the user saw. A preview of another state of
 //! the document is refused, not run again behind the user's back.
 
+use std::sync::Arc;
+
 use super::edits::EditAction;
-use super::filter_preview::Preview;
+use super::filter_preview::{Marked, Preview};
 use super::jobs::ViewMode;
-use super::{ArchiveWorkspace, RowKey, WorkspaceCommand, row_key};
+use super::{ArchiveWorkspace, ExtractionScope};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum FilterAction {
@@ -18,9 +20,11 @@ pub(super) enum FilterAction {
 
 /// Rows to select once the list shows them.
 pub(super) struct Selecting {
-    preview: Box<Preview>,
+    preview: Arc<Preview>,
     /// The job that brings the rows.
     request: u64,
+    /// Which of those rows to select, once they are here.
+    pub(super) marked: Option<Marked>,
     /// Ask where to extract the selection then.
     extract: bool,
 }
@@ -44,20 +48,20 @@ impl ArchiveWorkspace {
         generation: u64,
         context: &egui::Context,
     ) {
-        let entries = match preview.entries(generation) {
-            Ok(entries) => entries,
-            Err(error) => {
-                self.error = Some(super::native_path::archive_error(&error));
-                return;
-            }
-        };
+        if let Err(error) = preview.check(generation) {
+            self.error = Some(super::native_path::archive_error(&error));
+            return;
+        }
         if !self.can_use_filter() {
             return;
         }
         if action == FilterAction::Delete {
+            let Ok(ids) = preview.entries(generation) else {
+                return;
+            };
             self.edit(
                 EditAction::Delete {
-                    ids: entries,
+                    ids,
                     folders: preview.folders().clone(),
                     staged: preview.staged(),
                 },
@@ -79,10 +83,12 @@ impl ArchiveWorkspace {
         }
         self.expanded_folders.extend(preview.open().iter().cloned());
         self.clear_selection();
-        self.filter(context);
+        let preview: Arc<Preview> = preview.into();
+        self.filter_and_select(Some(preview.clone()), context);
         self.selecting = Some(Selecting {
             preview,
             request: self.request,
+            marked: None,
             extract: action == FilterAction::Extract,
         });
     }
@@ -111,43 +117,38 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let preview = selecting.preview;
-        let (staged, folders) = (preview.staged(), preview.folders());
-        let Ok(entries) = preview.entries(preview.generation()) else {
+        let Some(marked) = selecting.marked else {
             return;
         };
-        let taken: Vec<(usize, RowKey)> = self
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(index, row)| (index, row_key(&document, *row)))
-            .filter(|(_, key)| match key {
-                RowKey::Entry(id) => entries.contains(id),
-                RowKey::Folder(path) => folders.contains(path),
-                RowKey::Staged(path) => staged.contains(path),
-            })
-            .collect();
-        match taken.as_slice() {
-            [] => {}
-            [(index, _)] => self.select_row(*index, egui::Modifiers::NONE),
-            [(_, first), ..] => {
-                for (_, key) in &taken {
-                    self.mark_row(key, true);
-                }
-                self.selection_anchor = Some(first.clone());
-            }
-        }
-        if !preview.is_shown_by(|key| self.row_selected(key)) {
-            self.clear_selection();
+        self.clear_selection();
+        if !marked.complete {
             self.error = Some(
                 "The list cannot show everything this filter takes, so nothing is selected.".into(),
             );
             return;
         }
-        self.reveal_keyboard_row = taken.first().map(|(index, _)| *index);
-        self.status = format!("The filter selected {}.", taken_text(&preview.counts()));
+        let one = marked.len() == 1;
+        if let Some((index, key)) = marked.first {
+            if one {
+                self.select_row(index, egui::Modifiers::NONE);
+            } else {
+                self.selected_entries = marked.entries;
+                self.selected_folders = marked.folders;
+                self.selected_staged = marked.staged;
+                self.selection_anchor = Some(key);
+            }
+            self.reveal_keyboard_row = Some(index);
+        }
+        self.status = format!(
+            "The filter selected {}.",
+            taken_text(&selecting.preview.counts())
+        );
         if selecting.extract {
-            self.dispatch_command(WorkspaceCommand::ExtractSelected, context);
+            // The user saw what is extracted. The default preset gives its
+            // other choices: its filter would take some of it away again.
+            self.open_extraction_by(ExtractionScope::Selected, None, |preset| {
+                preset.filter = None;
+            });
         }
     }
 }

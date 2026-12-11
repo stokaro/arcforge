@@ -180,10 +180,11 @@ pub fn status(
         });
         content_types.extend(bundle.content_types);
     }
+    let bundled = bundled.map(|path| (path, bundle(path)));
     if content_types.is_empty()
-        && let Some(bundled) = bundled
+        && let Some((_, bundle)) = &bundled
     {
-        content_types = bundle(bundled).content_types;
+        content_types.clone_from(&bundle.content_types);
     }
     let competitors = (!content_types.is_empty()).then(|| {
         registrations
@@ -202,7 +203,11 @@ pub fn status(
             })
             .collect::<Vec<_>>()
     });
-    let steps = steps(&copies, competitors.as_deref().unwrap_or_default(), bundled);
+    let steps = steps(
+        &copies,
+        competitors.as_deref().unwrap_or_default(),
+        bundled.map(|(path, bundle)| (path, bundle.executable)),
+    );
     Status {
         copies,
         competitors,
@@ -210,7 +215,9 @@ pub fn status(
     }
 }
 
-fn steps(copies: &[Copy], competitors: &[Competitor], bundled: Option<&Path>) -> Vec<Step> {
+/// `bundled` is the extension in the app this program is part of, and whether
+/// its executable is there.
+fn steps(copies: &[Copy], competitors: &[Competitor], bundled: Option<(&Path, bool)>) -> Vec<Step> {
     let step = |kind, path: Option<&Path>, message: String| Step {
         kind,
         path: path.map(Path::to_owned),
@@ -222,19 +229,22 @@ fn steps(copies: &[Copy], competitors: &[Competitor], bundled: Option<&Path>) ->
             .display()
             .to_string()
     };
+    let reinstall = |extension: &Path| {
+        step(
+            StepKind::ReinstallApp,
+            Some(extension),
+            format!(
+                "{} is incomplete. Install ArcForge again: drag it onto Applications, choose Replace and open it once.",
+                app(extension)
+            ),
+        )
+    };
     let mut steps = Vec::new();
     let (working, broken): (Vec<_>, Vec<_>) =
         copies.iter().partition(|copy| copy.executable_exists);
     for copy in &broken {
         steps.push(if copy.bundle_exists {
-            step(
-                StepKind::ReinstallApp,
-                Some(&copy.path),
-                format!(
-                    "{} is incomplete. Install ArcForge again: drag it onto Applications, choose Replace and open it once.",
-                    app(&copy.path)
-                ),
-            )
+            reinstall(&copy.path)
         } else {
             step(
                 StepKind::RemoveStaleCopy,
@@ -248,7 +258,9 @@ fn steps(copies: &[Copy], competitors: &[Competitor], bundled: Option<&Path>) ->
     }
     if working.is_empty() && broken.iter().all(|copy| !copy.bundle_exists) {
         steps.push(match bundled {
-            Some(bundled) => step(
+            // macOS can take an incomplete copy off its list.
+            Some((bundled, false)) => reinstall(bundled),
+            Some((bundled, true)) => step(
                 StepKind::OpenApp,
                 containing_app(bundled),
                 format!(
@@ -436,6 +448,11 @@ mod tests {
     fn an_incomplete_copy_is_installed_again_and_a_gone_one_is_unlisted() {
         let status = report(&own('+', INSTALLED), None, &[], &[INSTALLED]);
         assert_eq!(kinds(&status), [StepKind::ReinstallApp]);
+
+        // macOS does not always keep the incomplete one on its list (#808).
+        let status = report("  (no matches)\n", Some(INSTALLED), &[], &[INSTALLED]);
+        assert_eq!(kinds(&status), [StepKind::ReinstallApp]);
+        assert_eq!(status.steps[0].path.as_deref(), Some(Path::new(INSTALLED)));
 
         let gone = "/Users/me/It's old/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex";
         let status = report(&(own(' ', INSTALLED) + &own(' ', gone)), None, &[gone], &[]);

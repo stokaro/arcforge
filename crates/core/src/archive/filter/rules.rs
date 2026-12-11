@@ -112,9 +112,10 @@ pub enum SizeTest {
 pub struct DateRule {
     pub test: DateTest,
     /// A date for `before` and `since`: `2026-01-31`, `2026-01-31 18:00`, on
-    /// this computer's clock, or `2026-01-31T18:00Z` with an offset. An age
-    /// for `older_than` and `newer_than`: a number of hours, days or weeks,
-    /// such as `12h`, `30d` or `2w`.
+    /// this computer's clock, or `2026-01-31T18:00Z` with an offset. The name
+    /// of a time zone in brackets is refused, and so is a year outside 1 to
+    /// 9998. An age for `older_than` and `newer_than`: a number of hours, days
+    /// or weeks, such as `12h`, `30d` or `2w`.
     pub value: String,
 }
 

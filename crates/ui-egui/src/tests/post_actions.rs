@@ -35,6 +35,8 @@ pub(super) struct FakeDesktop {
     pub(super) asked: Mutex<Asked>,
     /// How many times the file manager does not answer.
     refusals: AtomicU32,
+    /// The next item waits here before the Trash refuses it.
+    refuses: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl FakeDesktop {
@@ -45,6 +47,7 @@ impl FakeDesktop {
             trash,
             asked: Mutex::default(),
             refusals: AtomicU32::new(0),
+            refuses: Mutex::default(),
         })
     }
 }
@@ -73,8 +76,11 @@ impl PostActionHost for Host {
     }
 
     fn trash(&self, path: &Path) -> Result<Trashed, String> {
-        let mut asked = self.0.asked.lock().unwrap();
-        asked.trashed.push(path.to_owned());
+        self.0.asked.lock().unwrap().trashed.push(path.to_owned());
+        if let Some(answer) = self.0.refuses.lock().unwrap().take() {
+            let _ = answer.recv();
+            return Err("the Trash cannot be opened".into());
+        }
         fs::rename(path, self.0.trash.join(path.file_name().unwrap()))
             .map_err(|error| error.to_string())?;
         Ok(Trashed::default())
@@ -543,6 +549,54 @@ fn the_window_works_while_a_program_runs_and_stop_keeps_the_sources() {
         "Created “new.rar”. You stopped the actions after it. What was not moved is where it was."
     );
     assert_eq!(logged(&workspace)[0].outcome, ActivityOutcome::Canceled);
+}
+
+/// The Trash refuses one source, and the user stops before the next one. Two
+/// reasons, and only one of them is news to the user.
+#[test]
+fn a_source_that_was_refused_before_a_stop_is_shown() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let desktop = desktop(&mut workspace, &fixture.directory);
+    let alerts = answering(&mut workspace, Vec::new());
+    let (answer, refuses) = std::sync::mpsc::channel();
+    *desktop.refuses.lock().unwrap() = Some(refuses);
+    let actions = created(&workspace, &fixture, &trash(), None);
+    workspace.run_post_actions(actions, &context);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while desktop.asked.lock().unwrap().trashed.is_empty() {
+        assert!(Instant::now() < deadline, "nothing reached the Trash");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    answer.send(()).unwrap();
+    finish(&mut workspace, &context);
+
+    assert_eq!(desktop.asked.lock().unwrap().trashed.len(), 1);
+    for name in ["letter.txt", "notes.txt"] {
+        assert!(fixture.directory.join(name).exists());
+    }
+    let expected =
+        "Created “new.rar”. You stopped the actions after it. 1 item needs your attention.";
+    assert_eq!(workspace.status, expected);
+    let alerts = alerts.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].question, expected);
+    let detail = &alerts[0].detail;
+    assert!(
+        detail.starts_with("“letter.txt” was kept: the Trash cannot be opened."),
+        "{detail}"
+    );
+    assert_eq!(alerts[0].actions.len(), 1, "it can be tried again");
+    let log = logged(&workspace);
+    assert_eq!(log[0].outcome, ActivityOutcome::Canceled);
+    assert_eq!(log[0].summary, expected);
+    assert!(
+        log[0].report.contains("the Trash cannot be opened"),
+        "{}",
+        log[0].report
+    );
 }
 
 #[test]

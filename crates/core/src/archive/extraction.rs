@@ -231,6 +231,11 @@ pub struct ExtractionReport {
     pub replaced: Vec<ReplacedOutput>,
     /// Outputs written under another name because their path existed.
     pub kept_both: Vec<RenamedOutput>,
+    /// Where each entry was written, below the destination: files, links and
+    /// folders that have an entry. Not in the JSON form, which names the
+    /// outputs that differ from the archive.
+    #[serde(skip)]
+    pub outputs: Vec<String>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
     pub bytes_written: u64,
@@ -2752,6 +2757,7 @@ fn extract_selected<'s>(
         directories_merged: 0,
         replaced: Vec::new(),
         kept_both: Vec::new(),
+        outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         bytes_written: 0,
         crc32_verified: false,
@@ -3013,6 +3019,7 @@ impl<'p> Output<'_, 'p> {
         self.apple_double_folder(&entry.path, placed.as_deref());
         let mut pending = None;
         if let Some(actual) = placed {
+            self.report.outputs.push(actual.clone());
             let (local, link) = (self.local_bytes, self.link_bytes);
             let mut update = |value: StreamProgress| {
                 update_progress(self.progress, self.plan, self.report, value, (local, link))
@@ -3346,6 +3353,7 @@ impl<'p> Output<'_, 'p> {
             ));
         }
         self.report.files_written += 1;
+        self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);
         self.report.incomplete = None;
         self.publish(None);
@@ -3487,6 +3495,7 @@ impl Output<'_, '_> {
         self.local_bytes = self.local_bytes.saturating_add(staged.size);
         self.report.bytes_written = self.report.bytes_written.saturating_add(staged.size);
         self.report.files_written += 1;
+        self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);
         self.publish(None);
         Ok(Some(true))

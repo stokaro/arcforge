@@ -461,16 +461,17 @@ pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String
 }
 
 /// Whether the shell finds an overflow button in the default toolbar, for each
-/// width of a window that is never shown. For a test, on the main thread.
+/// width of a window that is never shown. Each width has some seconds to give
+/// the answer in `expected`. For a test, on the main thread.
 #[doc(hidden)]
-pub fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+pub fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
     #[cfg(target_os = "macos")]
     {
-        macos::overflow_button_found(widths)
+        macos::overflow_button_found(expected)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = widths;
+        let _ = expected;
         Err("AppKit toolbars are only on macOS".into())
     }
 }
@@ -486,6 +487,26 @@ pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (first, then);
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The titles of a menu and what each item does.
+#[doc(hidden)]
+pub type MenuCommands = Vec<(String, Option<Command>)>;
+
+/// The presets and what follows them in File > New Archive with Preset, File >
+/// Extract with Preset and the toolbar's Extract menu, after each of `states`
+/// in turn. For a test, on the main thread.
+#[doc(hidden)]
+pub fn preset_menu_items(edition: Edition, states: &[State]) -> Result<Vec<MenuCommands>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::preset_menu_items(edition, states)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (edition, states);
         Err("AppKit menus are only on macOS".into())
     }
 }

@@ -128,6 +128,7 @@ unsafe extern "system" fn dialog_proc(
                 let progress = control(dialog, PROGRESS);
                 SendMessageW(progress, PBM_SETRANGE32, 0, 1000);
                 render(dialog, state, &state.initial);
+                super::form::dark_dialog::dress(dialog);
                 let first = if state.initial.can_cancel {
                     IDCANCEL as u16
                 } else {

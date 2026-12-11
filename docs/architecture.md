@@ -387,7 +387,7 @@ Schema version 1, the same on every store:
 | Secret | The password's UTF-8 bytes |
 | Secret Service attributes | `xdg:schema` = `org.stokaro.arcforge.ArchivePassword`, `service`, `account` |
 
-A [preset](presets.md#passwords) can name a password that belongs to no archive. Its account is `preset:v1:` and 32 random hexadecimal digits (`CredentialId`), which is all the preset holds; the other fields are the same.
+A [preset](presets.md#passwords) can name a password that belongs to no archive. Its account is `preset:v1:` and 32 random hexadecimal digits (`CredentialId`), which is all the preset holds; the other fields are the same. An extraction with the preset tries it after the archive's own one and before the prompt, once. The item goes with the last preset that refers to it.
 
 The account of an archive does not show where it is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
 

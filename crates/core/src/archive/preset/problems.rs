@@ -9,11 +9,10 @@ use super::{
     CreateOutputs, CreatePreset, PasswordPolicy, PresetFormat, PresetLevel, PresetSetting,
 };
 use crate::archive::credentials::StoreKind;
-use crate::archive::post_action::{PostActionOperation, PostActionPlan};
+use crate::archive::post_action::{PostActionOperation, PostActionPlan, display_path};
 use crate::archive::rar::{RarVersion, RarWriteOptions};
 use crate::archive::{
     ConflictChoice, CreateFormat, CreateOptions, ExtractionOptions, FilterProgram, FilterRules,
-    escape_display,
 };
 
 /// One setting that cannot be used as it is, and what to do about it.
@@ -258,7 +257,7 @@ pub(super) fn here(
 }
 
 fn folder_problem(folder: &Path) -> Option<String> {
-    let shown = escape_display(&folder.to_string_lossy());
+    let shown = display_path(folder);
     if !folder.is_absolute() {
         return Some(format!(
             "“{shown}” is not a full path on this system. Choose a folder"

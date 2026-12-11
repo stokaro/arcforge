@@ -29,10 +29,8 @@ const OUTPUT_GRACE: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug)]
 pub(super) struct PinnedProgram {
     pub action: ProgramAction,
-    /// The file behind the program's path, and behind each argument that is
-    /// the plan's own text, if there was one.
+    /// The file behind the program's path.
     program: Pin,
-    arguments: Vec<Pin>,
     folder: PathBuf,
 }
 
@@ -45,10 +43,7 @@ struct Pin {
 
 impl Pin {
     fn new(path: PathBuf) -> Self {
-        let file = path.canonicalize().ok().and_then(|real| match look(&real) {
-            Ok(Seen::File(stamp)) => Some((real, stamp)),
-            _ => None,
-        });
+        let file = regular_file(&path);
         Self { path, file }
     }
 
@@ -62,13 +57,14 @@ impl Pin {
             _ => false,
         }
     }
+}
 
-    fn is_inside(&self, folder: &Path) -> bool {
-        let real = self
-            .path
-            .canonicalize()
-            .unwrap_or_else(|_| self.path.clone());
-        real.starts_with(folder)
+/// The real path and the stamp of the regular file at `path`.
+fn regular_file(path: &Path) -> Option<(PathBuf, InputStamp)> {
+    let real = path.canonicalize().ok()?;
+    match look(&real) {
+        Ok(Seen::File(stamp)) => Some((real, stamp)),
+        _ => None,
     }
 }
 
@@ -109,27 +105,27 @@ impl PinnedProgram {
         // The folder may not exist yet; its parent does.
         let written = written.map(real_path);
         if let Some(folder) = &written
-            && program.is_inside(folder)
+            && leads_into(&action.program, folder)
         {
             return Err(PlanError::invalid(format!(
                 "“{name}” is in the folder the archive is extracted to, where the archive could replace it"
             )));
         }
         let folder = working_folder(&action.program, written.as_deref());
-        let arguments = action
-            .arguments
-            .iter()
-            .filter_map(|argument| match argument {
-                ProgramArgument::Text(text) => Some(Pin::new(folder.join(text))),
-                ProgramArgument::Placeholder(_) => None,
-            })
-            .collect();
-        Ok(Self {
+        let pinned = Self {
             action: action.clone(),
             program,
-            arguments,
             folder,
-        })
+        };
+        pinned
+            .check_arguments(written.as_deref())
+            .and_then(|()| {
+                super::interpreter::check(&action.program, &action.arguments, &|path| {
+                    regular_file(&pinned.folder.join(path)).map(|(real, _)| real)
+                })
+            })
+            .map_err(PlanError::invalid)?;
+        Ok(pinned)
     }
 
     /// Refuse to run anything that changed since [`Self::new`].
@@ -140,23 +136,33 @@ impl PinnedProgram {
                 shown(&self.action.program)
             ));
         }
-        // An argument can be a log the program itself writes. Only a file
-        // that an extraction can have written is suspect.
-        let Some(written) = written.map(real_path) else {
+        // A path can lead into the folder only now, through a link that was
+        // not there before.
+        self.check_arguments(written.map(real_path).as_deref())
+    }
+
+    /// Refuse a text that names something in `written`, the folder an
+    /// extraction writes to: the program would take it for the user's own
+    /// file, such as a script, a module or its settings.
+    fn check_arguments(&self, written: Option<&Path>) -> Result<(), String> {
+        let Some(written) = written else {
             return Ok(());
         };
-        match self
-            .arguments
-            .iter()
-            .find(|pin| pin.is_inside(&written) && !pin.unchanged())
-        {
-            Some(pin) => Err(format!(
-                "“{}” was written by the extraction, so “{}” was not run with it",
-                shown(&pin.path),
-                shown(&self.action.program)
-            )),
-            None => Ok(()),
+        for argument in &self.action.arguments {
+            if let ProgramArgument::Text(text) = argument
+                && let Some(path) = paths_in(text)
+                    .into_iter()
+                    .find(|path| leads_into(&self.folder.join(path), written))
+            {
+                return Err(format!(
+                    "“{}” is in the folder the archive is extracted to, where the archive could put a file of its own. Use {} to give “{}” what was extracted",
+                    shown(&path),
+                    Placeholder::Result.text(),
+                    shown(&self.action.program)
+                ));
+            }
         }
+        Ok(())
     }
 
     fn arguments(&self, values: &Values<'_>) -> Vec<OsString> {
@@ -299,23 +305,76 @@ fn describe_exit(status: ExitStatus) -> String {
     }
 }
 
+/// The paths that an argument can hold: all of it, what follows the first
+/// `=`, and what follows the letter of an option or stands in the middle, as
+/// in `--require=FILE`, `-IFOLDER` and `-javaagent:FILE`. Each can be a list,
+/// as of a class path.
+fn paths_in(text: &str) -> Vec<PathBuf> {
+    let absolute = text
+        .char_indices()
+        .map(|(at, _)| &text[at..])
+        .find(|rest| rest.starts_with('/') || Path::new(rest).is_absolute());
+    let glued = text
+        .strip_prefix('-')
+        .and_then(|option| option.split_at_checked(option.chars().next()?.len_utf8()))
+        .map(|(_, rest)| rest);
+    let value = text.split_once('=').map(|(_, value)| value);
+    let mut paths = Vec::new();
+    for part in [Some(text), value, glued, absolute].into_iter().flatten() {
+        paths.push(part.into());
+        paths.extend(std::env::split_paths(part));
+    }
+    paths.retain(|path: &PathBuf| !path.as_os_str().is_empty());
+    paths
+}
+
+/// Every place that a look at `path` comes through, with its links resolved
+/// as far as they exist. The last one is where it leads.
+fn places(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    let mut places = Vec::new();
+    let mut at = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                at.pop();
+            }
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => at.push(component),
+        }
+        places.push(at.clone());
+        // A drive alone is the current folder of that drive.
+        if !matches!(component, Component::Prefix(_))
+            && let Ok(real) = at.canonicalize()
+            && real != at
+        {
+            at = real;
+            places.push(at.clone());
+        }
+    }
+    places
+}
+
 /// `path` with its links resolved as far as it exists.
 fn real_path(path: &Path) -> PathBuf {
-    let mut missing = Vec::new();
-    let mut at = path;
-    loop {
-        if let Ok(real) = at.canonicalize() {
-            return missing
-                .iter()
-                .rev()
-                .fold(real, |path, name| path.join(name));
+    places(path).pop().unwrap_or_else(|| path.to_owned())
+}
+
+/// Whether `path` is the real folder `folder`, or goes through it.
+fn leads_into(path: &Path, folder: &Path) -> bool {
+    let same_name = |place: &Path| {
+        if cfg!(any(windows, target_os = "macos")) {
+            place.to_string_lossy().to_lowercase() == folder.to_string_lossy().to_lowercase()
+        } else {
+            place == folder
         }
-        let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
-            return path.to_owned();
-        };
-        missing.push(name);
-        at = parent;
-    }
+    };
+    // Two paths can be one folder also without a link, as below
+    // `/System/Volumes/Data`.
+    places(path).iter().any(|place| {
+        same_name(place)
+            || place.is_dir() && same_file::is_same_file(place, folder).unwrap_or(false)
+    })
 }
 
 /// A folder to start in that holds nothing an archive wrote, since some
@@ -325,7 +384,7 @@ fn working_folder(program: &Path, written: Option<&Path>) -> PathBuf {
     let own = program.parent().map(Path::to_owned);
     home.into_iter()
         .chain(own)
-        .find(|folder| written.is_none_or(|written| !real_path(folder).starts_with(written)))
+        .find(|folder| written.is_none_or(|written| !leads_into(folder, written)))
         .unwrap_or_else(std::env::temp_dir)
 }
 

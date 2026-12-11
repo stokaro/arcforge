@@ -17,7 +17,7 @@ The list is made again after each change of the rules and of the archive: a stag
 | Button | What it does |
 | --- | --- |
 | Select | Selects the entries in the archive window. It clears the search, goes to the top of the archive, opens the folders that hold them, and shows Columns and Icons as Outline, because these two show one folder at a time |
-| Extract… | Selects them and asks where to extract, as Extract Selected does |
+| Extract… | Selects them and asks where to extract, as Extract Selected does. The filter of a default preset does not count: what was in the list is extracted |
 | Delete | Stages their deletion. Nothing is written before Save, and Undo brings all of them back at once |
 
 A rule that is not finished or not valid says what is wrong, beside its value. Until it is corrected the filter takes nothing.
@@ -111,7 +111,7 @@ A pattern must match the whole name or path. A regular expression is found anywh
 | `modified` | `test` (`before` and `since` with a date, `older_than` and `newer_than` with an age) and `value` |
 | `all`, `any`, `none` | A list of at least one rule |
 
-A date is `2026-01-31`, `2026-01-31 18:00`, or `2026-01-31T18:00Z` with an offset. An age is a number of hours, days or weeks: `12h`, `30d`, `2w`.
+A date is `2026-01-31`, `2026-01-31 18:00`, or `2026-01-31T18:00Z` with an offset, in the years 1 to 9998. The name of a time zone in brackets, as in `2026-01-31T18:00[America/New_York]`, is refused: write the offset, such as `2026-01-31T18:00-05:00`. An age is a number of hours, days or weeks: `12h`, `30d`, `2w`.
 
 A word that is not in these tables is an error, and so is a newer version: a rule that was skipped would change what the filter takes. A message names the rule by its place, counted from 1, such as `include.all[2].none[1].name`.
 
@@ -122,5 +122,8 @@ A filter has at most 128 rules, groups 16 deep, patterns of 4,096 bytes and a fi
 `create` and `update` apply the filter to the files and folders that would go into the archive. `--dry-run` names each one that stays out and the reason.
 
 - A folder goes in when the rules take it or something in it, so the files keep their folders.
-- `update --mode sync` does not delete what the filter leaves out. A file that was not compared is no reason to remove the archive's copy.
-- `--gitignore` leaves out `.git` and what the `.gitignore` files in the selected folders name, with Git's own rules and whatever the system, in the same case. In a Git repository the files above the selection count too. ArcForge does not read Git's index: a file that Git tracks although a line names it stays out. It does not read `.git/info/exclude` and the user's Git configuration either.
+- `update --mode sync` does not delete what the filter leaves out, nor the folder it is in. A file that was not compared is no reason to remove the archive's copy.
+- `--gitignore` leaves out `.git` and what the `.gitignore` files in the selected folders name, with Git's own rules and whatever the system, in the same case. In a Git repository the files above the selection count too, up to the folder that has `.git`.
+- A folder with a `.git` of its own, as a folder or as the file of a submodule, is a repository of its own. Only the `.gitignore` files from that folder down count for what is in it, as Git does it.
+- What you select yourself goes in, although a line names it or a folder above it: `--gitignore` with `project/build/report` takes the report of an ignored `build`. The lines decide only about what is in a selected folder. `.git` stays out also when it is selected.
+- ArcForge does not read Git's index: a file that Git tracks although a line names it stays out. It does not read `.git/info/exclude` and the user's Git configuration either.

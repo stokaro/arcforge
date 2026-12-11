@@ -183,6 +183,7 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
     use EditionFeature::{Automation, EditorChanges, ProtectedArchives, Renaming};
 
     let allowed = match task {
+        Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
         Task::PlanCreation { filter, preset, .. } => {
             (filter.is_none() && preset.is_none()) || edition.has(Automation)
         }

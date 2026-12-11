@@ -413,6 +413,25 @@ mod tests {
         assert!(approved(&settings, &first));
     }
 
+    /// A name with a line break or two spaces is the one it is saved as.
+    #[test]
+    fn an_import_numbers_a_name_that_is_in_use_with_other_spaces() {
+        let mut settings = Settings::default();
+        let plain = || Preset::Create(CreatePreset::default());
+        add(&mut settings, "Weekly report", plain());
+        let file = PresetFile {
+            presets: ["Weekly  report", " Weekly\nreport "]
+                .map(|name| NamedPreset {
+                    name: name.into(),
+                    preset: plain(),
+                })
+                .to_vec(),
+        };
+        let imported = settings.import_presets(&file, NameInUse::Number).unwrap();
+        let names: Vec<_> = imported.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, ["Weekly report 2", "Weekly report 3"]);
+    }
+
     #[test]
     fn an_import_that_does_not_fit_changes_nothing() {
         let mut settings = Settings::default();

@@ -96,6 +96,11 @@ impl fmt::Display for SavedError {
 
 impl std::error::Error for SavedError {}
 
+/// `name` as it is saved: one line, because menus and lists show it.
+fn one_line(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn same_name(first: &str, second: &str) -> bool {
     first.to_lowercase() == second.to_lowercase()
 }
@@ -246,6 +251,7 @@ impl<T: SavedValue> SavedList<T> {
 
     /// `base`, or with the first number that makes it free: "Logs 2".
     pub fn free_name(&self, base: &str) -> String {
+        let base = one_line(base);
         let mut end = base.len().min(MAX_SAVED_NAME_BYTES - 8);
         while !base.is_char_boundary(end) {
             end -= 1;
@@ -265,8 +271,7 @@ impl<T: SavedValue> SavedList<T> {
     }
 
     fn checked_name(&self, name: &str, own: Option<&str>) -> Result<String, SavedError> {
-        // One line: a name is shown in menus and lists.
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = one_line(name);
         if name.is_empty() {
             return Err(SavedError::NameEmpty);
         }

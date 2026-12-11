@@ -9,6 +9,7 @@ use super::filter::FilterStart;
 use super::settings::{column, row, table_button};
 use super::{FormHost, FormWindow, table_key};
 use crate::filter_rules::Editor;
+use crate::new_archive::platform_case;
 use crate::preferences::{Change, FilterChange};
 use crate::row_menu::MenuCommand;
 use crate::{ArchiveWorkspace, WorkspaceCommand};
@@ -63,7 +64,8 @@ impl ArchiveWorkspace {
                 ..row(
                     LIST,
                     "Saved filters",
-                    "Select by Filter uses them. A search in the archive window never changes one.",
+                    platform_case("Select by Filter")
+                        + " uses them. A search in the archive window never changes one.",
                     Control::Table(Table {
                         columns: vec![column("Name", 35), column("Takes", 65)],
                         rows: list

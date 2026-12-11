@@ -462,7 +462,7 @@ pub(super) struct ResetSettingsDialog {
 
 fn reset_settings_alert(appearance: Appearance, edition: BuildVariant) -> NativeAlert {
     let saved = if edition.has(EditionFeature::Automation) {
-        " the saved filters and presets,"
+        " the saved filters, the presets and their remembered passwords,"
     } else {
         ""
     };
@@ -826,7 +826,10 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned(self.edition()), context);
-        self.presets = self.stored.presets();
+        let presets = std::mem::replace(&mut self.presets, self.stored.presets());
+        for preset in presets.items() {
+            self.forget_replaced_password(preset);
+        }
         if reorder {
             self.filter(context);
         }

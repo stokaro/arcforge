@@ -312,6 +312,7 @@ mod tests {
                 directories_merged: 0,
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
+                outputs: Vec::new(),
                 skipped: Vec::new(),
                 bytes_written,
                 crc32_verified: false,

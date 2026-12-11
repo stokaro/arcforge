@@ -143,6 +143,19 @@ commands! {
     C::MoveArchive(_) => C::MoveArchive(MoveTarget::Rename), IN_A_MENU, EVERY;
 }
 
+/// The editions that have a page of Settings.
+fn page_editions(page: SettingsPage) -> &'static [BuildVariant] {
+    use SettingsPage::{
+        Advanced, Columns, Extracting, Filters, Formats, General, Opening, Passwords, Places,
+        Presets, Saving, Toolbar,
+    };
+    match page {
+        Filters | Presets => PAID,
+        General | Toolbar | Columns | Extracting | Saving | Opening | Formats | Places
+        | Passwords | Advanced => EVERY,
+    }
+}
+
 #[test]
 fn every_command_has_a_menu_item_or_a_reason_for_none() {
     let fixture = Fixture::new(b"unused.txt");
@@ -216,6 +229,24 @@ fn each_edition_has_the_commands_the_table_gives_it() {
                 found.title
             );
         }
+    }
+}
+
+#[test]
+fn each_edition_has_the_pages_of_settings_the_table_gives_it() {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
+        StoreKind::SecretService,
+    ))));
+    for &edition in EVERY {
+        workspace.edition = edition;
+        let expected: Vec<SettingsPage> = SettingsPage::ALL
+            .into_iter()
+            .filter(|page| page_editions(*page).contains(&edition))
+            // macOS customizes its toolbar in another place.
+            .filter(|page| *page != SettingsPage::Toolbar || !cfg!(target_os = "macos"))
+            .collect();
+        assert_eq!(workspace.settings_pages(), expected, "{edition:?}");
     }
 }
 

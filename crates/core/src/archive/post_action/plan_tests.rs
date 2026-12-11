@@ -178,7 +178,9 @@ fn an_archive_is_never_given_to_an_interpreter_as_its_script() {
     let refused: &[(&str, &[&str])] = &[
         ("sh", &["{archive}"]),
         ("bash", &["-c", "{archive}"]),
+        ("bash", &["-c", "cat", "mine", "{archive}"]),
         ("python3", &["{archive}"]),
+        ("python3", &["-m", "upload", "{archive}"]),
         ("python3.12", &["-u", "{result}"]),
         ("java", &["-jar", "{archive}"]),
         ("env", &["{archive}"]),
@@ -198,8 +200,8 @@ fn an_archive_is_never_given_to_an_interpreter_as_its_script() {
     }
     let allowed: &[(&str, &[&str])] = &[
         ("sh", &["/tools/mine.sh", "{archive}"]),
-        ("bash", &["-c", "cat", "mine", "{archive}"]),
-        ("python3", &["-m", "upload", "{archive}"]),
+        ("bash", &["-c", "cat mine"]),
+        ("python3", &["-m", "upload"]),
         (
             "powershell.exe",
             &["-NoProfile", "-File", "a.ps1", "{archive}"],

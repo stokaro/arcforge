@@ -377,6 +377,9 @@ fn an_update_moves_what_it_saved_and_does_nothing_without_a_change() {
 #[cfg(unix)]
 mod programs {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    use rustix::process::{Pid, Signal, kill_process};
 
     use super::*;
 
@@ -474,7 +477,6 @@ mod programs {
 
     #[test]
     fn ctrl_c_ends_the_program_and_its_children_and_keeps_the_archive_and_the_sources() {
-        use std::time::{Duration, Instant};
         let fixture = folder();
         let before = census(&fixture.0.join("in"));
         script(
@@ -505,8 +507,7 @@ mod programs {
             assert!(started.elapsed() < Duration::from_secs(30));
             std::thread::sleep(Duration::from_millis(20));
         }
-        let pid = rustix::process::Pid::from_child(&process);
-        rustix::process::kill_process(pid, rustix::process::Signal::INT).unwrap();
+        send(&process, Signal::INT);
         let output = process.wait_with_output().unwrap();
         assert!(!output.status.success());
         let result = document(&output.stdout);
@@ -516,20 +517,142 @@ mod programs {
         assert_eq!(steps[1]["status"], "not_run");
         assert!(fixture.0.join("out/new.zip").exists());
         assert_eq!(census(&fixture.0.join("in")), before);
-        let id = fs::read_to_string(&child).unwrap();
-        let runs = || {
-            // A process that ended and waits for its parent is a zombie.
-            let state = Command::new("ps")
-                .args(["-o", "stat=", "-p", id.trim()])
-                .output()
-                .unwrap();
-            !matches!(text(&state.stdout).trim().chars().next(), None | Some('Z'))
-        };
+        wait_for_the_end_of(&child);
+    }
+
+    /// Whether the process whose ID is in `file` still runs.
+    fn runs(file: &Path) -> bool {
+        let id = fs::read_to_string(file).unwrap();
+        // A process that ended and waits for its parent is a zombie.
+        let state = Command::new("ps")
+            .args(["-o", "stat=", "-p", id.trim()])
+            .output()
+            .unwrap();
+        !matches!(text(&state.stdout).trim().chars().next(), None | Some('Z'))
+    }
+
+    #[track_caller]
+    fn wait_for_the_end_of(file: &Path) {
         let started = Instant::now();
-        while runs() {
-            assert!(started.elapsed() < Duration::from_secs(10));
+        while runs(file) {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "{} still runs",
+                file.display()
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    const CREATE: [&str; 9] = [
+        "create",
+        "in/Project",
+        "--output",
+        "out/new.zip",
+        "--after-run",
+        "tool",
+        "--after-move-sources",
+        "done",
+        "--json",
+    ];
+
+    /// Start `command`, whose program writes the file `ready` when it runs.
+    fn started(fixture: &Fixture, mut command: Command) -> std::process::Child {
+        let process = command
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let began = Instant::now();
+        while !fixture.0.join("ready").exists() {
+            assert!(began.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        process
+    }
+
+    fn send(process: &std::process::Child, signal: Signal) {
+        kill_process(Pid::from_child(process), signal).unwrap();
+    }
+
+    /// The stop comes when the program is done already. The sources are the
+    /// next step, and they stay.
+    #[test]
+    fn a_stop_after_the_last_program_still_keeps_the_sources() {
+        let fixture = folder();
+        let before = census(&fixture.0.join("in"));
+        script(&fixture, "kill -INT $PPID; sleep 0.2");
+        let output = run(&fixture, &CREATE);
+        assert!(!output.status.success());
+        let result = document(&output.stdout);
+        assert_eq!(result["kind"], "create", "the archive is complete");
+        let steps = &result["data"]["post_actions"]["steps"];
+        assert_eq!(steps[1]["status"], "not_run", "{steps}");
+        assert!(fixture.0.join("out/new.zip").exists());
+        assert_eq!(census(&fixture.0.join("in")), before);
+        assert!(census(&fixture.0.join("done")).is_empty());
+    }
+
+    /// A program that does not react to the polite request, with a child.
+    /// Neither may outlive the command, however it ends: at the second
+    /// Ctrl+C, or when the terminal closes.
+    #[test]
+    fn no_program_outlives_a_command_that_ends_at_once() {
+        use std::os::unix::process::ExitStatusExt;
+        for (signals, last) in [
+            ([Signal::INT, Signal::INT].as_slice(), 2),
+            (&[Signal::TERM, Signal::INT], 2),
+            (&[Signal::HUP], 1),
+        ] {
+            let fixture = folder();
+            let before = census(&fixture.0.join("in"));
+            script(
+                &fixture,
+                "trap '' TERM HUP\nsleep 600 &\necho $! > child\necho $$ > itself\n\
+                 echo > ready\nwait\nsleep 600",
+            );
+            let process = started(&fixture, command(&fixture, &CREATE));
+            for (index, &signal) in signals.iter().enumerate() {
+                if index != 0 {
+                    // Before the program would be ended by force.
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                send(&process, signal);
+            }
+            let output = process.wait_with_output().unwrap();
+            assert_eq!(output.status.signal(), Some(last), "{signals:?}");
+            for name in ["itself", "child"] {
+                wait_for_the_end_of(&fixture.0.join(name));
+            }
+            assert!(fixture.0.join("out/new.zip").exists());
+            assert_eq!(census(&fixture.0.join("in")), before, "{signals:?}");
+            assert!(census(&fixture.0.join("done")).is_empty());
+        }
+    }
+
+    /// As with `nohup`: the terminal closes, and the work goes on.
+    #[test]
+    fn a_command_that_ignores_the_end_of_the_terminal_goes_on() {
+        let fixture = folder();
+        let mut before = census(&fixture.0.join("in"));
+        before.remove(Path::new("letter.txt"));
+        script(
+            &fixture,
+            "echo > ready; while ! test -e go; do sleep 0.05; done",
+        );
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(CREATE)
+            .current_dir(&fixture.0);
+        let process = started(&fixture, shell);
+        send(&process, Signal::HUP);
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(fixture.0.join("go"), b"").unwrap();
+        let output = process.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(census(&fixture.0.join("done")), before);
     }
 }
 

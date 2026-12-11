@@ -19,10 +19,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::archive::stream::StreamFormat;
+use crate::archive::tar::TarWriteOptions;
 use crate::archive::{
-    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateOptions,
-    CreatedArchive, ExtractionLimits, FilenamePolicy, InputLimits, NewArchiveEncryption,
-    NewArchiveInputs, StreamLimits, create_archive_encrypted, open_archive,
+    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
+    CreateOptions, CreatedArchive, ExtractionLimits, FilenamePolicy, InputLimits,
+    NewArchiveEncryption, NewArchiveInputs, StreamLimits, create_archive_encrypted, open_archive,
     plan_new_archive_inputs,
 };
 
@@ -228,6 +230,41 @@ fn move_plan(folder: &Path) -> PostActionPlan {
             folder: folder.to_owned(),
         },
         ..PostActionPlan::default()
+    }
+}
+
+/// A name and the format of an archive for each format ArcForge writes.
+fn every_format() -> Vec<(String, CreateFormat)> {
+    let tar = |compression| {
+        CreateFormat::Tar(TarWriteOptions {
+            compression,
+            ..TarWriteOptions::default()
+        })
+    };
+    let mut formats = vec![
+        ("new.zip".to_owned(), CreateFormat::Zip),
+        ("new.7z".into(), CreateFormat::SevenZip(Default::default())),
+        ("new.rar".into(), CreateFormat::Rar(Default::default())),
+        ("new.tar".into(), tar(None)),
+        (
+            "new.tar.gz".into(),
+            tar(TarWriteOptions::default().compression),
+        ),
+    ];
+    for format in StreamFormat::ALL {
+        if let Some(create) = CreateFormat::stream(format) {
+            formats.push((format!("new.{}", format.extension()), create));
+        }
+    }
+    formats
+}
+
+/// The inputs of a test with `format`, which can hold one file only.
+fn inputs_of(folder: &Folder, format: &CreateFormat) -> Vec<PathBuf> {
+    if matches!(format, CreateFormat::Stream(_)) {
+        vec![folder.write("in/letter.txt", &bytes(50_000))]
+    } else {
+        folder.inputs()
     }
 }
 

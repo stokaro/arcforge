@@ -247,7 +247,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "plan": plan_json,
                     "metadata_policy": policy,
                     "summary": summary,
-                    "warnings": warnings(&request.options),
+                    "warnings": warnings(&request.options, output),
                 }
             }))
         } else {
@@ -273,8 +273,8 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options) {
-                let _ = writeln!(text, "Warning: {warning}");
+            for warning in warnings(&request.options, output) {
+                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
@@ -324,7 +324,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "names_encrypted": request.encrypt_names,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
-                "warnings": warnings(&request.options),
+                "warnings": warnings(&request.options, output),
             },
         })),
         Ok(created) => {
@@ -384,8 +384,8 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options) {
-                let _ = writeln!(text, "Warning: {warning}");
+            for warning in warnings(&request.options, output) {
+                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
@@ -400,12 +400,22 @@ fn combined(request: &Request, output: &Path) -> Output {
     }
 }
 
-/// Warnings about the chosen format that do not stop the creation.
-fn warnings(options: &CreateOptions) -> Vec<&'static str> {
-    match options.format {
-        CreateFormat::Rar(rar) => rar.warning().into_iter().collect(),
-        _ => Vec::new(),
+/// Warnings about the chosen format and the name of `output` that do not
+/// stop the creation.
+fn warnings(options: &CreateOptions, output: &Path) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if let CreateFormat::Rar(rar) = options.format {
+        warnings.extend(rar.warning().map(str::to_owned));
     }
+    let format = PresetFormat::of(&options.format);
+    if let Some(suffix) = format.suffix_of_another(output) {
+        warnings.push(format!(
+            "the name ends in .{suffix}, but the format is {} (.{})",
+            format.label(),
+            format.extension()
+        ));
+    }
+    warnings
 }
 
 /// One ZIP, or with a stream `--format` one compressed file, for each

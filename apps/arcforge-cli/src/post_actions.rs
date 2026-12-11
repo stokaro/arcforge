@@ -429,11 +429,23 @@ fn source_text(text: &mut String, source: &SourceReport) {
         SourceOutcome::Moved { destination, .. } => {
             writeln!(text, "    “{path}” is now “{}”.", display_path(destination))
         }
-        SourceOutcome::Kept { detail, copy, .. } => {
-            let copy = copy.as_deref().map_or_else(String::new, |copy| {
-                format!(" A complete copy is at “{}”.", display_path(copy))
-            });
-            writeln!(text, "    “{path}” was kept: {detail}.{copy}")
+        SourceOutcome::Kept {
+            detail,
+            copy,
+            unfinished_copy,
+            ..
+        } => {
+            let copies = [
+                (copy, "A complete copy is at"),
+                (unfinished_copy, "An unfinished copy is still at"),
+            ];
+            let copies: String = copies
+                .into_iter()
+                .filter_map(|(copy, what)| {
+                    Some(format!(" {what} “{}”.", display_path(copy.as_deref()?)))
+                })
+                .collect();
+            writeln!(text, "    “{path}” was kept: {detail}.{copies}")
         }
     };
 }

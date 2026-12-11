@@ -199,6 +199,7 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
     // Windows writes titles in sentence case, but a name is the user's own.
     desk.type_in("Name", "Team Release");
     assert_eq!(desk.form(PRESET).title, "Preset “Team Release”");
+    assert_eq!(desk.form(PRESET).subtitle, "Team Release");
     desk.type_in("Name", "Release");
     desk.choose("Format", "RAR 5");
     desk.choose("Level", "Smallest");
@@ -366,6 +367,12 @@ fn programs_are_chosen_ordered_and_given_arguments() {
         ["upload", "--to \"a b\" {result}"]
     );
     assert_eq!(table(&shown).selected, Some(1));
+    // A path in the list is the one in the field (#794).
+    let path = full("tools").join("copy.sh").display().to_string();
+    desk.type_in("Arguments", &path);
+    let shown = desk.row(PRESET, "Programs to run");
+    assert_eq!(table(&shown).rows[1].cells[1], path);
+    desk.type_in("Arguments", "--to \"a b\" {result}");
 
     // A typing error stays in the field with the reason, and saves nothing.
     desk.type_in("Arguments", "{reslt}");
@@ -560,6 +567,81 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
         "its window closes"
     );
     assert_eq!(desk.written().presets().items().len(), 0);
+}
+
+/// Nothing can find a password in the store once no preset refers to it.
+#[test]
+fn a_password_no_preset_uses_any_more_leaves_the_store() {
+    let start = || {
+        let mut desk = Desk::new(FormHost::Modeless);
+        let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+        desk.workspace
+            .set_credential_store(RememberedPasswords::new(memory.clone()));
+        desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("secret".into()),
+                confirmation: Some(Zeroizing::new("secret".into())),
+                remember: false,
+            }))
+        }));
+        desk.press(SETTINGS, "Presets", "New…");
+        desk.choose("Format", "RAR 5");
+        desk.choose("Password", "Remember a Password…");
+        desk.workspace
+            .service_native_picker(&NoNativeParent, &desk.context);
+        (desk, memory)
+    };
+    type Change = fn(&mut Desk);
+    let changes: [(&str, Change); 5] = [
+        ("No password", |desk| desk.choose("Password", "No password")),
+        ("Ask", |desk| {
+            let row = desk.row(PRESET, "Password");
+            let Control::Choice { options, .. } = &row.control else {
+                panic!("no choice")
+            };
+            let ask = options
+                .iter()
+                .find(|option| option.starts_with("Ask"))
+                .expect("a choice to ask")
+                .clone();
+            desk.choose("Password", &ask);
+        }),
+        ("not set", |desk| desk.choose("Password", "Not set")),
+        ("another format", |desk| desk.choose("Format", "7z")),
+        ("a reset", |desk| {
+            desk.workspace.set_native_alerts(Box::new(|_, _| {
+                Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+            }));
+            desk.workspace.reset_settings_dialog =
+                Some(preferences::ResetSettingsDialog::default());
+            desk.workspace
+                .service_reset_settings(&NoNativeParent, &desk.context);
+        }),
+    ];
+    for (what, change) in changes {
+        let (mut desk, store) = start();
+        desk.workspace.finish_preset_jobs(&desk.context);
+        assert!(store.holds(b"secret"), "{what}");
+        change(&mut desk);
+        desk.workspace.finish_preset_jobs(&desk.context);
+        assert!(!store.holds(b"secret"), "{what}");
+        assert!(desk.workspace.error.is_none(), "{what}");
+    }
+
+    // A change of something else keeps it.
+    let (mut desk, store) = start();
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.choose("Level", "Smallest");
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(store.holds(b"secret"));
+
+    // The preset is removed while its password is on the way to the store.
+    let (mut desk, store) = start();
+    desk.press(SETTINGS, "Presets", "Remove");
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert_eq!(desk.written().presets().items().len(), 0);
+    assert!(!store.holds(b"secret"));
 }
 
 #[test]

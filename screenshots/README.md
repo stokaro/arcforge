@@ -50,6 +50,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, the activity log, the command search and the menus, with the accessible controls of each window |
 | [Free macOS edition](free-edition/README.md) | Menus, toolbar, Settings, New Archive and About of the packaged free edition on macOS 15 and 26, and a RAR archive that it opens read-only |
+| [Select by Filter and presets on Linux](filters-presets/linux/README.md) | Saved filters, presets, what they do after an extraction and a creation, their pages in Settings, and Activity, in light and dark on Plasma |
 | [Command availability](command-availability/README.md) | Before Find a Command: owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |

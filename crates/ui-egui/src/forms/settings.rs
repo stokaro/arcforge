@@ -47,7 +47,7 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::General,
         Self::Toolbar,
         Self::Columns,
@@ -229,7 +229,7 @@ fn application_name(id: &str) -> String {
 }
 
 impl ArchiveWorkspace {
-    fn settings_pages(&self) -> Vec<SettingsPage> {
+    pub(crate) fn settings_pages(&self) -> Vec<SettingsPage> {
         SettingsPage::ALL
             .into_iter()
             .filter(|page| match page {

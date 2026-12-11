@@ -24,6 +24,8 @@ pub(super) type Sha256Digest = [u8; 32];
 pub(super) struct Kept {
     pub reason: KeptReason,
     pub detail: String,
+    /// A copy that did not get complete and could not be removed.
+    pub unfinished_copy: Option<PathBuf>,
 }
 
 impl Kept {
@@ -31,6 +33,7 @@ impl Kept {
         Self {
             reason,
             detail: detail.into(),
+            unfinished_copy: None,
         }
     }
 
@@ -150,6 +153,7 @@ impl Source {
     }
 
     /// The same check for the source after ArcForge renamed it to `root`.
+    /// What it finds has the old path, where the source goes back to.
     pub fn check_at(&self, root: &Path, work: &mut Work<'_>) -> Result<(), Kept> {
         let mut expected: BTreeMap<&Path, &Item> = self
             .items
@@ -159,14 +163,14 @@ impl Source {
         let mut waiting = vec![PathBuf::new()];
         while let Some(within) = waiting.pop() {
             work.check()?;
-            let path = if within.as_os_str().is_empty() {
-                root.to_owned()
-            } else {
-                root.join(&within)
+            let at = |root: &Path| match within.as_os_str().is_empty() {
+                true => root.to_owned(),
+                false => root.join(&within),
             };
+            let path = at(root);
             let Some(item) = expected.remove(within.as_path()) else {
                 return Err(Kept::changed(
-                    &path,
+                    &at(&self.path),
                     "was not there when the archive was made",
                 ));
             };
@@ -178,29 +182,33 @@ impl Source {
             }
         }
         match expected.keys().next() {
-            Some(missing) => Err(Kept::changed(&root.join(missing), "is not there any more")),
+            Some(missing) => Err(Kept::changed(
+                &self.path.join(missing),
+                "is not there any more",
+            )),
             None => Ok(()),
         }
     }
 
     fn check_item(&self, item: &Item, path: &Path, work: &mut Work<'_>) -> Result<(), Kept> {
+        let changed = |how: &str| Err(Kept::changed(&item.at(&self.path), how));
         let stamp = match look(path) {
             Ok(Seen::File(stamp)) if !item.is_folder() => stamp,
             Ok(Seen::Folder(stamp)) if item.is_folder() => stamp,
-            Ok(_) => return Err(Kept::changed(path, "is another item now")),
+            Ok(_) => return changed("is another item now"),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(Kept::changed(path, "is not there any more"));
+                return changed("is not there any more");
             }
             Err(error) => return Err(unreadable(path, &error)),
         };
         if !item.stamp.same_file(stamp) {
-            return Err(Kept::changed(path, "is another item now"));
+            return changed("is another item now");
         }
         let ItemKind::File { digest } = item.kind else {
             return Ok(());
         };
         if item.stamp != stamp {
-            return Err(Kept::changed(path, "has changed"));
+            return changed("has changed");
         }
         // A rename, a new hard link or new permissions also change this
         // time. So does a write that puts the old size and modification
@@ -211,7 +219,7 @@ impl Source {
             && item.stamp.change_time != stamp.change_time
             && digest_of(path, stamp, work)? != digest
         {
-            return Err(Kept::changed(path, "has changed"));
+            return changed("has changed");
         }
         Ok(())
     }

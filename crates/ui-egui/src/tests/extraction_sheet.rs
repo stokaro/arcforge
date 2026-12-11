@@ -2203,7 +2203,16 @@ fn the_drawn_form_keeps_its_buttons_and_the_focused_control_in_the_smallest_wind
         let name = focused.map(|(_, node)| label(node)).unwrap_or_default();
         let id = context.memory(|memory| memory.focused()).unwrap();
         let control = context.read_response(id).unwrap();
-        assert_eq!(control.rect, control.interact_rect, "{name} is cut off");
+        // The scrolling stops at a whole pixel, a part of a point away.
+        assert!(
+            control
+                .interact_rect
+                .expand(1.0)
+                .contains_rect(control.rect),
+            "{name} is cut off: {:?} of {:?}",
+            control.interact_rect,
+            control.rect
+        );
         if name == "Extraction limits" && !seen.contains(&name) {
             press(&mut workspace, Some(egui::Key::Space));
         }

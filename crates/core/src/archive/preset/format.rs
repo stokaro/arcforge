@@ -1,6 +1,7 @@
 //! The formats a preset can name, and what each can be set to.
 
 use std::ops::RangeInclusive;
+use std::path::Path;
 
 use super::PresetSetting;
 use crate::archive::rar::{
@@ -131,6 +132,28 @@ impl PresetFormat {
             Self::Stream(stream) => stream.extension().into(),
             Self::Zip | Self::SevenZip | Self::Tar(_) => self.name(),
         }
+    }
+
+    /// The suffix of `path` when it is the one of another format, so that
+    /// the name would say the wrong thing about the archive. A missing
+    /// suffix, or one that no format here has, says nothing.
+    pub fn suffix_of_another(self, path: &Path) -> Option<String> {
+        let suffix = path.extension()?.to_str()?;
+        let named = match suffix.to_ascii_lowercase().as_str() {
+            "zip" => Self::Zip,
+            "7z" => Self::SevenZip,
+            "rar" => Self::Rar(RarVersion::default()),
+            "tar" => Self::Tar(None),
+            _ => Self::Stream(StreamFormat::of_suffix(suffix)?),
+        };
+        // What the last suffix tells: not the version of a RAR, and not
+        // whether a compressed file is a TAR.
+        let own = match self {
+            Self::Rar(_) => Self::Rar(RarVersion::default()),
+            Self::Tar(Some(stream)) => Self::Stream(stream),
+            format => format,
+        };
+        (named != own).then(|| suffix.to_owned())
     }
 
     /// The numbers its level can have, or `None` without a level.
