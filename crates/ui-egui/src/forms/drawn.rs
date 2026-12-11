@@ -390,6 +390,7 @@ fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut O
                 form_row(ui, window, row, rest, outcome);
                 ui.add_space(BETWEEN);
             }
+            appearance::reveal_focus(ui);
         });
 }
 

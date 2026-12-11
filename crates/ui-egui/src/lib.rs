@@ -11856,6 +11856,11 @@ fn configure_style(context: &egui::Context) {
             style.visuals.widgets.inactive.bg_stroke =
                 egui::Stroke::new(1.0, egui::Color32::from_rgb(210, 213, 217));
         }
+        // The keyboard focus is a border in the accent color, as in editors.
+        // egui's own colors are those of a pressed button.
+        let widgets = &mut style.visuals.widgets;
+        widgets.active.weak_bg_fill = widgets.inactive.weak_bg_fill;
+        widgets.active.bg_stroke = egui::Stroke::new(2.0, selection_color());
     });
 }
 
