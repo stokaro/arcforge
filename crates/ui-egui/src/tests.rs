@@ -11906,8 +11906,6 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
 
 #[test]
 fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
-    let context = egui::Context::default();
-    configure_style(&context);
     let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
     let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
     let folder = |label: &str, status: &str| FavoritesRow {
@@ -11921,9 +11919,9 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         },
         status: Some(status.to_owned()),
     };
-    let mut workspace = ArchiveWorkspace {
+    let workspace_at = |width: f32| ArchiveWorkspace {
         show_sidebar: true,
-        sidebar_width: 170.0,
+        sidebar_width: width,
         favorites_rows: vec![
             folder("Atlas", checking),
             folder("Birch", missing),
@@ -11939,11 +11937,19 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         ],
         ..Default::default()
     };
-    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
-    let size = egui::vec2(1280.0, 650.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(workspace.favorites_content_width > 170.0);
+    let frame = |width: f32| {
+        // The pane keeps the width it was first shown with.
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = workspace_at(width);
+        workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+        let size = egui::vec2(1280.0, 650.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        let shown = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(workspace.favorites_content_width > 170.0);
+        shown
+    };
+    let narrow = frame(170.0);
     for (name, status) in [("Atlas", checking), ("Birch", missing)] {
         let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
         let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
@@ -11953,11 +11959,8 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         );
     }
     // At every width the name is whole, and the status has what is left.
-    for (step, width) in (170..=300).step_by(10).enumerate() {
-        workspace.sidebar_width = width as f32;
-        let frame = 3 + 2 * step as u32;
-        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
-        let shown = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+    for width in (170..=300).step_by(5) {
+        let shown = frame(width as f32);
         let (name, clip) = painted_text_rect(&shown, "Backup drive").expect("pinned folder name");
         assert!(
             name.right() <= clip.right(),
