@@ -212,6 +212,38 @@ try {
         if ((Get-ElementValue (Get-Focused $app.Id)) -ceq 'notes' -and $names.Count -eq 1 -and $names[0] -ceq 'Notes.txt') { $names }
     }
     Save-Frame $workspace '03-search'
+
+    # ArcForge handles the three clipboard keys itself. Each text set here is
+    # different from the field's, so an old clipboard cannot pass for a copy.
+    $report.stage = 'copy, cut and paste in Search'
+    $clipboard = [ordered]@{}
+    Set-Clipboard -Value 'before copy'
+    Press 'Ctrl+A'
+    Press 'Ctrl+C'
+    $clipboard.after_copy = Wait-For 'the Search text on the clipboard after Ctrl+C' {
+        $text = Get-Clipboard -Raw
+        if ($text -ceq 'notes') { $text }
+    }
+    if ((Get-ElementValue (Get-Focused $app.Id)) -cne 'notes') { throw 'Ctrl+C changed the Search field.' }
+    Set-Clipboard -Value 'before cut'
+    Press 'Ctrl+X'
+    $clipboard.after_cut = Wait-For 'the Search text on the clipboard and an empty field after Ctrl+X' {
+        $text = Get-Clipboard -Raw
+        if ($text -ceq 'notes' -and -not (Get-ElementValue (Get-Focused $app.Id)) -and
+            (Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt')).Count -eq 2) { $text }
+    }
+    Press 'Ctrl+V'
+    $clipboard.pasted_back = Wait-For 'the cut text back in Search after Ctrl+V' {
+        $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
+        if ((Get-ElementValue (Get-Focused $app.Id)) -ceq 'notes' -and $names.Count -eq 1 -and $names[0] -ceq 'Notes.txt') { $names }
+    }
+    Set-Clipboard -Value 'guide'
+    Press 'Ctrl+A'
+    Press 'Ctrl+V'
+    $clipboard.pasted_over = Wait-For 'text from another process in Search after Ctrl+V' {
+        $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
+        if ((Get-ElementValue (Get-Focused $app.Id)) -ceq 'guide' -and $names.Count -eq 1 -and $names[0] -ceq 'Guide.txt') { $names }
+    }
     Press 'Ctrl+A'
     Press 'Backspace'
     $null = Wait-For 'both rows after clearing Search' { (Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt')).Count -eq 2 }
@@ -220,8 +252,9 @@ try {
         $focused = Get-Focused $app.Id
         if ($focused -and $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Describe-Element $focused }
     }
-    Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Backspace', 'Escape') ([ordered]@{
-        search_field = $search.Current.Name; filtered_rows = $filtered; focused_after_escape = $afterEscape })
+    Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
+        'Backspace', 'Escape') ([ordered]@{ search_field = $search.Current.Name; filtered_rows = $filtered
+        clipboard = $clipboard; focused_after_escape = $afterEscape })
 
     $report.stage = 'rename with F2'
     for ($i = 0; $i -lt 3 -and -not (Test-Selected $workspace 'Notes.txt'); $i++) {
@@ -426,7 +459,7 @@ try {
     # A wrong heading is a problem of its own: the check records it and goes
     # on, so the Files tree is still replayed.
     $headings = [Collections.Generic.List[object]]::new()
-    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'File'), @('Left', 'Help'), @('', 'Go'))) {
+    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'File'), @('Left', 'Help'), @('', 'Go'), @('F10', 'File'))) {
         if ($move[0]) { Press $move[0] } else {
             (Find-Typed $workspace $move[1] ([System.Windows.Automation.ControlType]::Button)).SetFocus()
         }
@@ -439,7 +472,24 @@ try {
             $report.problems.Add("Menu bar: $pressed reached $where, not the heading $($move[1]).")
         }
     }
-    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go') ([ordered]@{ focused = $headings })
+    # Down opens the menu of the heading, and the archive list keeps its row.
+    Press 'Down'
+    $fileMenu = try {
+        Wait-For 'the File menu after Down' { if ([ArcForgeDesktop]::PopupContains($app.Id, 'Open archive')) { [ArcForgeDesktop]::Popups($app.Id) } } 5
+    } catch { $null }
+    if ($fileMenu) {
+        Press 'Escape'
+        $null = Wait-For 'the File menu closed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
+    } else { $report.problems.Add('Menu bar: Down on File did not open the File menu.') }
+    Start-Sleep -Milliseconds 300
+    $afterMenu = Describe-Element (Get-Focused $app.Id)
+    if ($fileMenu -and (-not $afterMenu -or $afterMenu.control_type -ne 'Button' -or $afterMenu.name -cne 'File')) {
+        $where = if ($afterMenu) { "$($afterMenu.control_type) $($afterMenu.name)" } else { 'no element' }
+        $report.problems.Add("Menu bar: after Down on File and Escape the focus is on $where, not on the heading File.")
+    }
+    if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('Menu bar: Down on File moved the selection in the archive list.') }
+    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'Down', 'Escape') ([ordered]@{
+        focused = $headings; file_menu = $fileMenu; focused_after_escape = $afterMenu })
 
     # The Files pane is one Tab stop, a tree as in File Explorer (#707).
     $report.stage = 'walk the Files tree'
@@ -464,6 +514,8 @@ try {
     if (-not $tree.moved.selected -or $tree.moved.size_of_set -ne $tree.home.size_of_set) {
         throw 'Moving to Documents did not only select it.'
     }
+    $tree.raw_folder = Get-FilesRaw $workspace $app.Id
+    Save-Frame $workspace '13-files-folder'
     Press 'Right'
     $tree.opened = Wait-For 'Documents open with its folders' {
         $item = Get-FocusedFilesItem $app.Id
@@ -486,6 +538,7 @@ try {
     Move-FilesTo 'Files pane.zip'
     $tree.archive = Wait-FilesItem 'Files pane.zip'
     if ($tree.archive.control_type -ne 'TreeItem' -or $tree.archive.level -ne 3) { throw 'The archive is not a tree item at level 3.' }
+    $tree.raw_archive = Get-FilesRaw $workspace $app.Id
     Save-Frame $workspace '13-files-tree'
     Press 'Shift+F10'
     $null = Wait-For 'the menu of the archive item' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
@@ -512,6 +565,7 @@ try {
     $null = Wait-For 'the archive opened from the Files tree' {
         (Title-Is 'Files pane.zip - ArcForge') -and (Find-Row $workspace 'From Files.txt')
     }
+    $tree.raw_opened = Get-FilesRaw $workspace $app.Id
     Save-Frame $workspace '13-files-opened'
     Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
         'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',

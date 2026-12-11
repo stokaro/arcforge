@@ -327,6 +327,22 @@ try {
     if ($click.ring_pixels_after_click -gt 20) { $report.problems.Add("A click on a Files item shows a focus ring ($($click.ring_pixels_after_click) blue pixels).") }
     if ($click.ring_pixels_after_key -lt 150) { $report.problems.Add("A key press after the click shows no focus ring ($($click.ring_pixels_after_key) blue pixels).") }
 
+    # From the Files tree, a click on a row also gives the archive list the
+    # arrow keys (#720). Docs is the row before Guide.txt.
+    $rect = (Find-Row $workspace 'Docs').Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($workspace, [int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+    Start-Sleep -Milliseconds 1200
+    $click.folder_click_from_files = [ordered]@{ docs_selected = Test-Selected $workspace 'Docs'
+        focused = Describe-Element (Get-Focused $app.Id) }
+    Press 'Down'
+    Start-Sleep -Milliseconds 400
+    $click.down_after_folder_click = [ordered]@{ guide_selected = Test-Selected $workspace 'Guide.txt'
+        docs_selected = Test-Selected $workspace 'Docs'; focused = Describe-Element (Get-Focused $app.Id) }
+    if (-not $click.folder_click_from_files.docs_selected) { $report.problems.Add('A click on Docs from the Files tree did not select it.') }
+    if (-not $click.down_after_folder_click.guide_selected -or $click.down_after_folder_click.docs_selected) {
+        $report.problems.Add('After a click on Docs from the Files tree, Down did not move the selection to Guide.txt.')
+    }
+
     $report.stage = 'settings'
     Press 'Ctrl+Comma'
     $settingsWindow = Wait-Workspace 'ArcForge Settings'

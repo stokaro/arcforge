@@ -270,6 +270,23 @@ public static class ArcForgeDesktop
         Thread.Sleep(90);
     }
 
+    // The top left corner of the window's capture on the screen.
+    public static int[] Origin(IntPtr hwnd)
+    {
+        var area = Frame(hwnd);
+        return new[] { area.X, area.Y };
+    }
+
+    // The color of one pixel on the screen, as #RRGGBB.
+    public static string PixelAt(int x, int y)
+    {
+        using var bitmap = new Bitmap(1, 1);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(new Point(x, y), Point.Empty, new Size(1, 1));
+        var color = bitmap.GetPixel(0, 0);
+        return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    }
+
     // Pixels on the screen in the accent blue of selections and focus rings.
     public static int BluePixels(int x, int y, int width, int height)
     {
@@ -809,6 +826,28 @@ function Get-FocusedFilesItem([int]$AppId) {
     foreach ($key in 'position_in_set', 'size_of_set', 'level') { $item[$key] = if ($set) { $set[$key] } }
     $item.expand_state = Get-ExpandState $focused
     $item
+}
+
+# What UI Automation reports for each on-screen Files item, next to what the
+# screen shows: the fill at the row's left edge and the pixels of the focus
+# ring. Rectangles are x, y, width, height in the window's capture.
+function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
+    $origin = [ArcForgeDesktop]::Origin($Window)
+    $rows = foreach ($item in Get-FilesItems $Window) {
+        $current = $item.Current
+        $rect = $current.BoundingRectangle
+        [ordered]@{
+            name = $current.Name
+            is_selected = (Describe-Element $item).selected
+            has_keyboard_focus = $current.HasKeyboardFocus
+            is_keyboard_focusable = $current.IsKeyboardFocusable
+            expand_state = Get-ExpandState $item
+            rectangle = "$([int]$rect.X - $origin[0]), $([int]$rect.Y - $origin[1]), $([int]$rect.Width), $([int]$rect.Height)"
+            ring_pixels = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)
+            fill = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, [int]($rect.Y + $rect.Height / 2))
+        }
+    }
+    [ordered]@{ focused = Describe-Element (Get-Focused $AppId); rows = @($rows) }
 }
 
 # Tab once around the window from the focused element, until that element
