@@ -5210,6 +5210,8 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
                 folders: BTreeSet::new(),
                 destination: "new-output".into(),
                 options: ExtractionOptions::default(),
+                filter: None,
+                after: None,
             },
         })
         .expect("pending extraction");
@@ -7012,6 +7014,7 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
     render(&mut workspace, None);
     for key in [
         Key::F10,
+        Key::ArrowDown,
         Key::ArrowDown,
         Key::ArrowDown,
         Key::ArrowDown,
@@ -11132,6 +11135,7 @@ mod open_with;
 mod palette;
 mod passwords;
 mod popup_buttons;
+mod preset_use;
 mod presets;
 #[cfg(feature = "native-capture")]
 mod rar_capture;

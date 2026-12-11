@@ -7,8 +7,9 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use super::new_archive::platform_case;
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, FilterStart, HelpItem, ListingFormat, ListingScope,
-    MenuCommand, MenuEntry, MoveTarget, ToolbarState, WorkspaceCommand as Command, appearance,
-    entry_views, native_path, preferences,
+    MenuCommand, MenuEntry, MoveTarget, PresetChoice, PresetMenu, ToolbarState,
+    WorkspaceCommand as Command, appearance, entry_views, native_path, preferences,
+    preset_use::{EDIT_PRESETS, NO_PRESET},
 };
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
@@ -1097,6 +1098,12 @@ impl ArchiveWorkspace {
         });
         let mut menu = vec![
             action("New Archive…", state.can_open, Command::NewArchive),
+            preset_menu(
+                "New Archive with Preset",
+                &state.create_presets,
+                state.can_open,
+                Command::NewArchiveWith,
+            ),
             action("Open Archive…", state.can_open, Command::OpenArchive),
             submenu(
                 "Open Recent",
@@ -1122,6 +1129,12 @@ impl ArchiveWorkspace {
                 "Extract",
                 state.can_extract_all || state.can_extract_selected,
                 extract(state),
+            ),
+            preset_menu(
+                "Extract with Preset",
+                &state.extract_presets,
+                state.can_extract_all,
+                Command::ExtractWith,
             ),
             action("Test Archive", state.can_test, Command::TestArchive),
             action("Repair Archive…", state.can_repair, Command::RepairArchive),
@@ -1323,6 +1336,37 @@ impl ArchiveWorkspace {
             ])
             .collect()
     }
+}
+
+/// The saved presets for one operation, none of them where one is the
+/// default, and the page of Settings that edits them (#48).
+fn preset_menu(
+    title: &str,
+    presets: &PresetMenu,
+    enabled: bool,
+    command: fn(PresetChoice) -> Command,
+) -> MenuEntry {
+    let mut entries: Vec<_> = presets
+        .titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            super::row_menu::named_item(
+                title,
+                enabled,
+                None,
+                MenuCommand::Workspace(command(PresetChoice::Listed(index))),
+            )
+        })
+        .collect();
+    if presets.has_default {
+        entries.push(action(NO_PRESET, enabled, command(PresetChoice::Nothing)));
+    }
+    if !entries.is_empty() {
+        entries.push(MenuEntry::Separator);
+    }
+    entries.push(action(EDIT_PRESETS, true, Command::OpenPresetSettings));
+    submenu(title, true, entries)
 }
 
 pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {

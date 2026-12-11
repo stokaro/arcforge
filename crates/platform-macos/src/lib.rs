@@ -751,6 +751,13 @@ pub enum Command {
     ExportSelectionText,
     ExtractAll,
     ExtractSelected,
+    /// File > New Archive with Preset: a saved preset by its position in
+    /// `State::create_presets`, or none of them.
+    NewArchiveWith(Option<usize>),
+    /// Extract with Preset, by its position in `State::extract_presets`.
+    ExtractWith(Option<usize>),
+    /// Edit Presets…: Settings at the saved presets.
+    EditPresets,
     TestArchive,
     /// File > Repair Archive: a repaired copy of the open RAR.
     RepairArchive,
@@ -1008,6 +1015,17 @@ pub struct State {
     pub can_trash_archive: bool,
     /// The folders the user added, with whether each is there.
     pub move_places: Vec<(String, bool)>,
+    /// The saved presets for a new archive and for an extraction.
+    pub create_presets: PresetTitles,
+    pub extract_presets: PresetTitles,
+}
+
+/// The presets a menu lists for one operation.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PresetTitles {
+    pub titles: Vec<String>,
+    /// One of them is the default, so the menu also offers none.
+    pub has_default: bool,
 }
 
 /// The window's subtitle under its title: "Edited" while changes are
@@ -1096,6 +1114,8 @@ impl Default for State {
             can_move_archive: false,
             can_trash_archive: false,
             move_places: Vec::new(),
+            create_presets: PresetTitles::default(),
+            extract_presets: PresetTitles::default(),
         }
     }
 }

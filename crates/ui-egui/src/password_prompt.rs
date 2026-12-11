@@ -584,8 +584,16 @@ impl ArchiveWorkspace {
             let kind = store.kind();
             self.status = format!("Looking for the password for “{name}” in {}…", kind.name());
             let path = purpose.path().to_path_buf();
+            // The archive's own password was accepted before, so it comes
+            // first; then the one of the preset (#48).
+            let preset = self.extraction_preset_password();
             let reply = credentials::spawn(store, self.repaint.as_ref(), move |store| {
-                store.find(&credentials::key(&path)?)
+                let own = store.find(&credentials::key(&path)?)?;
+                match preset {
+                    Some(id) if own.is_none() => store
+                        .find(&arcforge_core::archive::credentials::CredentialKey::for_preset(&id)),
+                    _ => Ok(own),
+                }
             });
             self.password_prompt = Some(Pending::Lookup {
                 purpose,

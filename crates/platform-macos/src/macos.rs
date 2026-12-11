@@ -443,6 +443,12 @@ enum Action {
     /// A folder the user added, in the Move menu; its tag is
     /// `MOVE_PLACE_TAG` plus the folder's index in `State::move_places`.
     MovePlace,
+    /// A saved preset for a new archive, or none of them; its tag is
+    /// `CREATE_PRESET_TAG` plus what [`preset`] reads.
+    CreatePreset,
+    /// The same for Extract with Preset, above `EXTRACT_PRESET_TAG`.
+    ExtractPreset,
+    EditPresets,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -454,6 +460,10 @@ const INSPECTOR_PAGE_TAG: isize = 1200;
 const MOVE_PLACE_TAG: isize = 1300;
 /// The settings keep 32 folders at most.
 const MOVE_PLACES: usize = 100;
+const CREATE_PRESET_TAG: isize = 1400;
+const EXTRACT_PRESET_TAG: isize = 1600;
+/// The settings keep 100 presets at most.
+const PRESETS: usize = 100;
 
 /// The Inspector's pages: the segment's symbol and the page's name.
 const INSPECTOR_PAGES: [(&str, &str); 3] = [
@@ -468,6 +478,13 @@ fn move_place(tag: isize) -> Option<usize> {
     (index < MOVE_PLACES).then_some(index)
 }
 
+/// The preset of a menu item with this tag: its position in the list of
+/// the state, or `None` for No Preset.
+fn preset(tag: isize, base: isize) -> Option<Option<usize>> {
+    let offset = usize::try_from(tag.checked_sub(base)?).ok()?;
+    (offset <= PRESETS).then(|| offset.checked_sub(1))
+}
+
 fn inspector_page(tag: isize) -> Option<u8> {
     let page = u8::try_from(tag.checked_sub(INSPECTOR_PAGE_TAG)?).ok()?;
     (usize::from(page) < INSPECTOR_PAGES.len()).then_some(page)
@@ -477,6 +494,30 @@ fn inspector_page(tag: isize) -> Option<u8> {
 fn column_index(tag: isize, base: isize) -> Option<u8> {
     let index = u8::try_from(tag.checked_sub(base)?).ok()?;
     (usize::from(index) < crate::ARCHIVE_COLUMNS.len()).then_some(index)
+}
+
+/// The operation whose presets a menu lists.
+#[derive(Clone, Copy)]
+enum PresetList {
+    Create,
+    Extract,
+}
+
+impl PresetList {
+    /// What its items do, and their first tag.
+    fn action(self) -> (Action, isize) {
+        match self {
+            Self::Create => (Action::CreatePreset, CREATE_PRESET_TAG),
+            Self::Extract => (Action::ExtractPreset, EXTRACT_PRESET_TAG),
+        }
+    }
+
+    fn presets(self, state: &State) -> &crate::PresetTitles {
+        match self {
+            Self::Create => &state.create_presets,
+            Self::Extract => &state.extract_presets,
+        }
+    }
 }
 
 impl Action {
@@ -489,6 +530,8 @@ impl Action {
             }
             Self::InspectorPage => Some(Command::SelectInspectorTab(inspector_page(tag)?)),
             Self::MovePlace => Some(Command::MoveArchive(MoveItem::Added(move_place(tag)?))),
+            Self::CreatePreset => Some(Command::NewArchiveWith(preset(tag, CREATE_PRESET_TAG)?)),
+            Self::ExtractPreset => Some(Command::ExtractWith(preset(tag, EXTRACT_PRESET_TAG)?)),
             _ => None,
         }
     }
@@ -594,6 +637,9 @@ impl Action {
             96 => Self::QuickLook,
             97 => Self::EditPlaces,
             98 => Self::SelectByFilter,
+            102 => Self::EditPresets,
+            tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
+            tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
@@ -605,14 +651,14 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::NewArchive | Self::Open => state.can_open,
+            Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
-            Self::Settings | Self::Activity | Self::EditPlaces => true,
+            Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
             Self::Close => state.can_close,
-            Self::ExtractAll => state.can_extract_all,
+            Self::ExtractAll | Self::ExtractPreset => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
             Self::Test => state.can_test,
             Self::RepairArchive => state.can_repair,
@@ -767,9 +813,13 @@ impl Action {
             Self::SortDescending => Command::SortDescending(true),
             Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
             // The item's tag says which one; see `tagged_command`.
-            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage | Self::MovePlace => {
-                return None;
-            }
+            Self::SortColumn
+            | Self::ToggleColumn
+            | Self::InspectorPage
+            | Self::MovePlace
+            | Self::CreatePreset
+            | Self::ExtractPreset => return None,
+            Self::EditPresets => Command::EditPresets,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -840,6 +890,8 @@ struct TargetIvars {
     extraction_progress: OnceCell<extraction_progress::ProgressSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
+    /// The submenus of the File menu that list the saved presets.
+    preset_menus: RefCell<Vec<(PresetList, Retained<NSMenu>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
@@ -1404,6 +1456,7 @@ impl ShellTarget {
             extraction_progress: OnceCell::new(),
             open_path: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
+            preset_menus: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -1700,12 +1753,57 @@ impl ShellTarget {
         self.add_menu_item(&menu, "Extract Selected…", "", Action::ExtractSelected);
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         self.add_menu_item(&menu, "Extract with Preset", "", Action::Unavailable);
-        for preset in ["Extract & Trash", "Extract with Cleaning", "Edit Presets…"] {
-            let preset = self.add_menu_item(&menu, preset, "", Action::Unavailable);
-            preset.setToolTip(Some(&NSString::from_str("Extraction presets are planned")));
-        }
+        self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
+        self.list_presets(&menu, PresetList::Extract, &self.ivars().state.borrow());
         item.setMenu(&menu);
         item.into_super()
+    }
+
+    /// A submenu of the File menu with the saved presets (#48).
+    fn preset_menu(&self, title: &str, list: PresetList) -> Retained<NSMenu> {
+        let menu = new_menu(self.mtm(), title);
+        self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
+        self.list_presets(&menu, list, &self.ivars().state.borrow());
+        self.ivars()
+            .preset_menus
+            .borrow_mut()
+            .push((list, menu.clone()));
+        menu
+    }
+
+    /// List the saved presets above Edit Presets…. The item that leaves out
+    /// a preset is there only while one of them is the default.
+    fn list_presets(&self, menu: &NSMenu, list: PresetList, state: &State) {
+        let (action, base) = list.action();
+        let presets = list.presets(state);
+        for item in menu.itemArray() {
+            if preset(item.tag(), base).is_some() {
+                menu.removeItem(&item);
+            }
+        }
+        let first = menu.indexOfItemWithTag(Action::EditPresets as isize);
+        let none = presets.has_default.then_some((0, "No Preset"));
+        let titles = presets.titles.iter().take(PRESETS).map(String::as_str);
+        for ((offset, title), index) in (1..).zip(titles).chain(none).zip(first..) {
+            let item = self.make_menu_item(title, "", action);
+            item.setTag(base + offset);
+            menu.insertItem_atIndex(&item, index);
+        }
+    }
+
+    /// Give every menu with presets the ones of `state`.
+    fn update_preset_menus(&self, toolbar: &NSToolbar, state: &State) {
+        // The items of the former lists are gone with them.
+        self.ivars()
+            .menu_items
+            .borrow_mut()
+            .retain(|(action, _)| !matches!(action, Action::CreatePreset | Action::ExtractPreset));
+        for menu in toolbar_menus(toolbar, Action::ExtractAll) {
+            self.list_presets(&menu, PresetList::Extract, state);
+        }
+        for (list, menu) in self.ivars().preset_menus.borrow().iter() {
+            self.list_presets(menu, *list, state);
+        }
     }
 
     /// List the folders the user added below Downloads (#67). The menu
@@ -1736,7 +1834,7 @@ impl ShellTarget {
     }
 
     fn update_move_menus(&self, toolbar: &NSToolbar, state: &State) {
-        for menu in move_menus(toolbar) {
+        for menu in toolbar_menus(toolbar, Action::MoveOther) {
             self.list_move_places(&menu, state);
         }
     }
@@ -1956,14 +2054,15 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
     Ok((found, without))
 }
 
-/// The Move menus of a toolbar. The default toolbar has the item in a group.
-fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
-    fn find(item: &NSToolbarItem, found: &mut Vec<Retained<NSMenu>>) {
+/// The menus of the toolbar's buttons for `action`, such as Move. The
+/// default toolbar has the item in a group.
+fn toolbar_menus(toolbar: &NSToolbar, action: Action) -> Vec<Retained<NSMenu>> {
+    fn find(item: &NSToolbarItem, tag: isize, found: &mut Vec<Retained<NSMenu>>) {
         if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
             for item in group.subitems() {
-                find(&item, found);
+                find(&item, tag, found);
             }
-        } else if item.tag() == Action::MoveOther as isize
+        } else if item.tag() == tag
             && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
         {
             found.push(item.menu());
@@ -1971,7 +2070,7 @@ fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
     }
     let mut found = Vec::new();
     for item in toolbar.items() {
-        find(&item, &mut found);
+        find(&item, action as isize, &mut found);
     }
     found
 }
@@ -1986,7 +2085,7 @@ pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String
     toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
     toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
     target.update_move_menus(&toolbar, then);
-    let menus = move_menus(&toolbar);
+    let menus = toolbar_menus(&toolbar, Action::MoveOther);
     let [menu] = &menus[..] else {
         return Err(format!("the toolbar has {} Move menus", menus.len()));
     };
@@ -2101,6 +2200,13 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
 
     let file = new_menu(mtm, "File");
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
+    let title = "New Archive with Preset";
+    add_submenu(
+        &file,
+        title,
+        &target.preset_menu(title, PresetList::Create),
+        mtm,
+    );
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
     // The other ways to read a file whose Info lists "Can also open as".
@@ -2113,6 +2219,13 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let selected = target.add_menu_item(&file, "Extract Selected…", "r", Action::ExtractSelected);
     selected
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    let title = "Extract with Preset";
+    add_submenu(
+        &file,
+        title,
+        &target.preset_menu(title, PresetList::Extract),
+        mtm,
+    );
     target.add_menu_item(&file, "Save", "s", Action::Save);
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
@@ -3515,6 +3628,11 @@ impl NativeShell {
         {
             self.target.update_move_menus(&self.toolbar, state);
         }
+        if before.create_presets != state.create_presets
+            || before.extract_presets != state.extract_presets
+        {
+            self.target.update_preset_menus(&self.toolbar, state);
+        }
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
@@ -4758,6 +4876,19 @@ mod tests {
         assert_eq!(
             command(MOVE_PLACE_TAG + 31),
             Some(Command::MoveArchive(MoveItem::Added(31)))
+        );
+        assert_eq!(
+            command(CREATE_PRESET_TAG),
+            Some(Command::NewArchiveWith(None))
+        );
+        assert_eq!(
+            command(CREATE_PRESET_TAG + 100),
+            Some(Command::NewArchiveWith(Some(99)))
+        );
+        assert_eq!(command(CREATE_PRESET_TAG + 101), None);
+        assert_eq!(
+            command(EXTRACT_PRESET_TAG + 1),
+            Some(Command::ExtractWith(Some(0)))
         );
     }
 }

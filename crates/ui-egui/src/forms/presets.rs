@@ -354,6 +354,13 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Show the preset `id` in its window, because an operation could not
+    /// start with it.
+    pub(crate) fn show_preset_problem(&mut self, id: String, reason: String) {
+        self.open_preset(id);
+        self.error = Some(reason);
+    }
+
     /// Open the window of the preset `id`. Where Settings holds the archive
     /// window it closes first and comes back afterward.
     pub(super) fn open_preset(&mut self, id: String) {

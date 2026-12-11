@@ -277,6 +277,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New Archive… | Ctrl+N |
+| File › New Archive with Preset | Edit Presets… |  |
 | File | Open Archive… | Ctrl+O |
 | File | Open by Path… |  |
 | File | Open As… |  |
@@ -290,6 +291,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Save As… | Ctrl+Shift+S |
 | File › Extract | Extract Selected… |  |
 | File › Extract | Extract All… |  |
+| File › Extract with Preset | Edit Presets… |  |
 | File | Test Archive | Ctrl+T |
 | File | Repair Archive… |  |
 | File | Rebuild Volumes… |  |

@@ -53,7 +53,9 @@ mod open_path;
 mod open_with;
 mod password_prompt;
 mod portable_cleanup;
+mod post_actions;
 mod preferences;
+mod preset_use;
 mod preview_image;
 mod preview_pdf;
 mod preview_syntax;
@@ -109,6 +111,7 @@ pub use open_with::{
     Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
 };
 pub use preferences::settings_path;
+pub use preset_use::{EDIT_PRESETS, NO_PRESET, PresetChoice, PresetMenu};
 pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
@@ -187,7 +190,14 @@ impl Wake for PickerRepaint {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceCommand {
     PortableCleanup,
+    /// With the default preset, if there is one.
     NewArchive,
+    /// File > New Archive with Preset (#48).
+    NewArchiveWith(PresetChoice),
+    /// Extract with Preset: everything, as Extract All does.
+    ExtractWith(PresetChoice),
+    /// Settings at the saved presets.
+    OpenPresetSettings,
     OpenArchive,
     OpenByPath,
     /// File > Open As: ask which other interpretation of the open file to
@@ -412,6 +422,9 @@ pub struct ToolbarState {
     pub can_trash_archive: bool,
     /// The folders the user added to Files, which the Move menu lists too.
     pub move_places: Vec<MovePlace>,
+    /// The saved presets for a new archive and for an extraction (#48).
+    pub create_presets: PresetMenu,
+    pub extract_presets: PresetMenu,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -491,6 +504,8 @@ enum ExtractionState {
 #[derive(Default)]
 struct ExtractionDialog {
     open: bool,
+    /// The preset the form was filled in with (#48).
+    preset: Option<preset_use::ExtractionPreset>,
     scope: ExtractionScope,
     /// The new folder for `Placement::NewDirectory`; its parent is the folder
     /// chosen in the panel.
@@ -547,6 +562,10 @@ struct ExtractionRequest {
     folders: BTreeSet<String>,
     destination: PathBuf,
     options: ExtractionOptions,
+    /// Of these only what the preset's filter takes (#48).
+    filter: Option<arcforge_core::archive::FilterRules>,
+    /// What follows once everything is extracted (#64).
+    after: Option<preset_use::FollowUp>,
 }
 
 #[derive(Clone, Copy)]
@@ -1037,6 +1056,16 @@ pub struct ArchiveWorkspace {
     /// The saved presets (#48), as `stored` has them.
     presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
     preset_work: forms::PresetWork,
+    /// The preset the next new archive starts with (#48).
+    next_preset: Option<preset_use::Used<arcforge_core::archive::preset::CreatePreset>>,
+    /// The preset the next extraction form is filled in with.
+    next_extraction_preset: Option<preset_use::Used<arcforge_core::archive::preset::ExtractPreset>>,
+    /// Why the default preset was left out of the operation that starts.
+    preset_left_out: Option<String>,
+    post_action_host:
+        Option<Arc<dyn arcforge_core::archive::post_action::PostActionHost + Send + Sync>>,
+    /// The actions after an operation whose result was just applied.
+    actions_ready: Option<arcforge_core::archive::post_action::PostActions>,
     /// The window had the keyboard in the last frame. When it comes back
     /// the command line may have changed the presets.
     had_focus: bool,
@@ -1430,6 +1459,11 @@ impl ArchiveWorkspace {
             stored: arcforge_core::settings::Settings::default(),
             presets: Settings::default().presets(),
             preset_work: forms::PresetWork::default(),
+            next_preset: None,
+            next_extraction_preset: None,
+            preset_left_out: None,
+            post_action_host: None,
+            actions_ready: None,
             had_focus: true,
             show_hidden_files: false,
             opening_file: None,
@@ -1688,6 +1722,8 @@ impl ArchiveWorkspace {
             can_move_archive: self.can_move_archive(),
             can_trash_archive: self.can_trash_archive(),
             move_places: self.move_places(),
+            create_presets: self.preset_menu(arcforge_core::archive::preset::PresetKind::Create),
+            extract_presets: self.preset_menu(arcforge_core::archive::preset::PresetKind::Extract),
         }
     }
 
@@ -2428,7 +2464,16 @@ impl ArchiveWorkspace {
         }
         match command {
             WorkspaceCommand::NewArchive if self.workspace_idle() => {
-                self.request_transition(Transition::NewArchive, context);
+                self.request_new_archive(None, context);
+            }
+            WorkspaceCommand::NewArchiveWith(choice) if self.workspace_idle() => {
+                self.request_new_archive(Some(choice), context);
+            }
+            WorkspaceCommand::ExtractWith(choice) => {
+                self.open_extraction_with(ExtractionScope::All, Some(choice));
+            }
+            WorkspaceCommand::OpenPresetSettings => {
+                self.open_settings(Some(SettingsPage::Presets));
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
             WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
@@ -2835,6 +2880,9 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_clear_log(parent, context);
         self.service_extraction_metadata(parent, context);
+        if let Some(actions) = self.actions_ready.take() {
+            self.run_post_actions(actions, context);
+        }
         self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
@@ -4017,17 +4065,23 @@ impl ArchiveWorkspace {
             self.ask_memory(needed, limit, resume);
         }
         match result {
-            Ok(Completed::CreationPlanned(inputs, summary)) => {
-                self.creation_plan_ready(inputs, summary)
+            Ok(Completed::CreationPlanned(inputs, summary, preset)) => {
+                self.creation_plan_ready(inputs, summary, preset)
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
-            Ok(Completed::CreatedBatch(batch)) => self.creation_batch_finished(batch),
+            Ok(Completed::CreatedBatch(batch)) => {
+                self.actions_ready = self.creation_actions();
+                self.creation_batch_finished(batch);
+            }
             Ok(Completed::Created {
                 report,
                 path,
                 mode,
                 view,
-            }) => self.creation_finished(report, &path, mode, view),
+            }) => {
+                self.actions_ready = self.creation_actions();
+                self.creation_finished(report, &path, mode, view);
+            }
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
@@ -4221,6 +4275,8 @@ impl ArchiveWorkspace {
                 self.extraction.open = true;
                 self.extraction.checking = false;
                 self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
+                let request = self.extraction.request.as_ref();
+                self.actions_ready = request.and_then(|request| request.after.as_ref()?.take());
             }
             Ok(Completed::ExtractionPreview(preview)) => {
                 self.apply_extraction_preview(*preview);
@@ -4611,6 +4667,7 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -4674,6 +4731,7 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.selection_anchor = None;
         self.keyboard_row = None;
+        self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -5750,21 +5808,36 @@ impl ArchiveWorkspace {
     }
 
     fn open_extraction(&mut self, scope: ExtractionScope) {
+        self.open_extraction_with(scope, None);
+    }
+
+    /// Extract with the preset of `choice`, or with the default one.
+    fn open_extraction_with(&mut self, scope: ExtractionScope, choice: Option<PresetChoice>) {
+        if !self.can_open_extraction(scope) {
+            return;
+        }
+        self.preset_left_out = None;
+        let Ok(preset) = self.extraction_preset(choice) else {
+            return;
+        };
+        self.next_extraction_preset = preset;
         self.request_extraction_parent(scope, false);
     }
 
+    fn can_open_extraction(&self, scope: ExtractionScope) -> bool {
+        self.workspace_idle()
+            && !self.blocks_selection
+            && !self.source_changed
+            && self.document.as_ref().is_some_and(|doc| {
+                doc.snapshot
+                    .capabilities()
+                    .supports(ArchiveCapability::Extract)
+            })
+            && (scope == ExtractionScope::Selected || self.toolbar_state().can_extract_all)
+    }
+
     fn request_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
-        if !self.workspace_idle() || self.blocks_selection || self.source_changed {
-            return;
-        }
-        if !self.document.as_ref().is_some_and(|doc| {
-            doc.snapshot
-                .capabilities()
-                .supports(ArchiveCapability::Extract)
-        }) {
-            return;
-        }
-        if scope == ExtractionScope::All && !self.toolbar_state().can_extract_all {
+        if !self.can_open_extraction(scope) {
             return;
         }
         if self.selected_entries.is_empty()
@@ -5786,9 +5859,18 @@ impl ArchiveWorkspace {
                 keep_name,
             });
         } else {
-            self.native_picker_request =
-                Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+            self.ask_extraction_parent(scope, keep_name);
         }
+    }
+
+    /// Ask where the files go, unless the preset of this extraction says it.
+    fn ask_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
+        if !keep_name && let Some(parent) = self.extraction_preset_parent() {
+            self.review_extraction_parent(scope, parent, false);
+            return;
+        }
+        self.native_picker_request =
+            Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
     }
 
     fn review_extraction_parent(
@@ -5812,20 +5894,27 @@ impl ArchiveWorkspace {
         .unwrap_or(OsStr::new("Archive-extracted"))
         .to_os_string();
         let destination = parent.join(&name);
-        let top_level = self.extraction_top_level(scope);
         if !keep_name {
+            self.forget_extraction_preset();
             self.extraction_defaults.forget_replacing();
+            self.extraction.preset = self.fill_in_extraction_preset();
         }
+        let top_level = self.extraction_top_level(scope);
+        let preset = self.extraction.preset.take();
         // Choosing another folder keeps a placement the user picked.
-        let (placement, placement_chosen) = if keep_name {
-            (self.extraction.placement, self.extraction.placement_chosen)
-        } else {
-            (top_level.placement(self.extraction_defaults.flatten), false)
+        let chosen = preset
+            .as_ref()
+            .and_then(|preset| preset.used.values.placement);
+        let (placement, placement_chosen) = match chosen {
+            _ if keep_name => (self.extraction.placement, self.extraction.placement_chosen),
+            Some(placement) => (placement, true),
+            None => (top_level.placement(self.extraction_defaults.flatten), false),
         };
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         self.extraction = ExtractionDialog {
             open: true,
+            preset,
             scope,
             name_input: name.to_string_lossy().into_owned(),
             destination,
@@ -5902,27 +5991,28 @@ impl ArchiveWorkspace {
 
     /// The top-level outputs of extracting `scope`, for the placement.
     fn extraction_top_level(&self, scope: ExtractionScope) -> extract_into::TopLevel {
+        let apple_double = self.extraction_apple_double();
         let Some(document) = &self.document else {
             return extract_into::TopLevel::Nothing;
         };
         let metadata = if scope == ExtractionScope::All {
             BTreeSet::new()
         } else {
-            extract_into::metadata_folders(document, self.apple_double_choice)
+            extract_into::metadata_folders(document, apple_double)
         };
         let entries = self
             .selected_entries
             .iter()
             .filter(|id| !metadata.contains(id))
             .filter_map(|id| document.entry(*id))
-            .filter(|entry| extract_into::is_output(document, entry, self.apple_double_choice))
+            .filter(|entry| extract_into::is_output(document, entry, apple_double))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
         extract_into::top_level(
             document,
             entries.chain(folders),
             scope == ExtractionScope::All,
-            self.apple_double_choice,
+            apple_double,
         )
     }
 
@@ -5973,11 +6063,26 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
+        let preset = self.extraction.preset.as_ref();
+        let apple_double_choice = self.extraction_apple_double();
+        let choices = preset.map(|preset| &preset.used.values);
+        let preserve = choices.and_then(|values| values.preserve_metadata);
         let options = ExtractionOptions {
-            leave_out_download_mark: self.leave_out_download_mark,
+            leave_out_download_mark: choices
+                .and_then(|values| values.leave_out_download_mark)
+                .unwrap_or(self.leave_out_download_mark),
+            preserve_metadata: preserve.unwrap_or(false),
             ..self
                 .extraction_defaults
-                .options(self.extraction.placement, self.apple_double_choice)
+                .options(self.extraction.placement, apple_double_choice)
+        };
+        let filter = choices.and_then(|values| values.filter.clone());
+        let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
+            Some(Err(reason)) => {
+                self.error = Some(reason);
+                return;
+            }
+            after => after.and_then(Result::ok).flatten(),
         };
         let policy = options.metadata_policy(&document.snapshot);
         // A TAR from macOS tar: say what happens to its `._` members and
@@ -5985,16 +6090,21 @@ impl ArchiveWorkspace {
         let apple_double = document
             .snapshot
             .has_apple_double()
-            .then(|| preferences::mac_metadata_line(self.apple_double_choice));
+            .then(|| preferences::mac_metadata_line(apple_double_choice));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
             folders: self.selected_folders.clone(),
             destination: self.extraction.target(),
             options,
+            filter,
+            after,
         });
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
+        } else if let Some(preserve) = preserve {
+            // The preset answered what the review asks first.
+            self.run_extraction(preserve, context);
         } else {
             self.extraction.metadata_review =
                 Some(extraction_metadata::Review::choose(policy, apple_double));
@@ -6039,6 +6149,8 @@ impl ArchiveWorkspace {
                 folders: request.folders,
                 destination: request.destination,
                 options: request.options,
+                filter: request.filter,
+                after: request.after,
                 #[cfg(feature = "native-capture")]
                 capture_checkpoint: self
                     .capture_extraction_progress
@@ -6057,6 +6169,8 @@ impl ArchiveWorkspace {
                 folders: request.folders,
                 destination: request.destination,
                 options: request.options,
+                filter: request.filter,
+                after: request.after,
             }
         };
         let status = if checking_metadata {

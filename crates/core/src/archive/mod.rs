@@ -918,6 +918,11 @@ pub enum ArchiveError {
         entries: Vec<EntryId>,
     },
     InvalidDestination(String),
+    /// The actions after the operation cannot be done as they were planned.
+    /// Found before the work, so nothing was written.
+    PostActions(String),
+    /// The filter for an extraction takes none of the selected entries.
+    FilterTakesNothing,
     DestinationExists(String),
     DestinationChanged,
     /// Extraction into an existing folder stopped before writing because
@@ -1112,6 +1117,12 @@ impl fmt::Display for ArchiveError {
                 "{} archive entries map to the same output path {path:?}",
                 entries.len()
             ),
+            Self::FilterTakesNothing => {
+                f.write_str("the filter takes none of these entries, so nothing was extracted")
+            }
+            Self::PostActions(message) => {
+                write!(f, "the actions afterward are not possible: {message}")
+            }
             Self::InvalidDestination(message) => {
                 write!(f, "invalid destination: {message}")
             }

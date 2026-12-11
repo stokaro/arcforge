@@ -320,8 +320,9 @@ impl ArchiveWorkspace {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
+            let apple_double = self.extraction_apple_double();
             let mac_metadata = (!preview.apple_double.is_empty())
-                .then(|| super::preferences::mac_metadata_line(self.apple_double_choice));
+                .then(|| super::preferences::mac_metadata_line(apple_double));
             self.extraction.metadata_review = Some(Review::preview(preview, mac_metadata));
         } else {
             // A held worker can return multiple conflict lists on the same
