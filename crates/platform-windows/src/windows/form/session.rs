@@ -15,7 +15,8 @@ use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, NMHDR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_ESCAPE, VK_F, VK_MENU, VK_RETURN, VK_SHIFT,
+    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
+    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, CB_GETCURSEL, CB_GETDROPPEDSTATE, CBN_CLOSEUP,
@@ -446,6 +447,19 @@ impl<'a> Session<'a> {
                 true
             }
             VK_RETURN if !down(VK_CONTROL) && !modified => self.enter(target),
+            // The list of a table window follows the arrow keys while the
+            // user types.
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT
+                if !down(VK_CONTROL) && !modified && target == self.search.get() =>
+            {
+                let rows = self.rows();
+                let table = rows.tables().next().filter(|_| rows.table_window);
+                let Some((_, table)) = table else {
+                    return false;
+                };
+                table.list.send(WM_KEYDOWN, message.wParam, message.lParam);
+                true
+            }
             // An open drop-down list closes first.
             VK_ESCAPE if target.send(CB_GETDROPPEDSTATE, 0, 0) == 0 => {
                 self.escape();

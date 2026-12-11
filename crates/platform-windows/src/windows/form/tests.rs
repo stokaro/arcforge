@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
-    VK_ESCAPE, VK_F, VK_RETURN, VK_SPACE, VK_TAB,
+    VK_ESCAPE, VK_F, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DestroyWindow, DispatchMessageW,
@@ -1063,6 +1063,16 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
     assert_eq!(shown.only(), accept(22));
     table(&mut form).selected = Some(2);
     shown.update(&form);
+    // The arrow keys move through the matches while the user types.
+    shown.focus(search);
+    shown.key(VK_UP);
+    assert_eq!(shown.only(), select(Some(21)));
+    shown.key(VK_DOWN);
+    assert_eq!(shown.only(), select(Some(22)));
+    assert_eq!(
+        (shown.focused(), text(search).as_str()),
+        (search, "extract")
+    );
     shown.focus(shown.list());
     shown.key(VK_RETURN);
     assert_eq!(shown.only(), accept(22), "Return in the list");
