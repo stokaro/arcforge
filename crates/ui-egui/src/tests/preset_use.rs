@@ -794,3 +794,60 @@ fn a_filter_that_takes_no_file_says_so_in_the_review() {
     );
     assert!(!stage.labels().contains(&platform_case("Create Archive")));
 }
+
+/// A rule about the date and an archive without dates: what stays out for
+/// that reason alone is counted, and what the filter does not want is not.
+#[test]
+fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
+    let rules = r#"{ "version": 1, "include": { "any": [
+        { "name": { "test": "ends_with", "value": ".txt" } },
+        { "all": [
+            { "name": { "test": "ends_with", "value": ".log" } },
+            { "modified": { "test": "since", "value": "2020-01-01" } }
+        ] } ] } }"#;
+    let extract = |names: &[&[u8]], selected: &[EntryId]| {
+        let mut stage = Stage::new(|settings, folder| {
+            let mut preset = unpack(folder);
+            preset.filter = Some(FilterRules::from_json(rules.as_bytes()).unwrap());
+            preset.after = None;
+            add(settings, "Unpack", Preset::Extract(preset));
+        });
+        let archive = stage.folder.path().join("field.zip");
+        let entries: Vec<(&[u8], &[u8], u16)> =
+            names.iter().map(|name| (*name, &b"data"[..], 0)).collect();
+        fs::write(&archive, stored_zip_records(&entries, None)).unwrap();
+        stage.workspace.open(archive, &stage.context);
+        finish_job(&mut stage.workspace);
+        stage
+            .workspace
+            .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+        if !selected.is_empty() {
+            stage.workspace.selected_entries = selected.iter().copied().collect();
+            stage.workspace.extraction.scope = ExtractionScope::Selected;
+        }
+        stage.workspace.start_extraction(&stage.context);
+        finish_job(&mut stage.workspace);
+        assert_eq!(stage.extraction_error(), None);
+        stage
+    };
+    let names: [&[u8]; 4] = [b"notes.txt", b"one.log", b"two.log", b"picture.png"];
+    let stage = extract(&names, &[]);
+    assert_eq!(
+        stage.workspace.error.as_deref(),
+        Some("2 entries were left out: the filter needs a value the archive does not have.")
+    );
+    assert!(
+        stage.workspace.status.starts_with("Extracted 1 file"),
+        "{}",
+        stage.workspace.status
+    );
+    // Of a selection only what is in it counts.
+    let stage = extract(&names, &[0, 1]);
+    assert_eq!(
+        stage.workspace.error.as_deref(),
+        Some("1 entry was left out: the filter needs a value the archive does not have.")
+    );
+    // What the rules do not want is no problem.
+    let stage = extract(&[b"notes.txt", b"picture.png"], &[]);
+    assert_eq!(stage.workspace.error, None);
+}

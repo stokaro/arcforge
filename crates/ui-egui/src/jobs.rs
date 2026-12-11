@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
     CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
     EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
@@ -3016,7 +3016,7 @@ impl ExtractionJob<'_> {
             ..
         } = *self;
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
-        let selection = filtered_selection(document, selection, self.filter, request)?;
+        let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
         let actions = after
             .map(|after| after.before_extracting(&document.snapshot, destination))
             .transpose()?;
@@ -3054,11 +3054,18 @@ impl ExtractionJob<'_> {
         }
         result.map(|outcome| match outcome {
             Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
-            Reviewed::Extracted(report) => {
+            Reviewed::Extracted(mut report) => {
                 if let (Some(after), Some(actions)) = (after, actions)
                     && report.status == ExtractionStatus::Completed
                 {
                     after.leave(actions.after_extraction(&document.snapshot, &report));
+                }
+                // As the command line says it.
+                if undecided != 0 {
+                    report.warnings.push(format!(
+                        "{} left out: the filter needs a value the archive does not have.",
+                        super::filter_selection::many(undecided, "entry was", "entries were")
+                    ));
                 }
                 Completed::Extraction(report)
             }
@@ -3066,26 +3073,27 @@ impl ExtractionJob<'_> {
     }
 }
 
-/// Of `selection` what the rules take.
+/// Of `selection` what the rules take, and how many entries stay out only
+/// because the archive does not have a value the rules need.
 fn filtered_selection(
     document: &PreparedDocument,
     selection: ExtractionSelection,
     rules: Option<&arcforge_core::archive::FilterRules>,
     request: &Request,
-) -> Result<ExtractionSelection, ArchiveError> {
+) -> Result<(ExtractionSelection, usize), ArchiveError> {
     let Some(rules) = rules else {
-        return Ok(selection);
+        return Ok((selection, 0));
     };
     let program = super::preset_use::compile(rules)?;
-    let taken = arcforge_core::archive::filter_archive(
+    let found = arcforge_core::archive::filter_archive(
         &program,
         &document.source,
         document.edits.changes(),
         &arcforge_core::archive::FilterClock::system(),
         0,
         &request.cancel,
-    )?
-    .entries(&arcforge_core::archive::FilterScope::new(
+    )?;
+    let taken = found.entries(&arcforge_core::archive::FilterScope::new(
         &document.source,
         0,
     ))?;
@@ -3095,14 +3103,20 @@ fn filtered_selection(
             Some(ids.into_iter().collect())
         }
     };
-    let entries: Vec<EntryId> = taken
-        .into_iter()
-        .filter(|id| chosen.as_ref().is_none_or(|chosen| chosen.contains(id)))
-        .collect();
+    let is_chosen = |id: &EntryId| chosen.as_ref().is_none_or(|chosen| chosen.contains(id));
+    let entries: Vec<EntryId> = taken.into_iter().filter(is_chosen).collect();
     if entries.is_empty() {
         return Err(ArchiveError::FilterTakesNothing);
     }
-    Ok(ExtractionSelection::ExactEntries(entries))
+    let undecided = found
+        .undecided()
+        .iter()
+        .filter(|left_out| match &left_out.item {
+            ArchiveItem::Entry(id) => is_chosen(id),
+            _ => false,
+        })
+        .count();
+    Ok((ExtractionSelection::ExactEntries(entries), undecided))
 }
 
 /// An extraction's limits, with the memory the user agreed `document`'s
