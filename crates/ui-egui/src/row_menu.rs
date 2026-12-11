@@ -14,7 +14,7 @@ use super::desktop_menu::DesktopMenuTarget;
 use super::new_archive::platform_case;
 use super::{
     ArchiveWorkspace, ExtractionPolicy, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
-    jobs::PreparedDocument,
+    jobs::PreparedDocument, keys,
 };
 
 /// The checksum displayed for the inspector's selected file.
@@ -1273,8 +1273,8 @@ impl ArchiveWorkspace {
             && !self.drawn_menu_open()
             && self.context_menu.is_none()
             && context.input_mut(|input| {
-                input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
-                    || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
+                keys::consume(input, egui::Modifiers::SHIFT, egui::Key::F10)
+                    || keys::consume(input, egui::Modifiers::NONE, egui::Key::Menu)
             })
     }
 
@@ -1662,13 +1662,13 @@ impl ArchiveWorkspace {
         let none = egui::Modifiers::NONE;
         let (down, up, right, left, activate, escape) = context.input_mut(|input| {
             (
-                input.consume_key(none, egui::Key::ArrowDown),
-                input.consume_key(none, egui::Key::ArrowUp),
-                input.consume_key(none, egui::Key::ArrowRight),
-                input.consume_key(none, egui::Key::ArrowLeft),
-                input.consume_key(none, egui::Key::Enter)
-                    || input.consume_key(none, egui::Key::Space),
-                input.consume_key(none, egui::Key::Escape),
+                keys::consume(input, none, egui::Key::ArrowDown),
+                keys::consume(input, none, egui::Key::ArrowUp),
+                keys::consume(input, none, egui::Key::ArrowRight),
+                keys::consume(input, none, egui::Key::ArrowLeft),
+                keys::consume(input, none, egui::Key::Enter)
+                    || keys::consume(input, none, egui::Key::Space),
+                keys::consume(input, none, egui::Key::Escape),
             )
         });
         if down || up || right || left {

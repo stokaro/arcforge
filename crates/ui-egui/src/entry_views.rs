@@ -2,7 +2,7 @@ use egui::{Key, Modifiers, PointerButton, Rect, Sense, Ui, pos2, vec2};
 
 use super::appearance::ContrastScroll as _;
 use super::{
-    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, moving,
+    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, keys, moving,
     paint_file_type_icon, paint_mark, paint_name_cell, palette, row_display_name, row_full_path,
     row_key, row_mark, typography, workspace_selection_color,
 };
@@ -620,7 +620,7 @@ impl ArchiveWorkspace {
                 Key::ArrowRight,
             ]
             .into_iter()
-            .find(|key| input.consume_key(modifiers, *key))
+            .find(|key| keys::consume(input, modifiers, *key))
         }) else {
             return;
         };

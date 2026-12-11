@@ -133,6 +133,11 @@ native menu bar. F10 and Alt with an access key reach them (#710). While a
 heading has the keyboard, Left and Right move between the headings, not in the
 archive list, and Down opens the menu (#721).
 
+A key acts only with the modifiers it is meant for: Alt+F2 belongs to the
+desktop on Linux and does not rename, Alt+Delete does not delete, and
+Ctrl+Alt+S, which types a letter on some keyboard layouts, does not save (#729).
+An extra Shift is ignored, because some layouts need it for a digit or a comma.
+
 On macOS, Escape in the toolbar's search field clears the search and returns
 the keyboard to the archive list. Tab reaches **Search Files** before the
 Files tree, and Tab and Shift-Tab leave either search field for the

@@ -28,6 +28,7 @@ mod held_extraction;
 mod help;
 mod jobs;
 mod kdialog;
+mod keys;
 mod lifecycle;
 mod listing;
 mod marquee;
@@ -1760,7 +1761,7 @@ impl ArchiveWorkspace {
         if self.files_cursor_index() != Some(current) {
             self.files_cursor = Some(FilesCursor::of(&self.favorites_rows[current]));
         }
-        let pressed = |key| context.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
         let row = &self.favorites_rows[current];
         let (kind, path, depth, root_id) = (row.kind, row.path.clone(), row.depth, row.root_id);
         let rows = &self.favorites_rows;
@@ -3069,21 +3070,23 @@ impl ArchiveWorkspace {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        keys::drop_modified_activation(ui.ctx(), self.filename_review.open);
         if self.can_open_archive()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::O))
         {
             self.request_open_archive();
         }
         if !cfg!(target_os = "macos")
             && self.can_open_desktop_settings()
             && !self.drawn_menu_open()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
+            && ui
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Comma))
         {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
         }
         if !self.native_toolbar_attached
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::B))
         {
             self.show_sidebar = !self.show_sidebar;
         }
@@ -3142,18 +3145,18 @@ impl ArchiveWorkspace {
                 && !self.drawn_menu_open()
                 && self.toolbar_state().can_rename
                 && !checksum_control_focused(ui.ctx())
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, rename_key))
+                && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, rename_key))
             {
                 self.begin_inline_rename(ui.ctx());
             }
-            if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            if ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::A)) {
                 self.dispatch_command(WorkspaceCommand::SelectAll, ui.ctx());
             }
             if archive_receives_navigation
                 && !egui::Popup::is_any_open(ui.ctx())
                 && ui.input_mut(|input| {
-                    input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-                        || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Backspace)
+                        || keys::consume(input, egui::Modifiers::NONE, egui::Key::Delete)
                 })
             {
                 self.delete_selection(ui.ctx());
@@ -3227,7 +3230,7 @@ impl ArchiveWorkspace {
                 }
             }
             for (mode, _, key, _) in entry_views::VIEWS {
-                if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) {
+                if ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, key)) {
                     self.set_view(mode, ui.ctx());
                 }
             }
@@ -3237,17 +3240,17 @@ impl ArchiveWorkspace {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             // As commands, so a name being typed is staged first.
-            if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
+            if ui.input_mut(|input| keys::consume(input, command_shift, egui::Key::S)) {
                 self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
             } else if ui
-                .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::S))
             {
                 self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
             }
             // F1 opens help on Windows and GNOME; macOS has Command-? in
             // its Help menu.
             if cfg!(not(target_os = "macos"))
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+                && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::F1))
             {
                 self.dispatch_command(WorkspaceCommand::Help(HelpItem::Documentation), ui.ctx());
             }
@@ -3255,7 +3258,8 @@ impl ArchiveWorkspace {
             // Command-Period through the View menu.
             if cfg!(not(any(windows, target_os = "macos")))
                 && !ui.ctx().text_edit_focused()
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::H))
+                && ui
+                    .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::H))
             {
                 self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
             }
@@ -3284,7 +3288,7 @@ impl ArchiveWorkspace {
                         WorkspaceCommand::Undo,
                     ),
                 ] {
-                    if ui.input_mut(|input| input.consume_key(modifiers, key)) {
+                    if ui.input_mut(|input| keys::consume(input, modifiers, key)) {
                         self.dispatch_command(action, ui.ctx());
                     }
                 }
@@ -3297,7 +3301,7 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.marquee.is_some() {
                 self.cancel_marquee();
@@ -4772,10 +4776,12 @@ impl ArchiveWorkspace {
             .with_app_id("org.stokaro.arcforge")
             .with_active(true);
         let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
+            keys::drop_modified_activation(ui.ctx(), false);
             let native = class == egui::ViewportClass::Immediate;
             let close = (native && ui.input(|input| input.viewport().close_requested()))
-                || ui
-                    .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                })
                 || (native && take_preview_space(ui));
             if close {
                 if native {
@@ -8056,7 +8062,17 @@ impl ArchiveWorkspace {
                                     ));
                                 }
                             }
-                            if response.on_hover_text(tip).clicked()
+                            let response = if row.is_item() {
+                                response.on_hover_text(tip)
+                            } else {
+                                // The hint is for the pointer. A reader finds no
+                                // action here, so it does not get the hint (#729).
+                                response.on_hover_ui(|ui| {
+                                    ui.set_max_width(ui.spacing().tooltip_width);
+                                    ui.label(tip);
+                                })
+                            };
+                            if response.clicked()
                                 && enabled
                                 && !context_click
                                 && !control_release
@@ -10507,7 +10523,9 @@ impl ArchiveWorkspace {
             if show_image {
                 self.preview_all_text_selected = false;
             } else {
-                if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+                if ui
+                    .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::A))
+                {
                     self.preview_all_text_selected = true;
                 }
                 let copy =
@@ -10998,12 +11016,13 @@ impl ArchiveWorkspace {
             .with_transparent(false)
             .with_app_id("org.stokaro.arcforge");
         context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
+            keys::drop_modified_activation(ui.ctx(), false);
             // The menu of a pop-up button in this window takes its keys first.
             self.show_drawn_menu(ui.ctx());
             let focus_archive = if ui.input(|input| input.viewport().close_requested())
                 || !egui::Popup::is_any_open(ui.ctx())
                     && ui.input_mut(|input| {
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                        keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
                     }) {
                 self.show_settings = false;
                 true
@@ -11114,8 +11133,11 @@ impl ArchiveWorkspace {
             .with_app_id("org.stokaro.arcforge");
         let archive_window = context.viewport_id();
         context.show_viewport_immediate(command_catalog_window_id(), builder, |ui, _| {
+            keys::drop_modified_activation(ui.ctx(), false);
             if ui.input(|input| input.viewport().close_requested())
-                || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || ui.input_mut(|input| {
+                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                })
             {
                 self.show_commands = false;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);

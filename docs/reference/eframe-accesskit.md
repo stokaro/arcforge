@@ -22,6 +22,11 @@ without changing the requested focus behavior. Events route by the live native
 window ID. Tracking active adapters keeps egui's shared accessibility switch
 enabled while any window still has an accessibility client.
 
+In [`src/native/epi_integration.rs`](../../vendor/eframe/src/native/epi_integration.rs)
+a key pressed with Super, the Windows key, is not passed to egui on Windows and
+Linux. egui has no flag for that key and would act on the key alone
+([#729](https://github.com/stokaro/arcforge/issues/729)).
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at

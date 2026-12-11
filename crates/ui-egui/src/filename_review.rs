@@ -28,6 +28,7 @@ use super::jobs::{
 use super::row_menu::EncodingMenu;
 use super::{
     ArchiveWorkspace, ExtractionScope, NativePickerPurpose, RowKey, appearance, encoding_picker,
+    keys,
 };
 
 /// Status-line actions of the review's progress, matching the status each
@@ -1069,7 +1070,8 @@ impl ArchiveWorkspace {
         });
         if can_apply
             && !egui::Popup::is_any_open(ui.ctx())
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+            && ui
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Enter))
         {
             self.apply_filename_review(ui.ctx());
         }
