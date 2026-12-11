@@ -1,6 +1,5 @@
 //! The keyboard in the windows the workspace draws on Linux.
 
-use arcforge_form::FormEvent;
 use egui::{Event, Key, Modifiers};
 
 use super::*;
@@ -552,7 +551,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
         let mut rows = form.pages.into_iter().flat_map(|page| page.rows);
         rows.find(|row| row.label == label)
     };
-    let act = |drawn: &mut Drawn, event: FormEvent| {
+    let act = |drawn: &mut Drawn, event: arcforge_form::FormEvent| {
         drawn
             .workspace
             .apply_form_event(FormWindow::Filter, event, &context);
@@ -561,7 +560,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
     let type_in = |drawn: &mut Drawn, label: &str, text: &str| {
         let row = row(drawn, label).expect(label).key;
         let text = text.into();
-        act(drawn, FormEvent::Edit { row, text });
+        act(drawn, arcforge_form::FormEvent::Edit { row, text });
     };
     let labels = |drawn: &mut Drawn| {
         let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
@@ -602,7 +601,7 @@ fn the_page_of_the_filter_window_fits_in_every_state() {
     for (option, name) in options.into_iter().enumerate() {
         act(
             &mut drawn,
-            FormEvent::Choose {
+            arcforge_form::FormEvent::Choose {
                 row: rule.key,
                 option,
             },
