@@ -318,16 +318,32 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     let _ = workspace;
 }
 
-/// New Archive's save sheet with its Format pop-up (#502). Other panels
-/// stay rfd's NSOpenPanel and NSSavePanel.
+/// New Archive's save sheet with its Format pop-up (#502), and the open
+/// sheet that asks for access in the App Sandbox (#634). Other panels stay
+/// rfd's NSOpenPanel and NSSavePanel.
 #[cfg(target_os = "macos")]
 fn macos_file_picker(
     request: &arcforge_ui_egui::FilePickerRequest,
     parent: arcforge_ui_egui::AlertParent,
 ) -> Option<arcforge_ui_egui::FilePickerFuture> {
-    use arcforge_platform_macos::{SavePanel, SaveType, save_panel};
+    use arcforge_platform_macos::{AccessPanel, SavePanel, SaveType, ask_access, save_panel};
     use arcforge_ui_egui::{FilePickerMode, Picked, picked_from_callback};
 
+    if let Some(question) = &request.access {
+        let window = parent.window?;
+        let panel = AccessPanel {
+            path: &question.path,
+            folder: question.folder,
+            message: &question.message,
+            button: &question.button,
+            correction: &question.correction,
+        };
+        return Some(picked_from_callback(|answer| {
+            ask_access(window, panel, move |chosen| {
+                answer(Ok(chosen.map(|path| Picked::paths(vec![path]))));
+            })
+        }));
+    }
     let (FilePickerMode::Save { name }, Some(formats)) = (&request.mode, &request.formats) else {
         return None;
     };
