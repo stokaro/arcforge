@@ -1,5 +1,5 @@
 {
-  "source_commit": "42890c6e63ff777e8812b0bc990b67097d9ec4ef",
+  "source_commit": "e10871583736f66e3d27a57b13dac5f383ba53a4",
   "desktop": "KDE",
   "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
   "status": "passed",
@@ -37,6 +37,62 @@
           "SetFocus"
         ],
         "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "OK",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
+      },
+      {
+        "button": "Open",
+        "offered_actions": [
+          "Press",
+          "SetFocus"
+        ],
+        "input": "AT-SPI Press"
       }
     ],
     "open_picker_button": "Open",
@@ -58,11 +114,50 @@
       "Guide.txt",
       "Notes.txt"
     ],
-    "source_unchanged": true
+    "source_unchanged": true,
+    "split_zip_opened_from_first_volume": true,
+    "split_zip_visible_inspector_text": "Archive metadata\nProvider zip-rs 9.8.2\nVolumes 3\nSave copy Unavailable\n\n1. Field.z01, 64 KiB\n\nVolume files (65,536 bytes)\n2. Field.z02, 64.0 KiB (65,512 bytes)\n3. Field.zip, 1 KiB (1,046 bytes)\n\n. 129 KiB\nSize of all volumes (132,094 bytes)\nOpened from volume 1 (Field.z01)\n",
+    "split_zip_configured_inspector_width": 300,
+    "split_zip_visible_exact_bytes": [
+      65536,
+      65512,
+      1046,
+      132094
+    ],
+    "incomplete_zip_alert_provider": "arcforge-alert-gtk",
+    "incomplete_zip_dismissal_restored_workspace_focus": true,
+    "recovered_zip_saving_reason": "ZIP (recovered entries) does not support saving. Saving a recovered listing would publish unconfirmed metadata.",
+    "recovered_zip_entries": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "split_zip_and_incomplete_sources_unchanged": true,
+    "recovery_kept_incomplete_source": true,
+    "source_changed_notice": "The archive changed on disk after it was opened. ArcForge did not overwrite it.",
+    "source_conflict_kept_both_versions": true,
+    "folder_picker_button": "OK",
+    "extraction_conflict": "2 items already exist. Choose what to do with each.",
+    "extraction_kept_both": [
+      "Guide (2).txt",
+      "Notes (2).txt"
+    ],
+    "password_question": "Enter the password for \u201cLocked.rar\u201d.",
+    "password_retry": "The password is not correct. Try again.",
+    "encrypted_archive_opened_after_retry": true
   },
   "frames": [
-    "01-file-menu"
+    "01-file-menu",
+    "10-split-zip-read-only",
+    "11-incomplete-zip-alert",
+    "12-recovered-entries",
+    "13-source-changed",
+    "14-extract-options",
+    "15-extract-conflicts",
+    "16-extraction-kept-both",
+    "17-password-prompt",
+    "18-wrong-password-retry",
+    "19-encrypted-archive"
   ],
-  "last_stage": "01-file-menu",
-  "last_text": "\u2014\u2014 \u00ab\u00a9 @ - f arcforge vax ' fil edit view go help new archive. ctrl+n extract\u00bb fa] it} bb view~ q rit gb inspector open archive. open by path. ee aan n anne prev id file deta' s appea' vere. drop an archive rere to open open archive. new archive.. zip write limits. macos metadata in archives.. pace, arcforge 0.1.0-dev 15:20 ~ spec 2026 oo"
+  "last_stage": "the rows of the shared archive",
+  "last_text": "\u2014_y ee shared notes.zip \u2014 arcforge va x file edit view go help files 4 add files i extract~ fa] it} bb view~ \u00a35 open q_ g inspector search archive close search fil shared notes.zip outline infec hex + og home name modified size | kind ratic archive info no archi b guide.bt 2026-01-15 10:30:00 36.b plain text 1009 b notes.txt 2026-01-15 1 10 26 plain text 1009 entries size compressed te: select an item to see its properties and preview. comment no comment > archive metadata search files shared notes.zip 2visible rows \u00bb2 archive entries, arcforge 0.1.0-dev 03:56 aan dec 2026"
 }

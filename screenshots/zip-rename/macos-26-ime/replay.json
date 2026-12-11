@@ -1,0 +1,554 @@
+{
+  "archive_unchanged" : true,
+  "focus_after_each_start" : [
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]",
+    "AXOutline Archive contents, text fields [\"\"]"
+  ],
+  "input_source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+  "missed_by_the_input_method" : [
+
+  ],
+  "moments" : {
+    "before the start" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the field open, from the tool" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : false,
+      "editors" : [
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the field open, shortcut" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the field open, shortcut, again" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the list focused, from the tool" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : false,
+      "editors" : [
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 0,
+          "kana" : "kana.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the list focused, from the tool, again" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the list focused, shortcut" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the list focused, shortcut, again" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    },
+    "with the list focused, shortcut, third time" : {
+      "at_the_end" : {
+        "field" : "かな",
+        "focus" : "",
+        "selected" : [
+          "notes.txt"
+        ]
+      },
+      "composed_everywhere" : true,
+      "editors" : [
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        },
+        {
+          "candidate_windows" : 1,
+          "kana" : "かな.txt",
+          "source" : "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+        }
+      ],
+      "retries" : [
+
+      ],
+      "search" : "かな"
+    }
+  },
+  "native" : {
+    "before the start" : {
+      "name" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"name\", marked: false, text: \"notes.txt\")",
+          "kana: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Escape: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Escape: (field: \"name\", marked: false, text: \".txt\")",
+          "kana: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"kana.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Return: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Return: (field: \"name\", marked: false, text: \"かな.txt\")"
+        ]
+      },
+      "search" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"かな\")",
+          "Escape: (field: \"search\", marked: true, text: \"かな\")",
+          "Escape: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"かな\")",
+          "Space: (field: \"search\", marked: true, text: \"仮名\")",
+          "Space: (field: \"search\", marked: true, text: \"kana\")",
+          "Return: (field: \"search\", marked: true, text: \"kana\")",
+          "Return: (field: \"search\", marked: false, text: \"kana\")"
+        ]
+      }
+    },
+    "escapes_to_cancel" : {
+      "name" : 2,
+      "search" : 2
+    },
+    "returns_to_confirm" : {
+      "name" : 2,
+      "search" : 2
+    },
+    "with the field open, from the tool" : {
+      "name" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"name\", marked: false, text: \"notes.txt\")",
+          "kana: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Escape: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Escape: (field: \"name\", marked: false, text: \".txt\")",
+          "kana: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"カナ.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Return: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Return: (field: \"name\", marked: false, text: \"仮名.txt\")"
+        ]
+      },
+      "search" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"仮名\")",
+          "Escape: (field: \"search\", marked: true, text: \"かな\")",
+          "Escape: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"仮名\")",
+          "Space: (field: \"search\", marked: true, text: \"kana\")",
+          "Space: (field: \"search\", marked: true, text: \"かな\")",
+          "Return: (field: \"search\", marked: true, text: \"かな\")",
+          "Return: (field: \"search\", marked: false, text: \"かな\")"
+        ]
+      }
+    },
+    "with the field open, shortcut" : {
+      "name" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"name\", marked: false, text: \"notes.txt\")",
+          "kana: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Escape: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Escape: (field: \"name\", marked: false, text: \".txt\")",
+          "kana: (field: \"name\", marked: true, text: \"仮名.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"かな.txt\")",
+          "Space: (field: \"name\", marked: true, text: \"kana.txt\")",
+          "Return: (field: \"name\", marked: true, text: \"kana.txt\")",
+          "Return: (field: \"name\", marked: false, text: \"kana.txt\")"
+        ]
+      },
+      "search" : {
+        "composed" : true,
+        "steps" : [
+          "start: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"仮名\")",
+          "Escape: (field: \"search\", marked: true, text: \"かな\")",
+          "Escape: (field: \"search\", marked: false, text: \"\")",
+          "kana: (field: \"search\", marked: true, text: \"仮名\")",
+          "Space: (field: \"search\", marked: true, text: \"かな\")",
+          "Space: (field: \"search\", marked: true, text: \"kana\")",
+          "Return: (field: \"search\", marked: true, text: \"kana\")",
+          "Return: (field: \"search\", marked: false, text: \"kana\")"
+        ]
+      }
+    }
+  },
+  "original_source" : "com.apple.keylayout.US",
+  "platform" : "Version 26.7.2 (Build 25G332)",
+  "retries" : [
+
+  ],
+  "rows" : [
+    "notes.txt",
+    "other.txt",
+    "かな表.txt",
+    "カナ帳.txt",
+    "仮名帳.txt"
+  ],
+  "scenes" : [
+    {
+      "facts" : {
+        "candidate_windows" : [
+          {
+            "bounds" : {
+              "Height" : 140,
+              "Width" : 109,
+              "X" : 402,
+              "Y" : 418
+            },
+            "layer" : 20,
+            "owner" : "ArcForge"
+          }
+        ],
+        "reading" : "かな.txt"
+      },
+      "ok" : true,
+      "scene" : "Rename: a click elsewhere cancels the reading"
+    },
+    {
+      "facts" : {
+        "after_escape" : [
+          "かな.txt",
+          "notes.txt"
+        ],
+        "reading" : "かな.txt"
+      },
+      "ok" : true,
+      "scene" : "Rename: Escape cancels the reading and then closes the field"
+    },
+    {
+      "facts" : {
+        "after_space" : [
+          "仮名.txt",
+          "kana.txt",
+          "カナ.txt"
+        ],
+        "candidate_windows" : [
+          {
+            "bounds" : {
+              "Height" : 292,
+              "Width" : 288,
+              "X" : 394,
+              "Y" : 418
+            },
+            "layer" : 20,
+            "owner" : "ArcForge"
+          }
+        ],
+        "reading" : "かな.txt"
+      },
+      "ok" : true,
+      "scene" : "Rename: Return confirms the candidate, and Escape discards it"
+    },
+    {
+      "facts" : {
+        "after_space" : [
+          "カナ.txt",
+          "仮名.txt"
+        ],
+        "candidate_windows" : [
+          {
+            "bounds" : {
+              "Height" : 140,
+              "Width" : 109,
+              "X" : 402,
+              "Y" : 418
+            },
+            "layer" : 20,
+            "owner" : "ArcForge"
+          }
+        ],
+        "reading" : "かな.txt",
+        "staged" : "仮名.txt"
+      },
+      "ok" : true,
+      "scene" : "Rename: Return confirms the candidate, and the next Return stages the name"
+    },
+    {
+      "facts" : {
+        "after_space" : [
+          "カナ",
+          "かな"
+        ],
+        "candidate_windows" : [
+          {
+            "bounds" : {
+              "Height" : 146,
+              "Width" : 416,
+              "X" : 670,
+              "Y" : 306
+            },
+            "layer" : 20,
+            "owner" : "ArcForge"
+          },
+          {
+            "bounds" : {
+              "Height" : 140,
+              "Width" : 109,
+              "X" : 1086,
+              "Y" : 309
+            },
+            "layer" : 20,
+            "owner" : "ArcForge"
+          }
+        ],
+        "focus_after_escape" : "not a text field",
+        "reading" : "仮名",
+        "rows_during_the_candidate" : [
+          "notes.txt",
+          "other.txt",
+          "かな表.txt",
+          "カナ帳.txt",
+          "仮名帳.txt"
+        ],
+        "rows_during_the_reading" : [
+          "notes.txt",
+          "other.txt",
+          "かな表.txt",
+          "カナ帳.txt",
+          "仮名帳.txt"
+        ]
+      },
+      "ok" : true,
+      "scene" : "Search: Return confirms the candidate, and Escape leaves"
+    },
+    {
+      "facts" : {
+        "after_escape" : [
+          "かな",
+          ""
+        ],
+        "reading" : "仮名"
+      },
+      "ok" : true,
+      "scene" : "Search: Escape cancels the reading and stays in the field"
+    }
+  ],
+  "source" : "eef67ee3ef648d0374478c9c053a908fe3989d77",
+  "status" : "passed",
+  "still_running" : true
+}

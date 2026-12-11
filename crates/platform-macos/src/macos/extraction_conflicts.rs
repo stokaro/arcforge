@@ -13,6 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSSize, NSString};
 
 use super::ShellTarget;
+use super::extraction_form::accessibility_label;
 use super::filename_review::{button, label, popup, rect, set_label, set_options, table_cell};
 use crate::{
     Command, ExtractionConflictChoice, ExtractionConflictForm, ExtractionConflictIntent,
@@ -97,6 +98,7 @@ impl ConflictSheet {
         notice_scroll.setDrawsBackground(false);
         let notice =
             NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, notice_width, 48.0));
+        accessibility_label(&notice, "Note");
         notice.setEditable(false);
         notice.setSelectable(true);
         notice.setDrawsBackground(false);
@@ -105,7 +107,7 @@ impl ConflictSheet {
         notice.setMaxSize(NSSize::new(notice_width, 1_000_000.0));
         notice.setTextContainerInset(NSSize::new(0.0, 1.0));
         notice.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        notice_scroll.setDocumentView(Some(&notice));
+        super::show_scrolled_text(&notice_scroll, &notice);
         content.addSubview(&notice_scroll);
 
         // Labels sit 3 points lower than their row's frame so that their
@@ -136,6 +138,7 @@ impl ConflictSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 123.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
+        accessibility_label(&table, "Existing items");
         for (index, (heading, width)) in
             [("Path", 285.0), ("Existing Item", 108.0), ("Action", 146.0)]
                 .into_iter()
@@ -170,7 +173,7 @@ impl ConflictSheet {
             rect(176.0, 58.0, 182.0, 25.0),
             sel!(extractConflictChoice:),
         );
-        super::extraction_form::accessibility_label(&action, "Action for selection");
+        accessibility_label(&action, "Action for selection");
         if let Some(menu) = action.menu() {
             menu.setAutoenablesItems(false);
         }

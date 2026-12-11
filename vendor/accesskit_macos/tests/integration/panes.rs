@@ -7,14 +7,14 @@ use accesskit::{
     TreeUpdate,
 };
 use accesskit_macos::SubclassingAdapter;
-use objc2::{class, msg_send, msg_send_id};
+use objc2::{msg_send, msg_send_id};
 use objc2::rc::Id;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSView, NSWindow};
-use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::NSView;
+use objc2_foundation::{NSArray, NSRect, NSString};
 
 use crate::harness::{Test, tests};
-use crate::util::new_view;
+use crate::util::{new_view, new_window};
 
 pub const TESTS: &[Test] = tests![
     a_named_pane_is_a_group_and_an_unnamed_one_is_left_out,
@@ -114,24 +114,7 @@ fn a_named_pane_is_a_group_and_an_unnamed_one_is_left_out() {
 /// its panes bounds, because the VoiceOver cursor has no place to go to in an
 /// empty one.
 fn a_pane_has_a_frame_only_when_the_application_gives_it_bounds() {
-    let view = new_view();
-    // A frame is in screen coordinates, so the view needs a window. It is
-    // never shown.
-    let area = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 200.0));
-    let window: Id<NSWindow> = unsafe {
-        const BORDERLESS: usize = 0;
-        const BUFFERED: usize = 2;
-        let window: Id<NSWindow> = msg_send_id![
-            msg_send_id![class!(NSWindow), alloc],
-            initWithContentRect: area,
-            styleMask: BORDERLESS,
-            backing: BUFFERED,
-            defer: true
-        ];
-        let _: () = msg_send![&*window, setReleasedWhenClosed: false];
-        window
-    };
-    window.setContentView(Some(&view));
+    let (window, view) = new_window();
     let scale = window.backingScaleFactor();
     let _adapter = unsafe {
         SubclassingAdapter::new(&*view as *const NSView as *mut c_void, Panes, NoActions)

@@ -2,6 +2,8 @@
 # The United States-International layout turns the apostrophe key into a
 # dead acute accent. Real key presses (virtual key and scan code) for
 # c, a, f, apostrophe, e must produce "café" and fire no shortcut.
+# Then AltGr+S on the Polish (Programmers) layout must type a letter in
+# Search and save nothing (#729).
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -26,17 +28,22 @@ New-FixtureZip $fixture ([ordered]@{ "$accented notes.txt" = "Accented entry.`n"
 $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $title = 'Dead keys.zip - ArcForge'
 $international = '00020409'
+$polish = '00000415'
+$letter = "$([char]0x15B)"
 
 $report = [ordered]@{
     status = 'failed'
     stage = 'launch'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
+    layouts_before = [ArcForgeDesktop]::Layouts()
     layout = [ordered]@{ requested = $international }
     keys = @('C', 'A', 'F', 'Apostrophe (dead acute)', 'E')
 }
 $app = $null
 $workspace = [IntPtr]::Zero
+$initialLayout = [long]0
+$loadedLayouts = [Collections.Generic.List[long]]::new()
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
 
@@ -81,12 +88,16 @@ try {
         }
     }
     [ArcForgeDesktop]::MoveIntoView($workspace)
+    # An earlier check leaves the pointer over the first row.
+    Move-PointerAside $workspace
     $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
 
     $report.stage = 'select the United States-International layout'
-    $report.layout.initial = '{0:X8}' -f [ArcForgeDesktop]::LayoutHandle($workspace)
-    $report.layout.loaded = '{0:X8}' -f [ArcForgeDesktop]::RequestLayout($workspace, $international)
+    $initialLayout = [ArcForgeDesktop]::LayoutHandle($workspace)
+    $report.layout.initial = '{0:X8}' -f $initialLayout
+    $loadedLayouts.Add([ArcForgeDesktop]::RequestLayout($workspace, $international))
+    $report.layout.loaded = '{0:X8}' -f $loadedLayouts[0]
     $active = Wait-For 'the international layout in the ArcForge thread' {
         $layout = [ArcForgeDesktop]::LayoutHandle($workspace)
         if ($layout -eq [ArcForgeDesktop]::RequestLayout($workspace, $international)) { '{0:X8}' -f $layout }
@@ -137,6 +148,59 @@ try {
     [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '03-rename-staged.png'))
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'Staging the rename changed the source ZIP.' }
     $report.source_unchanged = $true
+
+    # Windows reports AltGr as Ctrl with Alt. The rename above is staged, so a
+    # save would change the archive file and the title.
+    $report.stage = 'type with AltGr in Search'
+    $typed = [ordered]@{ requested = $polish }
+    $report.altgr = $typed
+    $loadedLayouts.Add([ArcForgeDesktop]::RequestLayout($workspace, $polish))
+    $typed.active = Wait-For 'the Polish layout in the ArcForge thread' {
+        $layout = [ArcForgeDesktop]::LayoutHandle($workspace)
+        if ($layout -eq [ArcForgeDesktop]::RequestLayout($workspace, $polish)) { '{0:X8}' -f $layout }
+    } 8
+    Press 'Ctrl+F'
+    $null = Wait-For 'the empty Search field' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            -not (Get-ElementValue $focused)
+    }
+    $windows = @([ArcForgeDesktop]::Describe($app.Id)).Count
+    $typed.presses = @(foreach ($chord in 'AltGr+S', 'Ctrl+Alt+S') {
+        Press $chord
+        Start-Sleep -Milliseconds 1200
+        $focused = Get-Focused $app.Id
+        [ordered]@{
+            chord = $chord
+            value = Get-ElementValue $focused
+            focused = Describe-Element $focused
+            title = [ArcForgeDesktop]::Title($workspace)
+            windows = @([ArcForgeDesktop]::Describe($app.Id)).Count
+            source_sha256 = (Get-FileHash -LiteralPath $fixture).Hash.ToLowerInvariant()
+        }
+    })
+    [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '04-search-altgr.png'))
+    foreach ($seen in $typed.presses) {
+        if ($seen.source_sha256 -ine $originalHash -or $seen.title -cne "*$title" -or $seen.windows -ne $windows) {
+            throw "$($seen.chord) saved the archive or opened a window. Title: $($seen.title)"
+        }
+        if (-not $seen.focused -or $seen.focused.control_type -ne 'Edit') { throw "$($seen.chord) left the Search field." }
+    }
+    # What Ctrl+Alt+S types is recorded only. It is the same letter in a Win32
+    # edit control.
+    $first = $typed.presses[0].value
+    if ($first -cne $letter) { throw "AltGr+S typed '$first' in Search, not '$letter'." }
+    # The same key without Alt saves from the same field, so the two presses
+    # above could have.
+    Press 'Ctrl+S'
+    $null = Wait-For 'the archive saved with Ctrl+S' {
+        [ArcForgeDesktop]::Title($workspace) -ceq $title -and (Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash
+    } 20
+    $saved = Read-ZipEntries $fixture
+    $typed.saved_entries = @($saved.entries | ForEach-Object { $_[0] })
+    if ($null -ne $saved.bad -or $typed.saved_entries.Count -ne 2 -or $typed.saved_entries -cnotcontains "$accented.txt") {
+        throw "Ctrl+S did not save the rename: $($typed.saved_entries -join ', ')"
+    }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
@@ -150,6 +214,17 @@ try {
     }
     throw
 } finally {
+    if ($loadedLayouts.Count) {
+        if ($app -and -not $app.HasExited) {
+            [ArcForgeDesktop]::ReturnToLayout($workspace, $initialLayout)
+            Start-Sleep -Milliseconds 500
+            $report.layout_at_end = '{0:X8}' -f [ArcForgeDesktop]::LayoutHandle($workspace)
+        }
+        # The workflow also takes both out of the user's language list.
+        $report.layouts_unloaded = @($loadedLayouts | ForEach-Object { [ordered]@{
+            layout = '{0:X8}' -f $_; unloaded = [ArcForgeDesktop]::UnloadLayout($_) } })
+        $report.layouts_after = [ArcForgeDesktop]::Layouts()
+    }
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'dead-keys.json') -Encoding utf8
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
 }

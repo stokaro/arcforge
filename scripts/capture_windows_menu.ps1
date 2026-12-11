@@ -320,6 +320,25 @@ namespace ArcForge.Capture
             return null;
         }
 
+        /// Put the cursor next to the application. Over the list it would give
+        /// the row under it a tooltip in the later scenes.
+        private static void LeaveApplication(uint appProcessId)
+        {
+            int left = GetSystemMetrics(76), top = GetSystemMetrics(77);
+            int right = left + GetSystemMetrics(78) - 1, bottom = top + GetSystemMetrics(79) - 1;
+            int middle = top + (bottom - top) / 2;
+            foreach (var point in new[] {
+                new NativePoint(right, middle), new NativePoint(left, middle),
+                new NativePoint(left, top), new NativePoint(right, top) })
+            {
+                if (WindowProcess(WindowFromPoint(point)) == appProcessId) continue;
+                if (!SetCursorPos(point.X, point.Y))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not move the cursor off the application.");
+                return;
+            }
+            throw new InvalidOperationException("The application covers every place for the cursor.");
+        }
+
         private static void CaptureOpenWith(IntPtr parent, uint appProcessId, string output, MenuCaptureResult result)
         {
             if (WindowProcess(GetForegroundWindow()) != appProcessId || result.Occluder != null)
@@ -341,7 +360,13 @@ namespace ArcForge.Capture
                 return;
             if (!SetCursorPos(point.X, point.Y))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not hover over Open with.");
+            try { CaptureSubmenu(parent, menu, submenu, appProcessId, point, output, result); }
+            finally { LeaveApplication(appProcessId); }
+        }
 
+        private static void CaptureSubmenu(IntPtr parent, IntPtr menu, IntPtr submenu, uint appProcessId,
+            NativePoint point, string output, MenuCaptureResult result)
+        {
             var deadline = Stopwatch.StartNew();
             while (deadline.ElapsedMilliseconds < 5000)
             {
