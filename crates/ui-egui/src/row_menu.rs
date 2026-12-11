@@ -73,10 +73,14 @@ pub(super) fn popup_button(
             // `add_sized` centers the space it is given in the row. A button
             // taller than that space would hang below the row's center.
             let height = super::extract_into::control_height(ui);
+            // The end of a path says more than its middle (#793).
+            let spacing = ui.spacing();
+            let room = width - 2.0 * spacing.button_padding.x - spacing.icon_spacing - 8.0;
+            let shown = super::elide(ui, value, room, super::Elision::Middle);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.add_sized(
                     egui::vec2(width, height),
-                    egui::Button::new(value).truncate().right_text(disclosure),
+                    egui::Button::new(shown).truncate().right_text(disclosure),
                 )
             })
             .inner
