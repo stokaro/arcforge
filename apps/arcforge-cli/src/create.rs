@@ -3,6 +3,10 @@ use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use arcforge_core::archive::preset::{
+    CreateOutputs, CreatePreset, CreateRequest, Destination as Resolved, PasswordPolicy,
+    PresetFormat, PresetLevel, ZipCompression,
+};
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
     RarRecoveryVolumes, RarVersion, RarWriteOptions,
@@ -19,9 +23,11 @@ use arcforge_core::archive::{
     create_archive_batch, create_archive_encrypted, escape_display, plan_create_batch,
     plan_filtered_archive_inputs,
 };
+use arcforge_core::settings::ZipWriteProfile;
 
 use super::filter::FilterArguments;
 use super::password::{self, PasswordSource};
+use super::preset::{self, PresetArguments};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
     set_stream_limit, sets_zip_limits, usage_error, write_metadata_policy, zip_write_profile,
@@ -41,9 +47,24 @@ struct Request {
     encrypt_names: bool,
     /// What stays out of the selected files and folders.
     filter: Option<InputFilter>,
+    /// The plan the preset of this create gave.
+    preset: Option<preset::Plan>,
 }
 
 impl Request {
+    /// `document`, with the plan of the preset in its `data`.
+    fn json_output(&self, mut document: serde_json::Value) -> Output {
+        preset::Plan::add_to(self.preset.as_ref(), &mut document);
+        json_output(&document)
+    }
+
+    /// The plan of the preset, for the start of a dry run's text.
+    fn plan_text(&self) -> String {
+        self.preset
+            .as_ref()
+            .map_or_else(String::new, |plan| plan.text().to_owned())
+    }
+
     /// "Encrypted with a password; the names too.", for an encrypted RAR.
     fn encryption_text(&self) -> Option<&'static str> {
         match (self.password, self.encrypt_names) {
@@ -57,14 +78,23 @@ impl Request {
 
     /// The password and choices for the new archive, read now.
     fn encryption(&self) -> Result<Option<NewArchiveEncryption>, Output> {
+        let stored = self.preset.as_ref().and_then(|plan| plan.stored.as_ref());
+        if let Some(password) = stored.and_then(preset::system_password) {
+            return Ok(Some(NewArchiveEncryption {
+                password,
+                encrypt_names: self.encrypt_names,
+            }));
+        }
         let password = match self.password {
             PasswordSource::None => return Ok(None),
             PasswordSource::Stdin => password::read_stdin().map_err(|error| usage_error(&error))?,
             PasswordSource::Terminal => {
                 if !password::terminal_available() {
-                    return Err(usage_error(
-                        "--ask-password needs a terminal; in a script use --password-stdin",
-                    ));
+                    return Err(usage_error(if self.preset.is_some() {
+                        "the password of the new archive has to be asked for, which needs a terminal; in a script use --password-stdin"
+                    } else {
+                        "--ask-password needs a terminal; in a script use --password-stdin"
+                    }));
                 }
                 match password::ask_new().map_err(|error| usage_error(&error))? {
                     password::Typed::Password(password) => password,
@@ -95,6 +125,12 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(request) => request,
         Err(error) => return usage_error(&error),
     };
+    if let Some(plan) = &request.preset
+        && !request.dry_run
+        && !request.json
+    {
+        plan.show();
+    }
     match &request.output {
         Destination::Combined(path) => combined(&request, path),
         Destination::Separate(directory) => separate(&request, directory),
@@ -165,7 +201,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                     }
                 }
             }
-            json_output(&serde_json::json!({
+            request.json_output(serde_json::json!({
                 "kind": "create-plan",
                 "data": {
                     "destination": output.to_string_lossy(),
@@ -180,7 +216,8 @@ fn combined(request: &Request, output: &Path) -> Output {
                 }
             }))
         } else {
-            let mut text = plan_rows(plan, &summary, false, zip);
+            let mut text = request.plan_text();
+            text.push_str(&plan_rows(plan, &summary, false, zip));
             if let CreateFormat::Stream(options) = request.options.format {
                 let _ = writeln!(
                     text,
@@ -235,7 +272,7 @@ fn combined(request: &Request, output: &Path) -> Output {
     );
     drop(progress);
     match created {
-        Ok(created) if request.json => json_output(&serde_json::json!({
+        Ok(created) if request.json => request.json_output(serde_json::json!({
             "kind": "create",
             "data": {
                 "snapshot_id": created.snapshot.id,
@@ -366,7 +403,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                     item.remove("metadata");
                 }
             }
-            return json_output(&serde_json::json!({
+            return request.json_output(serde_json::json!({
                 "kind": "create-batch-plan",
                 "data": {
                     "directory": directory.to_string_lossy(),
@@ -376,7 +413,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 },
             }));
         }
-        let mut text = String::new();
+        let mut text = request.plan_text();
         for planned in plan.archives() {
             match &planned.filename {
                 Some(name) => {
@@ -421,7 +458,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
     drop(progress);
     match created {
         Ok(batch) if request.json => {
-            json_output(&serde_json::json!({"kind": "create-batch", "data": batch}))
+            request.json_output(serde_json::json!({"kind": "create-batch", "data": batch}))
         }
         Ok(batch) => {
             let mut text = String::new();
@@ -472,6 +509,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut password = PasswordSource::None;
     let mut encrypt_names = false;
     let mut filter = FilterArguments::default();
+    let mut preset = PresetArguments::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -563,6 +601,13 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--list-affected" => {
                 return Err("create lists what goes into the archive with --dry-run".into());
             }
+            _ if let Some(takes_value) = PresetArguments::takes_value(flag) => {
+                let value = match takes_value {
+                    true => value()?,
+                    false => OsStr::new(""),
+                };
+                preset.set(flag, value)?;
+            }
             _ if let Some(takes_value) = FilterArguments::takes_value(flag) => {
                 let value = match takes_value {
                     true => value()?,
@@ -576,6 +621,45 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         }
     }
 
+    if preset.is_used() {
+        let chosen = Chosen {
+            values: CreatePreset {
+                format: format.map(PresetFormat::from),
+                compression: stored.map(|stored| {
+                    if stored {
+                        ZipCompression::Stored
+                    } else {
+                        ZipCompression::Deflate
+                    }
+                }),
+                level: level
+                    .map(PresetLevel::Number)
+                    .or(smallest.then_some(PresetLevel::Smallest)),
+                zip64: size.then_some(options.size_mode == ZipSizeMode::AllowZip64),
+                tar_format,
+                solid: solid.then_some(true),
+                volume_size,
+                recovery_record,
+                recovery_volumes,
+                outputs: output.as_ref().map(|output| match output {
+                    Destination::Combined(_) => CreateOutputs::One,
+                    Destination::Separate(_) => CreateOutputs::Each,
+                }),
+                filter: filter.chosen_rules()?,
+                gitignore: filter.wants_inputs().then_some(true),
+                encrypt_names: encrypt_names.then_some(true),
+                ..CreatePreset::default()
+            },
+            output,
+            zip_profile,
+            limit_flags,
+            password,
+            skip_problems: options.skip_problems,
+            json,
+            dry_run,
+        };
+        return chosen.with_preset(preset, sources);
+    }
     if sets_zip_limits(zip_profile) && !matches!(format, None | Some(Requested::Zip)) {
         return Err(format!(
             "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only; another format accepts no-limits and has no write limits unless a --max-* option sets one"
@@ -782,11 +866,104 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         password,
         encrypt_names,
         filter: filter.finish()?.into_input(),
+        preset: None,
     })
+}
+
+/// The options given beside a preset.
+struct Chosen<'a> {
+    values: CreatePreset,
+    output: Option<Destination>,
+    zip_profile: Option<ZipWriteProfile>,
+    limit_flags: Vec<(&'a str, &'a OsStr)>,
+    password: PasswordSource,
+    skip_problems: bool,
+    json: bool,
+    dry_run: bool,
+}
+
+impl Chosen<'_> {
+    fn with_preset(
+        self,
+        preset: PresetArguments,
+        sources: Vec<PathBuf>,
+    ) -> Result<Request, String> {
+        let (resolved, plan) = preset.load()?.create(
+            CreateRequest {
+                explicit: self.values,
+                path: self.output.map(|output| match output {
+                    Destination::Combined(path) | Destination::Separate(path) => path,
+                }),
+                password_given: self.password != PasswordSource::None,
+                zip_limits: self.zip_profile,
+                preset: None,
+                inputs: &sources,
+            },
+            self.dry_run,
+        )?;
+        let zip = resolved.options.format == CreateFormat::Zip;
+        if sets_zip_limits(self.zip_profile) && !zip {
+            return Err(format!(
+                "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only, and the preset makes another format"
+            ));
+        }
+        let mut limits = if zip {
+            resolved.zip_limits.limits()
+        } else {
+            StreamLimits::user_started()
+        };
+        for (flag, value) in self.limit_flags {
+            set_stream_limit(&mut limits, flag, value)?;
+        }
+        let output = match (resolved.destination, resolved.outputs) {
+            (Resolved::Path(path), CreateOutputs::One) => Destination::Combined(path),
+            (Resolved::Path(path), CreateOutputs::Each) => Destination::Separate(path),
+            (Resolved::Ask, _) => {
+                return Err(
+                    "the preset asks for the destination: add --output ARCHIVE or --separate-into DIR"
+                        .into(),
+                );
+            }
+        };
+        let mut filter = FilterArguments::default();
+        filter.resolve(resolved.filter, resolved.gitignore);
+        Ok(Request {
+            sources,
+            output,
+            options: CreateOptions {
+                skip_problems: self.skip_problems,
+                ..resolved.options
+            },
+            limits,
+            json: self.json,
+            dry_run: self.dry_run,
+            password: match (self.password, resolved.password) {
+                (PasswordSource::None, PasswordPolicy::Ask | PasswordPolicy::Stored(_)) => {
+                    PasswordSource::Terminal
+                }
+                (given, _) => given,
+            },
+            encrypt_names: resolved.encrypt_names,
+            filter: filter.finish()?.into_input(),
+            preset: Some(plan),
+        })
+    }
 }
 
 const SEPARATE_FORMATS: &str =
     "--separate-into writes a ZIP, or with a stream --format a compressed file, for each input";
+
+impl From<Requested> for PresetFormat {
+    fn from(requested: Requested) -> Self {
+        match requested {
+            Requested::Zip => Self::Zip,
+            Requested::Rar(version) => Self::Rar(version),
+            Requested::SevenZip => Self::SevenZip,
+            Requested::Stream(stream) => Self::Stream(stream),
+            Requested::Tar(stream) => Self::Tar(stream),
+        }
+    }
+}
 
 enum Requested {
     Zip,
