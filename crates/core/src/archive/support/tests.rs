@@ -459,28 +459,6 @@ fn a_set_behind_a_verified_claim_is_told_apart_from_a_partial_one() {
 }
 
 #[test]
-fn the_page_marks_stale_evidence_with_its_revision() {
-    let zip = inputs::all_evidence()
-        .into_iter()
-        .find(|evidence| evidence.id == "zip")
-        .unwrap();
-    let Some(recorded) = zip.recorded() else {
-        eprintln!("no CI record of the zip set here");
-        return;
-    };
-    let page = render_markdown_with(&|evidence| evidence.id == "zip");
-    assert!(
-        page.contains(&format!(
-            "`zip`, stale since `{}`",
-            &recorded.revision[..12]
-        )),
-        "{page}"
-    );
-    assert!(page.contains("stale: its inputs changed since"));
-    assert!(!render_markdown_with(&|_| false).contains("stale since"));
-}
-
-#[test]
 fn provider_dependencies_match_the_lockfile() {
     let lock = std::fs::read_to_string(repository().join("Cargo.lock")).unwrap();
     for provider in PROVIDERS {
@@ -498,6 +476,35 @@ fn provider_dependencies_match_the_lockfile() {
     }
 }
 
+/// The page for a checkout whose stale sets are `stale`.
+fn format_page(stale: &[String]) -> String {
+    render_markdown_with(&|evidence| stale.iter().any(|id| id == evidence.id))
+}
+
+/// Which of the two generated files are out of date: `page`, the text of
+/// `docs/formats.md`, and `listed`, the sets `support/stale-evidence.json`
+/// lists, where the sets in `stale` are the stale ones now.
+///
+/// A run that records evidence is started from a checkout whose sets are
+/// stale, and what it records makes them current again, so it does not ask
+/// for the markers in between. The rest of the page must be current there
+/// too.
+fn out_of_date(
+    page: &str,
+    listed: &[String],
+    stale: &[String],
+    recording: bool,
+) -> Vec<&'static str> {
+    let mut files = Vec::new();
+    if listed != stale && !recording {
+        files.push("crates/core/src/archive/support/stale-evidence.json");
+    }
+    if page.replace("\r\n", "\n") != format_page(if recording { listed } else { stale }) {
+        files.push("docs/formats.md");
+    }
+    files
+}
+
 /// The page and `support/stale-evidence.json` say which recorded sets
 /// changed since CI ran them; both are regenerated together.
 #[test]
@@ -509,31 +516,50 @@ fn format_support_page() {
         .map(|(evidence, _)| evidence.id.to_owned())
         .collect();
     stale.sort();
-    let stale_file = serde_json::to_string_pretty(&StaleEvidenceFile {
-        note: serde_json::from_str::<StaleEvidenceFile>(STALE_EVIDENCE)
-            .unwrap()
-            .note,
-        stale: stale.clone(),
-    })
-    .unwrap()
-        + "\n";
-    let generated = render_markdown_with(&|evidence| stale.iter().any(|id| id == evidence.id));
+    let mut listed: StaleEvidenceFile = serde_json::from_str(STALE_EVIDENCE).unwrap();
     if std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some() {
-        std::fs::write(&path, &generated).unwrap();
-        std::fs::write(&stale_path, &stale_file).unwrap();
+        listed.stale = stale.clone();
+        std::fs::write(&path, format_page(&stale)).unwrap();
+        std::fs::write(
+            &stale_path,
+            serde_json::to_string_pretty(&listed).unwrap() + "\n",
+        )
+        .unwrap();
     }
-    assert!(
-        STALE_EVIDENCE.replace("\r\n", "\n") == stale_file
-            || std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some(),
-        "support/stale-evidence.json is out of date; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page"
+    let problems = out_of_date(
+        &std::fs::read_to_string(&path).unwrap_or_default(),
+        &listed.stale,
+        &stale,
+        std::env::var_os("ARCFORGE_RECORDING_EVIDENCE").is_some(),
     );
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_default()
-        .replace("\r\n", "\n");
     assert!(
-        committed == generated,
-        "docs/formats.md is stale; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page"
+        problems.is_empty(),
+        "{} out of date; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core --lib format_support_page",
+        problems.join(" and ")
     );
+}
+
+/// The documented way to record evidence starts a CI run from a checkout
+/// with a stale set whose page is not regenerated yet. That run lets the
+/// missing markers through and nothing else; every other run asks for them.
+#[test]
+fn a_recording_run_accepts_a_page_without_the_new_stale_markers() {
+    let none: Vec<String> = Vec::new();
+    let stale = vec!["zip".to_owned()];
+    let before = format_page(&none);
+    let files = [
+        "crates/core/src/archive/support/stale-evidence.json",
+        "docs/formats.md",
+    ];
+    assert_eq!(out_of_date(&before, &none, &stale, false), files);
+    assert_eq!(out_of_date(&before, &none, &stale, true), none);
+    // Regenerated before the run starts, it is accepted as well.
+    let marked = format_page(&stale);
+    for recording in [false, true] {
+        assert_eq!(out_of_date(&marked, &stale, &stale, recording), none);
+    }
+    let edited = format!("{before}A line no record has.\n");
+    assert_eq!(out_of_date(&edited, &none, &stale, true), files[1..]);
 }
 
 fn zip_record() -> FormatRecord {

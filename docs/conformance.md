@@ -262,7 +262,9 @@ with the set, the revision it was recorded at, and the old and new digests.
 ### Recording evidence again
 
 1. Commit the change and push the branch; any branch works, including a pull
-   request's.
+   request's. `docs/formats.md` and `stale-evidence.json` do not need the
+   "stale since" markers first: a recording run does not ask for them. It
+   still fails when the page is out of date in another way.
 2. Start the CI run that records evidence on that branch:
 
    ```sh
