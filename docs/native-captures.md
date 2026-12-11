@@ -74,11 +74,13 @@ restores the original desktop before the next CI step. A blocked pointer test
 fails the ARM64 job and retains the reason in its report. The standard artifacts
 contain the native frames, check output, and desktop logs.
 
-The Windows input check records `command-catalog-windows.png` and the
-`command_catalog` section of `marquee.json`. It opens **Help > Command
-availability…** through the native menu, checks ownership and read-only
-text through UI Automation, scrolls with Ctrl+End, moves focus to Close
-with Tab, and returns to the same archive with Escape.
+The Windows input check records `find-a-command-windows.png` and the
+`find_command` section of `marquee.json`. It opens **Help > Find a
+command…** through the native menu, checks that the archive window owns the
+dialog and waits for it, and that the search field has the focus. Typing
+narrows the list, the first Escape brings every command back, and the second
+returns to the archive. Ctrl+Shift+P then opens the dialog again, Enter runs
+**Select all**, and the status bar shows every entry selected.
 
 On Windows, scenes 00, 01, 02, 03, 41, 61, 65, 70, 71, 95 and 113 also attempt a full
 foreground window capture. The observer verifies the process, title, stable

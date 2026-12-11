@@ -5,56 +5,50 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 
 use arcforge_form::{Form, FormEvent};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_3DFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
-    CreateFontIndirectW, DeleteObject, FW_BOLD, GetMonitorInfoW, GetObjectW, GetSysColor,
-    GetSysColorBrush, HDC, HFONT, LOGFONTW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromWindow, SetBkColor, SetTextColor,
+    CreateFontIndirectW, DeleteObject, FW_BOLD, GetMonitorInfoW, GetObjectW, HFONT, LOGFONTW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
-    InitCommonControlsEx, NMHDR,
+    BST_CHECKED, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, ICC_LISTVIEW_CLASSES,
+    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVIS_SELECTED,
+    LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW, NMLVCUSTOMDRAW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_ESCAPE, VK_F, VK_MENU, VK_RETURN, VK_SHIFT,
+    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
+    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, CB_GETCURSEL, CB_GETDROPPEDSTATE, CBN_CLOSEUP,
     CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW, DS_CENTER, DS_CONTROL, DS_MODALFRAME,
-    DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetClientRect, GetWindowLongPtrW,
-    GetWindowRect, IDCANCEL, IDCLOSE, IDOK, IsIconic, IsWindow, LB_GETCURSEL, LBN_SELCHANGE,
-    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, MINMAXINFO, MSG, PostMessageW, PostQuitMessage, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_GETFONT,
-    WM_GETMINMAXINFO, WM_INITDIALOG, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NEXTDLGCTL,
-    WM_NOTIFY, WM_SETFONT, WM_SIZE, WM_SYSCOLORCHANGE, WM_TIMER, WM_VSCROLL, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME,
-    WS_VISIBLE, WS_VSCROLL,
+    DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetWindowRect, IDCANCEL, IDCLOSE, IDOK,
+    IsIconic, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL,
+    WM_NEXTDLGCTL, WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 use super::contents::{Rows, Shown};
 use super::controls::{BUTTON, Builder, Control, EDIT, Ruler, STATIC};
+use super::dark;
+use super::list::Pages;
+use super::messages::{frame_proc, pane_proc};
 use super::rows::{Kind, Part, RowControls};
 use super::table::Notice;
 use super::{Link, SS_NOPREFIX, WM_MAIL};
 use crate::OwnerWindow;
 use crate::form_sync::Echo;
-use crate::system_contrast_colors;
 use crate::windows::dialog_template::Template;
 
-const DWLP_MSGRESULT: i32 = 0;
-const DWLP_USER: i32 = (2 * size_of::<isize>()) as i32;
-
 /// The user moved the selection of a table.
-const WM_SELECTION: u32 = WM_MAIL + 1;
-/// Windows has changed the fonts of the window.
-const WM_FONTS: u32 = WM_MAIL + 2;
+pub(super) const WM_SELECTION: u32 = WM_MAIL + 1;
 
 /// Looks whether the owner is still there, every quarter of a second. Windows
 /// destroys an owned window along with its owner only when both belong to the
 /// same thread.
-const OWNER_TIMER: usize = 1;
+pub(super) const OWNER_TIMER: usize = 1;
 const OWNER_CHECK: u32 = 250;
 
 pub(super) const SEARCH: usize = 101;
@@ -65,16 +59,14 @@ pub(super) const CLOSE: usize = IDCLOSE as usize;
 const CANCEL: usize = IDCANCEL as usize;
 
 /// Window sizes in dialog units, without the frame.
-const SIZE_PAGES: [u16; 2] = [400, 270];
-const SIZE_TABLE: [u16; 2] = [380, 250];
+const SIZE_PAGES: [u16; 2] = [430, 270];
+const SIZE_TABLE: [u16; 2] = [470, 280];
 const SIZE_PAGE: [u16; 2] = [300, 220];
-const MIN_PAGES: [i32; 2] = [290, 170];
-const MIN_ONE: [i32; 2] = [220, 160];
 
 /// The state of the window. Window messages come back into it at any call
 /// that sends one, so shared parts are copied out of their cells first.
 pub(super) struct Session<'a> {
-    owner: HWND,
+    pub(super) owner: HWND,
     /// Whether this window turned the owner off and has to turn it on.
     owner_is_off: Cell<bool>,
     link: &'a Link,
@@ -89,7 +81,7 @@ pub(super) struct Session<'a> {
     /// The scrolling child dialog with the rows.
     pub(super) pane: Cell<HWND>,
     pub(super) search: Cell<Control>,
-    pub(super) pages: Cell<Control>,
+    pub(super) pages: Cell<Pages>,
     pub(super) accept: Cell<Control>,
     pub(super) close: Cell<Control>,
     pub(super) font: Cell<HFONT>,
@@ -108,6 +100,12 @@ pub(super) struct Session<'a> {
     /// say nothing about the user.
     quiet: Cell<u32>,
     closing: Cell<bool>,
+    /// The controls have their dark look.
+    pub(super) dark: Cell<bool>,
+    /// The controls of the page have to be made again.
+    pub(super) stale: Cell<bool>,
+    /// The user moved the selection in the list of pages.
+    page_due: Cell<bool>,
     failure: RefCell<Option<String>>,
 }
 
@@ -140,7 +138,7 @@ impl<'a> Session<'a> {
             dialog: Cell::new(null_mut()),
             pane: Cell::new(null_mut()),
             search: Cell::new(Control::NONE),
-            pages: Cell::new(Control::NONE),
+            pages: Cell::new(Pages::NONE),
             accept: Cell::new(Control::NONE),
             close: Cell::new(Control::NONE),
             font: Cell::new(null_mut()),
@@ -153,6 +151,9 @@ impl<'a> Session<'a> {
             wheel: Cell::new(0),
             quiet: Cell::new(0),
             closing: Cell::new(false),
+            dark: Cell::new(dark::is_on()),
+            stale: Cell::new(false),
+            page_due: Cell::new(false),
             failure: RefCell::default(),
         }
     }
@@ -269,12 +270,14 @@ impl<'a> Session<'a> {
             return Err(std::io::Error::last_os_error().to_string());
         }
         self.dialog.set(dialog);
+        dark::set_caption(dialog, self.dark.get());
         self.set_fonts();
 
         let mut frame = Builder {
             parent: dialog,
             font: self.font.get(),
             next_id: SEARCH - 1,
+            dark: self.dark.get(),
             failure: None,
         };
         // A hidden label before each of the first two controls names it for
@@ -284,9 +287,7 @@ impl<'a> Session<'a> {
         self.search
             .set(frame.add(EDIT, "", field, WS_EX_CLIENTEDGE));
         frame.add(STATIC, "Pages", 0, 0);
-        let list = WS_TABSTOP | WS_GROUP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32;
-        self.pages
-            .set(frame.add("LISTBOX", "", list, WS_EX_CLIENTEDGE));
+        self.pages.set(Pages::add(&mut frame));
 
         let style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN | DS_CONTROL as u32;
         let pane = Template::with_font("", [1, 1], 0, style, points);
@@ -304,6 +305,7 @@ impl<'a> Session<'a> {
             return Err(std::io::Error::last_os_error().to_string());
         }
         self.pane.set(pane);
+        dark::dress_scroller(pane, self.dark.get());
 
         frame.next_id = ACCEPT;
         self.accept
@@ -355,7 +357,7 @@ impl<'a> Session<'a> {
     }
 
     /// Use the dialog's current font, and its bold form for headings.
-    fn set_fonts(&self) {
+    pub(super) fn set_fonts(&self) {
         let dialog = Control(self.dialog.get());
         let font = dialog.send(WM_GETFONT, 0, 0) as HFONT;
         self.font.set(font);
@@ -410,7 +412,7 @@ impl<'a> Session<'a> {
     /// The control where the user most likely starts.
     pub(super) fn focus_first(&self) {
         let search = self.search.get();
-        let pages = self.pages.get();
+        let pages = self.pages.get().0;
         if search.is_shown() && self.accept_key().is_some() {
             self.focus(search);
         } else if pages.is_shown() {
@@ -458,6 +460,19 @@ impl<'a> Session<'a> {
                 true
             }
             VK_RETURN if !down(VK_CONTROL) && !modified => self.enter(target),
+            // The list of a table window follows the arrow keys while the
+            // user types.
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT
+                if !down(VK_CONTROL) && !modified && target == self.search.get() =>
+            {
+                let rows = self.rows();
+                let table = rows.tables().next().filter(|_| rows.table_window);
+                let Some((_, table)) = table else {
+                    return false;
+                };
+                table.list.send(WM_KEYDOWN, message.wParam, message.lParam);
+                true
+            }
             // An open drop-down list closes first.
             VK_ESCAPE if target.send(CB_GETDROPPEDSTATE, 0, 0) == 0 => {
                 self.escape();
@@ -550,7 +565,7 @@ impl<'a> Session<'a> {
             let other = list.selection.borrow_mut().send(selected);
             {
                 let _quiet = self.quiet();
-                list.show_detail(table);
+                list.show_detail(table, &self.ruler());
             }
             if other {
                 self.tell(FormEvent::Select {
@@ -587,9 +602,17 @@ impl<'a> Session<'a> {
         self.flush_selections();
     }
 
-    /// The user chose a page in the list of pages.
-    fn go(&self) {
-        let Ok(page) = usize::try_from(self.pages.get().send(LB_GETCURSEL, 0, 0)) else {
+    /// Follow the selection in the list of pages. The list tells about it
+    /// twice, as a table does.
+    pub(super) fn flush_page(&self) {
+        if !self.page_due.replace(false) {
+            return;
+        }
+        let Some(page) = self.pages.get().selected() else {
+            // A click under the last page leaves the list without one.
+            if let Err(reason) = self.refresh() {
+                self.fail(reason);
+            }
             return;
         };
         {
@@ -606,19 +629,13 @@ impl<'a> Session<'a> {
     }
 
     /// Handle what a control of the frame or the pane reports.
-    fn command(&self, control: Control, id: usize, code: u32) {
+    pub(super) fn command(&self, control: Control, id: usize, code: u32) {
         if self.quiet.get() > 0 {
             return;
         }
         if control.exists() && control == self.search.get() {
             if code == EN_CHANGE {
                 self.search();
-            }
-            return;
-        }
-        if control.exists() && control == self.pages.get() {
-            if code == LBN_SELCHANGE {
-                self.go();
             }
             return;
         }
@@ -688,10 +705,43 @@ impl<'a> Session<'a> {
     /// # Safety
     ///
     /// `lparam` must be that of a `WM_NOTIFY` message.
-    unsafe fn notice(&self, lparam: LPARAM) -> Option<isize> {
+    pub(super) unsafe fn notice(&self, lparam: LPARAM) -> Option<isize> {
         // SAFETY: Every such message points to an NMHDR.
-        let from = Control(unsafe { (*(lparam as *const NMHDR)).hwndFrom });
+        let (from, code) = unsafe {
+            let header = &*(lparam as *const NMHDR);
+            (Control(header.hwndFrom), header.code)
+        };
+        if from == self.pages.get().0 {
+            if code == NM_CUSTOMDRAW && self.dark.get() {
+                // SAFETY: This code of a list comes with an NMLVCUSTOMDRAW.
+                let draw = unsafe { &mut *(lparam as *mut NMLVCUSTOMDRAW) };
+                if draw.nmcd.dwDrawStage == CDDS_PREPAINT {
+                    return Some(CDRF_NOTIFYITEMDRAW as isize);
+                }
+                dark::color_row(from, draw);
+                return Some(CDRF_DODEFAULT as isize);
+            }
+            if code == LVN_ITEMCHANGED && self.quiet.get() == 0 {
+                // SAFETY: This code comes with an NMLISTVIEW.
+                let change = unsafe { &*(lparam as *const NMLISTVIEW) };
+                if (change.uOldState ^ change.uNewState) & LVIS_SELECTED != 0
+                    && !self.page_due.replace(true)
+                {
+                    self.post(WM_SELECTION);
+                }
+            }
+            return None;
+        }
         let rows = self.rows();
+        if code == NM_CUSTOMDRAW
+            && self.dark.get()
+            && let Some((row, _)) = rows.find(from)
+            && matches!(row.kind, Kind::Toggle(_))
+        {
+            // SAFETY: This code comes with an NMCUSTOMDRAW.
+            let draw = unsafe { &*(lparam as *const NMCUSTOMDRAW) };
+            return Some(dark::draw_check_box(from, draw) as isize);
+        }
         let (row, table) = rows.tables().find(|(_, table)| table.list == from)?;
         // SAFETY: The message is from this table's list.
         match unsafe { table.notice(lparam, self.quiet.get() > 0) } {
@@ -699,9 +749,7 @@ impl<'a> Session<'a> {
             Notice::Reply(answer) => return Some(answer),
             Notice::Selected => {
                 if !table.selection_due.replace(true) {
-                    // SAFETY: Posts a message without parameters to this
-                    // thread's own window.
-                    unsafe { PostMessageW(self.dialog.get(), WM_SELECTION, 0, 0) };
+                    self.post(WM_SELECTION);
                 }
             }
             Notice::Checked { item, on } => {
@@ -713,8 +761,45 @@ impl<'a> Session<'a> {
         None
     }
 
+    fn post(&self, message: u32) {
+        // SAFETY: Posts a message without parameters to this thread's own
+        // window.
+        unsafe { PostMessageW(self.dialog.get(), message, 0, 0) };
+    }
+
+    /// Turn dark or light along with the archive window.
+    pub(super) fn follow_appearance(&self) {
+        let dark = dark::is_on();
+        if self.closing.get() || self.dark.replace(dark) == dark {
+            return;
+        }
+        let dialog = Control(self.dialog.get());
+        dark::set_caption(dialog.0, dark);
+        for control in dialog.children() {
+            dark::dress(control, dark);
+        }
+        dark::dress_scroller(self.pane.get(), dark);
+        // The boxes in a list keep the look that they were made with.
+        self.stale.set(true);
+        if let Err(reason) = self.refresh() {
+            return self.fail(reason);
+        }
+        dialog.repaint_all();
+    }
+
+    /// The system has other colors.
+    pub(super) fn follow_colors(&self) {
+        let rows = self.rows();
+        let tables = rows.tables().map(|(_, table)| table.list);
+        for list in tables.chain([self.pages.get().0]) {
+            dark::dress(list, self.dark.get());
+            // Only top-level windows hear of new colors.
+            list.send(WM_SYSCOLORCHANGE, 0, 0);
+        }
+    }
+
     /// Take what the archive window left in the mailbox.
-    fn read_mail(&self) {
+    pub(super) fn read_mail(&self) {
         let (form, activate, close) = {
             let mut mail = self.link.mail();
             mail.posted = false;
@@ -729,6 +814,7 @@ impl<'a> Session<'a> {
         {
             return self.fail(reason);
         }
+        self.follow_appearance();
         if close {
             self.close();
         } else if activate {
@@ -745,7 +831,7 @@ impl<'a> Session<'a> {
     }
 
     /// Close the window. Leaving a field ends its editing, and so does this.
-    fn close(&self) {
+    pub(super) fn close(&self) {
         // SAFETY: Reads this thread's focus.
         let focus = Control(unsafe { GetFocus() });
         let rows = self.rows();
@@ -778,7 +864,7 @@ impl<'a> Session<'a> {
     }
 
     /// The window is being destroyed.
-    fn gone(&self) {
+    pub(super) fn gone(&self) {
         if !self.closing.replace(true) {
             std::mem::forget(self.quiet());
         }
@@ -786,52 +872,6 @@ impl<'a> Session<'a> {
         self.free_owner();
         // SAFETY: Ends this thread's message loop.
         unsafe { PostQuitMessage(0) };
-    }
-
-    // Window messages.
-
-    fn least_size(&self, info: &mut MINMAXINFO) {
-        let dialog = self.dialog.get();
-        if dialog.is_null() {
-            return;
-        }
-        let ruler = self.ruler();
-        let pages = self.form.borrow().pages.len() > 1;
-        let [width, height] = if pages { MIN_PAGES } else { MIN_ONE };
-        let mut window = RECT::default();
-        let mut client = RECT::default();
-        // SAFETY: Reads two rectangles of this thread's window.
-        unsafe {
-            GetWindowRect(dialog, &raw mut window);
-            GetClientRect(dialog, &raw mut client);
-        }
-        info.ptMinTrackSize.x = ruler.x(width) + window.right - window.left - client.right;
-        info.ptMinTrackSize.y = ruler.y(height) + window.bottom - window.top - client.bottom;
-    }
-
-    /// Color the line of explanation and the text of an empty list. The
-    /// answer is the brush behind them, or zero for the usual colors.
-    fn colors(&self, dc: HDC, control: Control) -> isize {
-        let rows = self.rows();
-        let (text, back) = if rows.controls.iter().any(|row| row.detail == control) {
-            (COLOR_BTNTEXT, COLOR_3DFACE)
-        } else if rows.tables().any(|(_, table)| table.empty == control) {
-            (COLOR_WINDOWTEXT, COLOR_WINDOW)
-        } else {
-            return 0;
-        };
-        // A contrast theme keeps its gray for controls that are off.
-        let text = if system_contrast_colors().is_some() {
-            text
-        } else {
-            COLOR_GRAYTEXT
-        };
-        // SAFETY: The DC belongs to this paint. System brushes are shared.
-        unsafe {
-            SetTextColor(dc, GetSysColor(text));
-            SetBkColor(dc, GetSysColor(back));
-            GetSysColorBrush(back) as isize
-        }
     }
 }
 
@@ -844,131 +884,4 @@ impl Drop for Session<'_> {
             unsafe { DeleteObject(bold) };
         }
     }
-}
-
-/// The session that `window` belongs to, from its first message on.
-///
-/// # Safety
-///
-/// `window`, `message` and `lparam` must come from a procedure of this module.
-unsafe fn session<'a>(window: HWND, message: u32, lparam: LPARAM) -> Option<&'a Session<'a>> {
-    // SAFETY: `create` passes the session to both dialogs. It outlives them,
-    // and they forget it with their last message.
-    unsafe {
-        if message == WM_INITDIALOG {
-            SetWindowLongPtrW(window, DWLP_USER, lparam);
-        }
-        let session = GetWindowLongPtrW(window, DWLP_USER) as *const Session<'a>;
-        if message == WM_NCDESTROY {
-            SetWindowLongPtrW(window, DWLP_USER, 0);
-        }
-        session.as_ref()
-    }
-}
-
-/// The control, its ID and its notification code in a `WM_COMMAND`.
-fn report(wparam: WPARAM, lparam: LPARAM) -> (Control, usize, u32) {
-    let code = ((wparam >> 16) & 0xffff) as u32;
-    (Control(lparam as HWND), wparam & 0xffff, code)
-}
-
-unsafe extern "system" fn frame_proc(
-    dialog: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> isize {
-    // SAFETY: Windows passes the arguments of the dialog's own message.
-    let Some(session) = (unsafe { session(dialog, message, lparam) }) else {
-        return 0;
-    };
-    match message {
-        WM_COMMAND => {
-            let (control, id, code) = report(wparam, lparam);
-            session.command(control, id, code);
-        }
-        WM_MAIL => session.read_mail(),
-        WM_SELECTION => session.flush_selections(),
-        // SAFETY: Checks a handle.
-        WM_TIMER if wparam == OWNER_TIMER && unsafe { IsWindow(session.owner) } == 0 => {
-            session.close();
-        }
-        WM_SIZE => session.arrange(),
-        WM_GETMINMAXINFO if lparam != 0 => {
-            // SAFETY: The message points to this structure.
-            session.least_size(unsafe { &mut *(lparam as *mut MINMAXINFO) });
-        }
-        WM_DPICHANGED => {
-            // The dialog manager changes the size and the fonts after this.
-            // SAFETY: Posts a message without parameters.
-            unsafe { PostMessageW(dialog, WM_FONTS, 0, 0) };
-            return 0;
-        }
-        WM_FONTS => {
-            let _quiet = session.quiet();
-            session.set_fonts();
-            session.arrange();
-        }
-        WM_SYSCOLORCHANGE => {
-            // Only top-level windows hear of new colors.
-            for (_, table) in session.rows().tables() {
-                table.list.send(WM_SYSCOLORCHANGE, 0, 0);
-            }
-            return 0;
-        }
-        WM_CLOSE => session.close(),
-        WM_DESTROY => {
-            session.gone();
-            return 0;
-        }
-        WM_NCDESTROY => {
-            session.dialog.set(null_mut());
-            session.pane.set(null_mut());
-            return 0;
-        }
-        // No control takes the focus yet, so the dialog manager must not
-        // choose one: `open` does.
-        _ => return 0,
-    }
-    1
-}
-
-unsafe extern "system" fn pane_proc(
-    pane: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> isize {
-    // SAFETY: Windows passes the arguments of the dialog's own message.
-    let Some(session) = (unsafe { session(pane, message, lparam) }) else {
-        return 0;
-    };
-    match message {
-        WM_COMMAND => {
-            let (control, id, code) = report(wparam, lparam);
-            if id >= ROWS {
-                session.command(control, id, code);
-            }
-        }
-        WM_NOTIFY if lparam != 0 => {
-            // SAFETY: `lparam` is that of this WM_NOTIFY. The answer goes
-            // where the dialog manager looks for it.
-            unsafe {
-                let Some(answer) = session.notice(lparam) else {
-                    return 0;
-                };
-                SetWindowLongPtrW(pane, DWLP_MSGRESULT, answer);
-            }
-        }
-        WM_VSCROLL => session.scroll_by_bar((wparam & 0xffff) as i32),
-        WM_MOUSEWHEEL => {
-            let delta = ((wparam >> 16) & 0xffff) as u16;
-            session.scroll_by_wheel(i32::from(delta.cast_signed()));
-        }
-        WM_CTLCOLORSTATIC => return session.colors(wparam as HDC, Control(lparam as HWND)),
-        // A field with several lines sends this when it gets Escape.
-        WM_CLOSE => {}
-        _ => return 0,
-    }
-    1
 }

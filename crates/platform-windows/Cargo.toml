@@ -28,8 +28,8 @@ arcforge-save-name.workspace = true
 
 # The private windows module is this crate's only Win32 FFI boundary. It
 # locally permits the TaskDialogIndirect, password dialog, popup menu, menu
-# appearance, Open with, Show in Explorer, Save dialog, window station and
-# processor calls; portable code denies it.
+# appearance, Open with, Show in Explorer, Save dialog, form window, window
+# station and processor calls; portable code denies it.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

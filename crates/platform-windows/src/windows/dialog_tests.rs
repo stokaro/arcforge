@@ -30,7 +30,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 
 /// Held while a test shows its dialog. A desktop has one active window, and a
 /// dialog that another test's dialog deactivates loses the keyboard focus.
-static DESKTOP: Mutex<()> = Mutex::new(());
+pub(super) static DESKTOP: Mutex<()> = Mutex::new(());
 
 fn owner() -> HWND {
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();

@@ -92,7 +92,8 @@ impl Room<'_> {
                     } else {
                         ruler.line() + ruler.y(4)
                     };
-                    let size = [wanted, height];
+                    // A text can be longer than any option.
+                    let size = [if drops { wanted } else { field }, height];
                     self.labeled(&mut to, row, controls, [label, field_x], size, drops);
                     self.explain(&mut to, row, controls, field_x);
                 }
@@ -138,9 +139,10 @@ impl Room<'_> {
         let text = ruler.width(&row.label);
         let mut ideal = SIZE::default();
         control.send_struct(BCM_GETIDEALSIZE, 0, &mut ideal);
-        // The box and the space after it. Windows 10 and 11 need 10 units.
-        let indent = (ideal.cx - text).clamp(ruler.x(8), ruler.x(13));
-        let lines = ruler.height(&row.label, self.width - indent - ruler.x(1), false);
+        // The box and the space after it. The same space follows the title.
+        let around = (ideal.cx - text).clamp(ruler.x(8), ruler.x(13));
+        let indent = around - ruler.x(1);
+        let lines = ruler.height(&row.label, self.width - around, false);
         let one_line = lines <= ruler.line();
         // The box belongs to the first line of a title.
         let top = if one_line { 0 } else { BS_TOP as u32 };
@@ -148,7 +150,7 @@ impl Room<'_> {
         let height = lines
             .max(ruler.y(10))
             .max(if one_line { ideal.cy } else { 0 });
-        let width = (text + indent + ruler.x(2)).min(self.width);
+        let width = (text + around + ruler.x(2)).min(self.width);
         self.put(to, control, 0, [width, height]);
         to.height += height;
         indent
@@ -258,15 +260,12 @@ impl Room<'_> {
                 list = ruler.y(LIST_MIN).max(rest);
             }
         }
-        // The text of an empty list, under the column titles.
-        let inset = ruler.x(6);
-        let header = table.header_height() + ruler.y(6);
-        self.put(
-            to,
-            table.empty,
-            inset,
-            [self.width - 2 * inset, (list - header - ruler.y(3)).max(0)],
-        );
+        // The text of an empty list covers everything inside the border and
+        // under the column titles, with the lines between the columns.
+        let [edge_x, edge_y] = table.list.border();
+        let header = edge_y + table.header_height();
+        let size = [self.width - 2 * edge_x, (list - header - edge_y).max(0)];
+        self.put(to, table.empty, edge_x, size);
         if let Some(place) = to.places.last_mut() {
             place.at[1] += header;
         }

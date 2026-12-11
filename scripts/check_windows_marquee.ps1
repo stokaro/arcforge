@@ -113,6 +113,8 @@ public sealed class ArcForgeMarquee
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string name, string title);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
@@ -131,8 +133,8 @@ public sealed class ArcForgeMarquee
         public MotionEvidence Motion;
         public string MotionError, PathError;
         public PathEvidence PathPrompt;
-        public CatalogEvidence CommandCatalog;
-        public string CommandCatalogError;
+        public FindCommandEvidence FindCommand;
+        public string FindCommandError;
     }
 
     public sealed class DragEvidence
@@ -163,10 +165,10 @@ public sealed class ArcForgeMarquee
         public bool FocusedEdit, OwnerBlocked, CancelRestoredOwner, DraftRetained, ConfirmOpenedArchive;
     }
 
-    public sealed class CatalogEvidence
+    public sealed class FindCommandEvidence
     {
-        public int Width, Height, Dpi, ScrolledToLine;
-        public bool OwnerBlocked, ReadOnly, TabReachedClose, EscapeRestoredOwner;
+        public int Width, Height, Dpi, Commands, Matches, SelectedByCommand;
+        public bool SearchHadFocus, OwnerBlocked, EscapeClearedSearch, EscapeRestoredOwner, EnterRestoredOwner;
     }
 
     sealed class Row
@@ -544,10 +546,21 @@ public sealed class ArcForgeMarquee
     static void Send(params KeyInput[] inputs)
     {
         if (SendKeys((uint)inputs.Length, inputs, Marshal.SizeOf<KeyInput>()) != inputs.Length)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the path prompt keys.");
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the keys.");
     }
 
     static void Press(ushort key) => Send(Key(key), Key(key, 2));
+
+    static void TypeText(string text)
+    {
+        var keys = new List<KeyInput>();
+        foreach (char unit in text)
+        {
+            keys.Add(Key(0, 4, unit));
+            keys.Add(Key(0, 6, unit));
+        }
+        Send(keys.ToArray());
+    }
 
     static T Until<T>(Func<T> probe, string description) where T : class
     {
@@ -633,6 +646,19 @@ public sealed class ArcForgeMarquee
         Button(LeftUp);
     }
 
+    // The workspace takes the answer of a dialog in its next frame.
+    void WaitForWorkspace()
+    {
+        Until(() =>
+        {
+            var root = AutomationElement.FromHandle(window);
+            var openButton = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.NameProperty, "Open"),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+            return openButton != null && openButton.Current.IsEnabled ? new object() : null;
+        }, "the workspace to reenable Open");
+    }
+
     PathEvidence VerifyPathPrompt(string target)
     {
         const ushort Alt = 0x12, Enter = 0x0d, Escape = 0x1b;
@@ -664,13 +690,7 @@ public sealed class ArcForgeMarquee
         proof.OwnerBlocked = true;
 
         // The native dialog selects the existing draft when it gives the field focus.
-        var keys = new List<KeyInput>();
-        foreach (char unit in target)
-        {
-            keys.Add(Key(0, 4, unit));
-            keys.Add(Key(0, 6, unit));
-        }
-        Send(keys.ToArray());
+        TypeText(target);
         string typed = null;
         try
         {
@@ -696,14 +716,7 @@ public sealed class ArcForgeMarquee
             ? new object() : null, "Escape to restore the original archive window");
         proof.CancelRestoredOwner = true;
         // Wait for the workspace to consume the native reply before dispatching again.
-        Until(() =>
-        {
-            var root = AutomationElement.FromHandle(window);
-            var openButton = root.FindFirst(TreeScope.Descendants, new AndCondition(
-                new PropertyCondition(AutomationElement.NameProperty, "Open"),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
-            return openButton != null && openButton.Current.IsEnabled ? new object() : null;
-        }, "the workspace to reenable Open");
+        WaitForWorkspace();
         var second = open();
         var secondThread = GetWindowThreadProcessId(second.Item1, out _);
         Until(() => GetForegroundWindow() == second.Item1 &&
@@ -750,53 +763,98 @@ public sealed class ArcForgeMarquee
         return bounds;
     }
 
-    CatalogEvidence VerifyCommandCatalog()
+    sealed class CommandDialog
     {
-        const ushort Alt = 0x12, Control = 0x11, End = 0x23, Tab = 0x09, Escape = 0x1b;
-        VerifyFrame();
-        var originalTitle = Title(window);
-        var ownerThread = GetWindowThreadProcessId(window, out uint pid);
-        Send(Key(Alt), Key((ushort)'H'), Key((ushort)'H', 2), Key(Alt, 2));
-        ClickNativeMenuItem(ownerThread, "Command availability");
+        public IntPtr Window, Search, Run, List;
+        public uint Thread;
+
+        public int Rows()
+        {
+            const uint GetItemCount = 0x1004;
+            return SendMessageTimeout(List, GetItemCount, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out IntPtr count) == IntPtr.Zero
+                ? -1 : count.ToInt32();
+        }
+    }
+
+    // The window is owned by the archive window, which waits for it, and its
+    // search field has the focus.
+    CommandDialog WaitForFindCommand()
+    {
+        GetWindowThreadProcessId(window, out uint pid);
         var dialog = Until(() =>
         {
             var foreground = GetForegroundWindow();
-            return foreground != IntPtr.Zero && Title(foreground) == "Command availability" &&
-                GetWindowThreadProcessId(foreground, out uint foundPid) != 0 && foundPid == pid &&
-                GetWindow(foreground, 4) == window ? Tuple.Create(foreground) : null;
-        }, "the owned Command availability dialog").Item1;
-        var edit = GetDlgItem(dialog, 100);
-        var close = GetDlgItem(dialog, 1);
-        if (edit == IntPtr.Zero || close == IntPtr.Zero || IsWindowEnabled(window))
-            throw new InvalidOperationException("The command catalog controls or owner modality are missing.");
-        var dialogThread = GetWindowThreadProcessId(dialog, out _);
-        Until(() => ThreadInfo(dialogThread).Focus == edit ? new object() : null, "focus in the command catalog");
-        var text = AutomationElement.FromHandle(edit);
-        var pattern = (TextPattern)text.GetCurrentPattern(TextPattern.Pattern);
-        var content = pattern.DocumentRange;
-        if (!Equals(content.GetAttributeValue(TextPattern.IsReadOnlyAttribute), true) ||
-            !content.GetText(-1).Contains("List commands and their implementation status"))
-            throw new InvalidOperationException("Windows UI Automation did not expose the read-only command catalog.");
-        foreach (var selection in pattern.GetSelection())
-            if (selection.GetText(1).Length != 0)
-                throw new InvalidOperationException("The command catalog opened with text selected.");
-        var frame = CaptureDialog(dialog, "command-catalog-windows.png");
-        Send(Key(Control), Key(End), Key(End, 2), Key(Control, 2));
-        const uint GetFirstVisibleLine = 0x00ce;
-        var line = Until(() =>
-            SendMessageTimeout(edit, GetFirstVisibleLine, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out IntPtr result) != IntPtr.Zero &&
-                result.ToInt32() > 0 ? Tuple.Create(result.ToInt32()) : null,
-            "Ctrl+End to scroll the command catalog").Item1;
-        Press(Tab);
-        Until(() => ThreadInfo(dialogThread).Focus == close ? new object() : null, "Tab to focus Close");
-        Press(Escape);
-        Until(() => GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == originalTitle
-            ? new object() : null, "Escape to restore the archive window");
-        return new CatalogEvidence {
-            Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
-            ScrolledToLine = line, OwnerBlocked = true, ReadOnly = true,
-            TabReachedClose = true, EscapeRestoredOwner = true
+            if (foreground == IntPtr.Zero || Title(foreground) != "Find a Command" ||
+                GetWindowThreadProcessId(foreground, out uint found) == 0 || found != pid ||
+                GetWindow(foreground, 4) != window)
+                return null;
+            var pane = FindWindowExW(foreground, IntPtr.Zero, "#32770", null);
+            var controls = new CommandDialog {
+                Window = foreground, Search = GetDlgItem(foreground, 101), Run = GetDlgItem(foreground, 1),
+                List = FindWindowExW(pane, IntPtr.Zero, "SysListView32", null),
+                Thread = GetWindowThreadProcessId(foreground, out _)
+            };
+            return pane == IntPtr.Zero || controls.Search == IntPtr.Zero || controls.Run == IntPtr.Zero ||
+                controls.List == IntPtr.Zero ? null : controls;
+        }, "the owned Find a Command dialog");
+        Until(() => ThreadInfo(dialog.Thread).Focus == dialog.Search ? new object() : null,
+            "focus in the search field of Find a Command");
+        if (IsWindowEnabled(window))
+            throw new InvalidOperationException("Find a Command left its owner enabled.");
+        return dialog;
+    }
+
+    FindCommandEvidence VerifyFindCommand()
+    {
+        const ushort Alt = 0x12, Control = 0x11, Shift = 0x10, Enter = 0x0d, Escape = 0x1b;
+        VerifyFrame();
+        WaitForWorkspace();
+        var originalTitle = Title(window);
+        var ownerThread = GetWindowThreadProcessId(window, out _);
+        Action<string> restored = cause => Until(() =>
+            GetForegroundWindow() == window && IsWindowEnabled(window) && Title(window) == originalTitle
+                ? new object() : null, cause + " to restore the archive window");
+
+        Send(Key(Alt), Key((ushort)'H'), Key((ushort)'H', 2), Key(Alt, 2));
+        ClickNativeMenuItem(ownerThread, "Find a command");
+        var dialog = WaitForFindCommand();
+        var evidence = new FindCommandEvidence {
+            SearchHadFocus = true, OwnerBlocked = true, Commands = dialog.Rows(), Dpi = (int)GetDpiForWindow(dialog.Window)
         };
+        Rectangle bounds;
+        TypeText("archive");
+        try
+        {
+            evidence.Matches = Until(() =>
+            {
+                int rows = dialog.Rows();
+                return rows > 0 && rows < evidence.Commands && IsWindowEnabled(dialog.Run) ? Tuple.Create(rows) : null;
+            }, "typing to narrow the list of commands and enable Run").Item1;
+        }
+        finally { bounds = CaptureDialog(dialog.Window, "find-a-command-windows.png"); }
+        evidence.Width = bounds.Width;
+        evidence.Height = bounds.Height;
+        Press(Escape);
+        Until(() => EditValue(dialog.Search) == "" && dialog.Rows() == evidence.Commands ? new object() : null,
+            "Escape to bring every command back");
+        evidence.EscapeClearedSearch = true;
+        Press(Escape);
+        restored("Escape");
+        evidence.EscapeRestoredOwner = true;
+
+        // Select all changes nothing in the archive, and the status bar says
+        // that it ran.
+        WaitForWorkspace();
+        Send(Key(Control), Key(Shift), Key((ushort)'P'), Key((ushort)'P', 2), Key(Shift, 2), Key(Control, 2));
+        dialog = WaitForFindCommand();
+        TypeText("select all");
+        Until(() => dialog.Rows() == 1 && IsWindowEnabled(dialog.Run) ? new object() : null,
+            "Select all as the only command");
+        Press(Enter);
+        restored("Enter");
+        evidence.EnterRestoredOwner = true;
+        evidence.SelectedByCommand = WaitFor(state => state.Selected == FixtureRows, "every entry to be selected").Selected;
+        return evidence;
     }
 
     static bool ClickVisibleCaption(IntPtr window, Rectangle frame, Rectangle display)
@@ -874,8 +932,8 @@ public sealed class ArcForgeMarquee
                         catch (Exception error) { report.PathError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         if (report.PathPrompt != null)
                         {
-                            try { report.CommandCatalog = scene.VerifyCommandCatalog(); }
-                            catch (Exception error) { report.CommandCatalogError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
+                            try { report.FindCommand = scene.VerifyFindCommand(); }
+                            catch (Exception error) { report.FindCommandError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         }
                         return report;
                     }
@@ -959,8 +1017,8 @@ try {
             else { $Report.Status }
         open_by_path = $Report.PathPrompt
         open_by_path_error = $Report.PathError
-        command_catalog = $Report.CommandCatalog
-        command_catalog_error = $Report.CommandCatalogError
+        find_command = $Report.FindCommand
+        find_command_error = $Report.FindCommandError
         observations = @('in_list', 'outside', 'after_release')
     } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     if ($Report.Status -eq 'blocked') { Write-Warning $Report.Reason }
@@ -992,6 +1050,6 @@ if ($Report.PathError) {
     throw "Windows Open by Path check failed: $($Report.PathError)"
 }
 
-if ($Report.CommandCatalogError) {
-    throw "Windows Command availability check failed: $($Report.CommandCatalogError)"
+if ($Report.FindCommandError) {
+    throw "Windows Find a Command check failed: $($Report.FindCommandError)"
 }

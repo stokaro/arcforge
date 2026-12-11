@@ -1,5 +1,9 @@
 # Windows Settings dialog
 
+These frames show the dialog with two tabs. The present window has a list of
+pages and a search field (#142). See
+[Settings, Activity and Find a Command](../settings-and-activity/README.md#windows).
+
 Windows Server 2025 x64 build 26100 (runner image `win25-vs2026`
 20261129.326.1) at 96 DPI, light appearance and Mesa software OpenGL. The
 frames include the system caption. The application is a debug build of

@@ -11,11 +11,11 @@ use windows_sys::Win32::UI::Controls::{EM_SETCUEBANNER, SetScrollInfo};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DM_SETDEFID, GetClientRect, GetScrollInfo, IsChild, LB_ADDSTRING, LB_GETCURSEL,
-    LB_RESETCONTENT, LB_SETCURSEL, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
-    SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE,
-    SIF_TRACKPOS, SM_CXVSCROLL, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE,
-    SW_SCROLLCHILDREN, ScrollWindowEx, SystemParametersInfoW, WHEEL_DELTA, WM_SETFONT,
+    BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DM_SETDEFID, GetClientRect, GetScrollInfo,
+    IsChild, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
+    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE, SIF_TRACKPOS,
+    SM_CXVSCROLL, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE, SW_SCROLLCHILDREN,
+    ScrollWindowEx, SystemParametersInfoW, WHEEL_DELTA, WM_SETFONT,
 };
 
 use super::controls::{Builder, Control, Place};
@@ -132,7 +132,8 @@ impl Session<'_> {
         let table_window = form.is_table();
         let wanted = shape(contents, accept);
         let rows = self.rows();
-        let other = rows.place != shown.place()
+        let other = self.stale.replace(false)
+            || rows.place != shown.place()
             || rows.table_window != table_window
             || rows.shape != wanted;
         let pane = Control(self.pane.get());
@@ -180,7 +181,7 @@ impl Session<'_> {
         let (search, pages) = (self.search.get(), self.pages.get());
         let (has_pages, is_table) = (form.pages.len() > 1, form.is_table());
         let has_search = has_pages || is_table;
-        let mut moves = search.is_shown() != has_search || pages.is_shown() != has_pages;
+        let mut moves = search.is_shown() != has_search || pages.0.is_shown() != has_pages;
         search.show(has_search);
         if search.previous().set_text(&form.search_hint) {
             search.send_text(EM_SETCUEBANNER, 1, &form.search_hint);
@@ -188,22 +189,14 @@ impl Session<'_> {
         }
         let titles: Vec<String> = form.pages.iter().map(|page| page.title.clone()).collect();
         if *self.titles.borrow() != titles {
-            pages.hold(true);
-            pages.send(LB_RESETCONTENT, 0, 0);
-            for title in &titles {
-                pages.send_text(LB_ADDSTRING, 0, title);
-            }
-            pages.hold(false);
+            pages.fill(&titles);
             self.titles.replace(titles);
             moves = true;
         }
-        pages.show(has_pages);
+        pages.0.show(has_pages);
         // No page is selected while the pane shows results, so that a click
         // on any of them, also the last one, goes there.
-        let at = page.map_or(-1, |page| page as isize);
-        if pages.send(LB_GETCURSEL, 0, 0) != at {
-            pages.send(LB_SETCURSEL, at as usize, 0);
-        }
+        pages.select(page);
 
         let (accept, close) = (self.accept.get(), self.close.get());
         moves |= accept.is_shown() != form.accept.is_some();
@@ -218,6 +211,16 @@ impl Session<'_> {
         };
         if close.set_text(leave) {
             dialog.send(DM_SETDEFID, default, 0);
+            // The dialog manager moves the look of the default button only
+            // along with the focus.
+            for (button, id) in [(accept, ACCEPT), (close, CLOSE)] {
+                let style = if id == default {
+                    BS_DEFPUSHBUTTON
+                } else {
+                    BS_PUSHBUTTON
+                };
+                button.send(BM_SETSTYLE, style as usize, 1);
+            }
             moves = true;
         }
         moves
@@ -273,6 +276,7 @@ impl Session<'_> {
             parent,
             font: self.font.get(),
             next_id,
+            dark: self.dark.get(),
             failure: None,
         };
         let mut in_pane = builder(pane.0, ROWS);
@@ -410,7 +414,8 @@ impl Session<'_> {
                 .min(width / 3);
             put(self.search.get(), origin, [side, field], false);
             let top = edge_y + field + ruler.y(4);
-            put(self.pages.get(), [edge_x, top], [side, bottom - top], false);
+            let pages = self.pages.get().0;
+            put(pages, [edge_x, top], [side, bottom - top], false);
             origin[0] += side + ruler.x(10);
         } else if rows.table_window {
             let mut search = width - 2 * edge_x;
@@ -459,8 +464,13 @@ impl Session<'_> {
             place.at[1] -= self.scroll.get();
             place.apply();
         }
+        if form.pages.len() > 1 {
+            self.pages.get().fit(&ruler);
+        }
         for (_, table) in rows.tables() {
             table.fit();
+            table.fit_detail(&ruler);
+            table.center_empty(&ruler);
         }
     }
 

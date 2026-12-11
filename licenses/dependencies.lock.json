@@ -17,7 +17,7 @@
     "crates/platform-fs/Cargo.toml": "49eaa9f4deedca845cc70582f136b44dfdb591b94267189a058a0bf9189e6908",
     "crates/platform-linux/Cargo.toml": "a168ca018e56480a4632a46418cd445d7dd55dbdebd2f5053ce4a60f660cbf87",
     "crates/platform-macos/Cargo.toml": "245e791b7eab6abeb9a9aa8b20599d7792fcb4bb9c37a9612d73d5a7071c1ba6",
-    "crates/platform-windows/Cargo.toml": "ace81c6fb15101b27d9bdfb59d676ae7b6cc2516782b03c9403b49034193c4b5",
+    "crates/platform-windows/Cargo.toml": "5c5c6f43b62228cd5bbbfae5a3ae4881f9fdf550ae873d5c9f593c9d75d39ddf",
     "crates/preview-windows/Cargo.toml": "393eba614149cdf98608ce88e47598d702124a57e24131dad9ec4a81e905aeb5",
     "crates/quicklook-macos/Cargo.toml": "5933490cca88fb2ae9ffe134eab320f77b3036ec2d2efad158986a07cd249e86",
     "crates/save-name/Cargo.toml": "9e56f815ae642be1f8be03d8be8e156ea4b2b9b20f1087265153bbc692bd4f77",
