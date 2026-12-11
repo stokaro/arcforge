@@ -11,9 +11,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
-    InitCommonControlsEx, LVIS_SELECTED, LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
-    NMLISTVIEW,
+    BST_CHECKED, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, ICC_LISTVIEW_CLASSES,
+    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVIS_SELECTED,
+    LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW, NMLVCUSTOMDRAW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
@@ -59,8 +59,8 @@ pub(super) const CLOSE: usize = IDCLOSE as usize;
 const CANCEL: usize = IDCANCEL as usize;
 
 /// Window sizes in dialog units, without the frame.
-const SIZE_PAGES: [u16; 2] = [400, 270];
-const SIZE_TABLE: [u16; 2] = [440, 280];
+const SIZE_PAGES: [u16; 2] = [430, 270];
+const SIZE_TABLE: [u16; 2] = [470, 280];
 const SIZE_PAGE: [u16; 2] = [300, 220];
 
 /// The state of the window. Window messages come back into it at any call
@@ -712,6 +712,15 @@ impl<'a> Session<'a> {
             (Control(header.hwndFrom), header.code)
         };
         if from == self.pages.get().0 {
+            if code == NM_CUSTOMDRAW && self.dark.get() {
+                // SAFETY: This code of a list comes with an NMLVCUSTOMDRAW.
+                let draw = unsafe { &mut *(lparam as *mut NMLVCUSTOMDRAW) };
+                if draw.nmcd.dwDrawStage == CDDS_PREPAINT {
+                    return Some(CDRF_NOTIFYITEMDRAW as isize);
+                }
+                dark::color_row(from, draw);
+                return Some(CDRF_DODEFAULT as isize);
+            }
             if code == LVN_ITEMCHANGED && self.quiet.get() == 0 {
                 // SAFETY: This code comes with an NMLISTVIEW.
                 let change = unsafe { &*(lparam as *const NMLISTVIEW) };

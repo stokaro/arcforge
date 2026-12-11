@@ -25,7 +25,7 @@ use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, Ruler, STATIC, wide
 use super::dark;
 use super::list::{add_list, index};
 use super::rows::{RowTexts, enable, shown_buttons};
-use super::{SS_CENTER, SS_NOPREFIX};
+use super::{SS_CENTER, SS_CENTERIMAGE, SS_NOPREFIX};
 use crate::form_sync::{Echo, Step, steps};
 use crate::system_contrast_colors;
 
@@ -203,6 +203,7 @@ impl TableControls {
         }
         enable(self.list, enabled, Control::NONE);
         self.fill(table, query);
+        self.center_empty(ruler);
         self.show_detail(table, ruler);
         for (button, (text, (_, control))) in
             shown_buttons(table, accept).zip(texts.buttons.iter().zip(&self.buttons))
@@ -402,6 +403,15 @@ impl TableControls {
         }
     }
 
+    /// Put the text of an empty list in the middle of it, where that text
+    /// takes one line.
+    pub(super) fn center_empty(&self, ruler: &Ruler) {
+        let fits = ruler.width(&self.empty.text()) <= self.empty.client_width();
+        let middle = if fits { SS_CENTERIMAGE } else { 0 };
+        self.empty
+            .set_style(self.empty.style() & !SS_CENTERIMAGE | middle);
+    }
+
     /// Show the scroll bar of the full text only when there is more of it
     /// than fits.
     pub(super) fn fit_detail(&self, ruler: &Ruler) {
@@ -573,6 +583,9 @@ impl TableControls {
                 let selected = self.selected_at() == Some(at);
                 if off && !(selected && system_contrast_colors().is_some()) {
                     draw.clrText = dark::off();
+                }
+                if dark::is_on() {
+                    dark::color_row(self.list, draw);
                 }
                 CDRF_DODEFAULT
             }

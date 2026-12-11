@@ -13,28 +13,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, DC_BRUSH, DRAW_TEXT_FORMAT, DT_CALCRECT,
-    DT_EDITCONTROL, DT_END_ELLIPSIS, DT_HIDEPREFIX, DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK,
-    DrawFocusRect, DrawTextW, FillRect, GetDC, GetStockObject, GetSysColor, GetTextMetricsW,
-    HBRUSH, HDC, HGDIOBJ, ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor,
-    SetTextColor, TEXTMETRICW, TRANSPARENT,
+    BeginPaint, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, DC_BRUSH, DRAW_TEXT_FORMAT,
+    DT_CALCRECT, DT_EDITCONTROL, DT_END_ELLIPSIS, DT_HIDEPREFIX, DT_NOPREFIX, DT_SINGLELINE,
+    DT_WORDBREAK, DrawFocusRect, DrawTextW, EndPaint, FillRect, GetDC, GetStockObject, GetSysColor,
+    GetTextMetricsW, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkColor,
+    SetBkMode, SetDCBrushColor, SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{
     BP_CHECKBOX, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL, CDDS_ITEMPREPAINT, CDDS_PREPAINT,
     CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
     CDRF_SKIPDEFAULT, COMBOBOXINFO, CloseThemeData, DrawThemeBackground, EM_GETCUEBANNER,
     EM_GETRECT, GetComboBoxInfo, GetThemePartSize, LVM_GETHEADER, LVM_GETTOOLTIPS, LVM_SETBKCOLOR,
-    LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, OpenThemeData,
-    SetWindowTheme, TS_DRAW,
+    LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVNI_SELECTED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    NMLVCUSTOMDRAW, OpenThemeData, SetWindowTheme, TS_DRAW,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BS_TOP, GetClassNameW, GetWindowTextLengthW, HideCaret, SendMessageW, ShowCaret,
-    UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_GETFONT, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_QUERYUISTATE,
-    WS_DISABLED, WS_VSCROLL,
+    BM_GETCHECK, BS_TOP, GetClassNameW, GetClientRect, GetParent, GetWindowTextLengthW, HideCaret,
+    SendMessageW, ShowCaret, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_CTLCOLORSTATIC, WM_GETFONT,
+    WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE, WS_DISABLED, WS_VSCROLL,
 };
 
-use super::controls::{BUTTON, COMBO, Control, EDIT, LIST_VIEW, wide};
+use super::SS_NOPREFIX;
+use super::controls::{BUTTON, COMBO, Control, EDIT, LIST_VIEW, STATIC, wide};
 use crate::system_contrast_colors;
 
 /// Gray levels near those of Explorer's dark windows.
@@ -43,6 +44,8 @@ pub(super) const FIELD: u32 = 0x2b_2b_2b;
 pub(super) const TEXT: u32 = 0xff_ff_ff;
 pub(super) const MUTED: u32 = 0xab_ab_ab;
 pub(super) const OFF: u32 = 0x80_80_80;
+/// Behind the selected row of a list, on a system without themes.
+const PICKED: u32 = 0x4a_4a_4a;
 
 /// Whether the dark controls are in use. ArcForge has one appearance for its
 /// menus and windows.
@@ -108,6 +111,13 @@ pub(super) fn dress(control: Control, dark: bool) {
         set_proc(control, field_proc, dark);
     } else if is(EDIT) || is(BUTTON) {
         dress_scroller(control.0, dark);
+        if dark && is(EDIT) {
+            // The dark border of a field with a scroll bar is a thick white
+            // one. The plain border is a thin gray one.
+            control.use_plain_border();
+        }
+    } else if is(STATIC) {
+        set_proc(control, label_proc, true);
     }
 }
 
@@ -138,18 +148,95 @@ fn dress_list(list: Control, dark: bool) {
     set_proc(list, list_proc, dark);
 }
 
+/// Color the row of a list that is drawn now. The dark theme marks the
+/// selected row of a list without the focus with a shade that is hard to
+/// tell from the other rows. Without this state it uses the blue of a list
+/// with the focus; only the dotted frame is missing then.
+pub(super) fn color_row(list: Control, draw: &mut NMLVCUSTOMDRAW) {
+    let at = draw.nmcd.dwItemSpec;
+    if list.item_with(LVNI_SELECTED) == Some(at) && !list.has_focus() {
+        draw.nmcd.uItemState &= !CDIS_SELECTED;
+        draw.clrTextBk = PICKED;
+    }
+}
+
 type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM, usize, usize) -> LRESULT;
 
 /// Put `procedure`, one of those below, before the control's own one, or
 /// take it away again.
 fn set_proc(control: Control, procedure: Proc, on: bool) {
-    // SAFETY: Both procedures keep no state and go with their window.
+    // SAFETY: The procedures keep no state and go with their window.
     unsafe {
         if on {
             SetWindowSubclass(control.0, Some(procedure), 1, 0);
         } else {
             RemoveWindowSubclass(control.0, Some(procedure), 1);
         }
+    }
+}
+
+/// The system draws the text of a label that is off twice, in gray and in
+/// white, as Windows 2000 did. This draws it once, also in a light window.
+unsafe extern "system" fn label_proc(
+    label: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _data: usize,
+) -> LRESULT {
+    if message == WM_NCDESTROY {
+        // SAFETY: Takes this procedure off the window that goes away.
+        unsafe { RemoveWindowSubclass(label, Some(label_proc), id) };
+    }
+    if !Control(label).is_enabled() {
+        if message == WM_PAINT {
+            let mut paint = PAINTSTRUCT::default();
+            // SAFETY: Paints the window of this message.
+            unsafe {
+                draw_label(Control(label), BeginPaint(label, &raw mut paint));
+                EndPaint(label, &raw const paint);
+            }
+            return 0;
+        }
+        if message == WM_PRINTCLIENT {
+            draw_label(Control(label), wparam as HDC);
+            return 0;
+        }
+    }
+    // SAFETY: Passes on the arguments of the window's own message.
+    unsafe { DefSubclassProc(label, message, wparam, lparam) }
+}
+
+fn draw_label(label: Control, dc: HDC) {
+    let text = wide(&label.text());
+    let font = label.send(WM_GETFONT, 0, 0) as HGDIOBJ;
+    let mut format = DT_WORDBREAK;
+    if label.style() & SS_NOPREFIX != 0 {
+        format |= DT_NOPREFIX;
+    } else if label.send(WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEACCEL != 0 {
+        format |= DT_HIDEPREFIX;
+    }
+    let mut area = RECT::default();
+    // SAFETY: The DC belongs to this paint of this thread's window and gets
+    // its font back. The dialog answers with a brush that is not freed here,
+    // and the text is terminated.
+    unsafe {
+        GetClientRect(label.0, &raw mut area);
+        let brush = SendMessageW(
+            GetParent(label.0),
+            WM_CTLCOLORSTATIC,
+            dc as usize,
+            label.0 as isize,
+        );
+        if brush != 0 {
+            FillRect(dc, &raw const area, brush as HBRUSH);
+        }
+        let before = SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, off());
+        DrawTextW(dc, text.as_ptr(), -1, &raw mut area, format);
+        SelectObject(dc, before);
     }
 }
 

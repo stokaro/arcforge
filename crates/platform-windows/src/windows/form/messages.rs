@@ -118,6 +118,23 @@ fn report(wparam: WPARAM, lparam: LPARAM) -> (Control, usize, u32) {
     (Control(lparam as HWND), wparam & 0xffff, code)
 }
 
+/// Answer a report of a control in `dialog`.
+///
+/// # Safety
+///
+/// `lparam` must be that of a `WM_NOTIFY` message to `dialog`.
+unsafe fn answer(session: &Session<'_>, dialog: HWND, lparam: LPARAM) -> isize {
+    // SAFETY: The caller vouches for `lparam`. The answer goes where the
+    // dialog manager looks for it.
+    unsafe {
+        let Some(answer) = session.notice(lparam) else {
+            return 0;
+        };
+        SetWindowLongPtrW(dialog, DWLP_MSGRESULT, answer);
+    }
+    1
+}
+
 pub(super) unsafe extern "system" fn frame_proc(
     dialog: HWND,
     message: u32,
@@ -139,9 +156,8 @@ pub(super) unsafe extern "system" fn frame_proc(
             session.flush_selections();
         }
         WM_NOTIFY if lparam != 0 => {
-            // SAFETY: `lparam` is that of this WM_NOTIFY.
-            unsafe { session.notice(lparam) };
-            return 0;
+            // SAFETY: As for the pane.
+            return unsafe { answer(session, dialog, lparam) };
         }
         WM_TIMER if wparam == OWNER_TIMER => {
             // SAFETY: Checks a handle.
@@ -210,14 +226,8 @@ pub(super) unsafe extern "system" fn pane_proc(
             }
         }
         WM_NOTIFY if lparam != 0 => {
-            // SAFETY: `lparam` is that of this WM_NOTIFY. The answer goes
-            // where the dialog manager looks for it.
-            unsafe {
-                let Some(answer) = session.notice(lparam) else {
-                    return 0;
-                };
-                SetWindowLongPtrW(pane, DWLP_MSGRESULT, answer);
-            }
+            // SAFETY: `lparam` is that of this WM_NOTIFY.
+            return unsafe { answer(session, pane, lparam) };
         }
         WM_VSCROLL => session.scroll_by_bar((wparam & 0xffff) as i32),
         WM_MOUSEWHEEL => {

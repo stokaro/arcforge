@@ -260,15 +260,12 @@ impl Room<'_> {
                 list = ruler.y(LIST_MIN).max(rest);
             }
         }
-        // The text of an empty list, under the column titles.
-        let inset = ruler.x(6);
-        let header = table.header_height() + ruler.y(6);
-        self.put(
-            to,
-            table.empty,
-            inset,
-            [self.width - 2 * inset, (list - header - ruler.y(3)).max(0)],
-        );
+        // The text of an empty list covers everything inside the border and
+        // under the column titles, with the lines between the columns.
+        let [edge_x, edge_y] = table.list.border();
+        let header = edge_y + table.header_height();
+        let size = [self.width - 2 * edge_x, (list - header - edge_y).max(0)];
+        self.put(to, table.empty, edge_x, size);
         if let Some(place) = to.places.last_mut() {
             place.at[1] += header;
         }

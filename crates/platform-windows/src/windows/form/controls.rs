@@ -12,11 +12,11 @@ use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_SETCHECK, CB_ADDSTRING, CB_RESETCONTENT, CB_SETCURSEL, CB_SETDROPPEDWIDTH, CreateWindowExW,
-    DestroyWindow, GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV, GWL_STYLE, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU, MapDialogRect, SW_HIDE, SW_SHOWNA,
-    SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_SETFONT, WM_SETREDRAW,
-    WS_CHILD, WS_VISIBLE,
+    DestroyWindow, GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU, MapDialogRect,
+    SW_HIDE, SW_SHOWNA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    WM_SETFONT, WM_SETREDRAW, WS_BORDER, WS_CHILD, WS_EX_CLIENTEDGE, WS_VISIBLE,
 };
 
 use super::dark::dress;
@@ -173,6 +173,19 @@ impl Control {
         unsafe { InvalidateRect(self.0, null(), 1) };
     }
 
+    pub(super) fn use_plain_border(self) {
+        // SAFETY: Changes the border of this thread's control and lets it
+        // measure its frame again.
+        unsafe {
+            let extended = GetWindowLongPtrW(self.0, GWL_EXSTYLE) as u32;
+            let extended = extended & !WS_EX_CLIENTEDGE;
+            SetWindowLongPtrW(self.0, GWL_EXSTYLE, extended as isize);
+            self.set_style(self.style() | WS_BORDER);
+            let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            SetWindowPos(self.0, null_mut(), 0, 0, 0, 0, same | SWP_FRAMECHANGED);
+        }
+    }
+
     /// Paint the window, its frame and everything in it again.
     pub(super) fn repaint_all(self) {
         let all = RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN;
@@ -321,7 +334,7 @@ impl Builder {
         }
         let control = Control(window);
         control.send(WM_SETFONT, self.font as usize, 0);
-        if self.dark || class == LIST_VIEW {
+        if self.dark || class == LIST_VIEW || class == STATIC {
             dress(control, self.dark);
         }
         control

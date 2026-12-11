@@ -40,6 +40,7 @@ use session::Session;
 
 const SS_NOPREFIX: u32 = crate::password_dialog::SS_NOPREFIX;
 const SS_CENTER: u32 = 1;
+const SS_CENTERIMAGE: u32 = 0x200;
 /// Break a word that is wider than the label, as an edit control does.
 const SS_EDITCONTROL: u32 = 0x2000;
 

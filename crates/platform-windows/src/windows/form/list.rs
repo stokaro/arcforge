@@ -10,7 +10,8 @@ use windows_sys::Win32::UI::Controls::{
     LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSIL_SMALL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP,
+    AdjustWindowRectEx, GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, WS_EX_CLIENTEDGE, WS_GROUP,
+    WS_TABSTOP,
 };
 
 use super::controls::{Builder, Control, LIST_VIEW, Ruler, wide};
@@ -73,6 +74,19 @@ impl Control {
             }
             None => self.set_item_state(usize::MAX, 0, LVIS_SELECTED),
         }
+    }
+
+    /// The width of the border at the left and at the top, also before the
+    /// control has its size.
+    pub(super) fn border(self) -> [i32; 2] {
+        let mut around = RECT::default();
+        // SAFETY: Reads the styles of this thread's control and writes the
+        // frame they give an empty window into `around`.
+        unsafe {
+            let extended = GetWindowLongPtrW(self.0, GWL_EXSTYLE) as u32;
+            AdjustWindowRectEx(&raw mut around, self.style(), 0, extended);
+        }
+        [-around.left, -around.top]
     }
 
     pub(super) fn client_width(self) -> i32 {

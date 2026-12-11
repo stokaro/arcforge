@@ -470,6 +470,7 @@ impl Session<'_> {
         for (_, table) in rows.tables() {
             table.fit();
             table.fit_detail(&ruler);
+            table.center_empty(&ruler);
         }
     }
 
