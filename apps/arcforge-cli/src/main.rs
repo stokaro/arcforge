@@ -1,4 +1,5 @@
 mod create;
+mod filter;
 mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
@@ -23,17 +24,18 @@ use arcforge_core::archive::{
     ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
     CommentChoice, ConflictChoice, DecoderMemory, EntryId, ExtractionLimits, ExtractionOptions,
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope,
-    NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement,
-    PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy,
-    SidecarReference, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
-    archive_properties, builtin_registry, check_apple_double, container_listing, diagnose_open,
-    entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    FilenameEncoding, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
+    InputRequest, IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest,
+    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy,
+    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
+    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
+    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
+    TraversalLimits, UpdateMode, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
+    export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -125,7 +127,7 @@ Options:
   -h, --help                 Show this help
   -V, --version              Show application version
   --json                     Structured output (archive and planned command failures go to stderr)
-  --csv                      Stream a UTF-8 CSV listing to stdout (list only)
+  --csv                      Stream a UTF-8 CSV listing to stdout (list and --list-affected)
   --container                Provider-neutral entries (list --json only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
@@ -137,6 +139,27 @@ Options:
   --view-revision SHA256     Require the inventory revision for export-entry
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
+  --include PATTERN          Instead of --entry, choose by rules (list, test, hash, extract,
+                             delete) or take only these files from disk (create, update).
+                             The pattern is a glob with *, ?, [a-z] and {a,b}, for the
+                             name, or for the whole path when it has a slash, where **
+                             is any folders. A slash at the end means folders only. A
+                             folder brings what it contains. Repeat for any of several
+  --exclude PATTERN          Leave these out of what the other filter options choose;
+                             repeatable
+  --kind KIND                file, folder, empty-folder, link or special; repeatable
+  --larger-than SIZE         Only files larger than SIZE (k, m, g; KiB, MiB, GiB)
+  --smaller-than SIZE        Only files smaller than SIZE
+  --older-than AGE|DATE      Only files changed before that: 12h, 30d, 2w or 2026-01-31
+  --newer-than AGE|DATE      Only files changed since then. A file without a date is
+                             neither older nor newer and is left out
+  --match-case               Tell capital from small letters in --include and --exclude
+  --filter FILE              Choose by the rules in this JSON file, instead of the filter
+                             options above
+  --list-affected            Print the exact entries the filter chooses, with their IDs,
+                             and stop; with --json or --csv for scripts. Create and
+                             update show what is left out with --dry-run
+  --gitignore                Leave out .git and what .gitignore files name (create, update)
   --expect SHA256            Verify the expected digest (hash of one entry)
   --check FILE               sha256sum list to check against the archive (hash)
   --folder PATH              Rename, move or copy this folder and all its descendants;
@@ -259,6 +282,10 @@ Options:
                              any bytes, as a file name there may be
   --                         End options; use before an option-like archive path
 
+Filter names are compared without regard to case or Unicode form. An entry whose name,
+size or date is missing where a rule needs it is never chosen, and is reported. A test,
+hash or extract whose filter chooses nothing fails with exit code 4; a delete changes
+nothing and succeeds.
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
 Metadata revisions bind retained central/local metadata; they are not whole-file hashes.
 Use list --json to inspect original header evidence and selectable name candidates.
@@ -738,6 +765,9 @@ struct ArchiveOptions {
     /// such as the volumes of a set, by the name as the file system has
     /// it.
     sidecars: Vec<(OsString, PathBuf)>,
+    /// The entries to work on by rules instead of IDs, or for `update` the
+    /// files to take.
+    filter: filter::Filter,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -804,6 +834,7 @@ fn archive_options(
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
     let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
+    let mut filter = filter::FilterArguments::default();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -825,9 +856,21 @@ fn archive_options(
                     | "--choice"
                     | "--inner"
                     | "--sidecar"
-            ) && !seen.insert(option)
+            ) && !filter::FilterArguments::REPEATABLE.contains(&option)
+                && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
+            }
+            if let Some(takes_value) = filter::FilterArguments::takes_value(option) {
+                let value = match takes_value {
+                    true => args
+                        .next()
+                        .ok_or_else(|| format!("{option} requires a value"))?
+                        .as_os_str(),
+                    false => OsStr::new(""),
+                };
+                filter.set(option, value)?;
+                continue;
             }
             if option == "--json" {
                 json = true;
@@ -1280,10 +1323,48 @@ fn archive_options(
     if expected_rewrite.is_some() && (!saves || dry_run || !save_target_given) {
         return Err("--expect-rewrite requires a ZIP edit with --output or --in-place and cannot be combined with --dry-run".into());
     }
-    if csv && (json || operation != ArchiveOperation::List) {
-        return Err("--csv is a list option and cannot be combined with --json".into());
+    let filters_entries = matches!(
+        operation,
+        ArchiveOperation::List
+            | ArchiveOperation::Test
+            | ArchiveOperation::Hash
+            | ArchiveOperation::Extract
+            | ArchiveOperation::Delete
+    );
+    if filter.has_rules() && !filters_entries && operation != ArchiveOperation::Update {
+        return Err(
+            "a filter is an option of list, test, hash, extract, delete, create and update".into(),
+        );
     }
-    if container && (!json || operation != ArchiveOperation::List) {
+    if filter.has_rules() && filters_entries && !entries.is_empty() {
+        return Err("choose entries with --entry or with a filter, not with both".into());
+    }
+    if filter.has_rules() && (checksum_file.is_some() || expected_sha256.is_some()) {
+        return Err("--check and --expect cannot be combined with a filter".into());
+    }
+    if filter.wants_inputs() && operation != ArchiveOperation::Update {
+        return Err("--gitignore is a create and update option".into());
+    }
+    let list_affected = filter.wants_list();
+    if list_affected && !filters_entries {
+        return Err(
+            "--list-affected is a list, test, hash, extract and delete option; for create and update use --dry-run"
+                .into(),
+        );
+    }
+    if operation == ArchiveOperation::Delete && filter.has_rules() && !filter.includes_something() {
+        return Err(
+            "delete needs a filter that says what to delete, such as --include; --exclude alone would delete everything else"
+                .into(),
+        );
+    }
+    if csv && (json || operation != ArchiveOperation::List && !list_affected) {
+        return Err(
+            "--csv is an option of list and of --list-affected, and cannot be combined with --json"
+                .into(),
+        );
+    }
+    if container && (!json || operation != ArchiveOperation::List || list_affected) {
         return Err("--container is a list option and requires --json".into());
     }
     if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
@@ -1304,15 +1385,18 @@ fn archive_options(
         ArchiveOperation::Preview if entries.len() != 1 => {
             return Err("preview requires exactly one --entry ID".into());
         }
-        ArchiveOperation::Extract if output.is_none() => {
+        ArchiveOperation::Extract if output.is_none() && !list_affected => {
             return Err(
                 "extract requires --output with a new directory path or --into with an existing directory"
                     .into(),
             );
         }
-        ArchiveOperation::Delete if !save_target_given || entries.is_empty() => {
+        ArchiveOperation::Delete
+            if !list_affected
+                && (!save_target_given || entries.is_empty() && !filter.has_rules()) =>
+        {
             return Err(
-                "delete requires at least one --entry ID and --output with a new ZIP path, or --in-place".into(),
+                "delete requires at least one --entry ID or a filter, and --output with a new ZIP path, or --in-place".into(),
             );
         }
         ArchiveOperation::FilenameProfile if output.is_none() => {
@@ -1529,6 +1613,7 @@ fn archive_options(
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
     }
     let checksums = checksum_file;
+    let filter = filter.finish()?;
     Ok(ArchiveOptions {
         path,
         json,
@@ -1566,6 +1651,7 @@ fn archive_options(
         inner,
         max_spool_bytes,
         sidecars,
+        filter,
     })
 }
 
@@ -1601,6 +1687,7 @@ pub(crate) fn split_sidecar(value: &OsStr) -> Option<(OsString, PathBuf)> {
 fn update_archive(
     snapshot: &ArchiveSnapshot,
     options: &ArchiveOptions,
+    filter: Option<&InputFilter>,
     cancel: &CancellationToken,
 ) -> Output {
     let no_removed = BTreeSet::new();
@@ -1622,6 +1709,7 @@ fn update_archive(
             .unwrap_or_default()
             .trim_end_matches('/'),
         mode: options.mode,
+        filter,
     };
     let plan = match plan_inputs(
         snapshot,
@@ -1994,6 +2082,31 @@ fn archive_operation(
     {
         return archive_error(error, options.json);
     }
+    let mut affected = None;
+    if operation != ArchiveOperation::Update
+        && let Some(program) = &options.filter.program
+    {
+        let found = match filter::Affected::find(program, &snapshot, &cancel) {
+            Ok(found) => found,
+            Err(error) => return archive_error(error, options.json),
+        };
+        if options.filter.list {
+            return found.list(&snapshot, options.json, options.csv, stdout);
+        }
+        if let Some(note) = found.undecided_note() {
+            let _ = writeln!(io::stderr().lock(), "{note}");
+        }
+        if operation == ArchiveOperation::List {
+            snapshot
+                .entries
+                .retain(|entry| found.entries.contains(&entry.id));
+        } else if found.entries.is_empty() {
+            return filter::nothing_taken(operation.name(), options.json);
+        } else {
+            options.entries = found.entries.iter().copied().collect();
+        }
+        affected = Some(found);
+    }
     match operation {
         ArchiveOperation::FilenamePreview => {
             filename_commands::preview(snapshot, &options, &cancel)
@@ -2054,20 +2167,7 @@ fn archive_operation(
             }
         }
         ArchiveOperation::List if options.csv => {
-            match listing_csv::write_listing(&snapshot, stdout) {
-                Ok(()) => Output {
-                    code: 0,
-                    text: String::new(),
-                },
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Output {
-                    code: 0,
-                    text: String::new(),
-                },
-                Err(error) => Output {
-                    code: 1,
-                    text: format!("arcforge-cli: CSV output failed: {error}\n"),
-                },
-            }
+            listing_csv::output(listing_csv::write_listing(&snapshot, stdout))
         }
         ArchiveOperation::List if options.container => json_output(
             &serde_json::json!({"kind":"container","data":container_listing(&snapshot)}),
@@ -2093,8 +2193,12 @@ fn archive_operation(
         ArchiveOperation::List => {
             // ZIP lists its method number; another provider, its codec.
             let zip = snapshot.capabilities().provider.starts_with("zip");
+            let filter = affected
+                .as_ref()
+                .map(|affected| format!("Filter: {}\n", affected.summary()))
+                .unwrap_or_default();
             let mut text = format!(
-                "Snapshot: {}\nMetadata revision: {}\nID\tSize\tPacked\tMethod\tName status\tName\n",
+                "Snapshot: {}\nMetadata revision: {}\n{filter}ID\tSize\tPacked\tMethod\tName status\tName\n",
                 snapshot.id, snapshot.metadata_revision
             );
             for entry in &snapshot.entries {
@@ -2352,6 +2456,9 @@ fn archive_operation(
         ArchiveOperation::Extract => {
             let selection = if options.entries.is_empty() {
                 ExtractionSelection::All
+            } else if affected.is_some() {
+                // A folder the filter takes came with what it contains.
+                ExtractionSelection::ExactEntries(options.entries)
             } else {
                 ExtractionSelection::Entries(options.entries)
             };
@@ -2546,7 +2653,10 @@ fn archive_operation(
             }
         }
         ArchiveOperation::Copy => copy_entries(&snapshot, &options, &cancel),
-        ArchiveOperation::Update => update_archive(&snapshot, &options, &cancel),
+        ArchiveOperation::Update => {
+            let filter = std::mem::take(&mut options.filter).into_input();
+            update_archive(&snapshot, &options, filter.as_ref(), &cancel)
+        }
         ArchiveOperation::NewFolder => {
             let removed = BTreeSet::new();
             let no_folders = NewFolders::new();

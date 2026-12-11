@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -14,11 +14,13 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamW
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase, CreateProgress,
-    InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
-    ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive_batch,
-    create_archive_encrypted, escape_display, plan_create_batch, plan_new_archive_inputs,
+    InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress,
+    WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation,
+    create_archive_batch, create_archive_encrypted, escape_display, plan_create_batch,
+    plan_filtered_archive_inputs,
 };
 
+use super::filter::FilterArguments;
 use super::password::{self, PasswordSource};
 use super::{
     Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
@@ -37,6 +39,8 @@ struct Request {
     password: PasswordSource,
     /// Encrypt the list of entries too.
     encrypt_names: bool,
+    /// What stays out of the selected files and folders.
+    filter: Option<InputFilter>,
 }
 
 impl Request {
@@ -116,7 +120,12 @@ fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
 fn combined(request: &Request, output: &Path) -> Output {
     let input_limits = InputLimits::from(&request.limits);
     let cancel = super::interrupt::cancellation();
-    let sources = match plan_new_archive_inputs(&request.sources, &input_limits, &cancel) {
+    let sources = match plan_filtered_archive_inputs(
+        &request.sources,
+        request.filter.as_ref(),
+        &input_limits,
+        &cancel,
+    ) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
@@ -328,7 +337,13 @@ fn separate(request: &Request, directory: &Path) -> Output {
         Ok(output) => output,
         Err(error) => return archive_error(error, request.json),
     };
-    let plan = match plan_create_batch(&request.sources, output, &input_limits, &cancel) {
+    let plan = match plan_create_batch(
+        &request.sources,
+        output,
+        request.filter.as_ref(),
+        &input_limits,
+        &cancel,
+    ) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
@@ -456,6 +471,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut dry_run = false;
     let mut password = PasswordSource::None;
     let mut encrypt_names = false;
+    let mut filter = FilterArguments::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -469,7 +485,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         let flag = argument
             .to_str()
             .ok_or_else(|| "use -- before an option-like input path".to_owned())?;
-        if !seen.insert(flag) {
+        if !FilterArguments::REPEATABLE.contains(&flag) && !seen.insert(flag) {
             return Err(format!("{flag} may be used once"));
         }
         let mut value = || {
@@ -543,6 +559,16 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     Some("auto") => ZipSizeMode::AllowZip64,
                     _ => return Err("--size must be classic or auto".into()),
                 };
+            }
+            "--list-affected" => {
+                return Err("create lists what goes into the archive with --dry-run".into());
+            }
+            _ if let Some(takes_value) = FilterArguments::takes_value(flag) => {
+                let value = match takes_value {
+                    true => value()?,
+                    false => OsStr::new(""),
+                };
+                filter.set(flag, value)?;
             }
             _ if STREAM_LIMIT_OPTIONS.contains(&flag) => limit_flags.push((flag, value()?)),
             ZIP_WRITE_LIMITS => zip_profile = Some(zip_write_profile(value()?)?),
@@ -755,6 +781,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         dry_run,
         password,
         encrypt_names,
+        filter: filter.finish()?.into_input(),
     })
 }
 

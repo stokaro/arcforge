@@ -54,7 +54,7 @@ pub(super) fn glob_regex(glob: &str, kind: Glob) -> Result<String, String> {
                 let component = (start == 0 || characters[start - 1] == '/')
                     && characters.get(at).is_none_or(|&next| next == '/')
                     && list.is_none()
-                    && at - start == 2;
+                    && (at - start == 2 || kind == Glob::Ignore);
                 match (component, characters.get(at)) {
                     (true, Some(_)) => {
                         // `**/`: any folders, or none.
@@ -235,8 +235,8 @@ pub(super) struct Patterns {
 }
 
 /// The reusable memory of a search.
-pub(super) struct Matcher<'a> {
-    regex: Option<(&'a Regex, meta::Cache, PatternSet)>,
+pub(super) struct Matcher {
+    regex: Option<(Regex, meta::Cache, PatternSet)>,
 }
 
 impl Patterns {
@@ -266,11 +266,12 @@ impl Patterns {
         Ok(Self { regex: Some(regex) })
     }
 
-    pub fn matcher(&self) -> Matcher<'_> {
+    pub fn matcher(&self) -> Matcher {
         Matcher {
             regex: self.regex.as_ref().map(|regex| {
                 (
-                    regex,
+                    // The automaton itself is shared.
+                    regex.clone(),
                     regex.create_cache(),
                     PatternSet::new(regex.pattern_len()),
                 )
@@ -279,7 +280,7 @@ impl Patterns {
     }
 }
 
-impl Matcher<'_> {
+impl Matcher {
     /// The positions of the patterns found in `text`, in ascending order.
     pub fn found(&mut self, text: &str) -> impl DoubleEndedIterator<Item = usize> {
         let found = self.regex.as_mut().map(|(regex, cache, found)| {
@@ -370,6 +371,7 @@ mod tests {
             ("a**b", Glob::Ignore, "axxb", true),
             ("a**b", Glob::Ignore, "a/b", false),
             ("{a,b}", Glob::Ignore, "{a,b}", true),
+            ("x/***", Glob::Ignore, "x/y/z", true),
         ] {
             assert_eq!(matches(glob, kind, text), expected, "{glob} on {text:?}");
         }

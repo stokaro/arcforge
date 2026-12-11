@@ -40,6 +40,8 @@
 //!   MS-DOS times of a ZIP.
 
 mod evaluate;
+mod gitignore;
+mod inputs;
 mod pattern;
 mod program;
 mod rules;
@@ -52,6 +54,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 
 pub use evaluate::MAX_FILTER_CANDIDATES;
+pub use inputs::InputFilter;
 pub use program::{FilterClock, FilterProgram};
 pub use rules::{
     DateRule, DateTest, FILTER_VERSION, FilterError, FilterKind, FilterRule, FilterRules,
@@ -115,6 +118,21 @@ pub enum MissingValue {
     Name,
     Size,
     Date,
+}
+
+impl MissingValue {
+    /// "size" or "size and date", for a sentence.
+    pub fn names(missing: &[Self]) -> String {
+        missing
+            .iter()
+            .map(|value| match value {
+                Self::Name => "readable name",
+                Self::Size => "size",
+                Self::Date => "date",
+            })
+            .collect::<Vec<_>>()
+            .join(" and ")
+    }
 }
 
 /// An entry that stays out because a value is missing.

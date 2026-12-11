@@ -25,8 +25,9 @@ use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, MetadataOperation, MetadataPolicy, ModifiedTime, NameState,
-    NewFolders, StreamLimits, ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
+    EntryKind, ExtractionLimits, InputFilter, MetadataOperation, MetadataPolicy, MissingValue,
+    ModifiedTime, NameState, NewFolders, StreamLimits, ZipInputMetadata, ZipInputPermissions,
+    ZipReplacementMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -431,6 +432,9 @@ pub struct InputRequest<'a> {
     /// root. A folder that does not exist yet is created.
     pub destination: &'a str,
     pub mode: UpdateMode,
+    /// Leaves out some of the files and folders, and keeps Synchronize from
+    /// deleting what it would leave out.
+    pub filter: Option<&'a InputFilter>,
 }
 
 /// An item already in the document: an entry of the opened archive, or a
@@ -485,6 +489,8 @@ pub enum KeepReason {
     /// Synchronize: the folder that would hold it on disk was not read, so
     /// the item is not deleted.
     NotCompared,
+    /// Synchronize: the filter does not take the item, so it is not deleted.
+    Filtered,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -534,6 +540,15 @@ pub enum InputSkip {
     /// A selected folder, where each selected file is compressed on its own
     /// as a single-file stream, which holds one file (#379).
     FolderInStream,
+    /// The filter leaves it out.
+    Filtered,
+    /// A `.gitignore` file leaves it out.
+    Ignored,
+    /// A value the filter needs is missing on disk, so it is not clear
+    /// whether the file belongs in the archive.
+    FilterUndecided {
+        missing: Vec<MissingValue>,
+    },
 }
 
 impl std::fmt::Display for KeepReason {
@@ -543,6 +558,7 @@ impl std::fmt::Display for KeepReason {
             Self::TimeUnknown => "a modification time is missing, so the archive's copy stays",
             Self::Unchanged => "same size and modification time",
             Self::NotCompared => "its folder on disk was not read, so it is not deleted",
+            Self::Filtered => "the filter leaves it out, so it is not deleted",
         })
     }
 }
@@ -595,16 +611,26 @@ impl std::fmt::Display for InputSkip {
             Self::FolderInStream => {
                 f.write_str("is a folder, and a compressed file holds one file")
             }
+            Self::Filtered => f.write_str("the filter leaves it out"),
+            Self::Ignored => f.write_str("a .gitignore file leaves it out"),
+            Self::FilterUndecided { missing } => write!(
+                f,
+                "has no {}, which the filter needs",
+                MissingValue::names(missing)
+            ),
         }
     }
 }
 
 impl InputSkip {
     /// A skip the user should see before adding: the input exists but
-    /// cannot be added as asked. Links, special files and Freshen's new
-    /// files are skipped by policy.
+    /// cannot be added as asked. Links, special files, Freshen's new files
+    /// and what a filter leaves out are skipped by policy.
     pub fn is_problem(&self) -> bool {
-        !matches!(self, Self::Link | Self::Special | Self::NotInArchive)
+        !matches!(
+            self,
+            Self::Link | Self::Special | Self::NotInArchive | Self::Filtered | Self::Ignored
+        )
     }
 }
 
@@ -628,9 +654,23 @@ pub struct PlannedInput {
         skip_serializing_if = "Option::is_none"
     )]
     staged: Option<StagedInput>,
+    /// The time of the disk file, or of the archive item Synchronize
+    /// deletes, as far as it is known.
+    #[serde(skip)]
+    modified: ModifiedTime,
 }
 
 impl PlannedInput {
+    pub(super) fn modified_time(&self) -> ModifiedTime {
+        self.modified
+    }
+
+    /// Do `action` instead, which adds or replaces nothing.
+    pub(super) fn leave_out(&mut self, action: InputAction) {
+        self.action = action;
+        self.staged = None;
+    }
+
     pub fn metadata(&self) -> Option<ZipInputMetadata> {
         self.staged.as_ref().map(StagedInput::zip_metadata)
     }
@@ -833,6 +873,17 @@ pub fn plan_new_archive_inputs(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<NewArchiveInputs, ArchiveError> {
+    plan_filtered_archive_inputs(sources, None, limits, cancel)
+}
+
+/// [`plan_new_archive_inputs`] without what `filter` leaves out. The plan
+/// lists those items too, with the reason.
+pub fn plan_filtered_archive_inputs(
+    sources: &[PathBuf],
+    filter: Option<&InputFilter>,
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<NewArchiveInputs, ArchiveError> {
     cancel.check()?;
     let children = creation_roots(sources, limits.max_items)?;
     let zone = TimeZone::system();
@@ -843,6 +894,8 @@ pub fn plan_new_archive_inputs(
         limits,
         cancel,
     );
+    planner.filter = filter;
+    planner.roots = roots(&children);
     planner.visit("", children, None)?;
     Ok(NewArchiveInputs(
         planner.finish(String::new(), Some(CREATE_POLICY))?,
@@ -855,16 +908,17 @@ pub fn plan_new_archive_inputs(
 /// a skipped problem and is not read.
 pub(super) fn plan_archive_roots(
     sources: &[PathBuf],
+    filter: Option<&InputFilter>,
     files_only: bool,
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<Vec<NewArchiveInputs>, ArchiveError> {
     cancel.check()?;
-    let roots = creation_roots(sources, limits.max_items)?;
+    let sources = creation_roots(sources, limits.max_items)?;
     let zone = TimeZone::system();
     let mut remaining = limits.clone();
-    let mut plans = Vec::with_capacity(roots.len());
-    for (name, source) in roots {
+    let mut plans = Vec::with_capacity(sources.len());
+    for (name, source) in sources {
         cancel.check()?;
         let mut planner = Planner::new(
             Index::default(),
@@ -874,6 +928,8 @@ pub(super) fn plan_archive_roots(
             cancel,
         );
         planner.files_only = files_only;
+        planner.filter = filter;
+        planner.roots = vec![source.clone()];
         planner.visit("", vec![(name, source)], None)?;
         let visited = planner.visited;
         // The batch carries one shared policy, independent of its output count.
@@ -939,6 +995,7 @@ pub(super) fn plan_inputs_in(
     }
     let index = Index::build(snapshot, edits, cancel)?;
     let mut planner = Planner::new(index, request.mode, zone, limits, cancel);
+    planner.filter = request.filter;
     let destination = planner.destination(request.destination)?;
     if request.mode == UpdateMode::Synchronize {
         let [source] = request.sources else {
@@ -959,15 +1016,14 @@ pub(super) fn plan_inputs_in(
         let location = DiskLocation::Ambient;
         let folder = planner.read_children(&source, location, &metadata)?;
         planner.read.insert(portable_collision_key(&destination));
+        planner.roots = vec![source.clone()];
         planner.visit(&destination, folder.children, Some(&folder.directory))?;
         verify_disk_folder_path(&source, location, &metadata, folder.stamp)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
-        planner.visit(
-            &destination,
-            top_level_sources(request.sources, limits.max_items)?,
-            None,
-        )?;
+        let children = top_level_sources(request.sources, limits.max_items)?;
+        planner.roots = roots(&children);
+        planner.visit(&destination, children, None)?;
     }
     let policy = snapshot
         .capabilities()
@@ -992,6 +1048,10 @@ pub(super) fn plan_inputs_in(
         }
     }
     Ok(plan)
+}
+
+fn roots(children: &[(OsString, PathBuf)]) -> Vec<PathBuf> {
+    children.iter().map(|(_, path)| path.clone()).collect()
 }
 
 fn top_level_sources(
@@ -1407,6 +1467,9 @@ struct Planner<'a> {
     read: BTreeSet<String>,
     /// Skip a folder without reading it, for an output that holds one file.
     files_only: bool,
+    filter: Option<&'a InputFilter>,
+    /// The selected files and folders, for the filter.
+    roots: Vec<PathBuf>,
 }
 
 impl<'a> Planner<'a> {
@@ -1429,6 +1492,8 @@ impl<'a> Planner<'a> {
             found: BTreeSet::new(),
             read: BTreeSet::new(),
             files_only: false,
+            filter: None,
+            roots: Vec::new(),
         }
     }
 
@@ -1437,6 +1502,16 @@ impl<'a> Planner<'a> {
         destination: String,
         metadata_policy: Option<MetadataPolicy>,
     ) -> Result<InputPlan, ArchiveError> {
+        if let Some(filter) = self.filter {
+            let synchronized =
+                (self.mode == UpdateMode::Synchronize).then(|| folder_prefix(&destination));
+            filter.apply(
+                &mut self.items,
+                &self.roots,
+                synchronized.as_deref(),
+                self.cancel,
+            )?;
+        }
         // An implicit destination folder is created only for an actual edit.
         let holds_change = self.items.iter().any(|item| match item.action {
             InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
@@ -1562,6 +1637,7 @@ impl<'a> Planner<'a> {
                             action: InputAction::Add,
                             replacement_metadata: None,
                             staged: None,
+                            modified: ModifiedTime::default(),
                         });
                     }
                 }
@@ -1718,6 +1794,7 @@ impl<'a> Planner<'a> {
             action,
             replacement_metadata: None,
             staged,
+            modified: staged_time(modified_time(metadata)),
         });
         self.visit(&path, folder.children, Some(&folder.directory))?;
         verify_disk_folder_path(&source, location, metadata, folder.stamp)
@@ -1812,6 +1889,7 @@ impl<'a> Planner<'a> {
             action,
             replacement_metadata: None,
             staged,
+            modified: staged_time(modified_time(metadata)),
         });
     }
 
@@ -1861,7 +1939,10 @@ impl<'a> Planner<'a> {
         };
         let scope = folder_prefix(folder);
         let mut planned = Vec::new();
-        let mut consider = |path: &str, directory: bool, size: u64, item: ArchiveItem| {
+        let mut consider = |path: &str,
+                            directory: bool,
+                            (size, modified): (u64, ModifiedTime),
+                            item: ArchiveItem| {
             let trimmed = path.strip_suffix('/').unwrap_or(path);
             if !trimmed.starts_with(&scope) || trimmed.len() == scope.len() {
                 return;
@@ -1887,6 +1968,7 @@ impl<'a> Planner<'a> {
                     action,
                     replacement_metadata: None,
                     staged: None,
+                    modified,
                 });
                 return;
             }
@@ -1896,26 +1978,30 @@ impl<'a> Planner<'a> {
             if edits.removed.contains(&entry.id) {
                 continue;
             }
-            let size = edits
-                .files
-                .replaced
-                .get(&entry.id)
-                .map_or(entry.size, |input| input.size);
+            let content = match edits.files.replaced.get(&entry.id) {
+                Some(input) => (input.size, input.modified_time()),
+                None => (entry.size, entry.modified_time),
+            };
             consider(
                 effective_name(entry, &edits),
                 entry.is_directory,
-                size,
+                content,
                 ArchiveItem::Entry(entry.id),
             );
         }
         for path in edits.new_folders {
-            consider(path, true, 0, ArchiveItem::NewFolder(path.clone()));
+            consider(
+                path,
+                true,
+                (0, ModifiedTime::default()),
+                ArchiveItem::NewFolder(path.clone()),
+            );
         }
         for (path, input) in &edits.files.added {
             consider(
                 path,
                 input.directory,
-                input.size,
+                (input.size, input.modified_time()),
                 ArchiveItem::Added(path.clone()),
             );
         }
@@ -1925,7 +2011,7 @@ impl<'a> Planner<'a> {
             consider(
                 path,
                 entry.is_directory,
-                entry.size,
+                (entry.size, entry.modified_time),
                 ArchiveItem::Copied(path.clone()),
             );
         }
@@ -1943,6 +2029,7 @@ impl<'a> Planner<'a> {
             action: InputAction::Skip { reason },
             replacement_metadata: None,
             staged: None,
+            modified: ModifiedTime::default(),
         });
     }
 
@@ -1956,6 +2043,7 @@ impl<'a> Planner<'a> {
             action: InputAction::Skip { reason },
             replacement_metadata: None,
             staged: None,
+            modified: staged_time(modified_time(metadata)),
         });
     }
 }
