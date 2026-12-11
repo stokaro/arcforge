@@ -96,6 +96,8 @@ pub(super) struct Forms {
     preset: Option<preset::State>,
     /// The rules of Select by Filter when it closed.
     last_filter: Option<filter::Rules>,
+    /// Rules that are not saved, of the filters the window does not show.
+    unsaved_filters: Vec<filter::Rules>,
     /// What each window of the platform shows, by [`FormWindow`].
     shown: [Option<Form>; FormWindow::ALL.len()],
     activate: [bool; FormWindow::ALL.len()],

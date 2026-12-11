@@ -8,7 +8,7 @@ A filter is not a search. The search field of the archive window hides rows and 
 
 **Edit > Select by Filter…** opens a window beside the archive (on Windows a dialog over it) with three parts:
 
-- The filter: a new one, or one of the saved ones. Choosing another filter replaces the rules on screen.
+- The filter: a new one, or one of the saved ones. Rules that are not saved stay until ArcForge quits: they are there again when you choose their filter again. **Start again** drops them and goes back to the saved rules, or to an empty filter.
 - The rules. Select a line to change it below the list. A group says whether all, any or none of its rules must be true. The first group says what to take, the second what to leave out. A group without rules takes every entry, or leaves nothing out.
 - **Affected entries**: every file and folder the rules take, with the reason, under their number and size. Files that come with a matching folder are in the list too, with the name of that folder.
 
