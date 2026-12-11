@@ -4,7 +4,11 @@ use std::os::unix::fs::{
 };
 
 fn host_temporary(fixture: &Fixture) -> (PathBuf, PathBuf) {
-    let root = fixture.0.join("private MC profile");
+    host_temporary_named(fixture, "private MC profile")
+}
+
+fn host_temporary_named(fixture: &Fixture, profile: &str) -> (PathBuf, PathBuf) {
+    let root = fixture.0.join(profile);
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     let path = root.join("extfsX43Q7Bmember.txt");
     fs::OpenOptions::new()
@@ -79,6 +83,41 @@ fn mc_copyout_needs_room_for_both_of_its_copies() {
         8
     );
     assert_eq!(fs::read(&path).unwrap(), b"verified");
+}
+
+#[test]
+fn mc_copyout_waits_briefly_for_a_lock_that_another_copy_holds() {
+    use rustix::fs::{FlockOperation, flock};
+
+    let fixture = Fixture::new(&[Entry::file("member.txt", b"verified")]);
+    let (root, path) = host_temporary(&fixture);
+    // A child that is being started holds the lock until it runs its program.
+    let held = fs::File::open(&path).unwrap();
+    flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(held);
+    });
+    let target = McTemporaryOutput::open(&root, &path).unwrap();
+    release.join().unwrap();
+    assert_eq!(
+        host_export(&fixture.snapshot(), target)
+            .unwrap()
+            .bytes_written,
+        8
+    );
+
+    // A writer that keeps it is another export, and this one does not start.
+    let (root, path) = host_temporary_named(&fixture, "kept");
+    let held = fs::File::open(&path).unwrap();
+    flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        McTemporaryOutput::open(&root, &path),
+        Err(ArchiveError::Io(_))
+    ));
+    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+    assert!(fs::read(&path).unwrap().is_empty());
 }
 
 #[test]

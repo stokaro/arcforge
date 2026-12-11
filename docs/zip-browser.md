@@ -848,7 +848,11 @@ characters can be the complete filename. The directory must be owned by the user
 `0700`, and the empty placeholder must be a mode-`0600` regular file owned by
 the same user with one link. macOS also checks for extended ACLs. The adapter
 must obtain these paths from the host callback. Filesystem checks establish
-the write boundary and the caller supplies the host context.
+the write boundary and the caller supplies the host context. The open file
+takes an exclusive `flock`. A lock that is held is tried again for up to two
+seconds, because a process that another thread starts holds a copy of every
+open file until it runs its program; a lock held longer is another writer, and
+the export does not start.
 
 `export_entry_to_mc_temporary` checks the same entry ID, revision, stream
 limits, and CRC as ordinary entry export. It decodes to a private stage,
