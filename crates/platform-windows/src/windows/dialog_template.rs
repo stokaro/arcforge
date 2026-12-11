@@ -4,6 +4,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DS_CENTER, DS_MODALFRAME, DS_SETFONT, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
 };
 
+/// The size of the Windows interface font.
+pub(super) const FONT_POINTS: u16 = 9;
+
 // The template starts on a DWORD boundary and each item is also aligned.
 // Store UTF-16 words inside DWORD-aligned storage since Vec<u16> only
 // guarantees WORD alignment. Win32 on both release targets is little-endian.
@@ -15,31 +18,26 @@ pub(super) struct Template {
 
 impl Template {
     pub(super) fn new(title: &str, size: [u16; 2], items: u16) -> Self {
-        Self::with_style(title, size, items, 0)
+        let frame = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER as u32 | DS_MODALFRAME as u32;
+        Self::with_font(title, size, items, frame, FONT_POINTS)
     }
 
-    pub(super) fn with_style(
+    /// A template with exactly these styles and a font size in points.
+    pub(super) fn with_font(
         title: &str,
         [width, height]: [u16; 2],
         items: u16,
         style: u32,
+        points: u16,
     ) -> Self {
         let mut template = Self::default();
-        template.dword(
-            WS_POPUP
-                | WS_CAPTION
-                | WS_SYSMENU
-                | DS_CENTER as u32
-                | DS_MODALFRAME as u32
-                | DS_SETFONT as u32
-                | style,
-        );
+        template.dword(DS_SETFONT as u32 | style);
         template.dword(0);
         // Item count, position and dimensions in dialog units, then no menu
         // and the standard dialog class.
         template.push_words(&[items, 0, 0, width, height, 0, 0]);
         template.string(title);
-        template.push_word(9);
+        template.push_word(points);
         template.string("Segoe UI");
         template
     }

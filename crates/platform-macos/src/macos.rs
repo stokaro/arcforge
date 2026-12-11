@@ -4363,6 +4363,61 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
     })
 }
 
+/// See [`crate::make_default`].
+pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+    use objc2_foundation::{NSError, NSURL};
+    use objc2_uniform_type_identifiers::UTType;
+
+    if !objc2::available!(macos = 12.0) {
+        return Err("it needs macOS 12 or later".into());
+    }
+    objc2::rc::autoreleasepool(|_| {
+        let application =
+            NSURL::from_file_path(application).ok_or("the application has no file URL")?;
+        // A type that no application declares has no default to change.
+        let mut types: Vec<Retained<UTType>> = Vec::new();
+        for name in names {
+            let extension = std::path::Path::new(name).extension();
+            let Some(found) = extension
+                .and_then(std::ffi::OsStr::to_str)
+                .and_then(|extension| {
+                    UTType::typeWithFilenameExtension(&NSString::from_str(extension))
+                })
+                .filter(|found| !found.isDynamic())
+            else {
+                continue;
+            };
+            if !types.contains(&found) {
+                types.push(found);
+            }
+        }
+        if types.is_empty() {
+            return Err("macOS does not know this file type".into());
+        }
+        for content_type in types {
+            let (sender, answer) = std::sync::mpsc::channel();
+            let done = RcBlock::new(move |error: *mut NSError| {
+                // SAFETY: AppKit passes null or an error that lives for the
+                // call.
+                let error = unsafe { error.as_ref() };
+                let _ = sender.send(error.map(|error| error.localizedDescription().to_string()));
+            });
+            NSWorkspace::sharedWorkspace()
+                .setDefaultApplicationAtURL_toOpenContentType_completionHandler(
+                    &application,
+                    &content_type,
+                    Some(&done),
+                );
+            match answer.recv() {
+                Ok(None) => {}
+                Ok(Some(reason)) => return Err(reason),
+                Err(_) => return Err("macOS did not answer".into()),
+            }
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

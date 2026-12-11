@@ -801,7 +801,7 @@ impl ArchiveWorkspace {
             key::NOT_ARCHIVES => {
                 let list = Arc::new(stored::extension_list(text));
                 if list != self.not_archives {
-                    self.not_archives = list.clone();
+                    self.set_not_archives(list.clone());
                     self.save_setting(Change::NotArchives(list), context);
                 }
             }

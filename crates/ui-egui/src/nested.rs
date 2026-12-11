@@ -8,6 +8,7 @@
 //! reads it, its private copy. The child is read-only.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use arcforge_core::archive::nesting::{NestedEntry, NestedOffer, Step, nested_offer};
@@ -219,7 +220,22 @@ impl ArchiveWorkspace {
                     .into(),
             );
         }
-        nested_offer(&document.snapshot, entry)
+        self.offer_by_name(&document.snapshot, entry)
+    }
+
+    /// What the archive offers for `entry`. A file that Settings lists as a
+    /// document is offered by its content, under Open as Archive.
+    pub(super) fn offer_by_name(&self, snapshot: &ArchiveSnapshot, entry: EntryId) -> NestedOffer {
+        match nested_offer(snapshot, entry) {
+            NestedOffer::ByName
+                if snapshot
+                    .entry(entry)
+                    .is_some_and(|record| self.is_document(Path::new(&record.name.display))) =>
+            {
+                NestedOffer::ByContent
+            }
+            offer => offer,
+        }
     }
 
     /// A double-click on `entry` opens it in this window: an archive by its
@@ -228,7 +244,7 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return false;
         };
-        nested_offer(&document.snapshot, entry) == NestedOffer::ByName
+        self.offer_by_name(&document.snapshot, entry) == NestedOffer::ByName
             && document
                 .entry(entry)
                 .is_some_and(|record| self.preferred_editor(&record.name.display).is_none())

@@ -473,3 +473,78 @@ fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
     assert!(workspace.has_staged_edits());
     assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
 }
+
+/// Answer every native alert with `answer` and keep what was asked.
+fn answering(
+    workspace: &mut ArchiveWorkspace,
+    answer: NativeAlertAnswer,
+) -> std::sync::Arc<std::sync::Mutex<Vec<NativeAlert>>> {
+    let alerts = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::ready(answer.clone()))
+    }));
+    alerts
+}
+
+#[test]
+fn a_document_from_the_file_manager_opens_as_an_archive_only_after_a_question() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "Report.DOCX");
+    let context = egui::Context::default();
+    for (answer, opened) in [
+        (NativeAlertAnswer::Cancel, None),
+        (NativeAlertAnswer::Action(0), Some(path.clone())),
+    ] {
+        let mut workspace = ArchiveWorkspace::new(None);
+        let alerts = answering(&mut workspace, answer);
+        workspace.open_files_from_system(vec![path.clone()], 0, &context);
+        assert!(
+            workspace.current.is_none(),
+            "nothing is read before the answer"
+        );
+        assert!(!workspace.workspace_idle(), "the question is modal");
+        workspace.service_native_picker(&NoNativeParent, &context);
+        finish_job(&mut workspace);
+        assert_eq!(open_path(&workspace), opened);
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(
+            alerts[0].question,
+            "Do you want to open “Report.DOCX” as an archive?"
+        );
+        assert_eq!(alerts[0].dismiss, Dismiss::Cancel);
+    }
+
+    // The Open panel names the file as an archive already, and a type that
+    // is not listed opens at once.
+    let mut workspace = ArchiveWorkspace::new(None);
+    let alerts = answering(&mut workspace, NativeAlertAnswer::Cancel);
+    workspace.open(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(path.clone()));
+    workspace.set_not_archives(std::sync::Arc::new(Vec::new()));
+    let other = archive_named(&fixture, "Other.docx");
+    workspace.open_files_from_system(vec![other.clone()], 0, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(other));
+    assert!(alerts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_file_that_starts_the_program_is_asked_about_too() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = archive_named(&fixture, "book.epub");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(Some(path));
+    let alerts = answering(&mut workspace, NativeAlertAnswer::Cancel);
+    frame(&mut workspace, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    frame(&mut workspace, &context);
+    assert_eq!(alerts.lock().unwrap().len(), 1);
+    assert_eq!(open_path(&workspace), None);
+    assert!(workspace.workspace_idle());
+    assert_eq!(workspace.status, "“book.epub” was not opened.");
+}

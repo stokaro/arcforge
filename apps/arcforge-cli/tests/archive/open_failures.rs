@@ -218,6 +218,74 @@ fn windows_download_marks_are_checked_before_review_and_extraction() {
     }
 }
 
+/// The user can extract without the archive's download mark. The archive
+/// keeps its own, and the report says what happened to it (#142).
+#[test]
+fn leave_out_download_mark_extracts_files_without_it() {
+    #[cfg(windows)]
+    fn mark(path: &Path) -> Option<Vec<u8>> {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        fs::read(PathBuf::from(name)).ok()
+    }
+    #[cfg(windows)]
+    fn set_mark(path: &Path) {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        fs::write(PathBuf::from(name), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    fn mark(path: &Path) -> Option<Vec<u8>> {
+        let output = Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(path)
+            .output()
+            .unwrap();
+        output.status.success().then_some(output.stdout)
+    }
+    #[cfg(target_os = "macos")]
+    fn set_mark(path: &Path) {
+        let status = Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0081;00000000;ArcForge;"])
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    // Other systems have no such mark.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn mark(_: &Path) -> Option<Vec<u8>> {
+        None
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn set_mark(_: &Path) {}
+
+    let fixture = Fixture::new();
+    let archive = fixture.path();
+    set_mark(&archive);
+    let before = mark(&archive);
+    let marks = before.is_some();
+    for (folder, args, expected) in [
+        ("marked", &[][..], "kept"),
+        ("plain", &["--leave-out-download-mark"][..], "left_out"),
+    ] {
+        let output = fixture.0.join(folder);
+        let report = success(extract(&archive, &output, args));
+        assert_eq!(
+            report["data"]["report"]["download_mark"],
+            if marks { expected } else { "absent" }
+        );
+        assert_eq!(
+            mark(&output.join("hello.txt")).is_some(),
+            marks && expected == "kept"
+        );
+    }
+    assert_eq!(mark(&archive), before, "the archive keeps its own mark");
+
+    let refused = cli("test", &archive, &["--leave-out-download-mark"]);
+    assert_eq!(refused.status.code(), Some(2), "it is an extract option");
+}
+
 /// A FIFO given as the archive fails at once, with the reason, rather
 /// than waiting for a writer while it says why the open failed (#84).
 #[cfg(unix)]

@@ -17,6 +17,7 @@ mod dialog_tests;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;
+mod form;
 mod menu_bar;
 mod open_path;
 mod password;
@@ -38,6 +39,7 @@ pub use extraction_form::{
 pub use extraction_progress::{
     ExtractionProgressEvent, ExtractionProgressForm, show_extraction_progress,
 };
+pub use form::FormWindow;
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;
@@ -1265,7 +1267,9 @@ pub(super) fn open_with(
     Ok(())
 }
 
+mod default_apps;
 mod reveal;
+pub(super) use default_apps::open_default_apps;
 pub(super) use reveal::reveal;
 
 /// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the
