@@ -30,6 +30,9 @@ const PERMISSION: Duration = Duration::from_secs(30);
 
 const NO_BUNDLE: &str =
     "this ArcForge does not run from its application, which macOS needs for notifications";
+/// `UNErrorCodeNotificationsNotAllowed`, whose own text does not say where to
+/// allow them.
+const NOT_ALLOWED: isize = 1;
 const OFF: &str = "notifications of ArcForge are off in System Settings > Notifications";
 
 define_class!(
@@ -88,7 +91,11 @@ fn answer<T>(answers: &Receiver<T>, limit: Duration) -> Option<T> {
 fn message(error: *mut NSError) -> Option<String> {
     // SAFETY: a completion handler gets null or an error that lives as long
     // as the call.
-    unsafe { error.as_ref() }.map(|error| error.localizedDescription().to_string())
+    let error = unsafe { error.as_ref() }?;
+    if error.code() == NOT_ALLOWED && error.domain().to_string() == "UNErrorDomain" {
+        return Some(OFF.into());
+    }
+    Some(error.localizedDescription().to_string())
 }
 
 fn status(center: &UNUserNotificationCenter) -> Option<UNAuthorizationStatus> {
@@ -102,7 +109,8 @@ fn status(center: &UNUserNotificationCenter) -> Option<UNAuthorizationStatus> {
 }
 
 /// Why ArcForge cannot show a notification, or `None` when it can or when
-/// macOS will ask the user first.
+/// macOS will ask the user first. Once it has asked, macOS counts them as off
+/// until the user allows them.
 pub fn notifications_unavailable() -> Option<String> {
     autoreleasepool(|_| match center() {
         Err(reason) => Some(reason),
