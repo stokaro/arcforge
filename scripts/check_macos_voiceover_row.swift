@@ -686,13 +686,90 @@ main: do {
         return result
     }
 
+    /// Where the keyboard was on the way to the list: in the last AppKit
+    /// control, and when the VoiceOver cursor was on the list itself. A drawn
+    /// control on the way can take it too, as a native one does.
+    func keyboardOnTheWay(_ phase: String) -> (control: [String: String], list: [String: String]) {
+        let steps = log.filter { $0["phase"] as? String == phase }
+        let way = Array(steps.prefix { ($0["key"] as? String)?.contains("enter Archive contents") != true })
+        func focus(_ step: [String: Any]?) -> [String: String] { step?["focus"] as? [String: String] ?? [:] }
+        let controls = [searchFiles, "Open Preview Window"]
+        return (focus(way.last { controls.contains(focus($0)["AXDescription"] ?? "") }),
+                focus(way.last { ($0["vo_cursor"] as? String ?? "").hasPrefix("Archive contents") }))
+    }
+
+    func searchText() -> String { targets(target)["search_files"].flatMap { string($0, "AXValue") } ?? "" }
+    func typeInSearchFiles(_ phase: String) {
+        guard let box = targets(target)["search_files"].flatMap(frame) else { return }
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: box.midX, y: box.midY), mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+        for (code, letter) in [(2, "d"), (31, "o"), (8, "c")] as [(CGKeyCode, String)] {
+            press(code, [], "\(letter) (in Search Files)", phase: phase + ", before", listening: 0.8)
+        }
+    }
+
+    /// The keyboard is in Search Files, or on Open Preview Window, and the
+    /// VoiceOver cursor goes straight to the list, through the pointer: does
+    /// the keyboard come with it, and does a plain Down move in the list?
+    func directEntry(from control: String, after downs: Int) throws -> [String: Any] {
+        let phase = "straight to the list from \(control), \(downs == 0 ? "nothing" : "a row") selected"
+        let instance = try startArcForge(CommandLine.arguments[2], view: "outline", row: "Guide.txt")
+        defer {
+            instance.terminate()
+            instance.waitUntilExit()
+        }
+        for _ in 0..<downs { press(125, [], "Down", phase: phase + ", before", listening: 1.2) }
+        typeInSearchFiles(phase)
+        if control != searchFiles {
+            guard let button = find(control, "AXButton") else { return ["not_shown": control, "selected": selection(target)] }
+            AXUIElementSetAttributeValue(button, "AXFocused" as CFString, kCFBooleanTrue)
+            pause(0.8)
+        }
+        var entry: [String: Any] = ["focus_before": focusDescription(target), "selected_before": selection(target)]
+        guard let list = outline(target, "Archive contents"), let area = frame(list),
+              let last = tree(list).filter({ string($0, "AXRole") == "AXRow" }).compactMap(frame).map(\.maxY).max() else {
+            problems.append("\(phase): the list has no frame")
+            return entry
+        }
+        entry["list_before"] = ["AXFocused": string(list, "AXFocused") ?? "missing"]
+        let empty = CGPoint(x: area.midX, y: min(area.maxY - 20, last + 60))
+        CGWarpMouseCursorPosition(empty)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: empty, mouseButton: .left)?.post(tap: .cghidEventTap)
+        pause(0.5)
+        press(96, vo.union(.maskShift), "VO-Shift-F5 (to the list)", phase: phase, listening: 2.5, extra: .maskSecondaryFn)
+        entry["on_the_list"] = log.last ?? [:]
+        entry["keyboard_in_the_list"] = focusIsIn(target, "Archive contents")
+        let steps = walk([(125, vo.union(.maskShift), "VO-Shift-Down (enter Archive contents)"), (125, [], "Down"), (126, [], "Up")],
+                         phase: phase) { selection(target) }
+        entry["keys_in_the_list"] = steps
+        entry["search_files_text"] = searchText()
+        if (entry["focus_before"] as? [String: String])?["AXDescription"] != control {
+            problems.append("\(phase): the keyboard was not there before: \(entry["focus_before"] ?? "")")
+        }
+        if !(log.last { $0["key"] as? String == "VO-Shift-F5 (to the list)" }?["vo_cursor"] as? String ?? "").hasPrefix("Archive contents") {
+            problems.append("\(phase): the VoiceOver cursor is not on the list: \(entry["on_the_list"] ?? "")")
+        }
+        if entry["keyboard_in_the_list"] as? Bool != true { problems.append("\(phase): the keyboard does not come to the list") }
+        let chosen = steps.map { $0["selected"] as? [String] ?? [] }
+        if chosen[1].count != 1 || chosen[1] == chosen[0] { problems.append("\(phase): Down moves the selection from \(chosen[0]) to \(chosen[1])") }
+        if searchText() != "doc" { problems.append("\(phase): the text in Search Files is \(searchText())") }
+        return entry
+    }
+
     /// Enter the list on a row that is already selected, from Search Files:
     /// where is the keyboard, and does a plain Down move the selection?
     func entryOnASelectedRow(_ phase: String, selected: () -> [String]) -> [String: Any] {
         var entry: [String: Any] = ["focus_before": focusDescription(target), "selected_before": selected()]
         let (_, entering) = walkToTheList(phase, selected: selected)
-        entry["keyboard_before_the_list"] = log.last { $0["phase"] as? String == phase && ($0["key"] as? String)?.hasPrefix("VO-Right") == true }?["focus"] ?? [:]
-        entry["keys_in_the_list"] = entering + walk([(125, [], "Down")], phase: phase, selected: selected)
+        entry["keyboard_before_the_list"] = keyboardOnTheWay(phase).control
+        entry["keyboard_on_the_list"] = keyboardOnTheWay(phase).list
+        let down = walk([(125, [], "Down")], phase: phase, selected: selected)
+        entry["keys_in_the_list"] = entering + down
+        let (from, to) = (entering.last?["selected"] as? [String] ?? [], down.last?["selected"] as? [String] ?? [])
+        if from == to || to.count != 1 { problems.append("\(phase): Down moves the selection from \(from) to \(to)") }
         return entry
     }
     func arcForgeEntryOnASelectedRow() throws -> [String: Any] {
@@ -718,17 +795,7 @@ main: do {
             instance.waitUntilExit()
         }
         for (code, key) in keysBefore { press(code, [], key, phase: phase + ", before", listening: 1.5) }
-        func searchText() -> String { targets(target)["search_files"].flatMap { string($0, "AXValue") } ?? "" }
-        if searching, let box = targets(target)["search_files"].flatMap(frame) {
-            for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-                CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: box.midX, y: box.midY), mouseButton: .left)?
-                    .post(tap: .cghidEventTap)
-                pause(0.1)
-            }
-            for (code, letter) in [(2, "d"), (31, "o"), (8, "c")] as [(CGKeyCode, String)] {
-                press(code, [], "\(letter) (in Search Files)", phase: phase + ", before", listening: 0.8)
-            }
-        }
+        if searching { typeInSearchFiles(phase) }
         let searchBefore = searchText()
         func selected() -> [String] { archivePane().filter { string($0, "AXSelected") == "true" }.map { rowName($0) } }
         // VoiceOver may move the selection, as in a native outline. It must
@@ -745,7 +812,8 @@ main: do {
         }
         let (entered, entering) = walkToTheList(phase, selected: selected)
         entry["entered"] = entered
-        entry["keyboard_before_the_list"] = log.last { $0["phase"] as? String == phase && ($0["key"] as? String)?.hasPrefix("VO-Right") == true }?["focus"] ?? [:]
+        entry["keyboard_before_the_list"] = keyboardOnTheWay(phase).control
+        entry["keyboard_on_the_list"] = keyboardOnTheWay(phase).list
         // From the first item to the next ones, and then the same with a
         // key that only the keyboard focus gets. The icons are in one line,
         // and Notes.txt is the last row.
@@ -783,9 +851,7 @@ main: do {
         // The keyboard was in an AppKit control, and goes with the cursor.
         // With a file selected, Open Preview Window takes it after Search Files.
         let keyboardBefore = entry["keyboard_before_the_list"] as? [String: String] ?? [:]
-        if ![searchFiles, "Open Preview Window"].contains(keyboardBefore["AXDescription"] ?? "") {
-            problems.append("\(phase): the keyboard was not in an AppKit control before the list: \(keyboardBefore)")
-        }
+        if keyboardBefore.isEmpty { problems.append("\(phase): the keyboard was in no AppKit control before the list") }
         for step in moved where step["keyboard_on_the_item"] as? Bool != true {
             problems.append("\(phase): after \(step["key"] ?? "") to \(step["item"] ?? "") the keyboard is on \(step["focus"] ?? "")")
         }
@@ -803,6 +869,12 @@ main: do {
         entries["outline, text in Search Files"] = try viewEntry("outline", searching: true)
         report["view_entries"] = entries
         report["entry_on_a_selected_row"] = try arcForgeEntryOnASelectedRow()
+        // With nothing selected the Inspector may have no Open Preview Window.
+        var direct: [String: Any] = [:]
+        for (control, downs) in [(searchFiles, 2), (searchFiles, 0), ("Open Preview Window", 2), ("Open Preview Window", 0)] {
+            direct["\(control), \(downs == 0 ? "nothing" : "a row") selected"] = try directEntry(from: control, after: downs)
+        }
+        report["straight_to_the_list"] = direct
         report["pop_up_buttons"] = try popUpButtons()
         report["load_preview"] = try loadPreview()
     }
