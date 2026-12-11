@@ -496,6 +496,25 @@ fn a_row_that_voiceover_selects_takes_the_keyboard_from_an_appkit_field() {
     }
 }
 
+/// The tile has the name, so its label is no element of its own.
+#[test]
+fn a_tile_is_in_the_tree_once() {
+    let mut window = Window::new();
+    window.workspace.set_view(ViewMode::Icons, &window.context);
+    finish_job(&mut window.workspace);
+    let update = nodes(window.draw(vec![]));
+    for name in ["first.txt", "second.txt"] {
+        let shown = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| !node.is_hidden())
+            .filter(|(_, node)| [node.label(), node.value()].contains(&Some(name)))
+            .map(|(_, node)| node.role())
+            .collect::<Vec<_>>();
+        assert_eq!(shown, [egui::accesskit::Role::ListBoxOption], "{name}");
+    }
+}
+
 /// With several rows selected, the row a reader chooses gets the keyboard and
 /// all rows stay selected (#733).
 #[test]

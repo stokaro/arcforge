@@ -150,7 +150,8 @@ out of view (#739). The VoiceOver cursor goes into the list or the tree while
 nothing is selected. In the archive list it selects the row it reaches, as in a
 native list, and the list takes the keyboard (#746, #753). In Files it selects
 and opens nothing. The tooltip of a control is no element of its own, so
-VoiceOver names the control and then says its help (#747).
+VoiceOver names the control and then says its help (#747). In the
+Icons view each item is one element (#754).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a

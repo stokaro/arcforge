@@ -413,12 +413,14 @@ impl ArchiveWorkspace {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                     |ui| {
                         ui.shrink_clip_rect(label);
-                        ui.add(
+                        let label = ui.add(
                             // The tile handles selection and activation over both the icon and the name.
                             egui::Label::new(egui::RichText::new(&name).color(color))
                                 .selectable(false)
                                 .truncate(),
                         );
+                        // The tile has the name for assistive technology.
+                        super::status_announcement::hide_duplicate(&label);
                     },
                 );
             } else {
