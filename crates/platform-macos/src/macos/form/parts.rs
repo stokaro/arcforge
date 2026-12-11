@@ -1,14 +1,14 @@
 //! The views that a table of a form is made of.
 
 use objc2::rc::{Retained, Weak};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBorderType, NSControl, NSEvent, NSEventModifierFlags, NSFont,
-    NSLineBreakMode, NSPopUpButton, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl,
-    NSTableCellView, NSTableView, NSTextField, NSTextView, NSUserInterfaceItemIdentification,
-    NSView,
+    NSLayoutManager, NSLineBreakMode, NSPopUpButton, NSScrollView, NSSegmentSwitchTracking,
+    NSSegmentedControl, NSTableCellView, NSTableView, NSTextField, NSTextView,
+    NSUserInterfaceItemIdentification, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSRect, NSSize};
 
 use super::host::FormHost;
 use super::page::set_options;
@@ -123,6 +123,39 @@ pub(super) fn detail_view(mtm: MainThreadMarker) -> (Retained<NSScrollView>, Ret
     view.setTextContainerInset(NSSize::new(3.0, 6.0));
     view.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
     (bordered(mtm, &view), view)
+}
+
+/// The largest height of `scroll`, up to `height`, that does not cut the last
+/// line of the text in it.
+pub(super) fn whole_lines(scroll: &NSScrollView, view: &NSTextView, height: f64) -> f64 {
+    let Some(font) = view.font() else {
+        return height;
+    };
+    let line = NSLayoutManager::new().defaultLineHeightForFont(&font);
+    let border = scroll.frame().size.height - scroll.contentSize().height;
+    let around = border + view.textContainerInset().height;
+    around + ((height - around) / line).floor().max(1.0) * line
+}
+
+/// Lay out the text of `view` as far as `bottom`. AppKit can leave that for
+/// later, and the view ends where the layout does until then.
+pub(super) fn lay_out_text(view: &NSTextView, bottom: f64) {
+    let area = rect(0.0, 0.0, view.frame().size.width, bottom);
+    // TextKit 2 came with macOS 12, and an Intel process can still have
+    // TextKit 1. To ask a view for its layout manager would turn TextKit 2
+    // off.
+    if view.respondsToSelector(sel!(textLayoutManager))
+        && let Some(manager) = view.textLayoutManager()
+    {
+        manager.ensureLayoutForBounds(area);
+    } else {
+        // SAFETY: The view keeps both, and they are retained here as well.
+        let parts = unsafe { (view.layoutManager(), view.textContainer()) };
+        if let (Some(manager), Some(container)) = parts {
+            manager.ensureLayoutForBoundingRect_inTextContainer(area, &container);
+        }
+    }
+    view.layoutSubtreeIfNeeded();
 }
 
 pub(super) fn new_filter(mtm: MainThreadMarker, filters: &[String]) -> Filter {

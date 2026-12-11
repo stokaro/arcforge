@@ -1,9 +1,9 @@
 {
-  "source": "1c044ac791c1274400aeb77f91e8b90f9119770f",
+  "source": "309ac68129e25734c1e8cbcb31e21b71a40d83bd",
   "session": "plasma",
   "appearance": "light",
   "architecture": "aarch64",
-  "application_sha256": "d05232160e3dbc43501661df1d3eb48fb2bfb5fe90e32a17722f39cab7b1d427",
+  "application_sha256": "82d2afdd8e344ab4e17b18b8ccca76e6317683d5b83039f662f510bee3f53934",
   "frames": {
     "01-archive-tested": {
       "window": null,
@@ -1053,13 +1053,13 @@
     "06-test-failed": {
       "window": null,
       "windows": {
-        "Damaged notes.zip — ArcForge": false
+        "Damaged notes.zip — ArcForge": true
       }
     },
     "07-activity": {
       "window": "Activity",
       "windows": {
-        "Damaged notes.zip — ArcForge": false,
+        "Damaged notes.zip — ArcForge": true,
         "Activity": true
       },
       "controls": [
@@ -1098,11 +1098,12 @@
         },
         {
           "role": "list item",
-          "name": "2026-12-11 09:03, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact"
+          "name": "2026-12-11 10:25, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact",
+          "selected": true
         },
         {
           "role": "list item",
-          "name": "2026-12-11 09:02, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
+          "name": "2026-12-11 10:24, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
         },
         {
           "role": "entry",
@@ -1110,9 +1111,12 @@
           "disabled": true
         },
         {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
           "role": "button",
-          "name": "Copy",
-          "disabled": true
+          "name": "Copy"
         },
         {
           "role": "button",
@@ -1120,8 +1124,7 @@
         },
         {
           "role": "button",
-          "name": "Show in Folder",
-          "disabled": true
+          "name": "Show in Folder"
         },
         {
           "role": "button",
@@ -1132,7 +1135,7 @@
     "08-activity-report": {
       "window": "Activity",
       "windows": {
-        "Damaged notes.zip — ArcForge": false,
+        "Damaged notes.zip — ArcForge": true,
         "Activity": true
       },
       "controls": [
@@ -1170,13 +1173,13 @@
         },
         {
           "role": "list item",
-          "name": "2026-12-11 09:03, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact",
+          "name": "2026-12-11 10:25, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact",
           "selected": true,
           "focused": true
         },
         {
           "role": "list item",
-          "name": "2026-12-11 09:02, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
+          "name": "2026-12-11 10:24, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
         },
         {
           "role": "entry",
@@ -1208,6 +1211,9 @@
   },
   "findings": [],
   "status": "passed",
+  "unsettled_frames": [
+    "05-find-a-command"
+  ],
   "exits": [
     0,
     0

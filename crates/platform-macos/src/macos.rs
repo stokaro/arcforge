@@ -14,11 +14,12 @@ use objc2_app_kit::{
     NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSCompositingOperation,
     NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
     NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
-    NSScrollView, NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView,
-    NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSMenuItem, NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton,
+    NSRectFillUsingOperation, NSScrollView, NSSearchField, NSSearchFieldDelegate,
+    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
@@ -168,6 +169,17 @@ pub fn review_inputs(
     Ok(())
 }
 
+/// Put a text view into its scroll view, as wide as the visible part. A scroll
+/// bar that is always shown takes part of the width, and macOS 15 does not make
+/// the text narrower for it (#769). The scroll bar can be there already, or
+/// come later with the text or with a mouse.
+fn show_scrolled_text(scroll: &NSScrollView, text: &NSTextView) {
+    scroll.setDocumentView(Some(text));
+    let height = text.frame().size.height;
+    text.setFrameSize(NSSize::new(scroll.contentSize().width, height));
+    text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+}
+
 fn present_input_review(
     window: Retained<NSWindow>,
     review: InputReview<'_>,
@@ -195,7 +207,7 @@ fn present_input_review(
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         text.setString(&NSString::from_str(review.entries));
-        scroll.setDocumentView(Some(&text));
+        show_scrolled_text(&scroll, &text);
         alert.setAccessoryView(Some(&scroll));
     }
 
@@ -876,6 +888,19 @@ define_class!(
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn allowed_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
             allowed_identifiers()
+        }
+    }
+
+    // SAFETY: The signature matches pinned NSMenuItemValidation. AppKit calls
+    // it on the main thread for the items that have this target.
+    unsafe impl NSMenuItemValidation for ShellTarget {
+        /// ArcForge's own menus keep the state that `update` gives them. The
+        /// toolbar's overflow menu is AppKit's: it enables every item that
+        /// has a target, unless the target answers here.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            Action::from_tag(item.tag())
+                .is_some_and(|action| self.action_enabled(action, &self.ivars().state.borrow()))
         }
     }
 
@@ -1959,6 +1984,42 @@ fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
         find(&item, &mut found);
     }
     found
+}
+
+/// The buttons of the default toolbar's groups, as (title, whether the button
+/// is enabled, whether the overflow menu's item is). The menu here enables
+/// its items itself, as AppKit's does. Extract and Move are not in the list:
+/// a submenu can always be opened, and its items have their own state.
+pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    target.ivars().state.replace(state.clone());
+    let mut found = Vec::new();
+    for group in [ARCHIVE_GROUP, EDIT_GROUP, INSPECTOR_GROUP] {
+        let group = target
+            .make_item(group)
+            .ok_or("the toolbar has no such group")?;
+        let group = group
+            .downcast_ref::<NSToolbarItemGroup>()
+            .ok_or("the item is not a group")?;
+        for item in group.subitems() {
+            let Some(form) = item.menuFormRepresentation() else {
+                return Err(format!(
+                    "{} has no item for the overflow menu",
+                    item.label()
+                ));
+            };
+            if form.hasSubmenu() {
+                continue;
+            }
+            let menu = NSMenu::new(mtm);
+            menu.addItem(&form);
+            menu.update();
+            found.push((form.title().to_string(), item.isEnabled(), form.isEnabled()));
+            menu.removeItem(&form);
+        }
+    }
+    Ok(found)
 }
 
 /// The Move menu of a toolbar made with `first` and then given `then`.

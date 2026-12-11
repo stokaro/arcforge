@@ -457,8 +457,9 @@ func openSettings() throws -> AXUIElement {
 }
 
 /// Close the form window and check that the archive stays and has the
-/// keyboard: Down, or Up at the last row, must move its selection.
-func closeForm(_ identifier: String, archive: URL) throws {
+/// keyboard: Down, or Up at the last row, must move its selection. `before`
+/// is the control that had the keyboard, when it was not the archive list.
+func closeForm(_ identifier: String, archive: URL, before control: AXUIElement? = nil) throws {
     try press(Key.w, .maskCommand)
     _ = try awaitState("Command-W did not close \(identifier)") { formWindow(identifier) == nil ? true : nil }
     let window = try awaitState("Command-W also closed the archive") { archiveWindow() }
@@ -466,7 +467,12 @@ func closeForm(_ identifier: String, archive: URL) throws {
     _ = try awaitState("The archive window did not get the keyboard") {
         focusedWindow().map { CFEqual($0, window) } == true ? true : nil
     }
+    pause(0.5)
     record("closed \(identifier)", keys: "Command-W")
+    if let control {
+        try require(focused().map { CFEqual($0, control) } == true, "The keyboard did not go back to \(label(control) ?? role(control))")
+        return
+    }
     let before = focused().flatMap(label)
     var keys = "Down"
     try press(Key.down)
@@ -764,6 +770,7 @@ func highlight(_ title: String, in menu: AXUIElement) throws {
 func addPlace(_ folder: URL, in window: AXUIElement) throws {
     for _ in 0..<12 where focused().flatMap(label) != "Add…" { try press(Key.tab) }
     try require(focused().flatMap(label) == "Add…", "Tab did not reach Add…")
+    let before = node("row.60", in: window).map { elements($0, "AXRows").count } ?? 0
     try press(Key.space)
     let owner = try awaitState("Add… did not show the Open panel") {
         elements(arcforge, "AXWindows").first { !sheets($0).isEmpty }
@@ -779,9 +786,8 @@ func addPlace(_ folder: URL, in window: AXUIElement) throws {
     try press(Key.enter)
     pause(1)
     try press(Key.enter)
-    _ = try awaitState("\(folder.lastPathComponent) is not in Places") {
-        node("row.60", in: window).map { descendants($0).compactMap { text($0, "AXValue") } }?
-            .contains { $0.contains(folder.lastPathComponent) } == true ? true : nil
+    _ = try awaitState("\(folder.path) is not in Places") {
+        node("row.60", in: window).map { elements($0, "AXRows").count } ?? 0 > before ? true : nil
     }
     pause(0.5)
     record("added \(folder.lastPathComponent)", keys: "Command-Shift-G, the path, Return, Return")
@@ -806,7 +812,9 @@ func useMoveMenu() throws {
     let places = output.appendingPathComponent("places", isDirectory: true)
     let kept = places.appendingPathComponent("Client Work", isDirectory: true)
     let removed = places.appendingPathComponent("Old Backups", isDirectory: true)
-    for folder in [kept, removed] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // Two folders with one name, which the menu tells apart by the path.
+    let same = ["Office", "Studio"].map { places.appendingPathComponent("\($0)/Archive", isDirectory: true) }
+    for folder in [kept, removed] + same { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
     let archive = fixtures.appendingPathComponent("Weekend.zip")
     try files.copyItem(at: photos, to: archive)
     try start(archive)
@@ -814,7 +822,7 @@ func useMoveMenu() throws {
 
     var settings = try openSettings()
     _ = try select("Places", in: settings, table: "pages")
-    for folder in [kept, removed] { try addPlace(folder, in: settings) }
+    for folder in [kept, removed] + same { try addPlace(folder, in: settings) }
     try shoot("22-places-added", window: settings)
     try closeForm("ArcForgeSettings", archive: archive)
     try files.removeItem(at: removed)
@@ -838,7 +846,9 @@ func useMoveMenu() throws {
     }
     let frame = bounds(menu) ?? display
     let window = archiveWindow().flatMap(bounds) ?? display
-    _ = shoot("23-move-menu", area: CGRect(x: frame.minX - 420, y: window.minY - 10, width: 760, height: max(420, frame.maxY - window.minY + 40)))
+    _ = shoot("23-move-menu", area: CGRect(x: max(0, frame.minX - 420), y: window.minY - 10,
+                                           width: max(760, frame.maxX - max(0, frame.minX - 420) + 40),
+                                           height: max(420, frame.maxY - window.minY + 40)))
     try highlight("Client Work", in: menu)
     try press(Key.enter)
     let moved = kept.appendingPathComponent(archive.lastPathComponent)
@@ -855,10 +865,11 @@ func useMoveMenu() throws {
 
     (menu, how) = try openToolbarMenu("Move", isMove)
     record("opened the Move menu again", keys: how, ["items": lines(menu)])
+    var control = focused()
     try highlight("Edit Places…", in: menu)
     try press(Key.enter)
     try checkPlaces("Down, Return")
-    try closeForm("ArcForgeSettings", archive: archive)
+    try closeForm("ArcForgeSettings", archive: archive, before: control)
 
     // A narrow window moves the item to the toolbar's overflow menu.
     guard let narrow = archiveWindow() else { throw Failure("The archive is closed") }
@@ -866,29 +877,44 @@ func useMoveMenu() throws {
     AXUIElementSetAttributeValue(narrow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
     pause(2)
     report["narrow_window_points"] = bounds(narrow).map { [$0.width, $0.height] }
+    if toolbarItem(isMove) != nil {
+        // The icons of macOS 15 leave room for Move in the narrowest window.
+        // Their names need more.
+        let view = try openMenu("View")
+        try highlight("Toolbar Icons and Text", in: view.menu)
+        try press(Key.enter)
+        pause(2)
+        record("chose Toolbar Icons and Text", keys: view.how + ", Down, Return")
+    }
     report["narrow_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     func isOverflow(_ node: AXUIElement) -> Bool {
         let name = (label(node) ?? "").lowercased()
-        return name.contains("overflow") || name.contains("more toolbar") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
+        return name.contains("overflow") || name.hasPrefix("more") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
             || (["AXMenuButton", "AXPopUpButton"].contains(role(node)) && (name.isEmpty || name == "more"))
     }
     let (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
     record("opened the overflow menu", keys: way, ["items": lines(overflow)])
-    try highlight("Move", in: overflow)
-    try press(Key.right)
-    let submenu = try awaitState("Move has no menu in the overflow menu") {
-        elements(overflow).first { text($0, "AXTitle") == "Move" }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+    control = focused()
+    // The overflow menu has a submenu for each group of the toolbar.
+    var open = [overflow]
+    for title in lines(overflow).contains("Move") ? ["Move"] : ["Archive", "Move"] {
+        try highlight(title, in: open.last!)
+        try press(Key.right)
+        open.append(try awaitState("\(title) has no menu in the overflow menu") {
+            elements(open.last!).first { text($0, "AXTitle") == title }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+        })
+        pause(0.5)
+        record("opened \(title) in the overflow menu", keys: "Down, Right", ["items": lines(open.last!)])
     }
-    pause(0.5)
-    record("opened Move in the overflow menu", keys: "Down, Right", ["items": lines(submenu)])
-    let area = [bounds(narrow), bounds(overflow), bounds(submenu)].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+    let submenu = open.last!
+    let area = ([bounds(narrow)] + open.map(bounds)).compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
     _ = shoot("24-move-menu-in-overflow", area: area.insetBy(dx: -20, dy: -20))
     try highlight("Edit Places…", in: submenu)
     try press(Key.enter)
     try checkPlaces("Down, Return")
     settings = formWindow("ArcForgeSettings") ?? settings
     report["places"] = node("row.60", in: settings).map { descendants($0).compactMap { text($0, "AXValue") } }
-    try closeForm("ArcForgeSettings", archive: archive)
+    try closeForm("ArcForgeSettings", archive: archive, before: control)
 }
 
 // MARK: -

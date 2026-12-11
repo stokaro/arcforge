@@ -1,0 +1,940 @@
+{
+  "alerts" : [
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done",
+        "Shift-Tab: AXScrollBar ",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXPopUpButton Archive filename fallback"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Return: CLOSED, AXPopUpButton Archive filename fallback"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "Escape: open after 4.5 s, AXButton Done"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXButton Done",
+        "Return: CLOSED, AXPopUpButton Archive filename fallback"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done",
+        "Shift-Tab: AXScrollBar ",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Done",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "Escape: open after 4.5 s, AXButton Done"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Done",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Done",
+        "Shift-Tab: AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "1 Tabs: AXTextArea Details",
+        "Tab: AXButton Done",
+        "Tab: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "Escape: open after 4.5 s, AXButton Done"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXButton Done",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "Tab: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Tab: AXButton Choose Destination…",
+        "Tab: AXButton Add More Inputs…",
+        "Tab: AXButton Options…",
+        "Tab: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Cancel",
+        "Shift-Tab: AXButton Options…",
+        "Shift-Tab: AXButton Add More Inputs…",
+        "Shift-Tab: AXButton Choose Destination…"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "2 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "2 Tabs: AXTextArea Details",
+        "Escape: CLOSED, AXOutline Archive contents"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "2 Tabs: AXTextArea Details",
+        "Tab: AXButton Choose Destination…",
+        "Tab: AXButton Add More Inputs…",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "Escape: CLOSED, AXOutline Archive contents"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : true,
+      "place" : "extraction, metadata"
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Choose Destination…",
+        "Tab: AXButton Options…",
+        "Tab: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Cancel",
+        "Shift-Tab: AXButton Options…",
+        "Shift-Tab: AXButton Choose Destination…"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "1 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "1 Tabs: AXTextArea Details",
+        "Escape: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "1 Tabs: AXTextArea Details",
+        "Tab: AXScrollBar ",
+        "Tab: AXButton Choose Destination…",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "Escape: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXButton Cancel",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow ArcForge Settings"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "Command Availability",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Done"
+      ],
+      "controls" : [
+        "AXButton Done",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 1 line",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Escape: open after 4.5 s, AXTextArea Details",
+        "Command-period: open after 4.5 s, AXTextArea Details"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Escape: CLOSED, AXOutline Archive contents"
+      ]
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : false,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : false,
+      "place" : "extraction, metadata"
+    },
+    {
+      "error" : "the alert did not open, buttons Refresh Folder, Search Files, Sidebar, Extract with Metadata, Cancel, Pin Folder to Sidebar, Unpin Folder, Rename Pinned Folder, Move Location Up, Move Location Down, Archive metadata, Back, Forward, RenameDemo.zip, Save, Test, Add, View, Delete, New Folder, Search, Extract with Metadata, Cancel",
+      "keyboard_navigation" : false,
+      "place" : "extraction, metadata"
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Tab: AXTextArea Details",
+        "Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Return: open after 4.5 s, AXSheet alert",
+        "Return: CLOSED, AXWindow Native alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…",
+        "Options…",
+        "Cancel"
+      ],
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "place" : "native, 60 lines",
+      "steps" : [
+        "open: AXTextArea Details",
+        "0 Tabs: AXTextArea Details",
+        "Escape: CLOSED, AXWindow Native alert"
+      ]
+    }
+  ],
+  "platform" : "Version 15.8.2 (Build 24H232)"
+}
