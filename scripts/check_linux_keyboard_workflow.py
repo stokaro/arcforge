@@ -389,7 +389,7 @@ def run(application, output, source):
         press("ctrl+z")
         expect("Undo brings Notes.txt back", lambda: state(ARCHIVE) and row(NOTES))
         if not selected(NOTES):
-            grab_focus(row(NOTES), NOTES)
+            grab_focus(wait("the Notes.txt row", lambda: row(NOTES)), NOTES)
         expect("Notes.txt is selected again", lambda: selected(NOTES) and not selected(GUIDE))
         report["delete_after_super"]["undone"] = bool(state(ARCHIVE) and selected(NOTES))
 
@@ -403,7 +403,7 @@ def run(application, output, source):
     def check_folder_history():
         """Alt with the arrows still goes through the folders of an archive (#729)."""
         record = report["folder_history"] = []
-        grab_focus(row(FILES_FOLDER), FILES_FOLDER)
+        grab_focus(wait(f"the {FILES_FOLDER} row", lambda: row(FILES_FOLDER)), FILES_FOLDER)
         expect(f"AT-SPI focus selects the folder {FILES_FOLDER}",
                lambda: selected(FILES_FOLDER) and focused_rows() == [FILES_FOLDER])
         for key, inside in (("Return", True), ("alt+Up", False), ("alt+Left", True), ("alt+Right", False)):
@@ -457,7 +457,8 @@ def run(application, output, source):
 
     def focus_list():
         """Give the list the focus again, whatever the checks before left focused."""
-        grab_focus(row(GUIDE), GUIDE)
+        # The tree can change under a single lookup, as while the Files pane slides open.
+        grab_focus(wait("the Guide.txt row", lambda: row(GUIDE)), GUIDE)
         if expect("AT-SPI focus on Guide.txt reaches the list", lambda: focused_rows() == [GUIDE] and selected(GUIDE)):
             return
         for _ in range(40):
