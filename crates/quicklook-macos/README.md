@@ -18,7 +18,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Principal class | `ArcForgeQuickLookPreviewController`, an `NSViewController` defined in Rust that adopts `QLPreviewingController` |
 | Entry point | `main` registers the class, then calls Foundation's `NSExtensionMain` |
 | Bundle ID | `com.stokaro.arcforge.quicklook` (the app is `com.stokaro.arcforge`) |
-| Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
+| Content types | 24 types of ZIP, 7z, RAR, TAR and its compressed forms, gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams, CPIO, XAR, and macOS, RPM and Debian packages; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
 | Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
 | Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge in the direct edition ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
@@ -39,7 +39,7 @@ Developer ID identity before the app, so notarization covers it; see
 ## Content types
 
 `QLSupportedContentTypes` names a type for each readable format that
-`arcforge-cli formats` lists. Eleven are declared by macOS; their
+`arcforge-cli formats` lists. Fifteen are declared by macOS; their
 extensions were checked with `mdls -name kMDItemContentType` on real files
 on macOS 27.2:
 
@@ -55,6 +55,10 @@ on macOS 27.2:
 | `org.tukaani.xz-archive` | `.xz`, and `.tar.xz` |
 | `org.tukaani.tar-xz-archive` | `.txz` |
 | `public.z-archive` | `.Z`, and `.tar.Z` |
+| `public.cpio-archive` | `.cpio` |
+| `com.apple.bom-compressed-cpio` | `.cpgz` |
+| `com.apple.xar-archive` | `.xar` |
+| `com.apple.installer-package-archive` | `.pkg`, `.mpkg` |
 
 macOS gives `.rar`, `.zst`, `.tzst`, `.br`, `.lz`, `.lzma` and `.zz` a
 dynamic type (`dyn.…`), which an extension cannot name. ArcForge.app
@@ -62,8 +66,15 @@ imports them in `UTImportedTypeDeclarations`, without claiming them as
 documents: `com.rarlab.rar-archive`, `com.facebook.zst-archive`,
 `com.facebook.tar-zst-archive` and `com.google.br-archive`, as other archive
 apps import them, and `org.nongnu.lzip-archive`, `org.tukaani.lzma-archive`
-and `net.zlib.zlib-archive`. An imported declaration yields to an exported
-one from another app.
+and `net.zlib.zlib-archive`. `.rpm` and `.deb` are imported the same way, as
+`com.redhat.rpm-archive` and `org.debian.deb-archive`. An imported
+declaration yields to an exported one from another app.
+
+Packages are declared at the `Alternate` rank like every other type, so
+Installer stays the application that opens a `.pkg` with a double-click, and
+Archive Utility the one for `.cpio` and `.cpgz`. A static library (`.a`) has
+no type in macOS and gets none from ArcForge; it opens from the open panel,
+by content.
 
 Not declared: `.zip.001` and `.7z.001` parts, because a preview opens a
 path without joining a byte split's parts; `.r00` and `.z01` continuation
