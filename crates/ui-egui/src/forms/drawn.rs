@@ -43,7 +43,7 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Settings => ([780.0, 560.0], [560.0, 360.0]),
         FormWindow::Activity => ([860.0, 600.0], [520.0, 360.0]),
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
-        FormWindow::Filter => ([680.0, 760.0], [560.0, 400.0]),
+        FormWindow::Filter => ([680.0, 820.0], [560.0, 400.0]),
         FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
     }
 }
@@ -65,7 +65,8 @@ impl ArchiveWorkspace {
             let mut query = std::mem::take(&mut self.forms.queries[window as usize]);
             let (size, least) = sizes(window);
             let mut outcome = Outcome::default();
-            if context.embed_viewports() {
+            let embedded = context.embed_viewports();
+            if embedded {
                 // A test without windows of the system, and egui in a page.
                 let mut open = !closes(context, &mut query);
                 let bounds = context.content_rect();
@@ -118,7 +119,8 @@ impl ArchiveWorkspace {
             if let Some((entries, button)) = outcome.menu
                 && !self.menu_open()
             {
-                self.open_choice_menu(entries, &button);
+                let shown_in = if embedded { context.viewport_id() } else { id };
+                self.open_choice_menu_in(shown_in, entries, &button);
             }
             // A text belongs to what was selected while it was typed, and
             // one frame can end it and select something else.
@@ -365,15 +367,19 @@ fn page_contents(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &m
 /// that takes the rest of it.
 const LIST_HEIGHT: f32 = 190.0;
 /// The same for a list with few rows.
-const SHORT_LIST_HEIGHT: f32 = 120.0;
+const SHORT_LIST_HEIGHT: f32 = 160.0;
 
 fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut Outcome) {
     const BETWEEN: f32 = 12.0;
     let room = ui.available_height();
+    // A scroll bar that is shown stands beside the page, not over its lists.
+    let over = ui.spacing().scroll.floating_allocated_width;
+    ui.spacing_mut().scroll.floating_allocated_width = 12.0;
     egui::ScrollArea::vertical()
         .id_salt(("form-page", window, &page.title))
         .auto_shrink([false, false])
         .show_contrasted(ui, |ui| {
+            ui.spacing_mut().scroll.floating_allocated_width = over;
             let top = ui.cursor().top();
             for (index, row) in page.rows.iter().enumerate() {
                 let rest = (index + 1 == page.rows.len())

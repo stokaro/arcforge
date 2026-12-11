@@ -637,7 +637,17 @@ impl ArchiveWorkspace {
     /// shell places its menus over the archive window only, so a button in
     /// another egui window, the Linux Settings window, draws its menu there.
     pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
-        let viewport = button.ctx.viewport_id();
+        self.open_choice_menu_in(button.ctx.viewport_id(), entries, button);
+    }
+
+    /// The same for a button in the egui window `viewport`. The context of
+    /// the button names that window only while it is drawn.
+    pub(super) fn open_choice_menu_in(
+        &mut self,
+        viewport: egui::ViewportId,
+        entries: Vec<MenuEntry>,
+        button: &egui::Response,
+    ) {
         let first = entries.iter().position(selectable);
         self.open_context_menu(entries, button.rect.left_bottom());
         if viewport != egui::ViewportId::ROOT
