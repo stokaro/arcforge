@@ -1,0 +1,523 @@
+//! Files from disk that a filter or a `.gitignore` file leaves out.
+
+use super::add_files::{actions, no_edits, pairs, save_plan, timed, write_file};
+use super::*;
+
+/// A folder of its own for the files of a test.
+struct TempFiles(TempArchive);
+
+impl TempFiles {
+    fn new() -> Self {
+        Self(TempArchive::new(b""))
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.directory.join("files").join(name)
+    }
+}
+
+fn rules(json: serde_json::Value) -> InputFilter {
+    let rules = FilterRules::from_value(&json).unwrap();
+    InputFilter {
+        program: Some(FilterProgram::compile(&rules).unwrap()),
+        clock: FilterClock::system(),
+        gitignore: false,
+    }
+}
+
+fn gitignore() -> InputFilter {
+    InputFilter {
+        program: None,
+        clock: FilterClock::system(),
+        gitignore: true,
+    }
+}
+
+fn new_archive(sources: &[PathBuf], filter: &InputFilter) -> InputPlan {
+    plan_filtered_archive_inputs(
+        sources,
+        Some(filter),
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .preview()
+    .clone()
+}
+
+fn into(
+    source: &ArchiveSnapshot,
+    disk: &Path,
+    mode: UpdateMode,
+    filter: &InputFilter,
+) -> Result<InputPlan, ArchiveError> {
+    plan_inputs(
+        source,
+        no_edits(&BTreeSet::new(), &StagedFiles::new()),
+        &InputRequest {
+            sources: &[disk.to_owned()],
+            destination: "",
+            mode,
+            filter: Some(filter),
+        },
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+/// The paths a plan adds, without the folders.
+fn added(plan: &InputPlan) -> Vec<&str> {
+    plan.items
+        .iter()
+        .filter(|item| item.action == InputAction::Add && !item.directory)
+        .map(|item| item.path.as_str())
+        .collect()
+}
+
+#[test]
+fn a_folder_goes_in_with_the_files_the_filter_takes_from_it() {
+    let files = TempFiles::new();
+    let disk = files.path("project");
+    for path in ["src/main.rs", "src/old.log", "logs/a.log", "deep/er/x.rs"] {
+        write_file(&disk.join(path), b"data", None);
+    }
+    let only_code = new_archive(
+        std::slice::from_ref(&disk),
+        &rules(serde_json::json!({
+            "version": 1, "include": {"name": {"test": "glob", "value": "*.rs"}}
+        })),
+    );
+    assert_eq!(
+        actions(&only_code),
+        pairs(&[
+            ("project/", "add"),
+            ("project/deep/", "add"),
+            ("project/deep/er/", "add"),
+            ("project/deep/er/x.rs", "add"),
+            ("project/logs/", "skip:Filtered"),
+            ("project/logs/a.log", "skip:Filtered"),
+            ("project/src/", "add"),
+            ("project/src/main.rs", "add"),
+            ("project/src/old.log", "skip:Filtered"),
+        ])
+    );
+    let without_logs = new_archive(
+        &[disk],
+        &rules(serde_json::json!({
+            "version": 1, "include": "everything",
+            "exclude": {"name": {"test": "glob", "value": "*.log"}}
+        })),
+    );
+    let summary = without_logs.summary();
+    assert_eq!((summary.skipped, summary.problems), (2, 0));
+    assert_eq!(summary.bytes, 8, "only what goes in");
+    assert_eq!(
+        actions(&without_logs)[4],
+        ("project/logs/".into(), "add".into()),
+        "the folder itself was not excluded"
+    );
+}
+
+#[test]
+fn a_filter_does_not_hide_an_input_that_does_not_exist() {
+    let files = TempFiles::new();
+    let plan = new_archive(
+        &[files.path("gone.log")],
+        &rules(serde_json::json!({
+            "version": 1, "include": "everything",
+            "exclude": {"name": {"test": "glob", "value": "*.log"}}
+        })),
+    );
+    assert_eq!(actions(&plan), pairs(&[("gone.log", "skip:Missing")]));
+}
+
+#[test]
+fn synchronize_keeps_what_the_filter_leaves_out() {
+    let old = 1_700_000_000;
+    let archive = TempArchive::new(
+        &zip_fixture(
+            &[
+                timed(b"gone.txt", b"1", old),
+                timed(b"gone.log", b"2", old),
+                EntryFixture::stored(b"old/", b""),
+                timed(b"old/gone.log", b"3", old),
+                timed(b"old/gone.txt", b"4", old),
+                EntryFixture::stored(b"stale/", b""),
+                timed(b"stale/gone.txt", b"5", old),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("new.log"), b"new", None);
+    write_file(&disk.join("new.txt"), b"new", None);
+    let plan = into(
+        &source,
+        &disk,
+        UpdateMode::Synchronize,
+        &rules(serde_json::json!({
+            "version": 1, "include": "everything",
+            "exclude": {"name": {"test": "glob", "value": "*.log"}}
+        })),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("new.log", "skip:Filtered"),
+            ("new.txt", "add"),
+            ("gone.log", "keep:Filtered"),
+            ("gone.txt", "delete"),
+            ("old/", "keep:Filtered"),
+            ("old/gone.log", "keep:Filtered"),
+            ("old/gone.txt", "delete"),
+            ("stale/", "delete"),
+            ("stale/gone.txt", "delete"),
+        ])
+    );
+    let saved = save_plan(&source, &plan, &archive.directory.join("saved.zip")).unwrap();
+    let names: Vec<_> = saved
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["gone.log", "old/", "old/gone.log", "new.txt"]);
+}
+
+#[test]
+fn a_date_rule_reads_the_disk_and_the_archive() {
+    let archive = TempArchive::new(
+        &zip_fixture(
+            &[
+                timed(b"gone-old.txt", b"1", 1_000_000_000),
+                timed(b"gone-new.txt", b"2", 1_700_000_000),
+                EntryFixture::stored(b"gone-undated.txt", b"3"),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("old.txt"), b"old", Some(1_000_000_000));
+    write_file(&disk.join("new.txt"), b"new", Some(1_700_000_000));
+    let plan = into(
+        &archive.open(),
+        &disk,
+        UpdateMode::Synchronize,
+        &rules(serde_json::json!({
+            "version": 1, "include": {"modified": {"test": "before", "value": "2010-01-01"}}
+        })),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("new.txt", "skip:Filtered"),
+            ("old.txt", "add"),
+            ("gone-new.txt", "keep:Filtered"),
+            ("gone-old.txt", "delete"),
+            ("gone-undated.txt", "keep:Filtered"),
+        ])
+    );
+}
+
+#[test]
+fn limits_count_only_what_goes_in() {
+    let files = TempFiles::new();
+    let disk = files.path("project");
+    write_file(&disk.join("big.bin"), &[0; 5000], None);
+    write_file(&disk.join("small.txt"), b"small", None);
+    let limits = InputLimits {
+        max_total_bytes: 1000,
+        ..InputLimits::default()
+    };
+    let filter = rules(serde_json::json!({
+        "version": 1, "include": "everything", "exclude": {"size": {"test": "larger_than", "value": 1000}}
+    }));
+    let plan = |filter| {
+        plan_filtered_archive_inputs(
+            std::slice::from_ref(&disk),
+            filter,
+            &limits,
+            &CancellationToken::new(),
+        )
+    };
+    assert!(matches!(plan(None), Err(ArchiveError::LimitExceeded(_))));
+    assert_eq!(
+        added(plan(Some(&filter)).unwrap().preview()),
+        ["project/small.txt"]
+    );
+}
+
+#[test]
+fn separate_archives_skip_an_input_the_filter_leaves_out() {
+    let files = TempFiles::new();
+    let (log, text) = (files.path("a.log"), files.path("a.txt"));
+    write_file(&log, b"log", None);
+    write_file(&text, b"text", None);
+    let filter = rules(serde_json::json!({
+        "version": 1, "include": {"name": {"test": "glob", "value": "*.txt"}}
+    }));
+    let plan = plan_create_batch(
+        &[log, text],
+        BatchOutput::Zip,
+        Some(&filter),
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let names: Vec<_> = plan
+        .archives()
+        .iter()
+        .map(|archive| archive.filename.as_deref())
+        .collect();
+    assert_eq!(names, [None, Some("a.txt.zip")]);
+}
+
+/// The `.gitignore` files of a tree and its other files.
+const IGNORE_FILES: &[(&str, &str)] = &[
+    (
+        "",
+        "\u{feff}# a comment\r\n*.o\n!keep.o\n/rooted.txt\nbuild/\nlog[0-9].txt\n\
+         docs/*.tmp\n**/cache/**\na/**/z.txt\nspaced\\ \ntrail   \n\\#hash\n\\!bang\n\
+         unclosed[\nback\\\n*.TXT\nonly-a-folder/\n{x,y}\nodd***name\nnested/\n!nested/in\n",
+    ),
+    ("sub/", "!*.o\nown\n/here.txt\n"),
+    ("sub/deeper/", "*.o\n"),
+];
+
+/// Files with whether Git leaves them out. `a/b` is a file in a folder `a`.
+const IGNORED: &[(&str, bool)] = &[
+    ("#hash", true),
+    ("!bang", true),
+    ("a/b/c/z.txt", true),
+    ("a/z.txt", true),
+    ("back\\", false),
+    ("build/in/keep.o", true),
+    ("cache/x", true),
+    ("docs/a.tmp", true),
+    ("docs/more/a.tmp", false),
+    ("keep.o", false),
+    ("log1.txt", true),
+    ("loga.txt", false),
+    ("main.o", true),
+    ("nested/in", true),
+    ("odd--name", true),
+    ("only-a-folder", false),
+    ("rooted.txt", true),
+    ("spaced ", true),
+    ("sub/build/x", true),
+    ("sub/cache/deep/x", true),
+    ("sub/deeper/main.o", true),
+    ("sub/here.txt", true),
+    ("sub/main.o", false),
+    ("sub/more/here.txt", false),
+    ("sub/more/own", true),
+    ("sub/own", true),
+    ("sub/rooted.txt", false),
+    ("sub/UP.TXT", true),
+    ("trail", true),
+    ("unclosed[", false),
+    ("x", false),
+    ("{x,y}", true),
+];
+
+/// Windows has no names with these characters, or with a space at the end.
+fn possible(path: &str) -> bool {
+    !cfg!(windows) || !path.contains('\\') && !path.ends_with(' ')
+}
+
+fn repository(root: &Path) {
+    for (folder, lines) in IGNORE_FILES {
+        write_file(
+            &root.join(folder).join(".gitignore"),
+            lines.as_bytes(),
+            None,
+        );
+    }
+    for (path, _) in IGNORED.iter().filter(|(path, _)| possible(path)) {
+        write_file(&root.join(path), b"data", None);
+    }
+}
+
+fn kept() -> Vec<String> {
+    let mut kept: Vec<_> = IGNORED
+        .iter()
+        .filter(|(path, ignored)| !ignored && possible(path))
+        .map(|(path, _)| (*path).to_owned())
+        .chain(
+            IGNORE_FILES
+                .iter()
+                .map(|(folder, _)| format!("{folder}.gitignore")),
+        )
+        .collect();
+    kept.sort();
+    kept
+}
+
+#[test]
+fn gitignore_files_leave_out_what_git_does() {
+    let files = TempFiles::new();
+    let root = files.path("repository");
+    repository(&root);
+    write_file(&root.join(".git/config"), b"[core]", None);
+    let plan = new_archive(std::slice::from_ref(&root), &gitignore());
+    // Not what is added: a name with a backslash is a problem of its own.
+    let mut paths: Vec<_> = plan
+        .items
+        .iter()
+        .filter(|item| {
+            let ignored = InputAction::Skip {
+                reason: InputSkip::Ignored,
+            };
+            !item.directory && item.action != ignored
+        })
+        .map(|item| item.path.strip_prefix("repository/").unwrap().to_owned())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, kept());
+    let reason = |wanted: &str| {
+        actions(&plan)
+            .into_iter()
+            .find(|(path, _)| path == wanted)
+            .unwrap()
+            .1
+    };
+    assert_eq!(reason("repository/.git/"), "skip:Ignored");
+    assert_eq!(reason("repository/build/"), "skip:Ignored");
+
+    // The same selection made from inside: the files of the folders above
+    // it count because they belong to one repository.
+    let inside = new_archive(
+        &[
+            root.join("sub/deeper"),
+            root.join("sub/main.o"),
+            root.join("rooted.txt"),
+        ],
+        &gitignore(),
+    );
+    assert_eq!(added(&inside), ["deeper/.gitignore", "main.o"]);
+    assert_eq!(inside.summary().skipped, 2, "deeper/main.o and rooted.txt");
+}
+
+/// `IGNORED` against Git itself: run it after a change of the table.
+#[test]
+#[ignore = "runs git"]
+fn the_gitignore_table_is_what_git_does() {
+    let files = TempFiles::new();
+    let root = files.path("repository");
+    repository(&root);
+    let git = |arguments: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args([
+                "-c",
+                "core.excludesFile=",
+                "-c",
+                "core.ignoreCase=false",
+                "-C",
+            ])
+            .arg(&root)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "--quiet"]);
+    let listed = git(&["ls-files", "--others", "--exclude-standard", "-z"]);
+    let mut listed: Vec<_> = listed.split_terminator('\0').map(str::to_owned).collect();
+    listed.sort();
+    assert_eq!(listed, kept());
+}
+
+#[test]
+fn outside_a_repository_only_the_selected_folders_count() {
+    let files = TempFiles::new();
+    write_file(&files.path(".gitignore"), b"*\n", None);
+    let root = files.path("plain");
+    write_file(&root.join(".gitignore"), b"*.o\n", None);
+    write_file(&root.join("a.o"), b"data", None);
+    write_file(&root.join("a.c"), b"data", None);
+    let plan = new_archive(&[root], &gitignore());
+    assert_eq!(added(&plan), ["plain/.gitignore", "plain/a.c"]);
+}
+
+#[test]
+fn synchronize_keeps_what_gitignore_leaves_out() {
+    let archive = TempArchive::new(
+        &zip_fixture(
+            &[
+                EntryFixture::stored(b"gone.c", b"1"),
+                EntryFixture::stored(b"gone.o", b"2"),
+                EntryFixture::stored(b"sub/gone.x", b"3"),
+                EntryFixture::stored(b"sub/gone.c", b"4"),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join(".gitignore"), b"*.o\n", None);
+    write_file(&disk.join("sub/.gitignore"), b"*.x\n", None);
+    let plan = into(
+        &archive.open(),
+        &disk,
+        UpdateMode::Synchronize,
+        &gitignore(),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            (".gitignore", "add"),
+            ("sub/", "merge"),
+            ("sub/.gitignore", "add"),
+            ("gone.c", "delete"),
+            ("gone.o", "keep:Filtered"),
+            ("sub/gone.c", "delete"),
+            ("sub/gone.x", "keep:Filtered"),
+        ])
+    );
+}
+
+#[test]
+fn a_gitignore_file_that_cannot_be_used_stops_the_plan() {
+    let files = TempFiles::new();
+    let root = files.path("project");
+    write_file(&root.join("a.txt"), b"data", None);
+    let plan = |lines: &[u8]| {
+        write_file(&root.join(".gitignore"), lines, None);
+        plan_filtered_archive_inputs(
+            std::slice::from_ref(&root),
+            Some(&gitignore()),
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_err()
+        .to_string()
+    };
+    let error = plan(format!("ok\n{}\n", "x".repeat(5000)).as_bytes());
+    assert!(error.contains("line 2 of"), "{error}");
+    let error = plan(&vec![b'#'; 1024 * 1024 + 1]);
+    assert!(error.contains("larger than 1024 KiB"), "{error}");
+}
+
+#[test]
+fn a_long_gitignore_file_is_read_in_parts() {
+    let files = TempFiles::new();
+    let root = files.path("project");
+    let mut lines: String = (0..3000).map(|number| format!("*.x{number}\n")).collect();
+    lines.push_str("!b.x17\n");
+    write_file(&root.join(".gitignore"), lines.as_bytes(), None);
+    for name in ["a.x0", "a.x2999", "a.x3000", "b.x17", "c.x17"] {
+        write_file(&root.join(name), b"data", None);
+    }
+    let plan = new_archive(&[root], &gitignore());
+    assert_eq!(
+        added(&plan),
+        ["project/.gitignore", "project/a.x3000", "project/b.x17"]
+    );
+}

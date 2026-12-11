@@ -405,8 +405,8 @@ pub(super) struct Holder {
 pub(super) struct Run<'a> {
     program: &'a FilterProgram,
     clock: &'a FilterClock,
-    names: Matcher<'a>,
-    paths: Matcher<'a>,
+    names: Matcher,
+    paths: Matcher,
 }
 
 impl Run<'_> {

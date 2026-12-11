@@ -1622,6 +1622,7 @@ fn update_archive(
             .unwrap_or_default()
             .trim_end_matches('/'),
         mode: options.mode,
+        filter: None,
     };
     let plan = match plan_inputs(
         snapshot,

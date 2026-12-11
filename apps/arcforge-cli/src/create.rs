@@ -328,7 +328,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
         Ok(output) => output,
         Err(error) => return archive_error(error, request.json),
     };
-    let plan = match plan_create_batch(&request.sources, output, &input_limits, &cancel) {
+    let plan = match plan_create_batch(&request.sources, output, None, &input_limits, &cancel) {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };

@@ -267,6 +267,7 @@ fn conversion_uses_the_staged_disk_payload_instead_of_the_original_codec() {
             sources: &[disk],
             destination: "",
             mode: UpdateMode::AddReplace,
+            filter: None,
         },
         &InputLimits::default(),
         &cancel,
