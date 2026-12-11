@@ -90,7 +90,7 @@ detection without the password cannot say where it starts.
 
 | Provider | Header or directory reads | Decode or scan to list | Verification | List in core |
 | --- | --- | --- | --- | --- |
-| ZIP, ZIP64 | Reading: directory window copy in bytes of its size, every 1 MiB, Cancel per 64 KiB (`provider.rs:634-640`, `provider/io.rs:351-396`); then each central record, entries of the recorded count (`provider.rs:674-681`). Silent: preflight, a hash of the copy, the `zip` crate's `try_new` (`645-655`). **Since #563** the copy is hashed as it is made, so that pass is gone | None | Checking: one local header per entry (`716-729`). **Silent**: identity check and a re-hash of the whole directory from the file (`737-740`). **Since #563** the re-hash reports Verifying with the bytes hashed of the directory's size, then Verifying per entry (`743-750`) | Listing per entry (`1198-1204`); collision warnings report nothing (`1392-1441`). **Since #563** the last Listing report passes at once before them |
+| ZIP, ZIP64 | Reading: directory window copy in bytes of its size, every 1 MiB, Cancel per 64 KiB (`provider.rs:634-640`, `provider/io.rs:351-396`); then each central record, entries of the recorded count (`provider.rs:674-681`). Silent: preflight, a hash of the copy, the `zip` crate's `try_new` (`645-655`). **Since #563** the copy is hashed as it is made, so that pass is gone | None | Checking: one local header per entry (`716-729`). **Silent**: identity check and a re-hash of the whole directory from the file (`737-740`). **Since #563** the re-hash reports Verifying with the bytes hashed of the directory's size, then Verifying per entry (`743-750`) | Listing per entry (`1198-1204`); collision warnings report nothing (`1392-1441`). **Since #565** repeated names are found in the same pass, under the same count |
 | TAR, raw | Reading: file offset of file length (`tar/mod.rs:357-365`); members are passed with a seek. At 16c0170a the last report fell back to the header bytes read (`tar/mod.rs:398,482`). **Fixed here**. Moving the member index to its file at 64 MiB was a silent stretch; **since #563** the members held stay in memory and later ones go to the file | None | None | Listing (`tar/entries.rs:237,389`), then a silent pass that read every member back for the metadata revision. **Since #563** the revision is computed in the listing pass |
 | TAR, compressed | Reading: compressed bytes of file length. At 16c0170a a member was passed whole before a report, and reports needed 4 MiB of source (`tar/parse.rs:1592,1656`); the reader waited on `recv()` (`tar/input.rs:394`). **Fixed here** | The whole stream is decoded on a thread; the decoder's own progress callback is a no-op (`tar/input.rs:336`), the listing reports the compressed position instead. **Since #564** it reports the TAR position as decoded bytes too, with no total | The stream's own check at the end | Listing, as raw |
 | 7z | Reading: header bytes read, with **no total** although the header size is known (`sevenz.rs:294-299,370`). **Since #563** the total is the start header and the header it names, plus the packed bytes an encoded header names once it is read | An encoded header (up to 128 MiB) is decoded in `sevenz-rust2`; reads report and check Cancel, the in-memory parse after it has neither (`vendor/sevenz-rust2/src/reader.rs:676-723`). Solid blocks are not read | Stamp and handle recheck (`sevenz.rs:225`) | Cancel per entry, report every 1,024 (`sevenz.rs:205-223`); `layout()` has no Cancel check |
@@ -246,23 +246,22 @@ After #563 the archive's own stages showed a new status at least every
 112 ms on both platforms. In that Linux run, the longest wait was in list
 preparation, which still showed one status.
 
-The list-indexing follow-up for #565 reran `measure_desktop_open` twice on
-macOS 27.2.1 ARM64 with the release profile. The range records both runs
-with the same fixture while workspace verification was running.
+With #565 the list preparation counts its entries, the final steps are named,
+and repeated names are found while the entries are listed rather than in a
+pass after the last Listing report. `measure_desktop_open` now opens 1,000,000
+entries too. Two runs each, release profile, macOS 27.2.1 ARM64 with a load
+average under 1:
 
-| Measure | macOS ARM64, with counted indexing |
-| --- | --- |
-| Status lines during the open | 31–37 |
-| First progress status | 26–27 ms |
-| Longest time without a new status | 150–200 ms, before the document or before preparation |
-| Preparing the list, after the archive is read | 209–302 ms |
-| Whole open | 2,904–3,319 ms |
-| Stop while reading: Stop shown / next open done | 0 ms / 9–11 ms |
-| Stop while checking: Stop shown / next open done | 0 ms / 15–25 ms |
-| Stop while preparing the list: Stop shown / next open done | 0 ms / 93–116 ms |
+| Measure | 200,000 entries | 1,000,000 entries |
+| --- | --- | --- |
+| Status lines during the open | 23 | 45–47 |
+| First progress status | 15–18 ms | 3 ms |
+| Longest time without a new status | 102–105 ms, the pace of the reports | 175 ms, before the document |
+| Preparing the list, after the archive is read | 90–93 ms | 485–497 ms |
+| Whole open | 1,426–1,468 ms | 4,070–4,270 ms |
 
-Both runs kept the document absent when Stop ended preparation. The
-next one-entry archive opened after the worker returned.
+The separate pass over the names had left 373–376 ms without a new status at
+1,000,000 entries. Stop during any stage leaves no partial list.
 
 With #562 every open has its own thread, so the next open no longer waits
 for the canceled one. The same measurement, twice on each system with the
@@ -293,7 +292,8 @@ return.
   243 ms of it when timed in a scratch build. A slow source stretches each
   of these in proportion to the bytes it reads. After #563 every one of
   them reports ([Local opens after #563](#local-opens-after-563)): the
-  longest stretch is 112 ms. The ZIP64 open takes 28 to 34% less time and
+  longest stretch is 112 ms, and 175 ms at 1,000,000 entries since #565.
+  The ZIP64 open takes 28 to 34% less time and
   the TAR opens 35 to 65% less: the hash of the directory copy and the
   revision pass are gone, and the TAR index no longer copies its first
   64 MiB to its file. The macOS runs before #563 had a higher load, so
