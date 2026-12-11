@@ -22,7 +22,7 @@ it does not have:
 
 - **RAR and 7z for writing.** A new archive is a ZIP, a TAR with or without
   compression, or one file compressed on its own, such as a `.gz`. A RAR or 7z
-  that you open is read-only, and Info says so.
+  that you open is read-only, and View → Inspector → Information says so.
 - **Protection of new archives.** No password, no split volumes and no recovery
   data.
 - **Automation.** No presets, no filters and no actions after an archive is
