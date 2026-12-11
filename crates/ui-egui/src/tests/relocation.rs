@@ -129,6 +129,15 @@ fn staged_edits_are_asked_about_and_dont_save_renames_the_original() {
 }
 
 #[test]
+fn the_rename_panel_of_windows_has_the_archives_own_suffix() {
+    let panel = |label, name| crate::relocation::panel_type(label, name);
+    let typed = |label: &str, suffix: &str| Some((label.to_owned(), suffix.to_owned()));
+    assert_eq!(panel("ZIP", "Report.zip"), typed("ZIP archive", "zip"));
+    assert_eq!(panel("ZIP", "Book.epub"), typed("ZIP archive", "epub"));
+    assert_eq!(panel("ZIP", "Report"), None);
+}
+
+#[test]
 fn save_from_the_move_alert_saves_then_moves_the_saved_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
