@@ -153,6 +153,117 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 ## Windows
 
 <!-- commands: windows -->
+
+| Menu | Command | Shortcut |
+| --- | --- | --- |
+| File | New archive… | Ctrl+N |
+| File | Open archive… | Ctrl+O |
+| File | Open by path… |  |
+| File | Open as… |  |
+| File | Close archive | Ctrl+W |
+| File | Revert to saved |  |
+| File | Rename archive… |  |
+| File | Move archive to… |  |
+| File | Save | Ctrl+S |
+| File | Save as… | Ctrl+Shift+S |
+| File › Extract | Extract selected… |  |
+| File › Extract | Extract all… |  |
+| File | Test archive | Ctrl+T |
+| File | Repair archive… |  |
+| File | Rebuild volumes… |  |
+| File › Export listing › Full archive | CSV… |  |
+| File › Export listing › Full archive | Text… |  |
+| File › Export listing › Current view | CSV… |  |
+| File › Export listing › Current view | Text… |  |
+| File › Export listing › Selection | CSV… |  |
+| File › Export listing › Selection | Text… |  |
+| File | Add folder… |  |
+| File | Add files… | Ctrl+D |
+| File › Update from disk | Update files… |  |
+| File › Update from disk | Update folder… |  |
+| File › Update from disk | Freshen files… |  |
+| File › Update from disk | Freshen folder… |  |
+| File › Update from disk | Synchronize folder… |  |
+| File | New folder | Ctrl+Shift+N |
+| File | Portable cleanup… |  |
+| File | Filename encoding… |  |
+| File | Convert filenames to UTF-8… |  |
+| File | ZIP write limits… |  |
+| File | macOS metadata in archives… |  |
+| File | Settings… | Ctrl+, |
+| File | Cancel operation |  |
+| File | Exit |  |
+| Edit | Undo | Ctrl+Z |
+| Edit | Redo | Ctrl+Y |
+| Edit | Cut | Ctrl+X |
+| Edit | Copy | Ctrl+C |
+| Edit | Paste | Ctrl+V |
+| Edit | Rename… | F2 |
+| Edit | Delete | Delete |
+| Edit | Select all | Ctrl+A |
+| Edit | Select none |  |
+| Edit | Search archive | Ctrl+F |
+| Edit | Search in Files | Ctrl+Shift+F |
+| View | Outline | Ctrl+2 |
+| View | Full paths | Ctrl+1 |
+| View | Flat list | Ctrl+5 |
+| View | Columns | Ctrl+3 |
+| View | Icons | Ctrl+4 |
+| View | Preview selected |  |
+| View | Open preview window | Space |
+| View | Large list icons |  |
+| View | Folders first |  |
+| View › Sort by | Archive order |  |
+| View › Sort by | Name |  |
+| View › Sort by | Modified |  |
+| View › Sort by | Size |  |
+| View › Sort by | Kind |  |
+| View › Sort by | Ratio |  |
+| View › Sort by | Ascending |  |
+| View › Sort by | Descending |  |
+| View › Visible columns | Auto size columns |  |
+| View › Visible columns | Name |  |
+| View › Visible columns | Modified |  |
+| View › Visible columns | Size |  |
+| View › Visible columns | Kind |  |
+| View › Visible columns | Packed |  |
+| View › Visible columns | Ratio |  |
+| View › Visible columns | Attributes |  |
+| View › Visible columns | Path |  |
+| View › Visible columns | CRC-32 |  |
+| View › Visible columns | Comment |  |
+| View › Visible columns | Index |  |
+| View › Visible columns | Status |  |
+| View › Visible columns | Total size |  |
+| View › Visible columns | Method |  |
+| View | Only staged changes |  |
+| View | Files pane | Ctrl+B |
+| View | Info and preview |  |
+| View › Inspector tab | File |  |
+| View › Inspector tab | Info |  |
+| View › Inspector tab | Hex |  |
+| View | Hidden items |  |
+| View | Refresh Files pane | F5 |
+| View › Appearance | Use system setting |  |
+| View › Appearance | Light |  |
+| View › Appearance | Dark |  |
+| View | Customize toolbar… |  |
+| View | Focus previous pane | Shift+F6 |
+| View | Focus next pane | F6 |
+| View | Hide toolbar |  |
+| View | Activity | Ctrl+J |
+| Go | Back | Alt+Left |
+| Go | Forward | Alt+Right |
+| Go | Open | Enter |
+| Go | Enclosing folder | Alt+Up |
+| Help | View help | F1 |
+| Help | Release notes |  |
+| Help | License and notices |  |
+| Help | Report an issue… |  |
+| Help | Copy diagnostics |  |
+| Help | Open settings file location |  |
+| Help | Find a command… | Ctrl+Shift+P |
+
 <!-- end -->
 
 ## Linux
