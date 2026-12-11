@@ -272,7 +272,7 @@ impl StoreNote {
                 kind.title()
             ),
             Self::Unavailable(kind) => format!(
-                "{} cannot be used now; ArcForge keeps the password only while the archive is open.",
+                "{} cannot be used now, so the password cannot be remembered.",
                 kind.title()
             ),
         }
@@ -472,15 +472,13 @@ impl Purpose {
             detail.push(' ');
             detail.push_str(&note.text());
         }
-        // An unusable store offers no choice to remember. Replacing a wrong
-        // remembered password starts checked, and asking again keeps the
-        // user's last choice.
+        // Replacing a wrong remembered password starts checked, and asking
+        // again keeps the user's last choice.
         let checked = matches!(retry, Some(Retry::Remembered(..))) || (retry.is_some() && checked);
         // A password for an archive inside another is never remembered:
         // the store names a file, and it belongs to that layer (#54).
         let remember = store
             .filter(|_| !self.nested())
-            .filter(|_| !matches!(note, Some(StoreNote::Unavailable(_))))
             .map(|kind| remember_choice(kind, checked));
         PasswordRequest {
             heading: format!("Enter the password for “{name}”."),
@@ -574,6 +572,7 @@ impl ArchiveWorkspace {
         }
         if retry.is_none() {
             self.remember_checked = false;
+            self.password_store_unusable = false;
         }
         // The first time an action needs the password, a remembered one is
         // tried once before asking. A retry never looks again, so a wrong
@@ -667,7 +666,13 @@ impl ArchiveWorkspace {
                 note,
             }) = self.password_prompt.take()
         {
-            let store = self.credentials.as_ref().map(|store| store.kind());
+            // An unusable store offers no choice to remember, also when a
+            // wrong password asks again.
+            let store = self
+                .credentials
+                .as_ref()
+                .filter(|_| !self.password_store_unusable)
+                .map(|store| store.kind());
             let Some(present) = &mut self.native_passwords else {
                 return;
             };
@@ -813,10 +818,12 @@ impl ArchiveWorkspace {
             Err(error) => {
                 eprintln!("arcforge: looking for a remembered password: {error}");
                 self.status = format!("Enter the password for “{name}”.");
+                let note = StoreNote::of(kind, &error);
+                self.password_store_unusable = matches!(note, StoreNote::Unavailable(_));
                 self.password_prompt = Some(Pending::Ask {
                     purpose,
                     retry: None,
-                    note: Some(StoreNote::of(kind, &error)),
+                    note: Some(note),
                 });
             }
         }
