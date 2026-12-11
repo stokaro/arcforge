@@ -954,6 +954,18 @@ jobs:
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
         run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
+      # The entries in the conformance manifest are what CPython, 7-Zip and
+      # UnRAR find in each fixture, so they are read again here. UnRAR is
+      # the Linux build that the native leg downloads.
+      - name: Read the conformance fixtures with the independent readers again
+        env:
+          UNRAR_SHA256: 759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends 7zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rar.tar.gz" https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz
+          echo "$UNRAR_SHA256  $RUNNER_TEMP/rar.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/rar.tar.gz" -C "$RUNNER_TEMP" rar/unrar
+          ARCFORGE_UNRAR="$RUNNER_TEMP/rar/unrar" python3 -I scripts/update_conformance_manifest.py --check
       - name: Retain exact interoperability commands and tool versions
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

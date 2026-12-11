@@ -97,7 +97,9 @@ python3 -I scripts/update_conformance_manifest.py --check
 
 Review the diff after running it: it is the expectation every provider is
 held to. The harness fails when a fixture's bytes no longer match its
-`input_sha256`.
+`input_sha256`. `--check` reads every fixture again and fails when a reader
+finds something else than the manifest says. It does not compare the readers'
+versions. CI runs it on Linux in the stream interoperability job.
 
 TAR fixtures come from `tests/fixtures/tar-reference-corpus.txt`, which
 `scripts/generate_tar_fixtures.py` writes with GNU tar and bsdtar; the

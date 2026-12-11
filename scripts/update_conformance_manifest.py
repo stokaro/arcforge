@@ -21,10 +21,13 @@ Everything else in the manifest is written by hand and kept as it is.
     python3 -I scripts/update_conformance_manifest.py --check   fail if it is stale
 
 Run it after changing a fixture or adding one; review the diff, since it is the
-expectation every provider is held to.
+expectation every provider is held to. --check does not compare the readers'
+versions: another version that finds the same entries confirms them. CI runs it
+in the stream-interop job.
 """
 
 import argparse
+import difflib
 import hashlib
 import io
 import json
@@ -317,7 +320,9 @@ def main():
             scratch.mkdir()
             data, reader, entries = expectations(fixture, manifest, scratch)
             fixture["input_sha256"] = sha256(data)
-            fixture["expected_by"] = reader
+            known = fixture["expected_by"]
+            if not (arguments.check and known["name"] == reader["name"]):
+                fixture["expected_by"] = reader
             fixture["entries"] = [{key: item[key] for key in ENTRY_ORDER if key in item} for item in entries]
             if fixture.get("transformed", {}).get("kind") == "apple_double_metadata":
                 fixture["transformed"]["members"] = apple_double_members(fixture["entries"])
@@ -327,7 +332,13 @@ def main():
     updated = compact(manifest) + "\n"
     if arguments.check:
         if updated != text:
+            sys.stdout.writelines(
+                difflib.unified_diff(
+                    text.splitlines(True), updated.splitlines(True), "committed", "as read now", n=1
+                )
+            )
             sys.exit(f"{MANIFEST.relative_to(ROOT)} is stale: run {pathlib.Path(__file__).name}")
+        print(f"{len(manifest['fixtures'])} fixtures read as {MANIFEST.relative_to(ROOT)} says")
         return
     MANIFEST.write_text(updated, encoding="utf-8")
 
