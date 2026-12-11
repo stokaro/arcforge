@@ -7,7 +7,7 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
-use crate::archive::{FilterRule, TextRule, TextTest};
+use crate::archive::{FilterRule, TextRule, TextTest, escape_display};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -763,7 +763,7 @@ fn programs_of_a_preset_wait_for_approval_and_typed_ones_do_not() {
     assert_eq!(shown.1, Origin::Preset);
     assert_eq!(shown.0["sources"]["action"], "trash");
     assert_eq!(
-        resolved.to_json(&[])["unapproved_programs"][0]["arguments"][0],
+        resolved.to_json()["unapproved_programs"][0]["arguments"][0],
         "{archive}"
     );
 
@@ -819,6 +819,34 @@ fn a_password_given_for_the_operation_is_shown_without_its_text() {
 }
 
 #[test]
+fn a_summary_has_what_the_preset_sets_and_nothing_else() {
+    let text = |preset: &Preset, setting: PresetSetting| {
+        preset
+            .summary()
+            .into_iter()
+            .find(|value| value.setting == setting)
+            .map(|value| value.text)
+    };
+    assert_eq!(Preset::Create(CreatePreset::default()).summary(), []);
+    assert_eq!(Preset::Extract(ExtractPreset::default()).summary(), []);
+    let create = Preset::Create(every_create_setting());
+    assert_eq!(
+        text(&create, PresetSetting::Destination).unwrap(),
+        escape_display(&full("backup").to_string_lossy())
+    );
+    assert_eq!(
+        text(&create, PresetSetting::Level).as_deref(),
+        Some("Smallest")
+    );
+    let extract = Preset::Extract(every_extract_setting());
+    assert_eq!(
+        text(&extract, PresetSetting::Destination).as_deref(),
+        Some("Beside the archive")
+    );
+    assert_eq!(extract.summary().len(), 12);
+}
+
+#[test]
 fn a_file_gives_back_its_presets() {
     let mut settings = Settings::default();
     let mut presets = settings.presets();
@@ -850,6 +878,23 @@ fn a_file_gives_back_its_presets() {
     for item in &items {
         assert!(!text.contains(&item.id));
     }
+}
+
+/// People copy the example.
+#[test]
+fn the_example_in_the_docs_is_a_preset_file_that_works() {
+    let docs = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/presets.md"
+    ));
+    let (_, example) = docs.split_once("```json").unwrap();
+    let (example, _) = example.split_once("```").unwrap();
+    let file = PresetFile::from_json(example.as_bytes()).unwrap();
+    let Preset::Create(values) = &file.presets[0].preset else {
+        panic!("the example creates");
+    };
+    let resolved = resolve_create(&create(values, &[]), &Settings::default());
+    assert_eq!(resolved.static_problems, []);
 }
 
 #[test]

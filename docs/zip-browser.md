@@ -537,8 +537,11 @@ Plasma, KDE's new-password dialog has its own match line and strength meter
 and no Suggest button. The prompt also offers to remember the password,
 which is stored once the new archive is written and verified.
 
-The CLI does not use the store: it reads a password only when a command asks
-for one, as described below.
+The CLI does not look for an archive's remembered password in the store: it
+reads a password only when a command asks for one, as described below. It
+reads the store in one case, the [preset](presets.md#passwords) of a `create`
+or `extract` that names a password kept there. **Forget All Remembered
+Passwords** deletes those too.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
@@ -736,6 +739,9 @@ arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --j
 arcforge-cli comment archive.zip --text-file notes.txt --in-place
 arcforge-cli comment archive.zip --clear --output plain.zip
 arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+arcforge-cli create Photos --preset Release --dry-run
+arcforge-cli extract archive.zip --preset Inbox
+arcforge-cli preset list
 arcforge-cli check-volumes Photos.part01.rar --json
 arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
 arcforge-cli repair damaged.rar --output repaired.rar --json
@@ -746,6 +752,8 @@ arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+`--preset` uses the named settings the desktop saved. [Presets](presets.md) has their format, which value wins, and how programs in them are approved.
 
 Each `list --json` entry also has a `container` object with the provider-neutral facts: `size`, `packed_size`, `checksums` and `codec`, where `null` means the format does not record the value. `list --container --json` prints the [container entry model](architecture.md#container-entry-model) instead: parents, explicit synthetic folders for paths without a directory record, and the same facts. `formats` prints the [format support records](formats.md) with this machine's provider availability.
 

@@ -6,6 +6,7 @@ mod midnight_commander;
 mod open_progress;
 mod password;
 mod portable_cleanup;
+mod preset;
 mod quicklook;
 mod recovery;
 mod rewrite_review;
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use arcforge_core::archive::preset::{Destination, ExtractPreset, ExtractRequest, PasswordPolicy};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
@@ -122,6 +124,16 @@ Usage: arcforge-cli <command> [arguments]
   test ZIP [--entry ID]...   Read all or selected entries and report each one
   hash ZIP [--entry ID]...   Print a sha256sum list of all or selected files' contents
   hash ZIP --check FILE      Check a sha256sum list against the archive's files
+  preset list | show NAME    Show the presets the desktop and --preset use
+  preset import FILE [--keep-names]
+                             Add every preset of a file, or none; one whose name is in
+                             use gets a number, or with --keep-names the import fails
+  preset export [NAME]... [--output FILE]
+                             Write all or the named presets as JSON, to a new FILE. It
+                             has folders and program arguments in it, and no password
+  preset rename NAME NEW-NAME | duplicate NAME [NEW-NAME] | remove NAME...
+  preset default [NAME | --clear create|extract]
+                             Show, choose or clear the preset the desktop offers first
 
 Options:
   -h, --help                 Show this help
@@ -197,6 +209,14 @@ Options:
                              --max-memory-bytes; a read or time
                              limit is one budget for the open, with every --inner
                              layer, and the work after it
+  --preset NAME              Use the settings of this preset (create, extract). Every
+                             option given beside it wins over it, and what neither says
+                             comes from the settings of the desktop, then from the
+                             defaults here. --dry-run shows each value and its origin
+  --preset-file FILE         Use a preset from an exported file instead, without saving
+                             it; add --preset NAME when the file has several
+  --allow-programs           Run the programs of the preset, which nobody approved on
+                             this computer, once
   --zip-write-limits NAME    Limits of a ZIP create or save only (create, edit commands,
                              portable-cleanup): no-limits (default), standard (100,000
                              entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
@@ -281,6 +301,14 @@ Options:
                              has another name; repeat for each. On Linux NAME may be
                              any bytes, as a file name there may be
   --                         End options; use before an option-like archive path
+
+A preset is used only when it is named; no default preset applies here. Without one, no
+settings are read. They are in settings.json in ArcForge's folder of your configuration,
+or in the folder that ARCFORGE_PORTABLE_HOME names. A preset has no password in it: it
+says to ask for one, or where the system's credential store has one. Without a terminal
+such a create needs --password-stdin. A preset that cannot work here, such as one with a
+folder that is gone, exits with 2 and names each setting; a preset command that fails
+exits with 4 and changes nothing.
 
 Filter names are compared without regard to case or Unicode form. An entry whose name,
 size or date is missing where a rule needs it is never chosen, and is reported. A test,
@@ -486,6 +514,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     if matches!(name, "split" | "join") {
         return split_join::run(name, &args[1..]);
     }
+    if name == "preset" {
+        return preset::run(&args[1..]);
+    }
     if matches!(name, "check-volumes" | "rebuild-volumes" | "repair") {
         return recovery::run(name, &args[1..], stdout);
     }
@@ -525,7 +556,15 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
         && operation.capability().is_some()
     {
         return match archive_options(operation, &args[1..]) {
-            Ok(options) => archive_operation(operation, options, stdout),
+            Ok(options) => {
+                if let Some(plan) = &options.preset
+                    && !options.dry_run
+                    && !options.json
+                {
+                    plan.show();
+                }
+                archive_operation(operation, options, stdout)
+            }
             Err(error) => usage_error(&error),
         };
     }
@@ -768,6 +807,8 @@ struct ArchiveOptions {
     /// The entries to work on by rules instead of IDs, or for `update` the
     /// files to take.
     filter: filter::Filter,
+    /// The plan the preset of an extraction gave.
+    preset: Option<preset::Plan>,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -835,6 +876,7 @@ fn archive_options(
     let mut max_spool_bytes = None;
     let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
     let mut filter = filter::FilterArguments::default();
+    let mut preset = preset::PresetArguments::default();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -870,6 +912,17 @@ fn archive_options(
                     false => OsStr::new(""),
                 };
                 filter.set(option, value)?;
+                continue;
+            }
+            if let Some(takes_value) = preset::PresetArguments::takes_value(option) {
+                let value = match takes_value {
+                    true => args
+                        .next()
+                        .ok_or_else(|| format!("{option} requires a value"))?
+                        .as_os_str(),
+                    false => OsStr::new(""),
+                };
+                preset.set(option, value)?;
                 continue;
             }
             if option == "--json" {
@@ -1235,6 +1288,62 @@ fn archive_options(
     let path = path
         .filter(|path| !path.as_os_str().is_empty())
         .ok_or("an archive path is required")?;
+    let mut plan = None;
+    if preset.is_used() {
+        if operation != ArchiveOperation::Extract {
+            return Err(
+                "--preset, --preset-file and --allow-programs are create and extract options"
+                    .into(),
+            );
+        }
+        let given = |option: &str| seen.contains(option);
+        let (resolved, shown) = preset.load()?.extract(
+            ExtractRequest {
+                explicit: ExtractPreset {
+                    placement: output.as_ref().map(|_| extraction.placement),
+                    existing_files: given("--if-exists").then_some(extraction.files),
+                    existing_folders: given("--folders").then_some(extraction.folders),
+                    flat: given("--flat").then_some(true),
+                    skip_empty_folders: given("--skip-empty-folders").then_some(true),
+                    preserve_metadata: given("--preserve-metadata").then_some(true),
+                    apple_double: given("--apple-double").then_some(extraction.apple_double),
+                    leave_out_download_mark: given("--leave-out-download-mark").then_some(true),
+                    filter: filter.chosen_rules()?,
+                    ..ExtractPreset::default()
+                },
+                path: output.take(),
+                password_given: password != PasswordSource::None,
+                preset: None,
+                archive: &path,
+            },
+            dry_run || filter.wants_list(),
+        )?;
+        output = match resolved.destination {
+            Destination::Path(path) => Some(path),
+            Destination::Ask if filter.wants_list() => None,
+            Destination::Ask => {
+                return Err(
+                    "the preset asks for the destination: add --output with a new folder or --into with an existing one"
+                        .into(),
+                );
+            }
+        };
+        extraction = ExtractionOptions {
+            choices: extraction.choices,
+            ..resolved.options
+        };
+        let gitignore = filter.wants_inputs();
+        filter.resolve(resolved.filter, gitignore);
+        // Without a terminal nothing is asked, and an archive that needs a
+        // password says so. One that needs none is extracted.
+        if resolved.password != PasswordPolicy::None
+            && password == PasswordSource::None
+            && password::terminal_available()
+        {
+            password = PasswordSource::Terminal;
+        }
+        plan = Some(shown);
+    }
     let saves = matches!(
         operation,
         ArchiveOperation::Delete
@@ -1652,6 +1761,7 @@ fn archive_options(
         max_spool_bytes,
         sidecars,
         filter,
+        preset: plan,
     })
 }
 
@@ -2478,6 +2588,7 @@ fn archive_operation(
                     (&options.extraction, &limits),
                     &cancel,
                     options.json,
+                    options.preset.as_ref(),
                 )
             } else {
                 extraction_output(
@@ -2487,6 +2598,7 @@ fn archive_operation(
                     (&options.extraction, &limits),
                     &cancel,
                     options.json,
+                    options.preset.as_ref(),
                 )
             }
         }
@@ -2833,6 +2945,7 @@ fn extraction_output(
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
     json: bool,
+    plan: Option<&preset::Plan>,
 ) -> Output {
     let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
     let extracted = extract_archive_with(
@@ -2846,9 +2959,13 @@ fn extraction_output(
     );
     drop(line);
     match extracted {
-        Ok(report) => {
-            extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
-        }
+        Ok(report) => extraction_report_output(
+            &snapshot.id,
+            &snapshot.metadata_revision,
+            report,
+            json,
+            plan,
+        ),
         Err(error) => filename_commands::operation_error(snapshot, error, json),
     }
 }
@@ -2860,6 +2977,7 @@ fn extraction_preview_output(
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
     json: bool,
+    plan: Option<&preset::Plan>,
 ) -> Output {
     let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
     let previewed = preview_extraction_with_progress(
@@ -2877,12 +2995,13 @@ fn extraction_preview_output(
         Err(error) => return filename_commands::operation_error(snapshot, error, json),
     };
     if json {
-        return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
+        let mut document = serde_json::json!({"kind":"extract_preview","data":preview});
+        preset::Plan::add_to(plan, &mut document);
+        return json_output(&document);
     }
-    Output {
-        code: 0,
-        text: preview_text(&preview),
-    }
+    let mut text = plan.map_or_else(String::new, |plan| plan.text().to_owned());
+    text.push_str(&preview_text(&preview));
+    Output { code: 0, text }
 }
 
 fn preview_text(preview: &ExtractionPreview) -> String {
@@ -3024,14 +3143,17 @@ fn extraction_report_output(
     metadata_revision: &str,
     report: ExtractionReport,
     json: bool,
+    plan: Option<&preset::Plan>,
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
         return if json {
-            json_output(&serde_json::json!({"kind":"extract","data":{
+            let mut document = serde_json::json!({"kind":"extract","data":{
                 "snapshot_id":snapshot_id,
                 "metadata_revision":metadata_revision,
                 "report":report,
-            }}))
+            }});
+            preset::Plan::add_to(plan, &mut document);
+            json_output(&document)
         } else {
             Output {
                 code: 0,
@@ -3531,6 +3653,12 @@ fn open_with_password(
     );
     let prompt = format!("Password for “{}”: ", escape_display(&name));
     let terminal = options.password == PasswordSource::Terminal;
+    // A preset's password in the credential store, read when the archive
+    // turns out to need one, and once.
+    let mut stored = options
+        .preset
+        .as_ref()
+        .and_then(|plan| plan.stored.as_ref());
     let mut given = match options.password {
         PasswordSource::Stdin => Some(password::read_stdin().map_err(|error| usage_error(&error))?),
         PasswordSource::Terminal if !password::terminal_available() => {
@@ -3563,7 +3691,7 @@ fn open_with_password(
         match opened {
             Ok(snapshot) => break snapshot,
             Err(error)
-                if terminal
+                if (terminal || stored.is_some())
                     && attempts < password::TERMINAL_ATTEMPTS
                     && match &error {
                         ArchiveError::PasswordRequired { .. } => given.is_none(),
@@ -3571,6 +3699,10 @@ fn open_with_password(
                         _ => false,
                     } =>
             {
+                if let Some(id) = stored.take() {
+                    given = preset::system_password(id);
+                    continue;
+                }
                 if matches!(error, ArchiveError::WrongPassword { .. }) {
                     let diagnosis = diagnose_open(&options.path, &error);
                     password::say(&diagnosis.failure.summary(&name))
@@ -3590,6 +3722,21 @@ fn open_with_password(
     // Opening an --inner entry reads the entry's data.
     let uses_password =
         reads_entry_data(operation) || saves_with_password(operation) || !options.inner.is_empty();
+    if uses_password
+        && let Some(id) = stored
+        && snapshot.password_status() == PasswordStatus::Missing
+        && let Some(password) = preset::system_password(id)
+    {
+        match snapshot.unlock(&password, None, cancel) {
+            Ok(()) => given = Some(password),
+            Err(error @ ArchiveError::WrongPassword { .. }) if terminal => {
+                let diagnosis = diagnose_open(&options.path, &error);
+                password::say(&diagnosis.failure.summary(&name))
+                    .map_err(|error| usage_error(&error))?;
+            }
+            Err(error) => return Err(archive_error(error, options.json)),
+        }
+    }
     if terminal && uses_password && snapshot.password_status() == PasswordStatus::Missing {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
@@ -4483,7 +4630,7 @@ mod tests {
                 apple_double: Vec::new(),
             };
             let expected = serde_json::to_value(&report).unwrap();
-            let output = extraction_report_output("snapshot", "revision", report, true);
+            let output = extraction_report_output("snapshot", "revision", report, true, None);
             // Without a signal, a cancelled extraction reports 130, as
             // after Ctrl+C.
             let code = if status == ExtractionStatus::Cancelled {
@@ -4534,7 +4681,7 @@ mod tests {
             warnings: Vec::new(),
             apple_double: Vec::new(),
         };
-        let output = extraction_report_output("snapshot", "revision", report, false);
+        let output = extraction_report_output("snapshot", "revision", report, false, None);
         assert_eq!(output.code, 4);
         for line in [
             "arcforge-cli: extraction failed: archive I/O failed: \"b.txt\" could not be flushed to the network volume: Disk quota exceeded\n",
@@ -4573,7 +4720,8 @@ mod tests {
             apple_double: Vec::new(),
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {
-            let output = extraction_report_output("snapshot", "revision", report(status), false);
+            let output =
+                extraction_report_output("snapshot", "revision", report(status), false, None);
             assert!(
                 output
                     .text

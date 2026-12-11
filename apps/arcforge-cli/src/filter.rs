@@ -17,7 +17,7 @@ use super::create::parse_size;
 use super::{Output, json_output, listing_csv};
 
 /// The filter options as the command line has them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct FilterArguments {
     file: Option<PathBuf>,
     includes: Vec<FilterRule>,
@@ -28,6 +28,8 @@ pub(crate) struct FilterArguments {
     match_case: bool,
     gitignore: bool,
     list: bool,
+    /// The whole filter, from the plan of a preset.
+    resolved: Option<FilterRules>,
 }
 
 /// What the options ask for, with the rules read and checked.
@@ -121,7 +123,7 @@ impl FilterArguments {
 
     /// Whether the options choose something by rules.
     pub fn has_rules(&self) -> bool {
-        self.file.is_some() || self.has_short_rules()
+        self.file.is_some() || self.resolved.is_some() || self.has_short_rules()
     }
 
     /// Whether the rules say what to take, not only what to leave out.
@@ -138,9 +140,27 @@ impl FilterArguments {
         self.list
     }
 
-    /// Read the rules file, if any, and check the rules. Call it when the
-    /// other options are known to be right.
-    pub fn finish(self) -> Result<Filter, String> {
+    /// The rules of the options, for a preset to be resolved with.
+    pub fn chosen_rules(&self) -> Result<Option<FilterRules>, String> {
+        self.check()?;
+        match &self.file {
+            Some(path) => read_rules(path).map(Some),
+            None => Ok(self.clone().rules()),
+        }
+    }
+
+    /// Use `rules`, what a preset and the options gave, instead of the
+    /// options.
+    pub fn resolve(&mut self, rules: Option<FilterRules>, gitignore: bool) {
+        *self = Self {
+            resolved: rules,
+            gitignore,
+            list: self.list,
+            ..Self::default()
+        };
+    }
+
+    fn check(&self) -> Result<(), String> {
         if self.file.is_some() && (self.has_short_rules() || self.match_case) {
             return Err(
                 "--filter names a file with the whole filter; the other filter options cannot be combined with it"
@@ -150,6 +170,13 @@ impl FilterArguments {
         if self.match_case && self.includes.is_empty() && self.excludes.is_empty() {
             return Err("--match-case applies to --include and --exclude".into());
         }
+        Ok(())
+    }
+
+    /// Read the rules file, if any, and check the rules. Call it when the
+    /// other options are known to be right.
+    pub fn finish(self) -> Result<Filter, String> {
+        self.check()?;
         if self.list && !self.has_rules() {
             return Err("--list-affected needs a filter, such as --include '*.log'".into());
         }
@@ -177,6 +204,9 @@ impl FilterArguments {
     /// The rules of the short options: one of the names, one of the kinds,
     /// and every size and date, without what is excluded.
     fn rules(mut self) -> Option<FilterRules> {
+        if self.resolved.is_some() {
+            return self.resolved;
+        }
         if !self.has_rules() {
             return None;
         }
