@@ -11,9 +11,11 @@
 //! kept apart: a failed action never turns a good archive into a failure,
 //! and [`PostActionReport`] never claims more than what happened.
 
+mod archived;
 mod attributes;
 mod describe;
 mod exclusive;
+mod extracted;
 mod files;
 mod host;
 mod path;
@@ -24,6 +26,8 @@ mod work;
 
 #[cfg(test)]
 mod plan_tests;
+
+pub use archived::{ArchivedInputs, WrittenArchive};
 
 pub use describe::{PlanLine, PlanSubject, describe_plan};
 pub use host::{HostFeature, Notice, PostActionHost, Trashed};
