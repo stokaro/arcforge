@@ -176,11 +176,26 @@ fn export_and_rename(place: &Place) {
         crate::archive::apple_double_inspect::write_value(&exported, value).unwrap();
         assert_eq!(fs::read(&exported).unwrap(), value);
     }
+    // A temporary copy that the user keeps on another volume.
+    let kept = place.0.join("kept.txt");
+    fs::write(&kept, b"edited").unwrap();
+    let exported = place.archives().join("value.bin");
+    crate::archive::temporary::copy_into_place(&kept, &exported).unwrap();
+    assert_eq!(fs::read(&exported).unwrap(), b"edited");
+    assert!(!kept.exists());
     let bytes = fs::read(&source).unwrap();
     let renamed = place.archives().join("renamed.zip");
     let moved = crate::archive::move_file(&source, &renamed, false, &CancellationToken::new());
     assert!(!moved.unwrap().copied);
     assert!(!source.exists());
+    assert_eq!(fs::read(&renamed).unwrap(), bytes);
+    let beside = place.archives().join("not-chosen.zip");
+    let refused = crate::archive::move_file(&renamed, &beside, false, &CancellationToken::new());
+    assert!(
+        matches!(&refused, Err(ArchiveError::FolderNotGranted { native, .. })
+            if **native == place.archives()),
+        "{refused:?}"
+    );
     assert_eq!(fs::read(&renamed).unwrap(), bytes);
 }
 

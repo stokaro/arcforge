@@ -730,7 +730,7 @@ fn save_planned(
     cancel.check()?;
     budget.check()?;
     if existing.is_some() {
-        staging.replace(&identity)?;
+        warnings.extend(staging.replace(&identity)?);
     } else {
         staging.publish(&identity)?;
     }

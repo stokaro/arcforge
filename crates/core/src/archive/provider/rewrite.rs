@@ -1248,7 +1248,7 @@ fn rewrite_from_reader(
     }
     reader.check()?;
     if existing.is_some() {
-        staging.replace(&identity)?;
+        metadata_warnings.extend(staging.replace(&identity)?);
     } else {
         staging.publish(&identity)?;
     }
@@ -2496,9 +2496,22 @@ impl<'a> StagingZip<'a> {
 
     /// Atomically rename the verified output over the existing destination.
     /// The previous file is never unlinked first. A failed rename keeps the
-    /// verified output and reports where it is.
-    pub(in crate::archive) fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
+    /// verified output and reports where it is. Returns a warning when the
+    /// published file lost its download mark.
+    pub(in crate::archive) fn replace(
+        &mut self,
+        staged: &Handle,
+    ) -> Result<Option<String>, ArchiveError> {
         let target = self.cleanup.target;
+        let mark = file_metadata::CarriedMark::of(staged.as_file())?;
+        let carry = || {
+            let kept = mark.restore(staged.as_file());
+            kept.err().map(|error| {
+                format!(
+                    "the archive was saved without its downloaded-from-the-internet mark: {error}"
+                )
+            })
+        };
         self.mark_verified()?;
         #[cfg(test)]
         if let Some(error) = take_replace_failure() {
@@ -2510,12 +2523,12 @@ impl<'a> StagingZip<'a> {
         else {
             #[cfg(test)]
             crash::point(crash::Step::Placed)?;
-            return Ok(());
+            return Ok(carry());
         };
         // A network file system can report an error for a rename that took
         // effect. Then the name already holds the verified archive.
         if self.destination_matches(staged) {
-            return Ok(());
+            return Ok(carry());
         }
         Err(self.retain(&error))
     }

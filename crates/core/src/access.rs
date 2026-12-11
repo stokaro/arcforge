@@ -31,13 +31,25 @@ const MAX_FOLDERS: usize = 128;
 const MAX_BOOKMARK_BYTES: usize = 64 * 1024;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
+/// What an operation does at a path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Use {
+    /// Read the file, or list the folder.
+    Read,
+    /// List the folder and create, replace and remove files in it.
+    Change,
+    /// Create or replace the file. The user can allow that for the file
+    /// alone, without its folder.
+    Save,
+}
+
 /// The system's part: what the sandbox refuses, and its bookmarks.
 pub trait Sandbox: Send + Sync {
-    /// Whether the sandbox keeps this process from using the folder at
-    /// `path`. Not a question of permissions: those are the same in every
-    /// edition, and allowing the folder in a panel does not change them.
-    fn refuses(&self, path: &Path) -> bool {
-        refused(path)
+    /// Whether the sandbox keeps this process from using `path`. Not a
+    /// question of permissions: those are the same in every edition, and
+    /// choosing a folder in a panel does not change them.
+    fn refuses(&self, path: &Path, need: Use) -> bool {
+        refused(path, need)
     }
 
     /// A security-scoped bookmark of the folder at `path`, which this
@@ -136,13 +148,12 @@ impl Access {
         self.0.is_some()
     }
 
-    /// Whether the folder at `path` can be used now, with the grants that
-    /// are held. It reads the folder, so it does not belong on the
-    /// interface's thread.
-    pub fn allows(&self, path: &Path) -> bool {
+    /// Whether `path` can be used now, with the grants that are held. It
+    /// opens files, so it does not belong on the interface's thread.
+    pub fn allows(&self, path: &Path, need: Use) -> bool {
         self.0
             .as_ref()
-            .is_none_or(|folders| !folders.sandbox.refuses(path))
+            .is_none_or(|folders| !folders.sandbox.refuses(path, need))
     }
 
     /// Start access to the kept folders that hold `paths`, for as long as
@@ -280,19 +291,29 @@ fn same_place(left: &Path, right: &Path) -> bool {
         )
 }
 
-/// Whether the App Sandbox refuses to list the folder at `path` or to add
-/// files to it. It answers `EPERM`; a folder's permissions answer `EACCES`.
-fn refused(path: &Path) -> bool {
+/// Whether the App Sandbox refuses this use of `path`. It answers `EPERM`; a
+/// folder's permissions answer `EACCES`.
+fn refused(path: &Path, need: Use) -> bool {
     #[cfg(target_os = "macos")]
     {
+        use rustix::fs::{Access, Mode, OFlags};
         use rustix::io::Errno;
-        let listing = fs::File::open(path);
-        listing.is_err_and(|error| error.raw_os_error() == Some(Errno::PERM.raw_os_error()))
-            || rustix::fs::access(path, rustix::fs::Access::WRITE_OK) == Err(Errno::PERM)
+        let reading = || {
+            // A path that names a pipe must not wait for its other end.
+            let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            rustix::fs::open(path, flags, Mode::empty()).is_err_and(|error| error == Errno::PERM)
+        };
+        match need {
+            Use::Read => reading(),
+            Use::Change => {
+                reading() || rustix::fs::access(path, Access::WRITE_OK) == Err(Errno::PERM)
+            }
+            Use::Save => !crate::archive::may_save(path),
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = path;
+        let _ = (path, need);
         false
     }
 }

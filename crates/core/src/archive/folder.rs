@@ -23,7 +23,7 @@ use super::destination::{DestinationParent, directory_identity, private_director
 use crate::BuildVariant;
 
 /// Whether this build has the files the user chose and not their folders.
-fn has_files_only() -> bool {
+pub(in crate::archive) fn has_files_only() -> bool {
     #[cfg(all(test, target_os = "macos"))]
     if FILES_ONLY.with(std::cell::Cell::get) {
         return true;
@@ -87,6 +87,17 @@ fn may_write(target: &DestinationParent) -> bool {
     }
 }
 
+/// Whether this process may create or replace the file at `path`, with its
+/// folder or without. What else is wrong with the path is for the save to
+/// say.
+#[cfg(target_os = "macos")]
+pub(crate) fn may_save(path: &Path) -> bool {
+    DestinationParent::open_file(path, "choose a file name").map_or(true, |target| {
+        let folder = rustix::fs::access(&target.parent_path, rustix::fs::Access::WRITE_OK);
+        folder.is_ok() || may_write(&target)
+    })
+}
+
 /// The error for an operation that needs the folder at `path` itself.
 pub(in crate::archive) fn needed(path: &Path) -> ArchiveError {
     ArchiveError::FolderNotGranted {
@@ -118,6 +129,11 @@ impl StageHome {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Whether the stage is not in the folder the file is for.
+    pub fn is_elsewhere(&self) -> bool {
+        self.elsewhere.is_some()
     }
 
     /// The folder, open, and its path.

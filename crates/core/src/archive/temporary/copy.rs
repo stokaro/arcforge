@@ -13,7 +13,10 @@ use sha2::{Digest as _, Sha256};
 
 use super::session::{Session, write_atomic};
 use super::{RECORD_FORMAT, hex, now_ms, private};
+use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
+use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
+use crate::archive::provider::{CarriedMark, copy_download_mark};
 use crate::archive::{
     AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark,
     DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
@@ -612,12 +615,20 @@ impl TemporaryCopy {
     /// panel, replacing a file there. Across volumes the file is copied
     /// next to the destination, flushed and renamed into place. Blocking.
     pub fn keep_at(mut self, destination: &Path) -> Result<PathBuf, Unkept> {
-        let moved = match std::fs::rename(&self.details.path, destination) {
-            Err(error) if private::cross_device(&error) => {
-                copy_into_place(&self.details.path, destination)
+        let moved = CarriedMark::at(&self.details.path).and_then(|mark| {
+            match std::fs::rename(&self.details.path, destination) {
+                Err(error) if private::cross_device(&error) => {
+                    copy_into_place(&self.details.path, destination)
+                }
+                Ok(()) => {
+                    // The file is where the user wants it. A mark that
+                    // cannot be set again does not bring it back.
+                    let _ = mark.restore_at(destination);
+                    Ok(())
+                }
+                Err(error) => Err(error),
             }
-            result => result,
-        };
+        });
         match moved {
             Ok(()) => {
                 self.remove_folder();
@@ -716,21 +727,34 @@ impl Drop for TemporaryCopy {
 
 /// Copy `source` beside `destination` under a temporary name, flush it and
 /// rename it over `destination`, then remove `source`.
-fn copy_into_place(source: &Path, destination: &Path) -> io::Result<()> {
+pub(in crate::archive) fn copy_into_place(source: &Path, destination: &Path) -> io::Result<()> {
     let parent = destination
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no folder to keep it in"))?;
     let mut random = [0_u8; 8];
     getrandom::fill(&mut random).map_err(io::Error::other)?;
-    let temporary = parent.join(format!(".arcforge-keep-{}", hex(&random)));
-    let copied = (|| {
+    let name = format!(".arcforge-keep-{}", hex(&random));
+    let mut temporary = parent.join(&name);
+    let mut created = std::fs::File::create_new(&temporary);
+    let elsewhere;
+    if created.as_ref().is_err_and(not_granted) {
+        elsewhere = DestinationParent::open_file(destination, "choose a file name")
+            .and_then(|target| ReplacementFolder::new(&target))
+            .map_err(io::Error::other)?;
+        temporary = elsewhere.path().join(&name);
+        created = std::fs::File::create_new(&temporary);
+    }
+    let copied = created.and_then(|mut output| {
         let mut input = std::fs::File::open(source)?;
-        let mut output = std::fs::File::create_new(&temporary)?;
+        copy_download_mark(&input, source, &output, &temporary)?;
         io::copy(&mut input, &mut output)?;
         crate::durable::sync_all(&output)?;
         drop(output);
-        std::fs::rename(&temporary, destination)
-    })();
+        let mark = CarriedMark::at(&temporary)?;
+        std::fs::rename(&temporary, destination)?;
+        let _ = mark.restore_at(destination);
+        Ok(())
+    });
     if let Err(error) = copied {
         let _ = std::fs::remove_file(&temporary);
         return Err(error);
@@ -767,10 +791,16 @@ pub(super) fn place_new(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the file has no name"))?;
     for attempt in 0..100 {
         let target = destination.join(candidate_name(name, attempt, naming));
-        let placed = match std::fs::hard_link(source, &target) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(_) => copy_exclusive(folder_dir, relative, &target),
-            Ok(()) => Ok(()),
+        // In the App Sandbox a link would keep the attribute that macOS puts
+        // on every file of the container, so the file is copied.
+        let placed = if has_files_only() {
+            copy_exclusive(folder_dir, relative, source, &target)
+        } else {
+            match std::fs::hard_link(source, &target) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(_) => copy_exclusive(folder_dir, relative, source, &target),
+                Ok(()) => Ok(()),
+            }
         };
         match placed {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -789,7 +819,14 @@ pub(super) fn place_new(
     ))
 }
 
-fn copy_exclusive(folder: &Dir, relative: &Path, target: &Path) -> io::Result<()> {
+/// Copy `relative` of `folder`, whose path is `source`, to the new file
+/// `target`.
+pub(super) fn copy_exclusive(
+    folder: &Dir,
+    relative: &Path,
+    source: &Path,
+    target: &Path,
+) -> io::Result<()> {
     let mut input = folder
         .open_with(
             relative,
@@ -797,7 +834,9 @@ fn copy_exclusive(folder: &Dir, relative: &Path, target: &Path) -> io::Result<()
         )?
         .into_std();
     let mut output = std::fs::File::create_new(target)?;
-    let copied = io::copy(&mut input, &mut output).and_then(|_| crate::durable::sync_all(&output));
+    let copied = copy_download_mark(&input, source, &output, target)
+        .and_then(|_| io::copy(&mut input, &mut output))
+        .and_then(|_| crate::durable::sync_all(&output));
     if let Err(error) = copied {
         drop(output);
         let _ = std::fs::remove_file(target);

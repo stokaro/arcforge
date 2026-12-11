@@ -1166,6 +1166,29 @@ fn keep_moves_a_changed_copy_where_the_user_chose() {
     assert!(copy_folders(session.path()).is_empty());
 }
 
+/// Between two volumes the file is copied, and the copy of a downloaded file
+/// counts as downloaded too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copied_file_keeps_its_download_mark() {
+    const MARK: &str = "com.apple.quarantine";
+    let scratch = Scratch::new();
+    let source = scratch.0.join("notes.txt");
+    let value = b"0081;00000000;ArcForge test;";
+    let targets = ["placed.txt", "new.txt"].map(|name| scratch.0.join(name));
+    fs::write(&source, b"notes").unwrap();
+    rustix::fs::setxattr(&source, MARK, value, rustix::fs::XattrFlags::empty()).unwrap();
+    let folder = Dir::open_ambient_dir(&scratch.0, ambient_authority()).unwrap();
+    copy::copy_exclusive(&folder, Path::new("notes.txt"), &source, &targets[1]).unwrap();
+    copy::copy_into_place(&source, &targets[0]).unwrap();
+    for target in &targets {
+        let mut mark = [0; 64];
+        let length = rustix::fs::getxattr(target, MARK, &mut mark[..]).unwrap();
+        assert_eq!(&mark[..length], value, "{target:?}");
+        assert_eq!(fs::read(target).unwrap(), b"notes");
+    }
+}
+
 #[test]
 fn keep_in_a_folder_never_replaces_a_file_there() {
     let scratch = Scratch::new();

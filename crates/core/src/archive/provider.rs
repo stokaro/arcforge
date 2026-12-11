@@ -14,7 +14,7 @@ mod headers;
 mod io;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use file_metadata::RewriteFileStamp;
+pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
 pub(in crate::archive) use rewrite::{

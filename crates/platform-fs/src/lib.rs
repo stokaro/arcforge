@@ -45,6 +45,14 @@ pub use macos_replacement::replacement_folder;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
+#[path = "macos/quarantine.rs"]
+mod macos_quarantine;
+
+#[cfg(target_os = "macos")]
+pub use macos_quarantine::mark_downloaded;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 #[path = "macos/keychain.rs"]
 mod macos_keychain;
 

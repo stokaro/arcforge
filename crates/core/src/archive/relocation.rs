@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use super::destination::DestinationParent;
 use super::folder::{self, ReplacementFolder};
+use super::provider::CarriedMark;
 use super::{ArchiveError, CancellationToken};
 
 /// Bytes read at a time while comparing a copy with its source.
@@ -85,6 +86,7 @@ pub fn move_file(
         Err(error) if crosses_devices(&error) => {
             copy_then_remove(source, destination, &metadata, replace, cancel)
         }
+        Err(error) if folder::not_granted(&error) => Err(folder::needed(folder)),
         Err(error) => Err(io_error("the archive could not be moved", &error)),
     }
 }
@@ -114,6 +116,7 @@ fn copy_then_remove(
     // `fs::copy` keeps what the platform copies with a file: permissions,
     // and on macOS and Windows the extended attributes and streams that
     // hold the download mark.
+    let mark = CarriedMark::at(source).unwrap_or_default();
     let mut copy = fs::copy(source, &partial);
     let elsewhere;
     if copy.as_ref().is_err_and(folder::not_granted) {
@@ -157,7 +160,11 @@ fn copy_then_remove(
                 ));
             }
             fs::rename(&partial, destination)
-                .map_err(|error| io_error("the copy could not be put in place", &error))
+                .map_err(|error| io_error("the copy could not be put in place", &error))?;
+            mark.restore_at(destination).map_err(|error| {
+                let _ = fs::remove_file(destination);
+                io_error("the copy could not keep the download mark", &error)
+            })
         });
     if let Err(error) = result {
         let _ = fs::remove_file(&partial);

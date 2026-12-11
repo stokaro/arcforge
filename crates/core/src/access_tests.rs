@@ -39,7 +39,7 @@ impl Counting {
 }
 
 impl Sandbox for Counting {
-    fn refuses(&self, path: &Path) -> bool {
+    fn refuses(&self, path: &Path, _: Use) -> bool {
         let running = self.0.running.lock().unwrap();
         let chosen = self.0.chosen.lock().unwrap();
         !running
@@ -49,7 +49,7 @@ impl Sandbox for Counting {
     }
 
     fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if self.refuses(path) {
+        if self.refuses(path, Use::Change) {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
         self.0.bookmarks.fetch_add(1, Ordering::SeqCst);
@@ -129,7 +129,7 @@ fn hold(access: &Access, path: &str) -> Vec<Grant> {
 fn the_other_editions_have_every_folder_and_hold_nothing() {
     let access = Access::default();
     assert!(!access.is_sandboxed());
-    assert!(access.allows(Path::new("/nowhere")));
+    assert!(access.allows(Path::new("/nowhere"), Use::Change));
     access.keep(Path::new("/nowhere")).unwrap();
     access.forget(Path::new("/nowhere")).unwrap();
     assert!(hold(&access, "/nowhere/report.zip").is_empty());
@@ -175,13 +175,13 @@ fn a_folder_is_allowed_while_it_is_held_and_not_after() {
     let sandbox = Counting::default();
     let access = Access::sandboxed(sandbox.clone(), folder.file());
     let work = Path::new("/work");
-    assert!(!access.allows(work));
+    assert!(!access.allows(work, Use::Change));
     let held = access.hold([work]);
-    assert!(access.allows(work));
-    assert!(!access.allows(Path::new("/")));
-    assert!(!access.allows(Path::new("/workshop")));
+    assert!(access.allows(work, Use::Change));
+    assert!(!access.allows(Path::new("/"), Use::Change));
+    assert!(!access.allows(Path::new("/workshop"), Use::Change));
     drop(held);
-    assert!(!access.allows(work));
+    assert!(!access.allows(work, Use::Change));
     assert_eq!(sandbox.balance(), (1, 1));
 }
 
@@ -260,7 +260,7 @@ fn the_folders_are_kept_for_the_next_run_until_they_are_forgotten() {
 
     let held = hold(&next, "/one/a");
     next.forget(Path::new("/one")).unwrap();
-    assert!(next.allows(Path::new("/one")));
+    assert!(next.allows(Path::new("/one"), Use::Change));
     assert!(hold(&next, "/one/a").is_empty());
     drop(held);
     let next = Access::sandboxed(sandbox.clone(), folder.file());

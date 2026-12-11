@@ -101,6 +101,8 @@ pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
 pub use filter::*;
+#[cfg(target_os = "macos")]
+pub(crate) use folder::may_save;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
