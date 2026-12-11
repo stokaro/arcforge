@@ -30,7 +30,7 @@ fn utc_time(seconds: u32) -> Vec<u8> {
     extra
 }
 
-fn timed(name: &[u8], data: &[u8], seconds: u32) -> EntryFixture {
+pub(super) fn timed(name: &[u8], data: &[u8], seconds: u32) -> EntryFixture {
     let mut entry = EntryFixture::stored(name, data);
     entry.extra = utc_time(seconds);
     entry
@@ -68,6 +68,7 @@ fn plan(
             sources,
             destination,
             mode,
+            filter: None,
         },
         &InputLimits::default(),
         &CancellationToken::new(),
@@ -75,7 +76,7 @@ fn plan(
     .unwrap()
 }
 
-fn save_plan(
+pub(super) fn save_plan(
     source: &ArchiveSnapshot,
     plan: &InputPlan,
     destination: &Path,
@@ -97,7 +98,7 @@ fn save_plan(
 }
 
 /// Each planned path with its action name.
-fn actions(plan: &InputPlan) -> Vec<(String, String)> {
+pub(super) fn actions(plan: &InputPlan) -> Vec<(String, String)> {
     plan.items
         .iter()
         .map(|item| {
@@ -229,7 +230,7 @@ fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
     assert_eq!(fs::read(source.path()).unwrap(), fixture.bytes);
 }
 
-fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+pub(super) fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
     expected
         .iter()
         .map(|(path, action)| ((*path).to_owned(), (*action).to_owned()))
@@ -972,6 +973,7 @@ fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
             sources: &[disk.join("big.bin"), disk.join("small.bin")],
             destination: "",
             mode: UpdateMode::AddReplace,
+            filter: None,
         },
         &limits,
         &CancellationToken::new(),
@@ -1035,6 +1037,7 @@ fn check_replacement_flag_review(central_flags: u16, expected: &str) {
             sources: &[input],
             destination: "",
             mode: UpdateMode::AddReplace,
+            filter: None,
         },
         &InputLimits::default(),
         &cancel,
@@ -1210,6 +1213,7 @@ fn add_and_synchronize_apply_the_item_budget_to_directory_contents() {
             sources: &sources,
             destination: "",
             mode,
+            filter: None,
         };
         let plan = |max_items| {
             plan_inputs(
@@ -1301,6 +1305,7 @@ fn synchronizing_replaces_and_removes_staged_archive_copies_in_scope() {
             sources: &[disk],
             destination: "scope",
             mode: UpdateMode::Synchronize,
+            filter: None,
         },
         &InputLimits::default(),
         &CancellationToken::new(),
@@ -1341,6 +1346,7 @@ fn synchronize_refuses_different_stored_spellings_of_one_folder() {
                 sources: std::slice::from_ref(&disk),
                 destination: spelling,
                 mode: UpdateMode::Synchronize,
+                filter: None,
             },
             &InputLimits::default(),
             &CancellationToken::new(),
@@ -1411,6 +1417,7 @@ fn a_trailing_slash_or_dot_cannot_follow_a_directory_link() {
                 sources: &[stem],
                 destination: "",
                 mode: UpdateMode::Synchronize,
+                filter: None,
             },
             &InputLimits::default(),
             &CancellationToken::new(),

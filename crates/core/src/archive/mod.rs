@@ -104,7 +104,8 @@ pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
     MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
-    StagedFiles, StagedInput, UpdateMode, plan_inputs, plan_new_archive_inputs,
+    StagedFiles, StagedInput, UpdateMode, plan_filtered_archive_inputs, plan_inputs,
+    plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,

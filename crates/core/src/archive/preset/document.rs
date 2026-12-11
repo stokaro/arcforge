@@ -198,6 +198,8 @@ struct StoredCreate {
     #[serde(skip_serializing_if = "Option::is_none")]
     filter: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    gitignore: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     password: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     encrypt_names: Option<bool>,
@@ -310,6 +312,7 @@ impl From<&CreatePreset> for StoredCreate {
             outputs: preset.outputs.map(|value| word(OUTPUTS, &value)),
             destination: preset.destination.as_ref().map(stored_destination),
             filter: preset.filter.as_ref().map(stored_filter),
+            gitignore: preset.gitignore,
             password: preset.password.as_ref().map(stored_password),
             encrypt_names: preset.encrypt_names,
             after: preset.after.as_ref().map(stored_plan),
@@ -364,6 +367,7 @@ impl TryFrom<StoredCreate> for CreatePreset {
             outputs: value(OUTPUTS, S::Outputs, stored.outputs)?,
             destination: stored.destination.map(destination).transpose()?,
             filter: stored.filter.as_ref().map(filter).transpose()?,
+            gitignore: stored.gitignore,
             password: stored.password.as_ref().map(password).transpose()?,
             encrypt_names: stored.encrypt_names,
             after: stored.after.as_ref().map(plan).transpose()?,

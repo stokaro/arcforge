@@ -115,6 +115,7 @@ pub struct ResolvedCreate {
     pub outputs: CreateOutputs,
     pub destination: Destination,
     pub filter: Option<FilterRules>,
+    pub gitignore: bool,
     pub password: PasswordPolicy,
     pub encrypt_names: bool,
     pub after: PostActionPlan,
@@ -285,6 +286,7 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         layers.pick_or(|layer| &layer.password, PasswordPolicy::default()),
         request.password_given,
     );
+    let gitignore = layers.pick_or(|layer| &layer.gitignore, false);
     let encrypts = password.value != PasswordPolicy::None;
     let mut encrypt_names = layers.pick_or(|layer| &layer.encrypt_names, false);
     if !encrypts && encrypt_names.from > password.from {
@@ -404,6 +406,7 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
     );
     values.destination(&destination, destination_from);
     values.filter(filter.as_ref());
+    values.flag(PresetSetting::Gitignore, gitignore.value, gitignore.from);
     values.password(&password, request.password_given);
     if encrypts {
         values.flag(
@@ -420,6 +423,7 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         outputs: outputs.value,
         destination,
         filter: filter.map(|picked| picked.value),
+        gitignore: gitignore.value,
         password: password.value,
         encrypt_names: encrypt_names.value,
         unapproved_programs: unapproved(
@@ -574,6 +578,7 @@ impl ResolvedCreate {
         problems::here(
             &self.static_problems,
             self.folder.as_deref(),
+            self.filter.as_ref(),
             &self.password,
             store,
         )
@@ -596,6 +601,7 @@ impl ResolvedExtract {
         problems::here(
             &self.static_problems,
             self.folder.as_deref(),
+            self.filter.as_ref(),
             &self.password,
             store,
         )

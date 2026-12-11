@@ -441,6 +441,7 @@ fn separate_creation_checks_all_destinations_and_reports_verified_partial_output
     let inputs = plan_create_batch(
         &[a.clone(), b.clone()],
         BatchOutput::Zip,
+        None,
         &InputLimits::from(&limits),
         &cancel,
     )
@@ -510,6 +511,7 @@ fn separate_creation_counts_physical_verification_reads_across_outputs() {
     let plan = plan_create_batch(
         &[a, b],
         BatchOutput::Zip,
+        None,
         &InputLimits::from(&limits),
         &cancel,
     )
@@ -564,6 +566,7 @@ fn separate_creation_keeps_a_zip_whose_link_reply_was_lost() {
     let plan = plan_create_batch(
         &[a, b],
         BatchOutput::Zip,
+        None,
         &InputLimits::from(&limits),
         &cancel,
     )
@@ -619,6 +622,7 @@ fn separate_creation_reports_publication_time_paths_after_destination_moves() {
     let plan = plan_create_batch(
         &[a, b],
         BatchOutput::Zip,
+        None,
         &InputLimits::from(&limits),
         &cancel,
     )

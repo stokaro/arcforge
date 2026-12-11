@@ -12,7 +12,8 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{PostActionOperation, PostActionPlan};
 use crate::archive::rar::{RarVersion, RarWriteOptions};
 use crate::archive::{
-    ConflictChoice, CreateFormat, CreateOptions, ExtractionOptions, escape_display,
+    ConflictChoice, CreateFormat, CreateOptions, ExtractionOptions, FilterProgram, FilterRules,
+    escape_display,
 };
 
 /// One setting that cannot be used as it is, and what to do about it.
@@ -228,17 +229,24 @@ pub(super) fn plan(plan: &PostActionPlan, operation: PostActionOperation) -> Vec
         .collect()
 }
 
-/// The problems known without the disk, and those of this computer: the
-/// preset's folder and the credential store.
+/// The problems known without the disk, what is wrong in the filter, and the
+/// problems of this computer: the preset's folder and the credential store.
 pub(super) fn here(
     known: &[PresetProblem],
     folder: Option<&Path>,
+    filter: Option<&FilterRules>,
     password: &PasswordPolicy,
     store: Option<StoreKind>,
 ) -> Vec<PresetProblem> {
     let mut problems = known.to_vec();
     if let Some(reason) = folder.and_then(folder_problem) {
         problems.push(PresetProblem::new(PresetSetting::Destination, reason));
+    }
+    if let Some(Err(error)) = filter.map(FilterProgram::compile) {
+        problems.push(PresetProblem::new(
+            PresetSetting::Filter,
+            sentence(&error.to_string()),
+        ));
     }
     if matches!(password, PasswordPolicy::Stored(_)) && store.is_none() {
         problems.push(PresetProblem::new(

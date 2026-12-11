@@ -7,6 +7,7 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
+use crate::archive::{FilterRule, TextRule, TextTest};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -35,6 +36,7 @@ fn every_create_setting() -> CreatePreset {
             )
             .unwrap(),
         ),
+        gitignore: Some(true),
         password: Some(PasswordPolicy::Stored(
             CredentialId::parse("0123456789abcdef0123456789abcdef").unwrap(),
         )),
@@ -160,6 +162,7 @@ fn the_words_in_the_json_stay() {
             "destination": {"place": "beside"},
             "password": {"use": "stored", "id": "0123456789abcdef0123456789abcdef"},
             "encrypt_names": true,
+            "gitignore": true,
         })
     );
     let mut extract = every_extract_setting();
@@ -636,6 +639,25 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         resolved.problems(None).is_empty(),
         AppleDoubleChoice::Apply.is_available()
     );
+}
+
+/// Reading a preset refuses such rules; an editor can still put them
+/// together.
+#[test]
+fn a_filter_that_cannot_run_is_named() {
+    let values = CreatePreset {
+        filter: Some(FilterRules::new(
+            FilterRule::Name(TextRule {
+                test: TextTest::Regex,
+                value: "(".into(),
+                match_case: false,
+            }),
+            None,
+        )),
+        ..CreatePreset::default()
+    };
+    let resolved = resolve_create(&create(&values, &[]), &Settings::default());
+    problem_at(&resolved.problems(None), PresetSetting::Filter);
 }
 
 #[test]
