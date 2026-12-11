@@ -565,7 +565,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
 }
 
 /// A TAR of `members`, each a file with a ustar header.
-fn ustar(members: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn ustar(members: &[(&str, &[u8])]) -> Vec<u8> {
     let mut tar = Vec::new();
     for (name, data) in members {
         let mut header = [0_u8; 512];

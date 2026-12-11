@@ -1586,6 +1586,7 @@ pub(crate) mod open_hold {
         Search,
         Preparation,
         Copy,
+        Decoded,
         First,
     }
 
@@ -1604,6 +1605,12 @@ pub(crate) mod open_hold {
     /// Hold the next open of `path` at its first report.
     pub(crate) fn arm_first(path: &Path) -> Arc<Hold> {
         arm_for(path, Phase::First)
+    }
+
+    /// Hold the next open of the compressed archive at `path` after a report
+    /// with some bytes decoded (#564).
+    pub(crate) fn arm_decoded(path: &Path) -> Arc<Hold> {
+        arm_for(path, Phase::Decoded)
     }
 
     /// Hold a real intermediate entry count during list preparation.
@@ -1670,6 +1677,10 @@ pub(crate) mod open_hold {
                 (OpenPhase::Detecting, Phase::Search) | (OpenPhase::Copying, Phase::Copy) => {
                     (sample.bytes, sample.total_bytes)
                 }
+                (OpenPhase::Reading, Phase::Decoded) if sample.decoded_bytes != 0 => {
+                    (sample.bytes, sample.total_bytes)
+                }
+                (OpenPhase::Reading, Phase::Decoded) => (0, sample.total_bytes),
                 _ => return,
             };
             if done == 0 && !preparation {

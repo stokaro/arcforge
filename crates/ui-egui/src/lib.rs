@@ -951,9 +951,9 @@ pub struct ArchiveWorkspace {
     capture_favorites_viewport: Option<egui::Rect>,
     #[cfg(feature = "native-capture")]
     capture_favorites_rows: Vec<(PathBuf, egui::Rect)>,
-    /// Scene 105's open, held after a report of its search.
+    /// The open of scene 105 or 118, held after a report, with its scene.
     #[cfg(feature = "native-capture")]
-    capture_search_hold: Option<Arc<jobs::open_hold::Hold>>,
+    capture_status_hold: Option<(native_capture::Scene, Arc<jobs::open_hold::Hold>)>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
     /// Scene 115's open of an archive inside another, held during its copy.
@@ -1331,7 +1331,7 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_favorites_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
-            capture_search_hold: None,
+            capture_status_hold: None,
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]

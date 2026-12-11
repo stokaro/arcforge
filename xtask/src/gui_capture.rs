@@ -165,6 +165,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("103-appledouble-file", None),
     ("104-appledouble-orphan", None),
     ("106-list-preparation", None),
+    // Scene 118 opens a long `.tar.gz` and is captured while its entries
+    // are read; scene 109 opens the demo archive in its place.
+    ("118-decoded-open-status", None),
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
@@ -375,6 +378,17 @@ const SFX_ARCHIVE_START: &str = "Archive starts at: byte 4,096";
 const SEARCH_FIXTURE: &str = "Field Notes Setup.exe";
 const PREPARATION_FIXTURE: &str = "Large listing.zip";
 const PREPARATION_ENTRIES: u32 = 40_000;
+/// Scene 118's archive: CSV files in a TAR in gzip, large enough that the
+/// open reports its progress several times.
+const LONG_TAR_FIXTURE: &str = "Station Readings.tar.gz";
+const LONG_TAR_MEMBERS: [&str; 4] = [
+    "Station Readings/Spring.csv",
+    "Station Readings/Summer.csv",
+    "Station Readings/Autumn.csv",
+    "Station Readings/Winter.csv",
+];
+const LONG_TAR_LINES: usize = 200_000;
+const LONG_TAR_LINE_BYTES: usize = 29;
 const SEARCH_STUB_BYTES: usize = 3 * 1024 * 1024;
 /// The status line while that search runs, before the bytes it has read.
 const SEARCH_STATUS: &str = "Looking for the archive… ";
@@ -1695,6 +1709,15 @@ fn capture(
             }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.
+                let long_tar = directory.join(LONG_TAR_FIXTURE);
+                fs::write(&long_tar, long_tar_fixture()?)?;
+                evidence["decoded_status_fixture"] = json!({
+                    "file": LONG_TAR_FIXTURE,
+                    "made_by": "the tar 0.4 crate and flate2's gzip encoder, in xtask",
+                    "members": LONG_TAR_MEMBERS,
+                    "member_bytes": LONG_TAR_LINES * LONG_TAR_LINE_BYTES,
+                    "sha256": file_sha256(&long_tar)?,
+                });
                 let path = directory.join(PREPARATION_FIXTURE);
                 many_entries::write_many_entries(&path, PREPARATION_ENTRIES, 0)?;
                 evidence["list_preparation_fixture"] = json!({
@@ -1773,6 +1796,12 @@ fn capture(
         return Err("native capture changed the list preparation fixture".into());
     }
     evidence["list_preparation_fixture"]["unchanged_after_capture"] = json!(true);
+    if evidence["decoded_status_fixture"]["sha256"]
+        != file_sha256(&directory.join(LONG_TAR_FIXTURE))?
+    {
+        return Err(format!("the capture changed {LONG_TAR_FIXTURE}").into());
+    }
+    evidence["decoded_status_fixture"]["unchanged_after_capture"] = json!(true);
     nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
     evidence["nested_archive_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
@@ -2641,6 +2670,8 @@ fn validate_scene(
         validate_sfx_info_state(value)?;
     } else if scene == "105-archive-search-status" {
         validate_search_status_state(value)?;
+    } else if scene == "118-decoded-open-status" {
+        validate_decoded_status_state(value)?;
     } else if scene == "106-list-preparation" {
         validate_list_preparation_state(value)?;
     } else if nested::SCENES.contains(&scene) {
@@ -4139,9 +4170,9 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
 /// report: some bytes read of all it will read, which is more than 1 MiB,
 /// and their share.
 fn validate_search_status_state(value: &Value) -> Result<()> {
-    let search = &value["archive_search"];
-    let scanned = search["scanned_bytes"].as_u64().unwrap_or(0);
-    let total = search["scan_total_bytes"].as_u64().unwrap_or(0);
+    let search = &value["open_progress"];
+    let scanned = search["bytes"].as_u64().unwrap_or(0);
+    let total = search["total_bytes"].as_u64().unwrap_or(0);
     let valid = value["archive_open"] == false
         && value["snapshot_id"].is_null()
         && value["opening_archive"] == SEARCH_FIXTURE
@@ -4163,6 +4194,42 @@ fn validate_search_status_state(value: &Value) -> Result<()> {
             "105-archive-search-status lacks a running search for the archive in the status line: {value}"
         )
         .into())
+    }
+}
+
+/// Scene 118: the open of `LONG_TAR_FIXTURE` is still running, held after a
+/// report with bytes decoded. The status line shows the share of the file
+/// that was read and the bytes decoded, which have no total and no share.
+fn validate_decoded_status_state(value: &Value) -> Result<()> {
+    let progress = &value["open_progress"];
+    let read = progress["bytes"].as_u64().unwrap_or(0);
+    let total = progress["total_bytes"].as_u64().unwrap_or(0);
+    let decoded = progress["decoded_bytes"].as_u64().unwrap_or(0);
+    let valid = value["archive_open"] == false
+        && value["snapshot_id"].is_null()
+        && value["opening_archive"] == LONG_TAR_FIXTURE
+        && value["open_running"] == true
+        && value["workspace_error"].is_null()
+        && (1..total).contains(&read)
+        && decoded != 0
+        && value["workspace_status"].as_str().is_some_and(|status| {
+            status
+                .strip_prefix("Reading archive metadata… ")
+                .and_then(|status| status.split_once(&format!(" ({}%) · ", read * 100 / total)))
+                .is_some_and(|(bytes, decoded)| {
+                    bytes.contains(" of ")
+                        && decoded.ends_with(" decoded")
+                        && !decoded.contains('%')
+                        && !decoded.contains(" of ")
+                })
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            format!("118-decoded-open-status lacks a running open with its decoded bytes: {value}")
+                .into(),
+        )
     }
 }
 
@@ -4294,6 +4361,41 @@ fn tar_fixture() -> Result<Vec<u8>> {
         .write(Vec::new(), flate2::Compression::default());
     encoder.write_all(&archive)?;
     Ok(encoder.finish()?)
+}
+
+/// Scene 118's TAR in gzip: one CSV file for each season with lines of one
+/// length and numbers that change from line to line.
+fn long_tar_fixture() -> Result<Vec<u8>> {
+    let encoder = flate2::GzBuilder::new()
+        .filename("Station Readings.tar")
+        .mtime(TAR_MTIME as u32)
+        .write(Vec::new(), flate2::Compression::fast());
+    let mut builder = tar::Builder::new(encoder);
+    let mut state = 0x2026_1211_u32;
+    for path in LONG_TAR_MEMBERS {
+        let mut bytes = Vec::with_capacity(LONG_TAR_LINES * LONG_TAR_LINE_BYTES);
+        for line in 0..LONG_TAR_LINES {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            writeln!(
+                bytes,
+                "{line:08},station-{:02},{:04},{:03}",
+                state >> 28,
+                (state >> 12) % 10_000,
+                (state >> 4) % 1_000
+            )?;
+        }
+        let mut header = tar::Header::new_ustar();
+        header.set_path(path)?;
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_mode(0o644);
+        header.set_size(bytes.len() as u64);
+        header.set_mtime(TAR_MTIME);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_cksum();
+        builder.append(&header, bytes.as_slice())?;
+    }
+    Ok(builder.into_inner()?.finish()?)
 }
 
 fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
@@ -8763,6 +8865,70 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_decoded_status_scene_requires_bytes_decoded_without_a_share() {
+        let name = "118-decoded-open-status";
+        let names: Vec<_> = SCENES.iter().map(|(name, _)| *name).collect();
+        let position = names.iter().position(|scene| *scene == name).unwrap();
+        assert_eq!(names[position - 1], "106-list-preparation");
+        let mut status = search_status_scene();
+        status["scene"] = json!(name);
+        status["opening_archive"] = json!(LONG_TAR_FIXTURE);
+        status["open_progress"] = json!({
+            "bytes": 1_048_576,
+            "total_bytes": 10_485_760,
+            "decoded_bytes": 5_242_880,
+        });
+        status["workspace_status"] =
+            json!("Reading archive metadata… 1.0 MiB of 10.0 MiB (10%) · 5.0 MiB decoded");
+        assert!(validate_scene(&status, name, None, [1280, 800]).is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            ("/opening_archive", json!(TAR_FIXTURE)),
+            ("/open_running", json!(false)),
+            ("/workspace_error", json!("Could not open the file")),
+            ("/open_progress/decoded_bytes", json!(0)),
+            ("/open_progress/bytes", json!(10_485_760)),
+            (
+                "/workspace_status",
+                json!("Reading archive metadata… 1.0 MiB of 10.0 MiB (10%)"),
+            ),
+            (
+                "/workspace_status",
+                json!(
+                    "Reading archive metadata… 1.0 MiB of 10.0 MiB (10%) · 5.0 MiB (50%) decoded"
+                ),
+            ),
+        ] {
+            let mut invalid = status.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value.clone();
+            assert!(
+                validate_scene(&invalid, name, None, [1280, 800]).is_err(),
+                "{pointer}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_long_tar_decodes_to_several_times_its_size() {
+        let bytes = long_tar_fixture().unwrap();
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(bytes.as_slice())
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert!(decoded.len() > 2 * bytes.len(), "{}", bytes.len());
+        let names: Vec<_> = tar::Archive::new(decoded.as_slice())
+            .entries()
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                assert_eq!(entry.size(), (LONG_TAR_LINES * LONG_TAR_LINE_BYTES) as u64);
+                entry.path().unwrap().to_string_lossy().into_owned()
+            })
+            .collect();
+        assert_eq!(names, LONG_TAR_MEMBERS);
+    }
+
     fn search_status_scene() -> Value {
         let mut status = scene();
         status["scene"] = json!("105-archive-search-status");
@@ -8772,9 +8938,10 @@ mod tests {
         status["open_running"] = json!(true);
         status["workspace_error"] = json!(null);
         status["workspace_status"] = json!("Looking for the archive… 64.0 KiB of 3.0 MiB (2%)");
-        status["archive_search"] = json!({
-            "scanned_bytes": 65_536,
-            "scan_total_bytes": 3_160_000,
+        status["open_progress"] = json!({
+            "bytes": 65_536,
+            "total_bytes": 3_160_000,
+            "decoded_bytes": 0,
         });
         status
     }
@@ -8817,10 +8984,10 @@ mod tests {
                 "/workspace_status",
                 json!("Looking for the archive… 64.0 KiB of 3.0 MiB (3%)"),
             ),
-            ("/archive_search/scanned_bytes", json!(0)),
-            ("/archive_search/scanned_bytes", json!(3_160_000)),
-            ("/archive_search/scan_total_bytes", json!(1 << 20)),
-            ("/archive_search/scan_total_bytes", json!(null)),
+            ("/open_progress/bytes", json!(0)),
+            ("/open_progress/bytes", json!(3_160_000)),
+            ("/open_progress/total_bytes", json!(1 << 20)),
+            ("/open_progress/total_bytes", json!(null)),
         ] {
             let mut invalid = status.clone();
             *invalid.pointer_mut(pointer).unwrap() = value.clone();
