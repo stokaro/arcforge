@@ -1,0 +1,203 @@
+//! The messages of the form window and of the pane in it.
+
+use std::ptr::null_mut;
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    COLOR_3DFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+    GetSysColorBrush, HDC, SetBkColor, SetTextColor,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetWindowLongPtrW, GetWindowRect, IsWindow, MINMAXINFO, PostMessageW,
+    SetWindowLongPtrW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
+    WM_GETMINMAXINFO, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_SIZE,
+    WM_SYSCOLORCHANGE, WM_TIMER, WM_VSCROLL,
+};
+
+use super::WM_MAIL;
+use super::controls::Control;
+use super::session::{OWNER_TIMER, ROWS, Session, WM_SELECTION};
+use crate::system_contrast_colors;
+
+const DWLP_MSGRESULT: i32 = 0;
+const DWLP_USER: i32 = (2 * size_of::<isize>()) as i32;
+
+/// Windows has changed the fonts of the window.
+const WM_FONTS: u32 = WM_MAIL + 2;
+
+/// The least window sizes in dialog units, without the frame.
+const MIN_PAGES: [i32; 2] = [290, 170];
+const MIN_ONE: [i32; 2] = [220, 160];
+
+impl Session<'_> {
+    fn least_size(&self, info: &mut MINMAXINFO) {
+        let dialog = self.dialog.get();
+        if dialog.is_null() {
+            return;
+        }
+        let ruler = self.ruler();
+        let pages = self.form.borrow().pages.len() > 1;
+        let [width, height] = if pages { MIN_PAGES } else { MIN_ONE };
+        let mut window = RECT::default();
+        let mut client = RECT::default();
+        // SAFETY: Reads two rectangles of this thread's window.
+        unsafe {
+            GetWindowRect(dialog, &raw mut window);
+            GetClientRect(dialog, &raw mut client);
+        }
+        info.ptMinTrackSize.x = ruler.x(width) + window.right - window.left - client.right;
+        info.ptMinTrackSize.y = ruler.y(height) + window.bottom - window.top - client.bottom;
+    }
+
+    /// Color the line of explanation and the text of an empty list. The
+    /// answer is the brush behind them, or zero for the usual colors.
+    fn colors(&self, dc: HDC, control: Control) -> isize {
+        let rows = self.rows();
+        let (text, back) = if rows.controls.iter().any(|row| row.detail == control) {
+            (COLOR_BTNTEXT, COLOR_3DFACE)
+        } else if rows.tables().any(|(_, table)| table.empty == control) {
+            (COLOR_WINDOWTEXT, COLOR_WINDOW)
+        } else {
+            return 0;
+        };
+        // A contrast theme keeps its gray for controls that are off.
+        let text = if system_contrast_colors().is_some() {
+            text
+        } else {
+            COLOR_GRAYTEXT
+        };
+        // SAFETY: The DC belongs to this paint. System brushes are shared.
+        unsafe {
+            SetTextColor(dc, GetSysColor(text));
+            SetBkColor(dc, GetSysColor(back));
+            GetSysColorBrush(back) as isize
+        }
+    }
+}
+
+/// The session that `window` belongs to, from its first message on.
+///
+/// # Safety
+///
+/// `window`, `message` and `lparam` must come from a procedure of this module.
+unsafe fn session<'a>(window: HWND, message: u32, lparam: LPARAM) -> Option<&'a Session<'a>> {
+    // SAFETY: `create` passes the session to both dialogs. It outlives them,
+    // and they forget it with their last message.
+    unsafe {
+        if message == WM_INITDIALOG {
+            SetWindowLongPtrW(window, DWLP_USER, lparam);
+        }
+        let session = GetWindowLongPtrW(window, DWLP_USER) as *const Session<'a>;
+        if message == WM_NCDESTROY {
+            SetWindowLongPtrW(window, DWLP_USER, 0);
+        }
+        session.as_ref()
+    }
+}
+
+/// The control, its ID and its notification code in a `WM_COMMAND`.
+fn report(wparam: WPARAM, lparam: LPARAM) -> (Control, usize, u32) {
+    let code = ((wparam >> 16) & 0xffff) as u32;
+    (Control(lparam as HWND), wparam & 0xffff, code)
+}
+
+pub(super) unsafe extern "system" fn frame_proc(
+    dialog: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    // SAFETY: Windows passes the arguments of the dialog's own message.
+    let Some(session) = (unsafe { session(dialog, message, lparam) }) else {
+        return 0;
+    };
+    match message {
+        WM_COMMAND => {
+            let (control, id, code) = report(wparam, lparam);
+            session.command(control, id, code);
+        }
+        WM_MAIL => session.read_mail(),
+        WM_SELECTION => session.flush_selections(),
+        // SAFETY: Checks a handle.
+        WM_TIMER if wparam == OWNER_TIMER && unsafe { IsWindow(session.owner) } == 0 => {
+            session.close();
+        }
+        WM_SIZE => session.arrange(),
+        WM_GETMINMAXINFO if lparam != 0 => {
+            // SAFETY: The message points to this structure.
+            session.least_size(unsafe { &mut *(lparam as *mut MINMAXINFO) });
+        }
+        WM_DPICHANGED => {
+            // The dialog manager changes the size and the fonts after this.
+            // SAFETY: Posts a message without parameters.
+            unsafe { PostMessageW(dialog, WM_FONTS, 0, 0) };
+            return 0;
+        }
+        WM_FONTS => {
+            let _quiet = session.quiet();
+            session.set_fonts();
+            session.arrange();
+        }
+        WM_SYSCOLORCHANGE => {
+            // Only top-level windows hear of new colors.
+            for (_, table) in session.rows().tables() {
+                table.list.send(WM_SYSCOLORCHANGE, 0, 0);
+            }
+            return 0;
+        }
+        WM_CLOSE => session.close(),
+        WM_DESTROY => {
+            session.gone();
+            return 0;
+        }
+        WM_NCDESTROY => {
+            session.dialog.set(null_mut());
+            session.pane.set(null_mut());
+            return 0;
+        }
+        // No control takes the focus yet, so the dialog manager must not
+        // choose one: `open` does.
+        _ => return 0,
+    }
+    1
+}
+
+pub(super) unsafe extern "system" fn pane_proc(
+    pane: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    // SAFETY: Windows passes the arguments of the dialog's own message.
+    let Some(session) = (unsafe { session(pane, message, lparam) }) else {
+        return 0;
+    };
+    match message {
+        WM_COMMAND => {
+            let (control, id, code) = report(wparam, lparam);
+            if id >= ROWS {
+                session.command(control, id, code);
+            }
+        }
+        WM_NOTIFY if lparam != 0 => {
+            // SAFETY: `lparam` is that of this WM_NOTIFY. The answer goes
+            // where the dialog manager looks for it.
+            unsafe {
+                let Some(answer) = session.notice(lparam) else {
+                    return 0;
+                };
+                SetWindowLongPtrW(pane, DWLP_MSGRESULT, answer);
+            }
+        }
+        WM_VSCROLL => session.scroll_by_bar((wparam & 0xffff) as i32),
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xffff) as u16;
+            session.scroll_by_wheel(i32::from(delta.cast_signed()));
+        }
+        WM_CTLCOLORSTATIC => return session.colors(wparam as HDC, Control(lparam as HWND)),
+        // A field with several lines sends this when it gets Escape.
+        WM_CLOSE => {}
+        _ => return 0,
+    }
+    1
+}

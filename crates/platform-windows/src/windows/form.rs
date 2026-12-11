@@ -10,6 +10,7 @@
 mod contents;
 mod controls;
 mod layout;
+mod messages;
 mod rows;
 mod session;
 mod table;
