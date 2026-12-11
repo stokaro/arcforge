@@ -8917,7 +8917,7 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
         if from_files {
             workspace.leave_native_control(NativeControl::FilesSearch, true, &context);
         } else {
-            workspace.leave_native_search(&context);
+            workspace.leave_search(&context);
         }
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
@@ -13997,6 +13997,28 @@ fn the_three_panes_are_named_groups_around_their_contents() {
     assert_eq!(group_of("second.txt"), Some("Archive"));
     assert_eq!(group_of("fixture.zip"), Some("Archive"));
     assert_eq!(group_of("Filename and archive metadata"), Some("Inspector"));
+    // The adapter reports an empty frame for an element without bounds, and
+    // each group has to lie around its contents.
+    let bounds = |name: &str| {
+        let mut named = nodes.values().filter(|node| node.label() == Some(name));
+        let node = named.next().unwrap_or_else(|| panic!("{name}"));
+        node.bounds()
+            .unwrap_or_else(|| panic!("{name} has no bounds"))
+    };
+    for (group, inside) in [
+        ("Files sidebar", "Desktop"),
+        ("Files sidebar", "Pin Folder to Sidebar"),
+        ("Archive", "second.txt"),
+        ("Inspector", "Filename and archive metadata"),
+    ] {
+        let (group, inside) = (bounds(group), bounds(inside));
+        // A row can be wider than the pane, which scrolls.
+        let (x, y) = (inside.x0 + 1.0, (inside.y0 + inside.y1) / 2.0);
+        assert!(
+            (group.x0..group.x1).contains(&x) && (group.y0..group.y1).contains(&y),
+            "{inside:?} starts outside {group:?}"
+        );
+    }
 }
 
 #[test]

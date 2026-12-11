@@ -447,7 +447,7 @@ impl ArchiveWorkspace {
         // (#712).
         let reader_focus = ui.is_enabled() && super::focus_requested(ui, response.id);
         if reader_focus {
-            ui.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Archive.id()));
+            self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
         }
         // Screen readers follow the keyboard-selected item (#681).
         if selected

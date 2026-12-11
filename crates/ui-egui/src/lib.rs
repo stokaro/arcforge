@@ -748,6 +748,11 @@ pub struct ArchiveWorkspace {
     /// A click gave the Files tree its focus and no key was pressed since, so
     /// the item has no focus ring, as in File Explorer and Finder.
     files_focused_by_pointer: bool,
+    /// The pane of the drawn search field that had the keyboard in the last
+    /// frame.
+    focused_search: Option<pane_focus::Pane>,
+    /// A row asked for the keyboard, which an AppKit control may have (#733).
+    render_view_requested: bool,
     show_file_archive_counts: bool,
     favorites_content_width: f32,
     favorites_names_only: bool,
@@ -1173,6 +1178,8 @@ impl ArchiveWorkspace {
             files_scroll_to_cursor: false,
             files_had_focus: false,
             files_focused_by_pointer: false,
+            focused_search: None,
+            render_view_requested: false,
             show_file_archive_counts: true,
             favorites_content_width: 0.0,
             favorites_names_only: false,
@@ -3294,6 +3301,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        self.leave_search_with_escape(ui.ctx());
         // Escape still cancels a transition's own save.
         if self
             .transition
@@ -6618,8 +6626,12 @@ impl ArchiveWorkspace {
         {
             self.filter(ui.ctx());
         }
-        if edit.has_focus() && self.search_composition.consume_return(ui.ctx(), &frame) {
-            edit.surrender_focus();
+        if edit.has_focus() {
+            self.focused_search = Some(pane_focus::Pane::Archive);
+            if self.search_composition.consume_return(ui.ctx(), &frame) {
+                edit.surrender_focus();
+                self.leave_search(ui.ctx());
+            }
         }
     }
 
@@ -7225,9 +7237,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Escape, Tab or Shift-Tab left the toolbar's search field, which has no
-    /// place in the workspace: the keyboard goes to the archive list (#711).
-    pub fn leave_native_search(&mut self, context: &egui::Context) {
+    /// The keyboard goes from the archive's search field to the list, also
+    /// when nothing is selected there (#711, #728).
+    pub fn leave_search(&mut self, context: &egui::Context) {
         self.files_search_focus_pending = false;
         self.last_workspace_pane = Some(pane_focus::Pane::Archive);
         self.pane_focus_requested = Some(pane_focus::Pane::Archive);
@@ -7370,6 +7382,9 @@ impl ArchiveWorkspace {
                             }
                             if edit.changed() {
                                 self.rebuild_favorites_rows();
+                            }
+                            if edit.has_focus() {
+                                self.focused_search = Some(pane_focus::Pane::Files);
                             }
                             if !compact
                                 && icon_button(
@@ -8103,7 +8118,7 @@ impl ArchiveWorkspace {
                 if let Some(index) = focus_item {
                     self.files_focused_by_pointer = ui.input(|input| input.pointer.any_click());
                     self.files_cursor = Some(FilesCursor::of(&self.favorites_rows[index]));
-                    ui.memory_mut(|memory| memory.request_focus(pane_focus::Pane::Files.id()));
+                    self.focus_pane_from_row(pane_focus::Pane::Files, ui.ctx());
                 }
                 if let Some((row, anchor, focus)) = row_menu {
                     self.open_files_context_menu(row, anchor, ui.ctx(), focus);
@@ -8847,7 +8862,10 @@ impl ArchiveWorkspace {
                                     // The list takes the focus and the row becomes
                                     // the one it follows (#712).
                                     if ui.is_enabled() && focus_requested(ui, response.id) {
-                                        ui.memory_mut(|memory| memory.request_focus(table_id));
+                                        self.focus_pane_from_row(
+                                            pane_focus::Pane::Archive,
+                                            ui.ctx(),
+                                        );
                                         if !selected {
                                             clicked = Some((index, egui::Modifiers::NONE));
                                         }

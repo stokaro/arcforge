@@ -98,8 +98,9 @@ The local changes:
   tests of the row's answers and actions. They do not cover the two
   notifications.
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
-  a test of both kinds of pane. Run the tests with `cargo test` in a copy of
-  the directory outside the workspace.
+  tests of both kinds of pane and of their frames. An element without bounds
+  has an empty frame, so ArcForge gives its panes bounds. Run the tests with
+  `cargo test` in a copy of the directory outside the workspace.
 
 A native row also reports the rows it discloses and the row that discloses
 it. ArcForge leaves both out: a virtualized list has no elements for the rows
