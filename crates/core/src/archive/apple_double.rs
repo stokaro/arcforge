@@ -305,6 +305,20 @@ pub struct AppleDoubleSummary {
     pub other_records: Vec<String>,
 }
 
+impl AppleDoubleSummary {
+    /// Whether the member holds nothing but attributes the system manages,
+    /// as macOS `tar` stores for every file, folder and link.
+    pub(crate) fn is_system_managed(&self) -> bool {
+        !self.finder_info
+            && self.resource_fork_bytes == 0
+            && self.other_records.is_empty()
+            && self
+                .attributes
+                .iter()
+                .all(|attribute| is_system_managed(&attribute.name))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AttributeSize {
     pub name: String,
@@ -571,10 +585,17 @@ const NOT_APPLIED: &[(&str, &str)] = &[
         "the download mark comes only from the archive file",
     ),
     ("com.apple.acl.text", "ACLs are never applied"),
-    ("com.apple.provenance", "the system manages it"),
-    ("com.apple.rootless", "the system manages it"),
-    ("com.apple.macl", "the system manages it"),
+    ("com.apple.provenance", SYSTEM_MANAGED),
+    ("com.apple.rootless", SYSTEM_MANAGED),
+    ("com.apple.macl", SYSTEM_MANAGED),
 ];
+const SYSTEM_MANAGED: &str = "the system manages it";
+
+/// Whether the system gives a file the extended attribute `name` itself, so
+/// that a file without the archive's value has lost nothing.
+pub(crate) fn is_system_managed(name: &str) -> bool {
+    refused(name) == Some(SYSTEM_MANAGED)
+}
 
 /// Why extraction leaves out the extended attribute `name`, when it does.
 pub(crate) fn not_applied_reason(name: &str) -> Option<&'static str> {

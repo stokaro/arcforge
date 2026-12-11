@@ -69,8 +69,11 @@ matter. Each of these keeps the archive:
 - macOS metadata that was left out or applied only in part
 
 Not required are folders that a flat extraction or Skip Empty Folders leaves out.
-They hold nothing of their own. A warning alone, for example about a time that
-could not be set, does not keep the archive either.
+They hold nothing of their own. Not required is also a `._` file with nothing but
+attributes that macOS gives each file itself (`com.apple.provenance`,
+`com.apple.rootless`, `com.apple.macl`). The `tar` of macOS stores one for every
+file, folder and link. A warning alone, for example about a time that could not be
+set, does not keep the archive either.
 
 Some archives never move, and the command is refused before it starts: one inside
 another archive, a list recovered by a scan, an archive after a program or other
