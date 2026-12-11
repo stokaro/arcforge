@@ -19,7 +19,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize};
 
 use super::host::FormHost;
-use super::parts::FormTable;
+use super::parts::{FormTable, add_scroller};
 use super::{PAGES_TAG, rect, select_row, text};
 
 const SIDEBAR_WIDTH: f64 = 208.0;
@@ -247,8 +247,7 @@ impl FormHost {
         let content = AreaView::new(self, Area::Content);
         let document = AreaView::new(self, Area::Document);
         let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), content.bounds());
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
+        add_scroller(&scroll);
         scroll.setDrawsBackground(false);
         scroll.setBorderType(NSBorderType::NoBorder);
         scroll.setDocumentView(Some(&document));
@@ -327,8 +326,7 @@ impl FormHost {
             table.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
+        add_scroller(&scroll);
         scroll.setDrawsBackground(false);
         scroll.setBorderType(NSBorderType::NoBorder);
         scroll.setDocumentView(Some(&table));

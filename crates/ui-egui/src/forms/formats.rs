@@ -16,7 +16,7 @@ use arcforge_form::{Control, Row, Table, TableRow};
 
 use super::settings::{column, table_button};
 use crate::ArchiveWorkspace;
-use crate::open_with::{BASE_ICON_PIXELS, DefaultChange, Listing};
+use crate::open_with::{Applications, BASE_ICON_PIXELS, DefaultChange, Listing};
 
 pub(super) const MAKE_DEFAULT: u16 = 1;
 
@@ -47,7 +47,8 @@ pub(in crate::forms) struct State {
     selected: Option<u32>,
     filter: usize,
     report: Option<Arc<SupportReport>>,
-    change: Option<mpsc::Receiver<Result<(), String>>>,
+    /// Gives the notice of a running change, or None when it worked.
+    change: Option<mpsc::Receiver<Option<String>>>,
     /// How the last change of a default application went.
     notice: Option<String>,
 }
@@ -78,6 +79,38 @@ fn can(format: &FormatReport, operation: SupportOperation) -> bool {
             .unavailable_here
             .iter()
             .any(|missing| missing.operation == operation)
+}
+
+fn not_changed(reason: &str) -> String {
+    format!(
+        "The default application was not changed: {}",
+        escape_display(reason)
+    )
+}
+
+/// What the window says after a change that failed for `reason`. The system
+/// can ask about each type on its own, so ArcForge may open some of `names`
+/// now, or all of them, which needs no notice. Runs on a worker thread.
+fn change_notice(provider: &dyn Applications, names: &[String], reason: &str) -> Option<String> {
+    let mut ours = false;
+    let mut others = Vec::new();
+    for name in names {
+        let applications = provider.list(name, None).unwrap_or_default();
+        match applications.iter().find(|application| application.default) {
+            Some(application) if provider.is_arcforge(application) => ours = true,
+            Some(_) => others.push(name.trim_start_matches("archive")),
+            None => {}
+        }
+    }
+    match (ours, others.is_empty()) {
+        (false, _) => Some(not_changed(reason)),
+        (true, true) => None,
+        (true, false) => Some(format!(
+            "Another application still opens {}: {}",
+            others.join(", "),
+            escape_display(reason)
+        )),
+    }
 }
 
 /// "Extract, create, edit", or why the format is unavailable here. A format
@@ -351,13 +384,15 @@ impl ArchiveWorkspace {
     }
 
     fn poll_default_change(&mut self, state: &mut State) {
-        let Some(result) = state
+        let Some(notice) = state
             .change
             .as_ref()
             .and_then(|change| match change.try_recv() {
-                Ok(result) => Some(result),
+                Ok(notice) => Some(notice),
                 Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(Err("the request stopped".into())),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Some(not_changed("the request stopped")))
+                }
             })
         else {
             return;
@@ -367,12 +402,7 @@ impl ArchiveWorkspace {
         if let Some(open_with) = &mut self.open_with {
             open_with.forget_lists();
         }
-        state.notice = result.err().map(|reason| {
-            format!(
-                "The default application was not changed: {}",
-                escape_display(&reason)
-            )
-        });
+        state.notice = notice;
     }
 
     /// The system has not answered yet whether ArcForge is the default now.
@@ -411,11 +441,15 @@ impl ArchiveWorkspace {
         match std::thread::Builder::new()
             .name("arcforge-default-app".into())
             .spawn(move || {
-                let _ = reply.send(provider.make_default(&names));
+                let result = provider.make_default(&names);
+                let notice = result
+                    .err()
+                    .and_then(|reason| change_notice(provider.as_ref(), &names, &reason));
+                let _ = reply.send(notice);
                 repaint.request_repaint();
             }) {
             Ok(_) => formats.change = Some(change),
-            Err(error) => formats.notice = Some(error.to_string()),
+            Err(error) => formats.notice = Some(not_changed(&error.to_string())),
         }
     }
 }

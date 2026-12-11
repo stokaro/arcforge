@@ -5,8 +5,10 @@
 // a test that Command-Period stops. After each step the report has the
 // element with the keyboard focus. Accessibility only observes, except where
 // the report says that it pressed something. A last part turns Keyboard
-// navigation on, walks each page with Tab, and makes ArcForge the default
-// application of two formats, which it reads back from NSWorkspace.
+// navigation on, walks each page with Tab, makes ArcForge the default
+// application of two formats, which it reads back from NSWorkspace, and
+// moves an archive with the toolbar's Move menu to a folder added in
+// Settings > Places.
 //
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY
 // Run it only on a disposable hosted runner: it drives the real desktop and
@@ -291,7 +293,9 @@ func shoot(_ name: String, window: AXUIElement) throws {
 func audit(_ window: AXUIElement) -> [String: Any] {
     let controls: Set<String> = ["AXButton", "AXCheckBox", "AXPopUpButton", "AXRadioButton", "AXRadioGroup", "AXMenuButton",
                                  "AXTextField", "AXTextArea", "AXTable", "AXOutline", "AXSegmentedControl"]
-    let standard: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
+    // The window's own buttons, and the parts of a scroll bar.
+    let standard: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
+                                 "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"]
     let found = descendants(window).filter { controls.contains(role($0)) && !standard.contains(text($0, "AXSubrole") ?? "") }
     func line(_ node: AXUIElement) -> String {
         "\(role(node)) \(text(node, "AXIdentifier") ?? "-"): \(label(node) ?? "")"
@@ -453,7 +457,7 @@ func openSettings() throws -> AXUIElement {
 }
 
 /// Close the form window and check that the archive stays and has the
-/// keyboard: Down must move its selection.
+/// keyboard: Down, or Up at the last row, must move its selection.
 func closeForm(_ identifier: String, archive: URL) throws {
     try press(Key.w, .maskCommand)
     _ = try awaitState("Command-W did not close \(identifier)") { formWindow(identifier) == nil ? true : nil }
@@ -463,15 +467,20 @@ func closeForm(_ identifier: String, archive: URL) throws {
         focusedWindow().map { CFEqual($0, window) } == true ? true : nil
     }
     record("closed \(identifier)", keys: "Command-W")
-    let before = describe(focused())
+    let before = focused().flatMap(label)
+    var keys = "Down"
     try press(Key.down)
-    let after = record("moved in the archive list", keys: "Down")
-    try require(!NSDictionary(dictionary: before).isEqual(to: after["focus"] as! [String: Any]),
-                "Down did not move in the archive list after \(identifier) closed")
+    if focused().flatMap(label) == before {
+        keys = "Down, Up"
+        try press(Key.up)
+    }
+    record("moved in the archive list", keys: keys)
+    try require(focused().flatMap(label) != before, "The arrow keys did not move in the archive list after \(identifier) closed")
 }
 
 func captureSettings() throws {
-    record("before Settings", keys: "")
+    pause(2)
+    record("opened the archive", keys: "")
     try press(Key.down)
     record("selected in the archive list", keys: "Down")
     let window = try openSettings()
@@ -498,9 +507,6 @@ func captureSettings() throws {
     try type("archive")
     pause(0.8)
     record("searched", keys: "archive")
-    try press(Key.down)
-    try press(Key.down)
-    record("highlighted a found row", keys: "Down, Down")
     audits["\(look) Settings, search"] = audit(window)
     try shoot("06-settings-search", window: window)
     try press(Key.escape)
@@ -606,7 +612,7 @@ func walkPages() throws {
         trails["Settings, \(title)"] = try trail()
         if title == "General" {
             try press(Key.tab)
-            try shoot("keyboard-general", window: window)
+            try shoot("17-keyboard-navigation", window: window)
             for _ in 0..<24 where focused().flatMap({ text($0, "AXIdentifier") }) != "pages" { try press(Key.tab) }
         }
     }
@@ -636,41 +642,253 @@ func question() -> (owner: String, window: AXUIElement)? {
     return nil
 }
 
-func changeDefault(_ format: String, _ name: String) throws {
-    var result: [String: Any] = ["before": handler(name)]
-    defer { report["default_application_\(name)"] = result }
+/// Press "Always Open with ArcForge" for a format, and answer the questions
+/// of the system in turn with the button that starts with the answer. The
+/// last answer counts for all further questions.
+func changeDefault(_ picture: String, _ format: String, _ name: String, answers: String...) throws {
+    var result: [String: Any] = ["format": format, "before": handler(name)]
+    defer { report["default_applications"] = (report["default_applications"] as? [[String: Any]] ?? []) + [result] }
     let window = try openSettings()
     for _ in 0..<12 where selected(node("pages", in: window)!).first.map(cells) != ["Formats"] { try press(Key.down) }
     for _ in 0..<6 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" { try press(Key.tab) }
     _ = try select(format, in: window, table: "row.50")
-    result["row_before"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
     for _ in 0..<8 where focused().map(role) != "AXButton" { try press(Key.tab) }
-    result["button"] = describe(focused())
-    try shoot("default-\(name)-before", window: window)
+    record("moved to the button", keys: "Tab")
     try press(Key.space)
-    if let asked = try? awaitState("question", timeout: 6, question) {
+    var questions: [[String: Any]] = []
+    while questions.count < 16, let asked = try? awaitState("question", timeout: 5, question) {
         pause(0.5)
-        result["question"] = ["owner": asked.owner, "buttons": buttons(asked.window),
-                              "texts": descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }]
-        result["while_asked"] = handler(name)
-        _ = shoot("default-\(name)-question", area: display)
-        let answer = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.contains("Use") == true }
-        if let answer {
-            result["answered"] = "AXPress \(label(answer) ?? "")"
-            AXUIElementPerformAction(answer, "AXPress" as CFString)
+        if questions.isEmpty, let settings = bounds(window), let frame = bounds(asked.window) {
+            _ = shoot("\(picture)-question", area: settings.union(frame).insetBy(dx: -20, dy: -20))
         }
-    } else {
-        result["question"] = "none"
+        let texts = descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+        let answer = answers[min(questions.count, answers.count - 1)]
+        let choice = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.hasPrefix(answer) == true }
+        questions.append(["owner": asked.owner, "texts": texts, "buttons": buttons(asked.window), "default_meanwhile": handler(name),
+                          "answer": choice.flatMap(label).map { "AXPress \($0)" } ?? "none"])
+        guard let choice else { break }
+        AXUIElementPerformAction(choice, "AXPress" as CFString)
+        pause(1)
     }
-    _ = try? awaitState("ArcForge", timeout: 12) { handler(name).hasSuffix("/ArcForge.app") ? true : nil }
-    result["after"] = handler(name)
+    result["questions"] = questions
     pause(1)
+    result["after"] = handler(name)
+    if name == "tar" {
+        result["after_others"] = ["tgz", "tbz", "tbz2", "txz", "tzst"].map { "\($0) is \(handler($0))" }
+    }
+    result["active_after_the_answer"] = NSWorkspace.shared.frontmostApplication?.localizedName
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-    pause(0.5)
-    result["row_after"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
-    result["texts"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }.filter { $0.contains("default application") }
-    try shoot("default-\(name)-after", window: window)
+    pause(1)
+    result["row"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
+    result["explanation"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+        .filter { $0.contains("application") }
+    result["button_is_on"] = node("row.50.button.1", in: window).flatMap { text($0, "AXEnabled") } == "1"
+    record("asked for ArcForge as the default", keys: "Space")
+    try shoot(picture, window: window)
     try closeForm("ArcForgeSettings", archive: photos)
+}
+
+// MARK: The Move menu
+
+/// What accessibility says about a toolbar item and its parts.
+func outline(_ node: AXUIElement) -> [String: Any] {
+    var names: CFArray?
+    AXUIElementCopyActionNames(node, &names)
+    return ["role": role(node), "subrole": text(node, "AXSubrole") ?? "", "name": label(node) ?? "",
+            "actions": names as? [String] ?? [], "parts": elements(node).map(outline)]
+}
+
+func toolbarItem(_ matches: (AXUIElement) -> Bool) -> AXUIElement? {
+    archiveWindow().flatMap { window in elements(window).first { role($0) == "AXToolbar" } }
+        .flatMap { bar in descendants(bar, limit: 300).first(where: matches) }
+}
+
+/// The open menu that is not in the menu bar.
+func popUp() -> AXUIElement? {
+    let roots = elements(arcforge).filter { role($0) == "AXMenu" }
+        + (toolbarItem { role($0) == "AXToolbar" }.map { descendants($0, limit: 300).filter { role($0) == "AXMenu" } } ?? [])
+    return roots.first { bounds($0) != nil && !elements($0).isEmpty }
+}
+
+/// Open the menu of a toolbar item with the keyboard, or else by its
+/// accessibility action, or else with a click at its trailing edge.
+func openToolbarMenu(_ name: String, _ matches: @escaping (AXUIElement) -> Bool) throws -> (menu: AXUIElement, how: String) {
+    let item = try awaitState("\(name) is not in the toolbar") { toolbarItem(matches) }
+    func opened() -> AXUIElement? { try? awaitState("menu", timeout: 2, popUp) }
+    try press(96, [.maskControl, .maskSecondaryFn])
+    var trail: [String] = []
+    for _ in 0..<24 {
+        guard let stop = focused() else { break }
+        trail.append("\(role(stop)) \(label(stop) ?? "")")
+        if CFEqual(stop, item) { break }
+        try press(Key.tab)
+    }
+    report["toolbar_stops_to \(name)"] = trail
+    if focused().map({ CFEqual($0, item) }) == true {
+        try press(Key.down)
+        if let menu = opened() { return (menu, "Control-F5, Tab, Down") }
+    }
+    for part in [item] + descendants(item, limit: 20) {
+        var names: CFArray?
+        AXUIElementCopyActionNames(part, &names)
+        let actions = names as? [String] ?? []
+        let menuButton = ["AXMenuButton", "AXPopUpButton"].contains(role(part))
+        guard let action = actions.contains("AXShowMenu") ? "AXShowMenu" : (menuButton ? "AXPress" : nil) else { continue }
+        // The call returns only when the menu closes, or at its time limit.
+        AXUIElementSetMessagingTimeout(part, 0.5)
+        AXUIElementPerformAction(part, action as CFString)
+        if let menu = opened() { return (menu, "\(action) on \(role(part))") }
+    }
+    guard let frame = bounds(item) else { throw Failure("\(name) has no frame") }
+    let point = CGPoint(x: frame.maxX - 6, y: frame.midY)
+    for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: kind, mouseCursorPosition: point, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.1)
+    }
+    if let menu = opened() { return (menu, "a click at the trailing edge") }
+    throw Failure("The menu of \(name) did not open")
+}
+
+/// Move the highlight of an open menu to an item. The menu skips items that
+/// are off.
+func highlight(_ title: String, in menu: AXUIElement) throws {
+    for _ in 0..<40 {
+        if highlighted(elements(menu)).flatMap({ text($0, "AXTitle") }) == title { return }
+        try press(Key.down)
+    }
+    throw Failure("Down did not reach \(title)")
+}
+
+/// Add a folder with Settings > Places > Add… and the Open panel.
+func addPlace(_ folder: URL, in window: AXUIElement) throws {
+    for _ in 0..<12 where focused().flatMap(label) != "Add…" { try press(Key.tab) }
+    try require(focused().flatMap(label) == "Add…", "Tab did not reach Add…")
+    try press(Key.space)
+    let owner = try awaitState("Add… did not show the Open panel") {
+        elements(arcforge, "AXWindows").first { !sheets($0).isEmpty }
+    }
+    pause(1)
+    record("opened the panel for \(folder.lastPathComponent)", keys: "Space", ["panel_belongs_to": text(owner, "AXTitle") ?? ""])
+    try press(Key.g, [.maskCommand, .maskShift])
+    pause(1)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(folder.path, forType: .string)
+    try press(Key.v, .maskCommand)
+    pause(1)
+    try press(Key.enter)
+    pause(1)
+    try press(Key.enter)
+    _ = try awaitState("\(folder.lastPathComponent) is not in Places") {
+        node("row.60", in: window).map { descendants($0).compactMap { text($0, "AXValue") } }?
+            .contains { $0.contains(folder.lastPathComponent) } == true ? true : nil
+    }
+    pause(0.5)
+    record("added \(folder.lastPathComponent)", keys: "Command-Shift-G, the path, Return, Return")
+    if focusedWindow().map({ CFEqual($0, window) }) != true {
+        try press(Key.comma, .maskCommand)
+        pause(0.5)
+        record("went back to Settings", keys: "Command-Comma")
+    }
+}
+
+/// Settings must show Places.
+func checkPlaces(_ keys: String) throws {
+    let window = try awaitState("Edit Places… did not show Settings") { formWindow("ArcForgeSettings") }
+    pause(1)
+    let page = node("pages", in: window).flatMap { selected($0).first }.map(cells) ?? []
+    record("chose Edit Places…", keys: keys, ["page": page])
+    try require(page == ["Places"], "Edit Places… showed \(page)")
+}
+
+func useMoveMenu() throws {
+    let files = FileManager.default
+    let places = output.appendingPathComponent("places", isDirectory: true)
+    let kept = places.appendingPathComponent("Client Work", isDirectory: true)
+    let removed = places.appendingPathComponent("Old Backups", isDirectory: true)
+    for folder in [kept, removed] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let archive = fixtures.appendingPathComponent("Weekend.zip")
+    try files.copyItem(at: photos, to: archive)
+    try start(archive)
+    try press(Key.down)
+
+    var settings = try openSettings()
+    _ = try select("Places", in: settings, table: "pages")
+    for folder in [kept, removed] { try addPlace(folder, in: settings) }
+    try shoot("22-places-added", window: settings)
+    try closeForm("ArcForgeSettings", archive: archive)
+    try files.removeItem(at: removed)
+    pause(3)
+
+    func isMove(_ node: AXUIElement) -> Bool { label(node) == "Move" && role(node) != "AXMenuItem" && role(node) != "AXMenu" }
+    report["move_toolbar_item"] = toolbarItem(isMove).map(outline)
+    var (menu, how) = try openToolbarMenu("Move", isMove)
+    var items = lines(menu)
+    record("opened the Move menu", keys: how, ["items": items])
+    if !items.contains("Old Backups (off)") {
+        // The Files pane looks at its folders again on this command.
+        while popUp() != nil { try press(Key.escape) }
+        let (view, _) = try openMenu("View")
+        try highlight("Refresh Sidebar", in: view)
+        try press(Key.enter)
+        pause(3)
+        (menu, how) = try openToolbarMenu("Move", isMove)
+        items = lines(menu)
+        record("opened the Move menu after Refresh Sidebar", keys: how, ["items": items])
+    }
+    let frame = bounds(menu) ?? display
+    let window = archiveWindow().flatMap(bounds) ?? display
+    _ = shoot("23-move-menu", area: CGRect(x: frame.minX - 420, y: window.minY - 10, width: 760, height: max(420, frame.maxY - window.minY + 40)))
+    try highlight("Client Work", in: menu)
+    try press(Key.enter)
+    let moved = kept.appendingPathComponent(archive.lastPathComponent)
+    _ = try awaitState("The archive did not move to \(kept.path)") {
+        files.fileExists(atPath: moved.path) && !files.fileExists(atPath: archive.path) ? true : nil
+    }
+    pause(2)
+    record("moved the archive", keys: "Down, Return", [
+        "window": archiveWindow().flatMap { text($0, "AXTitle") } ?? "none",
+        "document": archiveWindow().flatMap { text($0, "AXDocument") } ?? "none",
+        "sheets": sheets(archiveWindow()).map { descendants($0).compactMap { text($0, "AXValue") } },
+    ])
+    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.enter) }
+
+    (menu, how) = try openToolbarMenu("Move", isMove)
+    record("opened the Move menu again", keys: how, ["items": lines(menu)])
+    try highlight("Edit Places…", in: menu)
+    try press(Key.enter)
+    try checkPlaces("Down, Return")
+    try closeForm("ArcForgeSettings", archive: archive)
+
+    // A narrow window moves the item to the toolbar's overflow menu.
+    guard let narrow = archiveWindow() else { throw Failure("The archive is closed") }
+    var size = CGSize(width: 640, height: 600)
+    AXUIElementSetAttributeValue(narrow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
+    pause(2)
+    report["narrow_window_points"] = bounds(narrow).map { [$0.width, $0.height] }
+    report["narrow_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
+    func isOverflow(_ node: AXUIElement) -> Bool {
+        let name = (label(node) ?? "").lowercased()
+        return name.contains("overflow") || name.contains("more toolbar") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
+            || (["AXMenuButton", "AXPopUpButton"].contains(role(node)) && (name.isEmpty || name == "more"))
+    }
+    let (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
+    record("opened the overflow menu", keys: way, ["items": lines(overflow)])
+    try highlight("Move", in: overflow)
+    try press(Key.right)
+    let submenu = try awaitState("Move has no menu in the overflow menu") {
+        elements(overflow).first { text($0, "AXTitle") == "Move" }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+    }
+    pause(0.5)
+    record("opened Move in the overflow menu", keys: "Down, Right", ["items": lines(submenu)])
+    let area = [bounds(narrow), bounds(overflow), bounds(submenu)].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+    _ = shoot("24-move-menu-in-overflow", area: area.insetBy(dx: -20, dy: -20))
+    try highlight("Edit Places…", in: submenu)
+    try press(Key.enter)
+    try checkPlaces("Down, Return")
+    settings = formWindow("ArcForgeSettings") ?? settings
+    report["places"] = node("row.60", in: settings).map { descendants($0).compactMap { text($0, "AXValue") } }
+    try closeForm("ArcForgeSettings", archive: archive)
 }
 
 // MARK: -
@@ -704,8 +922,17 @@ stage("system appearance") { try setDark(false) }
 defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
 stage("start") { try start(photos) }
 stage("keyboard navigation") { try walkPages() }
-stage("default application of ZIP") { try changeDefault("ZIP", "zip") }
-stage("default application of 7z") { try changeDefault("7z", "7z") }
+// macOS 15 changes the default without a question.
+if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 {
+    stage("default application of ZIP, kept") { try changeDefault("18-default-zip-kept", "ZIP", "zip", answers: "Keep") }
+    stage("default application of TAR, one type kept") {
+        try changeDefault("19-default-tar-partly-changed", "TAR", "tar", answers: "Use", "Keep", "Use")
+    }
+}
+stage("default application of ZIP") { try changeDefault("20-default-zip-changed", "ZIP", "zip", answers: "Use") }
+stage("default application of TAR") { try changeDefault("21-default-tar-changed", "TAR", "tar", answers: "Use") }
+quit()
+stage("Move menu") { try useMoveMenu() }
 quit()
 defaults("delete", "-g", "AppleKeyboardUIMode")
 write()

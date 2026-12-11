@@ -28,8 +28,8 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
-    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
+    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -1720,6 +1720,12 @@ impl ShellTarget {
         }
     }
 
+    fn update_move_menus(&self, toolbar: &NSToolbar, state: &State) {
+        for menu in move_menus(toolbar) {
+            self.list_move_places(&menu, state);
+        }
+    }
+
     /// Move the archive file, as BetterZip's Move menu does: the Trash,
     /// the usual folders, the folders the user added, or a folder from the
     /// Open panel. Clicking the button itself opens the panel.
@@ -1935,17 +1941,40 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
     Ok((found, without))
 }
 
-/// The Move menu made with `first` and then given `then`.
+/// The Move menus of a toolbar. The default toolbar has the item in a group.
+fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
+    fn find(item: &NSToolbarItem, found: &mut Vec<Retained<NSMenu>>) {
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for item in group.subitems() {
+                find(&item, found);
+            }
+        } else if item.tag() == Action::MoveOther as isize
+            && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
+        {
+            found.push(item.menu());
+        }
+    }
+    let mut found = Vec::new();
+    for item in toolbar.items() {
+        find(&item, &mut found);
+    }
+    found
+}
+
+/// The Move menu of a toolbar made with `first` and then given `then`.
 pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
     let target = ShellTarget::new(mtm, || {});
     target.ivars().state.replace(first.clone());
-    let item = target.move_item();
-    let menu = item
-        .downcast_ref::<NSMenuToolbarItem>()
-        .ok_or("Move is not a menu item")?
-        .menu();
-    target.list_move_places(&menu, then);
+    // A toolbar of no window, with the items of the default one.
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
+    target.update_move_menus(&toolbar, then);
+    let menus = move_menus(&toolbar);
+    let [menu] = &menus[..] else {
+        return Err(format!("the toolbar has {} Move menus", menus.len()));
+    };
     Ok(menu
         .itemArray()
         .iter()
@@ -3468,13 +3497,7 @@ impl NativeShell {
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
         {
-            for item in self.toolbar.items() {
-                if item.tag() == Action::MoveOther as isize
-                    && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
-                {
-                    self.target.list_move_places(&item.menu(), state);
-                }
-            }
+            self.target.update_move_menus(&self.toolbar, state);
         }
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
@@ -4534,7 +4557,7 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
 
 /// See [`crate::make_default`].
 pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
-    use objc2_foundation::{NSError, NSURL};
+    use objc2_foundation::NSURL;
     use objc2_uniform_type_identifiers::UTType;
 
     if !objc2::available!(macos = 12.0) {
@@ -4563,13 +4586,13 @@ pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> R
         if types.is_empty() {
             return Err("macOS does not know this file type".into());
         }
-        for content_type in types {
+        for_every_type(types, |content_type| {
             let (sender, answer) = std::sync::mpsc::channel();
             let done = RcBlock::new(move |error: *mut NSError| {
                 // SAFETY: AppKit passes null or an error that lives for the
                 // call.
                 let error = unsafe { error.as_ref() };
-                let _ = sender.send(error.map(|error| error.localizedDescription().to_string()));
+                let _ = sender.send(error.map_or(Ok(()), |error| Err(Unchanged::from(error))));
             });
             NSWorkspace::sharedWorkspace()
                 .setDefaultApplicationAtURL_toOpenContentType_completionHandler(
@@ -4577,19 +4600,127 @@ pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> R
                     &content_type,
                     Some(&done),
                 );
-            match answer.recv() {
-                Ok(None) => {}
-                Ok(Some(reason)) => return Err(reason),
-                Err(_) => return Err("macOS did not answer".into()),
+            answer
+                .recv()
+                .unwrap_or_else(|_| Err(Unchanged::Failed("macOS did not answer".into())))
+        })
+    })
+}
+
+/// Why a type still has another default application.
+enum Unchanged {
+    /// The user kept the other application when macOS asked.
+    Kept,
+    Failed(String),
+}
+
+impl From<&NSError> for Unchanged {
+    /// macOS 26 answers a refusal with "The file couldn't be opened" and
+    /// the reason below it.
+    fn from(error: &NSError) -> Self {
+        const USER_CANCELED: isize = -128;
+        // SAFETY: Foundation exports this immutable NSString constant.
+        let status = unsafe { NSOSStatusErrorDomain };
+        let canceled = |error: &NSError| {
+            error.code() == USER_CANCELED && error.domain().isEqualToString(status)
+        };
+        if canceled(error)
+            || error
+                .underlyingErrors()
+                .iter()
+                .any(|below| canceled(&below))
+        {
+            Self::Kept
+        } else {
+            Self::Failed(error.localizedDescription().to_string())
+        }
+    }
+}
+
+/// Change every type, also after one that failed: macOS asks the user about
+/// each on its own. A failure of the system counts before a refusal.
+fn for_every_type<T>(
+    types: Vec<T>,
+    mut change: impl FnMut(T) -> Result<(), Unchanged>,
+) -> Result<(), String> {
+    let mut kept = false;
+    let mut failed = None;
+    for content_type in types {
+        match change(content_type) {
+            Ok(()) => {}
+            Err(Unchanged::Kept) => kept = true,
+            Err(Unchanged::Failed(reason)) => {
+                failed.get_or_insert(reason);
             }
         }
-        Ok(())
-    })
+    }
+    match failed {
+        Some(reason) => Err(reason),
+        None if kept => Err("You kept the other application.".into()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use objc2_foundation::NSUnderlyingErrorKey;
+
     use super::*;
+
+    /// The error of macOS 26.7.3 after "Keep", read on a hosted runner.
+    #[test]
+    fn a_kept_default_application_is_not_a_failure_of_the_system() {
+        let error = |domain: &str, code: isize, below: Option<&NSError>| -> Retained<NSError> {
+            let domain = NSString::from_str(domain);
+            // SAFETY: The methods have these signatures. The dictionary has
+            // an NSError under NSUnderlyingErrorKey, as Foundation expects.
+            unsafe {
+                let info: Option<Retained<AnyObject>> = below.map(|below| {
+                    msg_send![objc2::class!(NSDictionary), dictionaryWithObject: below, forKey: NSUnderlyingErrorKey]
+                });
+                msg_send![objc2::class!(NSError), errorWithDomain: &*domain, code: code, userInfo: info.as_deref()]
+            }
+        };
+        let canceled = error("NSOSStatusErrorDomain", -128, None);
+        let kept = error("NSCocoaErrorDomain", 256, Some(&canceled));
+        assert!(matches!(Unchanged::from(&*kept), Unchanged::Kept));
+        assert!(matches!(Unchanged::from(&*canceled), Unchanged::Kept));
+
+        let missing = error("NSOSStatusErrorDomain", -10814, None);
+        for other in [
+            error("NSCocoaErrorDomain", 256, Some(&missing)),
+            error("NSCocoaErrorDomain", 256, None),
+            error("NSPOSIXErrorDomain", -128, None),
+        ] {
+            let Unchanged::Failed(reason) = Unchanged::from(&*other) else {
+                panic!("{other:?} is not a refusal");
+            };
+            assert_eq!(reason, other.localizedDescription().to_string());
+        }
+    }
+
+    #[test]
+    fn every_type_is_asked_after_a_refusal() {
+        let mut asked = Vec::new();
+        let mut run = |answers: [Result<(), Unchanged>; 3]| {
+            asked.clear();
+            let result =
+                for_every_type(answers.into_iter().enumerate().collect(), |(at, answer)| {
+                    asked.push(at);
+                    answer
+                });
+            assert_eq!(asked, [0, 1, 2]);
+            result
+        };
+        let failed = || Err(Unchanged::Failed("no disk".into()));
+        assert_eq!(run([Ok(()), Ok(()), Ok(())]), Ok(()));
+        let kept = Err("You kept the other application.".to_owned());
+        assert_eq!(run([Err(Unchanged::Kept), Ok(()), Ok(())]), kept);
+        assert_eq!(
+            run([Err(Unchanged::Kept), failed(), Ok(())]),
+            Err("no disk".into())
+        );
+    }
 
     #[test]
     fn tagged_menu_items_name_their_column_or_inspector_page() {

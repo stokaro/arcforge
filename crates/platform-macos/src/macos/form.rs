@@ -12,7 +12,7 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSControl, NSEvent, NSEventModifierFlags,
+    NSApplication, NSBackingStoreType, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
     NSModalResponseCancel, NSTableView, NSTextView, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSIndexSet, NSPoint, NSRect, NSSize, NSString};
@@ -172,6 +172,19 @@ define_class!(
             // SAFETY: NSWindow implements the overridden method.
             let taken: bool = unsafe { msg_send![super(self), performKeyEquivalent: event] };
             taken || self.window_key(event)
+        }
+
+        // SAFETY: The signature matches NSWindow's method, which still
+        // handles every event.
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            if matches!(event.r#type(), NSEventType::KeyDown | NSEventType::LeftMouseDown)
+                && let Some(host) = self.ivars().load()
+            {
+                host.user_acted();
+            }
+            // SAFETY: NSWindow implements the overridden method.
+            unsafe { msg_send![super(self), sendEvent: event] }
         }
 
         // SAFETY: AppKit sends Escape and Command-period up the responder
