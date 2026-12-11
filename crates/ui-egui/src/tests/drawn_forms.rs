@@ -286,3 +286,70 @@ fn escape_ends_the_search_and_then_closes_the_window() {
     drawn.press(Key::Escape, Modifiers::NONE);
     assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
 }
+
+/// Select by Filter has no search field and no list of pages. All of its
+/// page fits, and a text that is still being typed counts when the window
+/// closes (#47).
+#[test]
+fn the_filter_window_fits_and_its_buttons_work() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/guide.txt", b"guide"), (b"readme.txt", b"readme")]),
+    )
+    .unwrap();
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    let open = WorkspaceCommand::SelectByFilter(crate::FilterStart::Last);
+    drawn
+        .workspace
+        .dispatch_command(open.clone(), &drawn.context);
+    drawn.frame(Vec::new());
+
+    drawn.focus_on("Value");
+    drawn.frame(vec![Event::Text("guide".into())]);
+    drawn.press(Key::W, Modifiers::COMMAND | Modifiers::CTRL);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Filter));
+    drawn.workspace.dispatch_command(open, &drawn.context);
+    for _ in 0..3 {
+        drawn.workspace.finish_filter(&drawn.context.clone());
+        drawn.frame(Vec::new());
+    }
+
+    let tree = drawn.frame(Vec::new());
+    let named = |label: &str| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label) || node.value() == Some(label))
+            .unwrap_or_else(|| panic!("nothing named {label}"))
+    };
+    assert!(
+        tree.nodes
+            .iter()
+            .all(|(_, node)| !matches!(node.label(), Some("Pages" | "Search")))
+    );
+    named("Affected entries: 1 file, 5 B");
+    let [rules, remove, select] = ["    Name contains “guide”", "Remove", "Select"].map(named);
+    let place = |(_, node): &(egui::accesskit::NodeId, egui::accesskit::Node)| {
+        node.bounds().expect("the place of a control")
+    };
+    assert!(place(rules).y1 < place(remove).y0);
+    assert!(place(remove).y1 < place(select).y0);
+    assert!(place(select).y1 < 800.0, "{:?}", place(select));
+    let press = Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: select.0,
+        data: None,
+    });
+    drawn.frame(vec![press]);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Filter));
+    finish_job(&mut drawn.workspace);
+    let context = drawn.context.clone();
+    drawn.workspace.finish_filter_selection(&context);
+    assert_eq!(drawn.workspace.selected_entries, BTreeSet::from([0]));
+}

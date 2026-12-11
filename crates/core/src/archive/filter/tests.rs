@@ -221,6 +221,25 @@ fn a_wrong_filter_is_an_error_that_names_the_rule() {
     }
 }
 
+/// The example in docs/filters.md is a filter, and an error names a rule
+/// the way the page says.
+#[test]
+fn the_documented_example_is_a_filter() {
+    let page = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/filters.md"
+    ));
+    let (_, example) = page.split_once("```json\n").expect("an example");
+    let (example, _) = example.split_once("```").expect("its end");
+    FilterRules::from_json(example.as_bytes()).unwrap();
+
+    let broken = example.replace("^IMG_", "(IMG_");
+    let error = FilterRules::from_json(broken.as_bytes()).expect_err("an open group");
+    let place = "include.all[2].none[1].name";
+    assert!(error.to_string().contains(place), "{error}");
+    assert!(page.contains(&format!("`{place}`")));
+}
+
 #[test]
 fn the_counts_tell_matches_from_the_contents_of_matched_folders() {
     let archive = Archive::new();

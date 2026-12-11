@@ -652,6 +652,7 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | --- | --- |
 | General | Appearance, how sizes are written (KB of 1,000 bytes or KiB of 1,024), relative dates, hidden items in Files, every volume of a set |
 | Toolbar (Windows and Linux) | Whether the toolbar is shown, its labels, and which buttons it has in which order. macOS has its own Customize Toolbar |
+| Columns | Which columns the archive list has, and their order |
 | Extracting | Leave out the download mark, what Extract does with macOS metadata |
 | Creating and Saving | The ZIP write limit |
 | Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
