@@ -8,8 +8,9 @@ use std::{cell::Cell, rc::Rc};
 use accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use objc2::rc::Id;
 use objc2::runtime::AnyObject;
-use objc2::{class, msg_send_id};
-use objc2_app_kit::NSView;
+use objc2::{class, msg_send, msg_send_id};
+use objc2_app_kit::{NSView, NSWindow};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 #[derive(Default)]
 pub struct HandlerEvents {
@@ -40,6 +41,28 @@ impl ActionHandler for NoActions {
 
 pub fn new_view() -> Id<NSView> {
     unsafe { msg_send_id![class!(NSView), new] }
+}
+
+// ArcForge addition. A frame is in screen coordinates, so it needs a window.
+// The window is never shown.
+pub fn new_window() -> (Id<NSWindow>, Id<NSView>) {
+    let area = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 200.0));
+    let window: Id<NSWindow> = unsafe {
+        const BORDERLESS: usize = 0;
+        const BUFFERED: usize = 2;
+        let window: Id<NSWindow> = msg_send_id![
+            msg_send_id![class!(NSWindow), alloc],
+            initWithContentRect: area,
+            styleMask: BORDERLESS,
+            backing: BUFFERED,
+            defer: true
+        ];
+        let _: () = msg_send![&*window, setReleasedWhenClosed: false];
+        window
+    };
+    let view = new_view();
+    window.setContentView(Some(&view));
+    (window, view)
 }
 
 // KVO overrides the `class` method to hide its own subclass.

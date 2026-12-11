@@ -92,12 +92,7 @@ impl Drop for Context {
     fn drop(&mut self) {
         let platform_nodes = self.platform_nodes.borrow();
         for platform_node in platform_nodes.values() {
-            unsafe {
-                NSAccessibilityPostNotification(
-                    platform_node,
-                    NSAccessibilityUIElementDestroyedNotification,
-                )
-            };
+            platform_node.post_destroyed();
         }
     }
 }

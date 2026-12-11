@@ -91,18 +91,30 @@ The local changes:
   answers `accessibilityDisclosedRows`, and for that array
   `accessibilityArrayAttributeCount:` and
   `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.
+  A tree answers `accessibilityColumns` and `accessibilityVisibleColumns` with
+  one column.
+- [`src/outline_column.rs`](../../vendor/accesskit_macos/src/outline_column.rs):
+  that column, an `AXColumn` without a name that covers the tree.
+  [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) tells
+  clients that the column is gone when its tree is.
 - [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
   without a name is left out and its contents take its place, because a group
-  without a name is an empty stop for VoiceOver.
+  without a name is an empty stop for VoiceOver. A tooltip is left out with its
+  contents: macOS has no element for it, and as a child of its control it made
+  VoiceOver call the control a group
+  ([#747](https://github.com/stokaro/arcforge/issues/747)). The reason why a
+  command is off is also the description of its button, which is `AXHelp`.
 - [`src/event.rs`](../../vendor/accesskit_macos/src/event.rs): a tree item
   posts `NSAccessibilityRowExpandedNotification` or
   `NSAccessibilityRowCollapsedNotification` when its state changes.
 - [`tests/integration/outline_rows.rs`](../../vendor/accesskit_macos/tests/integration/outline_rows.rs):
-  tests of the row's answers and actions. They do not cover the two
-  notifications.
+  tests of the row's answers and actions and of the column. They do not cover
+  the notifications.
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
   tests of both kinds of pane and of their frames. An element without bounds
-  has an empty frame, so ArcForge gives its panes bounds. Run the tests with
+  has an empty frame, so ArcForge gives its panes bounds.
+- [`tests/integration/tooltips.rs`](../../vendor/accesskit_macos/tests/integration/tooltips.rs):
+  a button is the same element with and without its tooltip. Run the tests with
   `cargo test` in a copy of the directory outside the workspace.
 
 The rows that an open row discloses are not complete: a virtualized list has no
@@ -113,6 +125,17 @@ ArcForge, VoiceOver on macOS 15.8 and 26.7 said that count ("40 items
 enclosed") for a folder with three rows. Without the third method, a client
 that read the array in parts got an error, because the array is shorter than
 its count.
+
+VoiceOver enters an outline without a selected row only if the outline has a
+column, its rows have cells, or a row has the keyboard. Otherwise it says "No
+selection." and stays on the outline
+([#746](https://github.com/stokaro/arcforge/issues/746)). This was measured on
+macOS 15.8 and 26.7 in an AppKit window without ArcForge, with one of these
+parts at a time. With a column the cursor goes to the row, so VoiceOver still
+says its state and its number of items. With a cell it goes to the cell and
+says only the name. The local copy adds no setter for `AXSelectedRows`: with
+one, VoiceOver selected each row that its cursor reached, and in Files a
+selection opens the folder or the archive.
 
 A native row also reports the row that discloses it. ArcForge leaves that out:
 the row can be outside the viewport, and VoiceOver said the same without it. A
