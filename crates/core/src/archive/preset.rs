@@ -136,6 +136,8 @@ pub struct CreatePreset {
     pub destination: Option<DestinationPolicy>,
     /// Which of the selected files and folders go into the archive.
     pub filter: Option<FilterRules>,
+    /// Leave out `.git` and what `.gitignore` files name.
+    pub gitignore: Option<bool>,
     pub password: Option<PasswordPolicy>,
     /// Encrypt the list of names too.
     pub encrypt_names: Option<bool>,
@@ -228,6 +230,7 @@ pub enum PresetSetting {
     AppleDouble,
     LeaveOutDownloadMark,
     Filter,
+    Gitignore,
     Password,
     EncryptNames,
     After,
@@ -258,6 +261,7 @@ impl PresetSetting {
             Self::AppleDouble => "apple_double",
             Self::LeaveOutDownloadMark => "leave_out_download_mark",
             Self::Filter => "filter",
+            Self::Gitignore => "gitignore",
             Self::Password => "password",
             Self::EncryptNames => "encrypt_names",
             Self::After => "after",
@@ -288,6 +292,7 @@ impl PresetSetting {
             Self::AppleDouble => "macOS metadata",
             Self::LeaveOutDownloadMark => "Leave out the download mark",
             Self::Filter => "Filter",
+            Self::Gitignore => "Leave out what Git ignores",
             Self::Password => "Password",
             Self::EncryptNames => "Encrypt the names",
             Self::After => "Afterward",
