@@ -1693,18 +1693,24 @@ do {
             let order = try tabOrder(in: form)
             let focus = describe(focused())
             // AppKit gives Escape only to a button with the title Cancel, so
-            // this alert stays. Return closes it, also from the text area.
+            // this alert stays. In the text area the first Return only moves
+            // the focus to the alert, as in a plain NSAlert; the next closes it.
             try key(Key.escape, name: "Escape (no Cancel button)")
             pause(0.6)
             let openAfterEscape = alert() != nil
-            if openAfterEscape { try key(Key.returnKey, name: "Return (Done)") }
+            var returns = 0
+            while returns < 2, alert() != nil {
+                try key(Key.returnKey, name: "Return (Done)")
+                returns += 1
+                pause(1.2)
+            }
             _ = try awaitState("Return did not close the alert from \(focus); Tab visits \(order.visited)") { alert() == nil ? true : nil }
             pause(0.4)
             try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
             try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
             try require(order.missed.isEmpty,
                         "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
-            return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape,
+            return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape, "returns_to_close": returns,
                     "focus_before_return": focus]
         }
     } else {
