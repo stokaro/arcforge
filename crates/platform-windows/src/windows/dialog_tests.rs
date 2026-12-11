@@ -5,15 +5,17 @@ use std::ptr::{null, null_mut};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
-    GUITHREADINFO, GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowRect,
-    GetWindowThreadProcessId, IDCANCEL, IDOK, PostMessageW, SendMessageW, SetForegroundWindow,
-    WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_NEXTDLGCTL, WS_OVERLAPPED,
+    EnumChildWindows, GUITHREADINFO, GW_ENABLEDPOPUP, GetClassNameW, GetDlgItem, GetGUIThreadInfo,
+    GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IDCANCEL, IDOK,
+    PostMessageW, SendMessageW, SetForegroundWindow, WM_CLOSE, WM_COMMAND, WM_KEYDOWN,
+    WM_NEXTDLGCTL, WS_OVERLAPPED,
 };
 
 use super::extraction_conflicts::{
@@ -24,7 +26,7 @@ use super::extraction_form::{self as form, ExtractionForm};
 use super::extraction_progress::{
     self as progress, ExtractionProgressEvent, ExtractionProgressForm,
 };
-use crate::OwnerWindow;
+use crate::{Alert, AlertIcon, Answer, OwnerWindow, show_alert};
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -422,4 +424,53 @@ fn extract_comes_before_cancel_in_the_conflict_list() {
             assert_eq!(focused(dialog), cancel, "Tab skips Cancel after Extract");
         },
     );
+}
+
+/// The labels of the push buttons in a task dialog.
+fn task_dialog_buttons(dialog: HWND) -> Vec<String> {
+    unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> i32 {
+        let mut class = [0; 32];
+        let mut label = [0; 64];
+        // SAFETY: The buffers state their sizes, and `found` is the vector
+        // that EnumChildWindows was given below.
+        unsafe {
+            let class_length = GetClassNameW(window, class.as_mut_ptr(), 32);
+            let length = GetWindowTextW(window, label.as_mut_ptr(), 64);
+            if String::from_utf16_lossy(&class[..class_length as usize]) == "Button" {
+                let found = &mut *(found as *mut Vec<String>);
+                found.push(String::from_utf16_lossy(&label[..length as usize]));
+            }
+        }
+        1
+    }
+    let mut found = Vec::new();
+    // SAFETY: The callback runs before this call returns, so the vector lives.
+    unsafe { EnumChildWindows(dialog, Some(collect), &raw mut found as LPARAM) };
+    found
+}
+
+/// A report has nothing to choose, such as why an archive was not moved after
+/// its extraction (#802).
+#[test]
+fn a_report_opens_with_ok_as_its_only_button() {
+    let report = Alert {
+        caption: "ArcForge".into(),
+        instruction: "Extracted “report.zip”, but one action after it was not done.".into(),
+        content: "“report.zip” was kept: “Plan.txt” was skipped.".into(),
+        buttons: Vec::new(),
+        cancel: "OK".into(),
+        default_button: None,
+        icon: AlertIcon::Warning,
+        details: None,
+    };
+    let mut answer = None;
+    with_dialog(
+        |owner| answer = Some(show_alert(&report, Some(owner), None)),
+        |dialog| {
+            until("the button", || !task_dialog_buttons(dialog).is_empty());
+            assert_eq!(task_dialog_buttons(dialog), ["OK"]);
+            send(dialog, TDM_CLICK_BUTTON as u32, IDCANCEL as usize);
+        },
+    );
+    assert_eq!(answer, Some(Answer::Cancel));
 }
