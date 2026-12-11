@@ -183,7 +183,7 @@ function Add-Pin([string]$Path, [string]$Frame) {
     $name = [IO.Path]::GetFileName($Path)
     $shown = @(Get-FilesItems $workspace | Where-Object { Test-RowName $_.Current.Name $name }).Count
     Press 'Enter'
-    $panel = Complete-FolderDialog 'Pin Folder to Sidebar' $Path $Frame
+    $panel = Complete-FolderDialog 'Add Folder to Files' $Path $Frame
     $null = Wait-For "$name pinned and selected in the Files tree" {
         $items = @(Get-FilesItems $workspace | Where-Object { Test-RowName $_.Current.Name $name })
         (Title-Is 'Files pane.zip - ArcForge') -and $items.Count -eq $shown + 1 -and
