@@ -184,6 +184,21 @@ func describeFrame(_ node: AXUIElement) -> String {
 }
 func roleAndName(_ node: AXUIElement) -> String { (string(node, "AXRole") ?? "?") + ": " + (name(node) ?? "") }
 
+/// The element at a point, with its parents: role, name, frame and the
+/// number of children.
+func elementsAt(_ point: CGPoint, in app: AXUIElement) -> [String] {
+    var hit: AXUIElement?
+    let result = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
+    guard result == .success else { return ["error \(result.rawValue)"] }
+    var chain: [String] = []
+    while let node = hit, chain.count < 7 {
+        let value = string(node, "AXValue") ?? ""
+        chain.append(roleAndName(node) + " " + value + " " + describeFrame(node) + " children \(kids(node).count)")
+        hit = attribute(node, "AXParent").flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    }
+    return chain
+}
+
 /// The buttons that #738 found covered by the list or the tree on Windows.
 let besideLists = [("back", "Back"), ("forward", "Forward"), ("archive_name", "VoiceOver rows.zip"),
                    ("pin_folder", "Pin Folder to Sidebar"), ("move_location_down", "Move Location Down")]
@@ -590,12 +605,13 @@ do {
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
             .post(tap: .cghidEventTap)
         pause(0.6)
+        let under = elementsAt(center, in: app)
         let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(key)", phase: "controls",
                           listening: 2.5, extra: .maskSecondaryFn)
         reach[key] = ["found": true, "point": [Int(center.x), Int(center.y)], "heard": heard,
                       "vo_cursor": log.last?["vo_cursor"] ?? "",
                       "name": name(node) ?? "", "value": string(node, "AXValue") ?? "",
-                      "role": string(node, "AXRole") ?? ""]
+                      "role": string(node, "AXRole") ?? "", "under_the_pointer": under]
     }
     note("controls", reach)
     report["controls"] = reach
@@ -832,9 +848,33 @@ do {
         }
     }
 
-    // The same folder and multiple selection on a plain NSOutlineView.
     application.terminate()
     application.waitUntilExit()
+
+    // A new ArcForge with the archive open, nothing selected, and a
+    // VoiceOver cursor that has not been in either list. Does it reach the
+    // rows when it enters them? Recorded only.
+    let fresh = Process()
+    fresh.executableURL = application.executableURL
+    fresh.arguments = application.arguments
+    fresh.environment = application.environment
+    try fresh.run()
+    target = AXUIElementCreateApplication(fresh.processIdentifier)
+    AXUIElementSetMessagingTimeout(target, 0.8)
+    let freshDeadline = Date().addingTimeInterval(20)
+    while Date() < freshDeadline && rowLabels(target).count < 2 { pause(0.2) }
+    _ = NSRunningApplication(processIdentifier: fresh.processIdentifier)?.activate()
+    pause(2)
+    var firstEntry: [String: Any] = ["rows": rowLabels(target), "selected_before": selection(target), "focus_before": focusDescription(target)]
+    let firstSweep = sweep(entering: true, phase: "first entry", limit: 70)
+    firstEntry["groups_entered"] = firstSweep["groups_entered"] ?? []
+    firstEntry["selected_after"] = selection(target)
+    firstEntry["focus_after"] = focusDescription(target)
+    report["first_entry"] = firstEntry
+    fresh.terminate()
+    fresh.waitUntilExit()
+
+    // The same folder and multiple selection on a plain NSOutlineView.
     let native = Process()
     native.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
     native.arguments = ["--native-outline"]
