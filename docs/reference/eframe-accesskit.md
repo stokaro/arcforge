@@ -27,6 +27,16 @@ a key pressed with Super, the Windows key, is not passed to egui on Windows and
 Linux. egui has no flag for that key and would act on the key alone
 ([#729](https://github.com/stokaro/arcforge/issues/729)).
 
+In the same file a focus event on macOS gets the state that AppKit reports for
+the window. winit 0.30.13 sends a "focus lost" for each new window, and that
+event can come after the window got the keyboard (winit issue 4371).
+egui-winit asks the window itself, but passes the event to AccessKit as it is.
+ArcForge then had no focused element after 4 of 24 starts on macOS 26, until
+the user went to another app and back
+([#752](https://github.com/stokaro/arcforge/issues/752)). Run the unit tests
+of both changes with `cargo test --lib --no-default-features --features
+accesskit,default_fonts,glow` in a copy of the directory outside the workspace.
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at
