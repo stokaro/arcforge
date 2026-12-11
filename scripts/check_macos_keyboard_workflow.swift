@@ -1691,14 +1691,21 @@ do {
             audit("command-availability")
             capture("28-command-availability", frame: display)
             let order = try tabOrder(in: form)
-            try key(Key.escape, name: "Escape (Done)")
-            _ = try awaitState("Escape did not close the alert") { alert() == nil ? true : nil }
+            let focus = describe(focused())
+            // AppKit gives Escape only to a button with the title Cancel, so
+            // this alert stays. Return closes it, also from the text area.
+            try key(Key.escape, name: "Escape (no Cancel button)")
+            pause(0.6)
+            let openAfterEscape = alert() != nil
+            if openAfterEscape { try key(Key.returnKey, name: "Return (Done)") }
+            _ = try awaitState("Return did not close the alert from \(focus); Tab visits \(order.visited)") { alert() == nil ? true : nil }
             pause(0.4)
             try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
             try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
             try require(order.missed.isEmpty,
                         "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
-            return ["tables_and_text_areas": areas, "tab_order": order.visited]
+            return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape,
+                    "focus_before_return": focus]
         }
     } else {
         failures.append("The Command Availability alert was not checked, because Tab does not reach its button")
