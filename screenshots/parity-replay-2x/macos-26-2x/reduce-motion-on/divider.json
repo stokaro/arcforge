@@ -1,0 +1,191 @@
+{
+  "app_source" : "a4d792c1161835e8601d97793add0ae52e8b960c",
+  "commit" : "0870319f598cc665fbf8ea963c287af8699f4121",
+  "display_backing_scale" : 2,
+  "os_version" : "Version 26.7.2 (Build 25G332)",
+  "reduce_motion" : true,
+  "transitions" : [
+    {
+      "body_edge" : 230,
+      "expected_edge" : 230,
+      "held" : false,
+      "opposite_edge" : 820.5,
+      "scale" : 2,
+      "scene" : "files-01-open",
+      "titlebar_edge" : 230
+    },
+    {
+      "body_edge" : 219,
+      "expected_edge" : 219,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 219,
+      "scale" : 2,
+      "scene" : "files-02-first-resize",
+      "titlebar_edge" : 219
+    },
+    {
+      "body_edge" : 195,
+      "expected_edge" : 195,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 195,
+      "scale" : 2,
+      "scene" : "files-03-live-resize",
+      "titlebar_edge" : 195
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 125,
+      "scale" : 2,
+      "scene" : "files-04-minimum",
+      "titlebar_edge" : 160
+    },
+    {
+      "divider_visible" : false,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 72,
+      "scale" : 2,
+      "scene" : "files-05-collapsed-while-held"
+    },
+    {
+      "body_edge" : 160,
+      "expected_edge" : 160,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 86,
+      "scale" : 2,
+      "scene" : "files-06-reopened-while-held",
+      "titlebar_edge" : 160
+    },
+    {
+      "body_edge" : 195,
+      "expected_edge" : 195,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 195,
+      "scale" : 2,
+      "scene" : "files-07-resized-after-reopen",
+      "titlebar_edge" : 195
+    },
+    {
+      "body_edge" : 195,
+      "expected_edge" : 195,
+      "held" : false,
+      "opposite_edge" : 820.5,
+      "scale" : 2,
+      "scene" : "files-08-released-open",
+      "titlebar_edge" : 195
+    },
+    {
+      "divider_visible" : false,
+      "held" : true,
+      "opposite_edge" : 820.5,
+      "pointer_distance_pt" : 72,
+      "scale" : 2,
+      "scene" : "files-09-recollapsed"
+    },
+    {
+      "body_edge" : 195,
+      "expected_edge" : 195,
+      "held" : false,
+      "opposite_edge" : 820.5,
+      "scale" : 2,
+      "scene" : "files-10-menu-reopened",
+      "titlebar_edge" : 195
+    },
+    {
+      "body_edge" : 820.5,
+      "expected_edge" : 821,
+      "held" : false,
+      "opposite_edge" : 230,
+      "scale" : 2,
+      "scene" : "inspector-01-open"
+    },
+    {
+      "body_edge" : 829.5,
+      "expected_edge" : 830,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 291,
+      "scale" : 2,
+      "scene" : "inspector-02-first-resize"
+    },
+    {
+      "body_edge" : 835.5,
+      "expected_edge" : 836,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 285,
+      "scale" : 2,
+      "scene" : "inspector-03-live-resize"
+    },
+    {
+      "body_edge" : 840.5,
+      "expected_edge" : 841,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 200,
+      "scale" : 2,
+      "scene" : "inspector-04-minimum"
+    },
+    {
+      "divider_visible" : false,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 130,
+      "scale" : 2,
+      "scene" : "inspector-05-collapsed-while-held"
+    },
+    {
+      "body_edge" : 840.5,
+      "expected_edge" : 841,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 154,
+      "scale" : 2,
+      "scene" : "inspector-06-reopened-while-held"
+    },
+    {
+      "body_edge" : 822.5,
+      "expected_edge" : 823,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 298,
+      "scale" : 2,
+      "scene" : "inspector-07-resized-after-reopen"
+    },
+    {
+      "body_edge" : 822.5,
+      "expected_edge" : 823,
+      "held" : false,
+      "opposite_edge" : 230,
+      "scale" : 2,
+      "scene" : "inspector-08-released-open"
+    },
+    {
+      "divider_visible" : false,
+      "held" : true,
+      "opposite_edge" : 230,
+      "pointer_distance_pt" : 130,
+      "scale" : 2,
+      "scene" : "inspector-09-recollapsed"
+    },
+    {
+      "body_edge" : 822.5,
+      "expected_edge" : 823,
+      "held" : false,
+      "opposite_edge" : 230,
+      "scale" : 2,
+      "scene" : "inspector-10-menu-reopened"
+    }
+  ],
+  "window_points" : [
+    1120,
+    700
+  ]
+}

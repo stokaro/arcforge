@@ -29,7 +29,14 @@ use super::new_archive::platform_case;
 use super::{ArchiveWorkspace, PickerRepaint};
 
 /// How long quitting waits for a choice made just before to be written.
-const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
+/// Tests read the file right after the workspace is dropped, and a loaded
+/// machine can take longer than 2 seconds to write it (#704). The wait ends
+/// as soon as the worker is done, so the longer limit costs nothing there.
+const SAVE_ON_EXIT: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    Duration::from_secs(2)
+};
 
 /// One choice to save.
 #[derive(Clone, Debug, PartialEq)]
@@ -671,10 +678,9 @@ impl ArchiveWorkspace {
         self.favorite_label_edit = None;
         self.expanded_places
             .retain(|path| !custom.iter().any(|root| path.starts_with(root)));
-        self.selected_place = self
-            .selected_place
-            .take()
-            .filter(|path| !custom.iter().any(|root| path.starts_with(root)));
+        for root in &custom {
+            self.deselect_files_under(root);
+        }
         if let Some(browser) = &mut self.filesystem {
             if let Err(error) = browser.set_custom_places(&[]) {
                 self.filesystem_error = Some(error);

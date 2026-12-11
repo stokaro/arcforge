@@ -135,6 +135,9 @@ public static class ArcForgeWorkspaceCapture
             report[6 + i] = CaptionHasContrast(bitmap, centers[i] - bounds.Left,
                 y - bounds.Top, Math.Max(6, dpi / 12)) ? 1 : 0;
         }
+        // DWM highlights the button of the last hit test until the mouse leaves.
+        IntPtr ignored;
+        SendMessageTimeout(window, 0x02A2, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out ignored);
         return report;
     }
 

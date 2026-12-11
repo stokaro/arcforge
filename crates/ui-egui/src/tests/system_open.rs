@@ -193,6 +193,33 @@ fn a_system_request_waits_while_open_is_unavailable_and_the_newest_wins() {
 }
 
 #[test]
+fn a_system_request_waits_for_an_open_extraction_form() {
+    let fixture = Fixture::new(b"guide.txt");
+    let incoming = archive_named(&fixture, "next.zip");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.name_input = "chosen by the user".into();
+
+    workspace.open_files_from_system(vec![incoming.clone()], 0, &context);
+    frame(&mut workspace, &context);
+
+    assert!(workspace.extraction.open, "the request closed the form");
+    assert_eq!(workspace.extraction.name_input, "chosen by the user");
+    assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
+    assert_eq!(
+        workspace.system_open_waiting().as_deref(),
+        Some("“next.zip” opens when you finish or cancel the extraction.")
+    );
+
+    workspace.close_extraction_sheet();
+    frame(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert_eq!(open_path(&workspace), Some(incoming));
+    assert_eq!(workspace.system_open_waiting(), None);
+}
+
+#[test]
 fn a_file_the_user_opens_replaces_a_waiting_system_request() {
     let fixture = Fixture::new(b"unused.txt");
     let from_finder = archive_named(&fixture, "from finder.zip");

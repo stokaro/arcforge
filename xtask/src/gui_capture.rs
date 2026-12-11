@@ -24,6 +24,9 @@ mod storage;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
+    // The window before anything is opened; scene 01 opens the fixture
+    // from it.
+    ("00-fresh-start", None),
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
@@ -67,6 +70,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("34-new-folder", None),
     ("35-extract-options", None),
     ("36-extract-conflicts", None),
+    ("112-extract-progress", None),
+    ("113-extract-progress-canceled", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
@@ -163,16 +168,16 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
-    // Scenes 112 to 114 open the nested archive fixture in place of scene
+    // Scenes 115 to 117 open the nested archive fixture in place of scene
     // 111's saved copy, open the ZIP inside it and return.
-    ("112-nested-open-progress", None),
-    ("113-nested-archive", None),
-    ("114-nested-archive-return", None),
+    ("115-nested-open-progress", None),
+    ("116-nested-archive", None),
+    ("117-nested-archive-return", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 // The application reports its active scene before this outer limit.
-const PROCESS_DEADLINE: Duration = Duration::from_secs(360);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(435);
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
 /// did not open, a test that found damage, more memory than is available,
@@ -1111,15 +1116,61 @@ fn capture(
                         )?;
                     }
                 }
+                if cfg!(target_os = "macos") && *scene == "35-extract-options" {
+                    validate_macos_extraction_form(&observed)?;
+                }
+                if cfg!(target_os = "macos") && *scene == "36-extract-conflicts" {
+                    let options = read_json(&clients.join("35-extract-options.json"))?;
+                    validate_macos_extraction_replay(&options, &observed)?;
+                }
+                if cfg!(windows) && *scene == "112-extract-progress" {
+                    recorded["native_window"] = native_dialog::capture_windows_extraction_progress(
+                        root,
+                        directory,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
+                if *scene == "113-extract-progress-canceled" {
+                    let before = read_json(&clients.join("112-extract-progress.json"))?;
+                    validate_extraction_progress_transition(&before, &observed)?;
+                    if file_sha256(&fixture)? != fixture_hash {
+                        return Err(
+                            "canceling the destination check changed the fixture ZIP".into()
+                        );
+                    }
+                    recorded["fixture_and_destination_unchanged"] = json!(true);
+                }
+                if cfg!(windows) && *scene == "36-extract-conflicts" {
+                    let options = captured
+                        .iter()
+                        .find(|status| status["scene"] == "35-extract-options")
+                        .ok_or("missing Windows extraction options capture")?;
+                    recorded["native_window"] = native_dialog::windows_extraction_conflict_capture(
+                        &options["native_window"],
+                        &observed,
+                    )?
+                    .clone();
+                }
+                let appkit_sheet = match *scene {
+                    "19-filename-group-preview"
+                    | "24-filename-conversion-preview"
+                    | "28-filename-collision" => {
+                        Some(("native_filename_review", "filename-review"))
+                    }
+                    "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
+                    "36-extract-conflicts" => {
+                        Some(("native_extraction_conflicts", "extraction-conflicts"))
+                    }
+                    "112-extract-progress" => {
+                        Some(("native_extraction_progress", "extraction-progress"))
+                    }
+                    _ => None,
+                };
                 if cfg!(target_os = "macos")
-                    && matches!(
-                        *scene,
-                        "19-filename-group-preview"
-                            | "24-filename-conversion-preview"
-                            | "28-filename-collision"
-                    )
+                    && let Some((field, role)) = appkit_sheet
                 {
-                    let review = &observed["native_filename_review"];
+                    let review = &observed[field];
                     let sheet = review["window_id"]
                         .as_u64()
                         .and_then(|id| u32::try_from(id).ok())
@@ -1136,26 +1187,45 @@ fn capture(
                         )
                         .into());
                     }
-                    let mut capture = capture_mac_window(
-                        &mac_helper,
-                        directory,
-                        scene,
-                        child.0.id(),
-                        sheet,
-                        None,
-                    );
+                    let mut capture = if matches!(
+                        role,
+                        "extraction-form" | "extraction-conflicts" | "extraction-progress"
+                    ) {
+                        let parent = parent.and_then(|id| u32::try_from(id).ok());
+                        let capture = capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            parent,
+                            sheet,
+                        );
+                        validate_macos_extraction_capture(&capture, parent, sheet)?;
+                        capture
+                    } else {
+                        capture_mac_window(&mac_helper, directory, scene, child.0.id(), sheet, None)
+                    };
                     if capture["status"] != "captured"
-                        || capture["capture_presentation"] != "sheet"
-                        || capture["window_id"].as_u64() != sheet.map(u64::from)
                         || capture["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                        || (role == "filename-review"
+                            && (capture["capture_presentation"] != "sheet"
+                                || capture["window_id"].as_u64() != sheet.map(u64::from)))
                     {
                         return Err(format!(
                             "the actual {scene} AppKit sheet was not captured: {capture}"
                         )
                         .into());
                     }
-                    capture["window_role"] = json!("filename-review");
+                    capture["window_role"] = json!(role);
                     recorded["native_window"] = capture;
+                }
+                if cfg!(windows) && *scene == "35-extract-options" {
+                    recorded["native_window"] = native_dialog::capture_windows_extraction_options(
+                        root,
+                        directory,
+                        child.0.id(),
+                        &observed,
+                    )?;
                 }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
@@ -1610,14 +1680,14 @@ fn capture(
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
             }
-            if *scene == "112-nested-open-progress" {
+            if *scene == "115-nested-open-progress" {
                 // The copy's length is the entry's.
                 let record = &evidence["nested_archive_fixture"];
                 nested::validate_state(&observed, scene, record["entry_bytes"].as_u64())?;
                 nested::verify_fixture(directory, record)?;
             }
-            if matches!(*scene, "113-nested-archive" | "114-nested-archive-return") {
-                let progress = read_json(&clients.join("112-nested-open-progress.json"))?;
+            if matches!(*scene, "116-nested-archive" | "117-nested-archive-return") {
+                let progress = read_json(&clients.join("115-nested-open-progress.json"))?;
                 nested::validate_sequence(scene, &observed, &progress)?;
                 nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
             }
@@ -2040,6 +2110,102 @@ fn validate_extraction_state(value: &Value, conflicts: bool) -> Result<()> {
     }
 }
 
+fn validate_macos_extraction_capture(
+    capture: &Value,
+    parent: Option<u32>,
+    sheet: Option<u32>,
+) -> Result<()> {
+    let bounds = &capture["window_bounds"];
+    let dimensions = &capture["pixel_dimensions"];
+    let workspace_size = [bounds["Width"].as_u64(), bounds["Height"].as_u64()];
+    let pixels = [dimensions[0].as_u64(), dimensions[1].as_u64()];
+    if capture["capture_presentation"] == "workspace-with-sheet"
+        && capture["capture_api"] == "/usr/sbin/screencapture -x -o -l"
+        && capture["capture_region"].is_null()
+        && parent.is_some_and(|id| id > 0)
+        && sheet.is_some_and(|id| id > 0)
+        && parent != sheet
+        && capture["window_id"].as_u64() == parent.map(u64::from)
+        && capture["visible_sheet_id"].as_u64() == sheet.map(u64::from)
+        && capture["window_capture_id"].as_u64() == sheet.map(u64::from)
+        && workspace_size
+            .into_iter()
+            .all(|length| length.is_some_and(|length| length > 0))
+        && [1, 2].into_iter().any(|scale| {
+            workspace_size.map(|size| size.and_then(|size| size.checked_mul(scale))) == pixels
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("the AppKit extraction sheet and archive window were not isolated from the desktop: {capture}").into())
+    }
+}
+
+fn validate_extraction_progress_state(value: &Value, canceled: bool) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["extraction_progress_serial"]
+            .as_u64()
+            .is_none_or(|serial| serial == 0)
+        || value["extraction_nothing_written"] != true
+        || value["extraction_progress_canceled"] != canceled
+        || (canceled && value["workspace_status"] != "Extraction canceled.")
+    {
+        return Err(
+            "the destination-check capture lacks verified progress, cancellation, or clean output"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_extraction_progress_transition(before: &Value, after: &Value) -> Result<()> {
+    validate_extraction_progress_state(before, false)?;
+    validate_extraction_progress_state(after, true)?;
+    if before["snapshot_id"] != after["snapshot_id"]
+        || before["extraction_progress_serial"] != after["extraction_progress_serial"]
+    {
+        return Err("the canceled destination check was not the captured extraction stage".into());
+    }
+    Ok(())
+}
+
+/// The sheet's folder name field shows the name the workspace would use.
+fn validate_macos_extraction_form(options: &Value) -> Result<()> {
+    let shown = options["native_extraction_form"]["folder_name"].as_str();
+    let expected = options["extraction_folder_name"].as_str();
+    if expected.is_some_and(|name| !name.is_empty()) && shown == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "the AppKit Extract sheet shows the folder name {shown:?}, the workspace has {expected:?}"
+        )
+        .into())
+    }
+}
+
+fn validate_macos_extraction_replay(options: &Value, conflicts: &Value) -> Result<()> {
+    let replay = &conflicts["native_extraction_replay"];
+    let draft = options["native_extraction_form"]["window_id"].as_u64();
+    let owner = options["native_window_id"].as_u64();
+    let confirmation = replay["confirmation_window_id"].as_u64();
+    if draft.is_some_and(|id| id > 0)
+        && owner.is_some_and(|id| id > 0)
+        && draft == replay["options_window_id"].as_u64()
+        && owner == conflicts["native_window_id"].as_u64()
+        && options["snapshot_id"] == conflicts["snapshot_id"]
+        && confirmation.is_some_and(|id| id > 0 && Some(id) != draft && Some(id) != owner)
+    {
+        Ok(())
+    } else {
+        Err(
+            "extraction conflicts did not follow the captured AppKit options and confirmation"
+                .into(),
+        )
+    }
+}
+
 /// The drag scene holds one dragged row over `Documents` with nothing staged
 /// yet; the next scene shows `README.txt` staged inside `Documents`.
 fn validate_move_state(value: &Value, dragging: bool) -> Result<()> {
@@ -2356,6 +2522,8 @@ fn validate_scene(
         {
             return Err(format!("invalid archive preview provenance for {scene}").into());
         }
+    } else if scene == "00-fresh-start" {
+        validate_fresh_start(value)?;
     } else if matches!(scene, "17-filename-conflict" | "18-filename-selected") {
         validate_filename_state(value, scene)?;
     } else if scene.contains("filename-") && scene != "16-cp850-fallback" {
@@ -2401,6 +2569,11 @@ fn validate_scene(
         validate_new_folder_state(value)?;
     } else if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
         validate_extraction_state(value, scene == "36-extract-conflicts")?;
+    } else if matches!(
+        scene,
+        "112-extract-progress" | "113-extract-progress-canceled"
+    ) {
+        validate_extraction_progress_state(value, scene == "113-extract-progress-canceled")?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
     } else if scene == "65-scanned-archive-info" {
@@ -2520,6 +2693,33 @@ fn validate_scene(
             || value["opened_copy_bytes"] != value["preview_bytes"])
     {
         return Err("file-open scene lacks a verified copy and a successful system handoff".into());
+    }
+    Ok(())
+}
+
+/// Scene 00: a new process shows Files, the drop target and both startup
+/// actions, enabled, before any archive was opened in it.
+fn validate_fresh_start(value: &Value) -> Result<()> {
+    let fresh = &value["fresh_start"];
+    let presentation = if cfg!(target_os = "macos") {
+        "appkit"
+    } else {
+        "drawn"
+    };
+    if value["archive_open"] != false
+        || value["native_picker_pending"] != false
+        || !value["snapshot_id"].is_null()
+        || !value["selected_entry_name"].is_null()
+        || value["inspector_visible"] != true
+        || fresh["recent_archives"] != 0
+        || fresh["startup_actions_enabled"] != true
+        || fresh["startup_actions"] != presentation
+        || fresh["native_startup_actions_in_view"] != if cfg!(target_os = "macos") { 2 } else { 0 }
+        || fresh["files_places"]
+            .as_u64()
+            .is_none_or(|places| places == 0)
+    {
+        return Err(format!("the fresh start is not an empty, ready window: {fresh}").into());
     }
     Ok(())
 }
@@ -2731,9 +2931,12 @@ fn validate_filename_workflow(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "25-filename-conversion-staged"
         && (value["conversion_undo_redo_verified"] != true
-            || value["filename_selected_ids"] != json!([0, 1]))
+            || value["filename_selected_folders"] != json!(["Group/"])
+            || value["filename_selected_ids"] != json!([]))
     {
-        return Err("conversion capture lacks observed keyboard Undo/Redo and retained IDs".into());
+        return Err(
+            "conversion capture lacks observed keyboard Undo/Redo and the selected group".into(),
+        );
     }
     if saved
         && (paths[0][4].as_u64().is_none_or(|flags| flags & 0x0800 == 0)
@@ -5682,7 +5885,15 @@ fn capture_mac_window(
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
-            command.arg("--with-sheet").arg(sheet.to_string());
+            let flag = if matches!(
+                scene,
+                "35-extract-options" | "36-extract-conflicts" | "112-extract-progress"
+            ) {
+                "--with-sheet-window"
+            } else {
+                "--with-sheet"
+            };
+            command.arg(flag).arg(sheet.to_string());
         } else if let Some(flag) = mac_sheet_flag(scene) {
             command.arg(flag);
         }
@@ -7006,12 +7217,14 @@ mod tests {
                 [2,"Other/S¢ren.txt","provisional","4f746865722f539b72656e2e747874",0],
                 [3,"plain.txt","resolved","706c61696e2e747874",0]],
             "document_dirty": true, "pending_conversions": 1, "filename_review_open": false,
-            "filename_remembered": true, "conversion_undo_redo_verified": true, "filename_selected_ids": [0,1],
+            "filename_remembered": true, "conversion_undo_redo_verified": true,
+            "filename_selected_folders": ["Group/"], "filename_selected_ids": [],
         });
         validate_filename_workflow(&observed, "25-filename-conversion-staged").unwrap();
         for (field, value) in [
             ("conversion_undo_redo_verified", json!(false)),
-            ("filename_selected_ids", json!([0, 1, 2])),
+            ("filename_selected_ids", json!([0, 1])),
+            ("filename_selected_folders", json!([])),
             ("document_dirty", json!(false)),
             ("pending_conversions", json!(2)),
             ("filename_remembered", json!(false)),
@@ -9466,6 +9679,84 @@ mod tests {
     }
 
     #[test]
+    fn macos_extraction_capture_requires_the_owned_composite() {
+        let report = json!({
+            "capture_presentation": "workspace-with-sheet",
+            "capture_api": "/usr/sbin/screencapture -x -o -l",
+            "capture_region": null,
+            "window_id": 9,
+            "visible_sheet_id": 10,
+            "window_capture_id": 10,
+            "window_bounds": {"Width": 1280, "Height": 800},
+            "pixel_dimensions": [2560, 1600],
+        });
+        assert!(validate_macos_extraction_capture(&report, Some(9), Some(10)).is_ok());
+        assert!(validate_macos_extraction_capture(&report, Some(9), Some(11)).is_err());
+        let mut region = report.clone();
+        region["capture_api"] = json!("/usr/sbin/screencapture -x -R");
+        assert!(validate_macos_extraction_capture(&region, Some(9), Some(10)).is_err());
+        let mut clipped = report;
+        clipped["pixel_dimensions"] = json!([516, 382]);
+        assert!(validate_macos_extraction_capture(&clipped, Some(9), Some(10)).is_err());
+    }
+
+    #[test]
+    fn the_macos_extract_sheet_has_to_show_the_workspace_folder_name() {
+        let mut options = json!({
+            "native_extraction_form": { "folder_name": "workspace-demo" },
+            "extraction_folder_name": "workspace-demo",
+        });
+        assert!(validate_macos_extraction_form(&options).is_ok());
+        options["native_extraction_form"]["folder_name"] = json!("workspace-demo-extracted");
+        assert!(validate_macos_extraction_form(&options).is_err());
+        options["native_extraction_form"] = json!({ "window_id": 10 });
+        options["extraction_folder_name"] = json!(null);
+        assert!(validate_macos_extraction_form(&options).is_err());
+    }
+
+    #[test]
+    fn macos_extraction_conflicts_require_the_same_form_and_a_native_confirmation() {
+        let options = json!({
+            "native_window_id": 9,
+            "snapshot_id": "demo",
+            "native_extraction_form": { "window_id": 10, "parent_window_id": 9 },
+        });
+        let mut conflicts = json!({ "native_window_id": 9, "snapshot_id": "demo" });
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_err());
+        conflicts["native_extraction_replay"] = json!({
+            "options_window_id": 10, "confirmation_window_id": 11,
+        });
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_ok());
+        let mut stale = conflicts.clone();
+        stale["native_extraction_replay"]["options_window_id"] = json!(12);
+        assert!(validate_macos_extraction_replay(&options, &stale).is_err());
+        conflicts["native_extraction_replay"]["confirmation_window_id"] = json!(9);
+        assert!(validate_macos_extraction_replay(&options, &conflicts).is_err());
+    }
+
+    #[test]
+    fn progress_cancellation_matches_the_running_archive_and_extraction_stage() {
+        let before = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "archive",
+            "extraction_progress_serial": 3,
+            "extraction_progress_canceled": false,
+            "extraction_nothing_written": true,
+            "workspace_status": "Checking filenames and destination",
+        });
+        let mut after = before.clone();
+        after["extraction_progress_canceled"] = json!(true);
+        after["workspace_status"] = json!("Extraction canceled.");
+        assert!(validate_extraction_progress_transition(&before, &after).is_ok());
+        after["extraction_progress_serial"] = json!(4);
+        assert!(validate_extraction_progress_transition(&before, &after).is_err());
+        after["extraction_progress_serial"] = json!(3);
+        after["extraction_nothing_written"] = json!(false);
+        assert!(validate_extraction_progress_transition(&before, &after).is_err());
+    }
+
+    #[test]
     fn empty_capture_rejects_a_retained_document_selection_or_picker() {
         let mut empty = scene();
         empty["scene"] = json!("03-empty-window");
@@ -9484,6 +9775,56 @@ mod tests {
             invalid[key] = value;
             assert!(validate_scene(&invalid, "03-empty-window", None, [1280, 800]).is_err());
         }
+    }
+
+    #[test]
+    fn fresh_start_requires_a_window_that_never_opened_an_archive() {
+        let mut fresh = scene();
+        fresh["scene"] = json!("00-fresh-start");
+        fresh["archive_open"] = json!(false);
+        fresh["native_picker_pending"] = json!(false);
+        fresh["inspector_visible"] = json!(true);
+        fresh.as_object_mut().unwrap().remove("snapshot_id");
+        fresh.as_object_mut().unwrap().remove("selected_entry_name");
+        let macos = cfg!(target_os = "macos");
+        fresh["fresh_start"] = json!({
+            "recent_archives": 0,
+            "startup_actions_enabled": true,
+            "startup_actions": if macos { "appkit" } else { "drawn" },
+            "native_startup_actions_in_view": if macos { 2 } else { 0 },
+            "files_places": 3,
+        });
+        assert!(validate_scene(&fresh, "00-fresh-start", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("archive_open", json!(true)),
+            ("snapshot_id", json!("a-document")),
+            ("inspector_visible", json!(false)),
+        ] {
+            let mut invalid = fresh.clone();
+            invalid[key] = value;
+            assert!(validate_scene(&invalid, "00-fresh-start", None, [1280, 800]).is_err());
+        }
+        for (key, value) in [
+            ("recent_archives", json!(1)),
+            ("startup_actions_enabled", json!(false)),
+            (
+                "startup_actions",
+                json!(if macos { "drawn" } else { "appkit" }),
+            ),
+            ("native_startup_actions_in_view", json!(1)),
+            ("files_places", json!(0)),
+        ] {
+            let mut invalid = fresh.clone();
+            invalid["fresh_start"][key] = value;
+            assert!(
+                validate_scene(&invalid, "00-fresh-start", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+        // The after-close record lacks what only a fresh window shows.
+        let mut closed = fresh.clone();
+        closed.as_object_mut().unwrap().remove("fresh_start");
+        assert!(validate_scene(&closed, "00-fresh-start", None, [1280, 800]).is_err());
     }
 
     #[test]

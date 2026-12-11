@@ -1,0 +1,24 @@
+{
+  "frames": [
+    "01-appearance-submenu",
+    "02-checksum-algorithm-popup",
+    "03-command-availability",
+    "04-command-availability-scrolled",
+    "05-command-availability-dismissed"
+  ],
+  "desktop": "Openbox X11",
+  "dpi": 96,
+  "appearance": "Light",
+  "source": "02850fe2ee0df81438052774e6b41e1abf4d9dfe",
+  "last_stage": "catalog dismissed and file still selected",
+  "client_pixels": [
+    1280,
+    800
+  ],
+  "selected_row_highlight_after_escape": true,
+  "command_catalog_scrolled_to_end": true,
+  "command_catalog_dismissed_with_escape": true,
+  "archive_unchanged": true,
+  "status": "passed",
+  "workflow_run": 47833654439
+}

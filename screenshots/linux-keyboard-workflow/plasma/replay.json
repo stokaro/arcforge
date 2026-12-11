@@ -1,0 +1,9293 @@
+{
+  "source_commit": "3cce5ec64780263dcc739cb9ed52d5bce158a18c",
+  "session": "plasma",
+  "desktop": "KDE",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "input": "XTEST keyboard events; AT-SPI focus requests and pointer clicks where a step says so",
+  "status": "passed",
+  "steps": [
+    {
+      "keys": [
+        "ctrl+o"
+      ]
+    },
+    {
+      "keys": [
+        "alt+n"
+      ]
+    },
+    {
+      "type": "original ZIP path"
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the Inspector's File tab"
+    },
+    {
+      "pointer click": "Notes.txt",
+      "window_x": 246,
+      "window_y": 183
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the Inspector's File tab"
+    },
+    {
+      "pointer click": "Notes.txt",
+      "window_x": 246,
+      "window_y": 183
+    },
+    {
+      "keys": [
+        "shift+Tab"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "F10"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Go"
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the toolbar's Files button"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "the toolbar's Files button"
+    },
+    {
+      "keys": [
+        "alt+v"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "space"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Return"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Guide.txt"
+    },
+    {
+      "keys": [
+        "ctrl+f"
+      ]
+    },
+    {
+      "type": "archive search"
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+f"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+a",
+        "BackSpace"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "alt+F2"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Delete"
+      ]
+    },
+    {
+      "keys": [
+        "F2"
+      ]
+    },
+    {
+      "type": "new name stem"
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+alt+s"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+shift+s"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "alt+f"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "pointer click": "Empty shelf",
+      "window_x": 69,
+      "window_y": 198
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "shift+Tab"
+      ]
+    },
+    {
+      "keys": [
+        "Tab"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+shift+f"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "End"
+      ]
+    },
+    {
+      "keys": [
+        "Home"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "shift+F10"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "Up"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Papers"
+    },
+    {
+      "keys": [
+        "Right"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+a"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Inside.txt"
+    },
+    {
+      "AT-SPI grab_focus": "Papers"
+    },
+    {
+      "AT-SPI grab_focus": "From Files.txt"
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Left"
+      ]
+    },
+    {
+      "AT-SPI grab_focus": "Papers"
+    },
+    {
+      "keys": [
+        "Return"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Up"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Left"
+      ]
+    },
+    {
+      "keys": [
+        "alt+Right"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+w"
+      ]
+    },
+    {
+      "keys": [
+        "ctrl+comma"
+      ]
+    },
+    {
+      "keys": [
+        "Escape"
+      ]
+    }
+  ],
+  "frames": [
+    "00-fresh-start",
+    "01-system-open",
+    "02-keyboard-browse",
+    "02-f10-file-menu",
+    "02-menu-bar-arrow-keys",
+    "02-inspector-tab-menu",
+    "02-menu-item-key",
+    "03-search",
+    "03-list-after-search",
+    "04-rename-draft",
+    "05-staged-rename",
+    "06-system-save-as",
+    "07-saved-copy",
+    "08-file-extract-menu",
+    "09-extraction-chooser",
+    "10-extraction-options",
+    "11-native-extract-confirmation",
+    "12-extraction-complete",
+    "12-files-key-after-click",
+    "12-files-empty-folder",
+    "12-files-tree",
+    "12-files-item-menu",
+    "12-files-opened",
+    "12-files-open-archive-mark",
+    "12-several-rows-selected",
+    "13-closed",
+    "14-settings"
+  ],
+  "contract_findings": [],
+  "focus_events": [
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "combo box",
+      "name": "Name:"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Open"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Add files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Extract"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Delete selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Inspector"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Refresh folder"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Pin Folder to Sidebar"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "separator",
+      "name": "Resize panel"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "Hex"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Open Preview Window (Space)"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "toggle button",
+      "name": "Filename and archive metadata"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "separator",
+      "name": "Resize panel"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Desktop smoke.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "page tab",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Desktop smoke.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Edit"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Help"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Go"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Hex"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "View"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Outline Ctrl+2"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Full Paths Ctrl+1"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Flat List Ctrl+5"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Columns Ctrl+3"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Icons Ctrl+4"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Preview Selected"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Preview Window Space"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Large List Icons"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Folders First"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Sort By"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Visible Columns"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Files Pane Ctrl+B"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check menu item",
+      "name": "Info and Preview"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Inspector Tab"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Info"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "Hex"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Guide.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "New name"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Renamed notes.txt, Renamed from Notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "combo box",
+      "name": "Desktop smoke edited.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "combo box",
+      "name": "ZIP archive"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Save"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Renamed notes.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "File"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "New Archive… Ctrl+N"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Archive… Ctrl+O"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open Recent"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Open by Path…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Close Archive Ctrl+W"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Rename Archive…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Move Archive To…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Extract"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Extract All…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table cell",
+      "name": "Extracted"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "combo box",
+      "name": "/home/runner/work/_temp/replay/flow/Extracted"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "New Folder..."
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "OK"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Close window"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio button",
+      "name": "All entries (2)"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Choose…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio button",
+      "name": "Directly in “Extracted”"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "radio button",
+      "name": "In a new folder"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Folder name"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Leave out the archive's folders"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "check box",
+      "name": "Leave out empty folders"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "toggle button",
+      "name": "Extraction limits"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Continue…"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree",
+      "name": "Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "button",
+      "name": "Pin Folder to Sidebar"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "entry",
+      "name": "Search Files"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Side archive.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Home"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Empty shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "menu item",
+      "name": "Show in File Manager"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Files pane.zip"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree item",
+      "name": "Replay shelf"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Papers"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Inside.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Papers"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "From Files.txt"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "table row",
+      "name": "Papers"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "tree table",
+      "name": "Archive contents"
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "frame",
+      "name": ""
+    },
+    {
+      "event": "object:active-descendant-changed",
+      "role": "application",
+      "name": "arcforge"
+    },
+    {
+      "event": "object:state-changed:focused",
+      "role": "panel",
+      "name": "Archive contents"
+    }
+  ],
+  "empty_selection": {
+    "after Open": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    },
+    "after Escape in Search": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    },
+    "after Return in Search": {
+      "focused": [
+        [
+          "tree table",
+          "Archive contents"
+        ]
+      ],
+      "selected": []
+    }
+  },
+  "row_focus": [
+    {
+      "key": "Down",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
+        }
+      ]
+    },
+    {
+      "key": "Down",
+      "selected": "Notes.txt",
+      "focused_rows": [
+        "Notes.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Notes.txt"
+        }
+      ]
+    },
+    {
+      "key": "Up",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
+        }
+      ]
+    },
+    {
+      "key": "Up",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
+        }
+      ]
+    },
+    {
+      "key": "Down",
+      "selected": "Notes.txt",
+      "focused_rows": [
+        "Notes.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Notes.txt"
+        }
+      ]
+    },
+    {
+      "key": "Up",
+      "selected": "Guide.txt",
+      "focused_rows": [
+        "Guide.txt"
+      ],
+      "row_focus_events": [
+        {
+          "event": "object:state-changed:focused",
+          "role": "table row",
+          "name": "Guide.txt"
+        }
+      ]
+    }
+  ],
+  "archive_list": {
+    "elements": [
+      {
+        "role": "tree table",
+        "name": "Archive contents",
+        "description": "",
+        "actions": [],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "role": "table row",
+        "name": "Guide.txt",
+        "description": "Guide.txt",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "focused",
+          "selectable",
+          "selected",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "1",
+        "setsize": "2"
+      },
+      {
+        "role": "table row",
+        "name": "Notes.txt",
+        "description": "Notes.txt",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "2",
+        "setsize": "2"
+      }
+    ]
+  },
+  "direct_parents": {
+    "main window": {
+      "Archive contents": {
+        "parents": [
+          [
+            "Guide.txt",
+            "tree table",
+            "Archive contents"
+          ],
+          [
+            "Notes.txt",
+            "tree table",
+            "Archive contents"
+          ]
+        ],
+        "children": [
+          [
+            "column header",
+            "Name"
+          ],
+          [
+            "column header",
+            "Modified"
+          ],
+          [
+            "column header",
+            "Size"
+          ],
+          [
+            "column header",
+            "Kind"
+          ],
+          [
+            "column header",
+            "Ratio"
+          ],
+          [
+            "table row",
+            "Guide.txt"
+          ],
+          [
+            "table row",
+            "Notes.txt"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      },
+      "Files": {
+        "parents": [
+          [
+            "Home",
+            "tree",
+            "Files"
+          ],
+          [
+            "Empty shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Replay shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Side archive.zip",
+            "tree",
+            "Files"
+          ]
+        ],
+        "children": [
+          [
+            "tree item",
+            "Home"
+          ],
+          [
+            "tree item",
+            "Empty shelf"
+          ],
+          [
+            "tree item",
+            "Replay shelf"
+          ],
+          [
+            "tree item",
+            "Side archive.zip"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      }
+    },
+    "Files tree with an open folder": {
+      "Archive contents": {
+        "parents": [
+          [
+            "Guide.txt",
+            "tree table",
+            "Archive contents"
+          ],
+          [
+            "Renamed notes.txt",
+            "tree table",
+            "Archive contents"
+          ]
+        ],
+        "children": [
+          [
+            "column header",
+            "Name"
+          ],
+          [
+            "column header",
+            "Modified"
+          ],
+          [
+            "column header",
+            "Size"
+          ],
+          [
+            "column header",
+            "Kind"
+          ],
+          [
+            "column header",
+            "Ratio"
+          ],
+          [
+            "table row",
+            "Guide.txt"
+          ],
+          [
+            "table row",
+            "Renamed notes.txt"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      },
+      "Files": {
+        "parents": [
+          [
+            "Home",
+            "tree",
+            "Files"
+          ],
+          [
+            "Empty shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Replay shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Files pane.zip",
+            "tree",
+            "Files"
+          ],
+          [
+            "Side archive.zip",
+            "tree",
+            "Files"
+          ]
+        ],
+        "children": [
+          [
+            "tree item",
+            "Home"
+          ],
+          [
+            "tree item",
+            "Empty shelf"
+          ],
+          [
+            "tree item",
+            "Replay shelf"
+          ],
+          [
+            "tree item",
+            "Files pane.zip"
+          ],
+          [
+            "tree item",
+            "Side archive.zip"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      }
+    },
+    "closed folder": {
+      "Archive contents": {
+        "parents": [
+          [
+            "From Files.txt",
+            "tree table",
+            "Archive contents"
+          ],
+          [
+            "Papers",
+            "tree table",
+            "Archive contents"
+          ]
+        ],
+        "children": [
+          [
+            "column header",
+            "Name"
+          ],
+          [
+            "column header",
+            "Modified"
+          ],
+          [
+            "column header",
+            "Size"
+          ],
+          [
+            "column header",
+            "Kind"
+          ],
+          [
+            "column header",
+            "Ratio"
+          ],
+          [
+            "table row",
+            "From Files.txt"
+          ],
+          [
+            "table row",
+            "Papers"
+          ],
+          [
+            "button",
+            "Expand Papers"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      },
+      "Files": {
+        "parents": [
+          [
+            "Home",
+            "tree",
+            "Files"
+          ],
+          [
+            "Empty shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Replay shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Files pane.zip",
+            "tree",
+            "Files"
+          ],
+          [
+            "Side archive.zip",
+            "tree",
+            "Files"
+          ]
+        ],
+        "children": [
+          [
+            "tree item",
+            "Home"
+          ],
+          [
+            "tree item",
+            "Empty shelf"
+          ],
+          [
+            "tree item",
+            "Replay shelf"
+          ],
+          [
+            "tree item",
+            "Files pane.zip"
+          ],
+          [
+            "tree item",
+            "Side archive.zip"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      }
+    },
+    "open folder": {
+      "Archive contents": {
+        "parents": [
+          [
+            "From Files.txt",
+            "tree table",
+            "Archive contents"
+          ],
+          [
+            "Papers",
+            "tree table",
+            "Archive contents"
+          ],
+          [
+            "Inside.txt",
+            "tree table",
+            "Archive contents"
+          ]
+        ],
+        "children": [
+          [
+            "column header",
+            "Name"
+          ],
+          [
+            "column header",
+            "Modified"
+          ],
+          [
+            "column header",
+            "Size"
+          ],
+          [
+            "column header",
+            "Kind"
+          ],
+          [
+            "column header",
+            "Ratio"
+          ],
+          [
+            "table row",
+            "From Files.txt"
+          ],
+          [
+            "table row",
+            "Papers"
+          ],
+          [
+            "button",
+            "Collapse Papers"
+          ],
+          [
+            "table row",
+            "Inside.txt"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      },
+      "Files": {
+        "parents": [
+          [
+            "Home",
+            "tree",
+            "Files"
+          ],
+          [
+            "Empty shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Replay shelf",
+            "tree",
+            "Files"
+          ],
+          [
+            "Files pane.zip",
+            "tree",
+            "Files"
+          ],
+          [
+            "Side archive.zip",
+            "tree",
+            "Files"
+          ]
+        ],
+        "children": [
+          [
+            "tree item",
+            "Home"
+          ],
+          [
+            "tree item",
+            "Empty shelf"
+          ],
+          [
+            "tree item",
+            "Replay shelf"
+          ],
+          [
+            "tree item",
+            "Files pane.zip"
+          ],
+          [
+            "tree item",
+            "Side archive.zip"
+          ],
+          [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ]
+        ]
+      }
+    }
+  },
+  "hit_test": {
+    "main window": {
+      "coordinates": "window",
+      "lists": {
+        "Files": [
+          [
+            9,
+            114,
+            162,
+            463
+          ]
+        ],
+        "Archive contents": [
+          [
+            186,
+            114,
+            548,
+            522
+          ]
+        ]
+      },
+      "under_a_scroll_bar": [],
+      "too_small": [],
+      "controls": [
+        {
+          "control": [
+            "menu item",
+            "File"
+          ],
+          "extents": [
+            8,
+            2,
+            27,
+            20
+          ],
+          "point": [
+            21,
+            12
+          ],
+          "found": [
+            "menu item",
+            "File",
+            [
+              8,
+              2,
+              27,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Edit"
+          ],
+          "extents": [
+            42,
+            2,
+            30,
+            20
+          ],
+          "point": [
+            57,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Edit",
+            [
+              42,
+              2,
+              30,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "View"
+          ],
+          "extents": [
+            79,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            96,
+            12
+          ],
+          "found": [
+            "menu item",
+            "View",
+            [
+              79,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Go"
+          ],
+          "extents": [
+            122,
+            2,
+            23,
+            20
+          ],
+          "point": [
+            133,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Go",
+            [
+              122,
+              2,
+              23,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Help"
+          ],
+          "extents": [
+            152,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            169,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Help",
+            [
+              152,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Files"
+          ],
+          "extents": [
+            10,
+            30,
+            70,
+            34
+          ],
+          "point": [
+            45,
+            47
+          ],
+          "found": [
+            "check box",
+            "Files",
+            [
+              10,
+              30,
+              70,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Open"
+          ],
+          "extents": [
+            94,
+            30,
+            77,
+            34
+          ],
+          "point": [
+            132,
+            47
+          ],
+          "found": [
+            "button",
+            "Open",
+            [
+              94,
+              30,
+              77,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Add files"
+          ],
+          "extents": [
+            174,
+            30,
+            98,
+            34
+          ],
+          "point": [
+            223,
+            47
+          ],
+          "found": [
+            "button",
+            "Add files",
+            [
+              174,
+              30,
+              98,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Extract"
+          ],
+          "extents": [
+            275,
+            30,
+            99,
+            34
+          ],
+          "point": [
+            324,
+            47
+          ],
+          "found": [
+            "button",
+            "Extract",
+            [
+              275,
+              30,
+              99,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Save changes"
+          ],
+          "extents": [
+            388,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            405,
+            47
+          ],
+          "found": [
+            "button",
+            "Save changes",
+            [
+              388,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Delete selected"
+          ],
+          "extents": [
+            425,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            442,
+            47
+          ],
+          "found": [
+            "button",
+            "Delete selected",
+            [
+              425,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "View"
+          ],
+          "extents": [
+            789,
+            30,
+            83,
+            34
+          ],
+          "point": [
+            830,
+            47
+          ],
+          "found": [
+            "button",
+            "View",
+            [
+              789,
+              30,
+              83,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Search archive"
+          ],
+          "extents": [
+            886,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            903,
+            47
+          ],
+          "found": [
+            "check box",
+            "Search archive",
+            [
+              886,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Inspector"
+          ],
+          "extents": [
+            923,
+            30,
+            104,
+            34
+          ],
+          "point": [
+            975,
+            47
+          ],
+          "found": [
+            "check box",
+            "Inspector",
+            [
+              923,
+              30,
+              104,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search Files"
+          ],
+          "extents": [
+            9,
+            594,
+            124,
+            28
+          ],
+          "point": [
+            71,
+            608
+          ],
+          "found": [
+            "entry",
+            "Search Files",
+            [
+              9,
+              594,
+              124,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Refresh folder"
+          ],
+          "extents": [
+            140,
+            589,
+            29,
+            27
+          ],
+          "point": [
+            154,
+            602
+          ],
+          "found": [
+            "button",
+            "Refresh folder",
+            [
+              140,
+              589,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Pin Folder to Sidebar"
+          ],
+          "extents": [
+            9,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            23,
+            640
+          ],
+          "found": [
+            "button",
+            "Pin Folder to Sidebar",
+            [
+              9,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Unpin Folder"
+          ],
+          "extents": [
+            42,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            56,
+            640
+          ],
+          "found": [
+            "button",
+            "Unpin Folder",
+            [
+              42,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Rename Pinned Folder"
+          ],
+          "extents": [
+            75,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            89,
+            640
+          ],
+          "found": [
+            "button",
+            "Rename Pinned Folder",
+            [
+              75,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Up"
+          ],
+          "extents": [
+            108,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            122,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Up",
+            [
+              108,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Down"
+          ],
+          "extents": [
+            142,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            156,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Down",
+            [
+              142,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Home"
+          ],
+          "extents": [
+            9,
+            114,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            130
+          ],
+          "found": [
+            "tree item",
+            "Home",
+            [
+              9,
+              114,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Empty shelf"
+          ],
+          "extents": [
+            9,
+            146,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            162
+          ],
+          "found": [
+            "tree item",
+            "Empty shelf",
+            [
+              9,
+              146,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Replay shelf"
+          ],
+          "extents": [
+            9,
+            178,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            194
+          ],
+          "found": [
+            "tree item",
+            "Replay shelf",
+            [
+              9,
+              178,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Side archive.zip"
+          ],
+          "extents": [
+            9,
+            210,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            226
+          ],
+          "found": [
+            "tree item",
+            "Side archive.zip",
+            [
+              9,
+              210,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            9,
+            567,
+            162,
+            10
+          ],
+          "point": [
+            90,
+            572
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              9,
+              567,
+              162,
+              10
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "File"
+          ],
+          "extents": [
+            748,
+            76,
+            39,
+            28
+          ],
+          "point": [
+            767,
+            90
+          ],
+          "found": [
+            "page tab",
+            "File",
+            [
+              748,
+              76,
+              39,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Info"
+          ],
+          "extents": [
+            794,
+            76,
+            42,
+            28
+          ],
+          "point": [
+            815,
+            90
+          ],
+          "found": [
+            "page tab",
+            "Info",
+            [
+              794,
+              76,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Hex"
+          ],
+          "extents": [
+            844,
+            76,
+            42,
+            28
+          ],
+          "point": [
+            865,
+            90
+          ],
+          "found": [
+            "page tab",
+            "Hex",
+            [
+              844,
+              76,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Open Preview Window (Space)"
+          ],
+          "extents": [
+            992,
+            142,
+            29,
+            27
+          ],
+          "point": [
+            1006,
+            155
+          ],
+          "found": [
+            "button",
+            "Open Preview Window (Space)",
+            [
+              992,
+              142,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            752,
+            254,
+            276,
+            6
+          ],
+          "point": [
+            890,
+            257
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              752,
+              254,
+              276,
+              6
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "toggle button",
+            "Filename and archive metadata"
+          ],
+          "extents": [
+            752,
+            628,
+            240,
+            28
+          ],
+          "point": [
+            872,
+            642
+          ],
+          "found": [
+            "toggle button",
+            "Filename and archive metadata",
+            [
+              752,
+              628,
+              240,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Vertical scroll bar"
+          ],
+          "extents": [
+            1030,
+            121,
+            10,
+            548
+          ],
+          "point": [
+            1035,
+            395
+          ],
+          "found": [
+            "scroll bar",
+            "Vertical scroll bar",
+            [
+              1030,
+              121,
+              10,
+              548
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Desktop smoke.zip"
+          ],
+          "extents": [
+            186,
+            644,
+            105,
+            20
+          ],
+          "point": [
+            238,
+            654
+          ],
+          "found": [
+            "button",
+            "Desktop smoke.zip",
+            [
+              186,
+              644,
+              105,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Back"
+          ],
+          "extents": [
+            186,
+            76,
+            29,
+            27
+          ],
+          "point": [
+            200,
+            89
+          ],
+          "found": [
+            "button",
+            "Back",
+            [
+              186,
+              76,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Forward"
+          ],
+          "extents": [
+            222,
+            76,
+            29,
+            27
+          ],
+          "point": [
+            236,
+            89
+          ],
+          "found": [
+            "button",
+            "Forward",
+            [
+              222,
+              76,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Desktop smoke.zip"
+          ],
+          "extents": [
+            271,
+            79,
+            129,
+            20
+          ],
+          "point": [
+            335,
+            89
+          ],
+          "found": [
+            "button",
+            "Desktop smoke.zip",
+            [
+              271,
+              79,
+              129,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Name"
+          ],
+          "extents": [
+            186,
+            114,
+            177,
+            27
+          ],
+          "point": [
+            274,
+            127
+          ],
+          "found": [
+            "column header",
+            "Name",
+            [
+              186,
+              114,
+              177,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Modified"
+          ],
+          "extents": [
+            371,
+            114,
+            175,
+            27
+          ],
+          "point": [
+            458,
+            127
+          ],
+          "found": [
+            "column header",
+            "Modified",
+            [
+              371,
+              114,
+              175,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Size"
+          ],
+          "extents": [
+            554,
+            114,
+            47,
+            27
+          ],
+          "point": [
+            577,
+            127
+          ],
+          "found": [
+            "column header",
+            "Size",
+            [
+              554,
+              114,
+              47,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Kind"
+          ],
+          "extents": [
+            609,
+            114,
+            68,
+            27
+          ],
+          "point": [
+            643,
+            127
+          ],
+          "found": [
+            "column header",
+            "Kind",
+            [
+              609,
+              114,
+              68,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Ratio"
+          ],
+          "extents": [
+            685,
+            114,
+            49,
+            27
+          ],
+          "point": [
+            709,
+            127
+          ],
+          "found": [
+            "column header",
+            "Ratio",
+            [
+              685,
+              114,
+              49,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Guide.txt"
+          ],
+          "extents": [
+            186,
+            141,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            155
+          ],
+          "found": [
+            "table row",
+            "Guide.txt",
+            [
+              186,
+              141,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Notes.txt"
+          ],
+          "extents": [
+            186,
+            169,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            183
+          ],
+          "found": [
+            "table row",
+            "Notes.txt",
+            [
+              186,
+              169,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            186,
+            626,
+            548,
+            10
+          ],
+          "point": [
+            460,
+            631
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              186,
+              626,
+              548,
+              10
+            ]
+          ],
+          "is_control": true
+        }
+      ]
+    },
+    "Files tree with an open folder": {
+      "coordinates": "window",
+      "lists": {
+        "Files": [
+          [
+            9,
+            150,
+            162,
+            427
+          ]
+        ],
+        "Archive contents": [
+          [
+            186,
+            150,
+            548,
+            486
+          ]
+        ]
+      },
+      "under_a_scroll_bar": [],
+      "too_small": [],
+      "controls": [
+        {
+          "control": [
+            "menu item",
+            "File"
+          ],
+          "extents": [
+            8,
+            2,
+            27,
+            20
+          ],
+          "point": [
+            21,
+            12
+          ],
+          "found": [
+            "menu item",
+            "File",
+            [
+              8,
+              2,
+              27,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Edit"
+          ],
+          "extents": [
+            42,
+            2,
+            30,
+            20
+          ],
+          "point": [
+            57,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Edit",
+            [
+              42,
+              2,
+              30,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "View"
+          ],
+          "extents": [
+            79,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            96,
+            12
+          ],
+          "found": [
+            "menu item",
+            "View",
+            [
+              79,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Go"
+          ],
+          "extents": [
+            122,
+            2,
+            23,
+            20
+          ],
+          "point": [
+            133,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Go",
+            [
+              122,
+              2,
+              23,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Help"
+          ],
+          "extents": [
+            152,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            169,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Help",
+            [
+              152,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Files"
+          ],
+          "extents": [
+            10,
+            30,
+            70,
+            34
+          ],
+          "point": [
+            45,
+            47
+          ],
+          "found": [
+            "check box",
+            "Files",
+            [
+              10,
+              30,
+              70,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Open"
+          ],
+          "extents": [
+            94,
+            30,
+            77,
+            34
+          ],
+          "point": [
+            132,
+            47
+          ],
+          "found": [
+            "button",
+            "Open",
+            [
+              94,
+              30,
+              77,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Add files"
+          ],
+          "extents": [
+            174,
+            30,
+            98,
+            34
+          ],
+          "point": [
+            223,
+            47
+          ],
+          "found": [
+            "button",
+            "Add files",
+            [
+              174,
+              30,
+              98,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Extract"
+          ],
+          "extents": [
+            275,
+            30,
+            99,
+            34
+          ],
+          "point": [
+            324,
+            47
+          ],
+          "found": [
+            "button",
+            "Extract",
+            [
+              275,
+              30,
+              99,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Save changes"
+          ],
+          "extents": [
+            388,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            405,
+            47
+          ],
+          "found": [
+            "button",
+            "Save changes",
+            [
+              388,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Delete selected"
+          ],
+          "extents": [
+            425,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            442,
+            47
+          ],
+          "found": [
+            "button",
+            "Delete selected",
+            [
+              425,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "View"
+          ],
+          "extents": [
+            789,
+            30,
+            83,
+            34
+          ],
+          "point": [
+            830,
+            47
+          ],
+          "found": [
+            "button",
+            "View",
+            [
+              789,
+              30,
+              83,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Search archive"
+          ],
+          "extents": [
+            886,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            903,
+            47
+          ],
+          "found": [
+            "check box",
+            "Search archive",
+            [
+              886,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Inspector"
+          ],
+          "extents": [
+            923,
+            30,
+            104,
+            34
+          ],
+          "point": [
+            975,
+            47
+          ],
+          "found": [
+            "check box",
+            "Inspector",
+            [
+              923,
+              30,
+              104,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Close search"
+          ],
+          "extents": [
+            928,
+            73,
+            101,
+            28
+          ],
+          "point": [
+            978,
+            87
+          ],
+          "found": [
+            "button",
+            "Close search",
+            [
+              928,
+              73,
+              101,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search archive"
+          ],
+          "extents": [
+            561,
+            73,
+            360,
+            28
+          ],
+          "point": [
+            741,
+            87
+          ],
+          "found": [
+            "entry",
+            "Search archive",
+            [
+              561,
+              73,
+              360,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Details…"
+          ],
+          "extents": [
+            845,
+            675,
+            74,
+            20
+          ],
+          "point": [
+            882,
+            685
+          ],
+          "found": [
+            "button",
+            "Details…",
+            [
+              845,
+              675,
+              74,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search Files"
+          ],
+          "extents": [
+            9,
+            594,
+            124,
+            28
+          ],
+          "point": [
+            71,
+            608
+          ],
+          "found": [
+            "entry",
+            "Search Files",
+            [
+              9,
+              594,
+              124,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Refresh folder"
+          ],
+          "extents": [
+            140,
+            589,
+            29,
+            27
+          ],
+          "point": [
+            154,
+            602
+          ],
+          "found": [
+            "button",
+            "Refresh folder",
+            [
+              140,
+              589,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Pin Folder to Sidebar"
+          ],
+          "extents": [
+            9,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            23,
+            640
+          ],
+          "found": [
+            "button",
+            "Pin Folder to Sidebar",
+            [
+              9,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Unpin Folder"
+          ],
+          "extents": [
+            42,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            56,
+            640
+          ],
+          "found": [
+            "button",
+            "Unpin Folder",
+            [
+              42,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Rename Pinned Folder"
+          ],
+          "extents": [
+            75,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            89,
+            640
+          ],
+          "found": [
+            "button",
+            "Rename Pinned Folder",
+            [
+              75,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Up"
+          ],
+          "extents": [
+            108,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            122,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Up",
+            [
+              108,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Down"
+          ],
+          "extents": [
+            142,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            156,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Down",
+            [
+              142,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Home"
+          ],
+          "extents": [
+            9,
+            150,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            166
+          ],
+          "found": [
+            "tree item",
+            "Home",
+            [
+              9,
+              150,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Empty shelf"
+          ],
+          "extents": [
+            9,
+            182,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            198
+          ],
+          "found": [
+            "tree item",
+            "Empty shelf",
+            [
+              9,
+              182,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Replay shelf"
+          ],
+          "extents": [
+            9,
+            214,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            230
+          ],
+          "found": [
+            "tree item",
+            "Replay shelf",
+            [
+              9,
+              214,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Files pane.zip"
+          ],
+          "extents": [
+            9,
+            246,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            262
+          ],
+          "found": [
+            "tree item",
+            "Files pane.zip",
+            [
+              9,
+              246,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Side archive.zip"
+          ],
+          "extents": [
+            9,
+            278,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            294
+          ],
+          "found": [
+            "tree item",
+            "Side archive.zip",
+            [
+              9,
+              278,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            9,
+            567,
+            162,
+            10
+          ],
+          "point": [
+            90,
+            572
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              9,
+              567,
+              162,
+              10
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "File"
+          ],
+          "extents": [
+            748,
+            112,
+            39,
+            28
+          ],
+          "point": [
+            767,
+            126
+          ],
+          "found": [
+            "page tab",
+            "File",
+            [
+              748,
+              112,
+              39,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Info"
+          ],
+          "extents": [
+            794,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            815,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Info",
+            [
+              794,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Hex"
+          ],
+          "extents": [
+            844,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            865,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Hex",
+            [
+              844,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Comment"
+          ],
+          "extents": [
+            752,
+            454,
+            276,
+            88
+          ],
+          "point": [
+            890,
+            498
+          ],
+          "found": [
+            "entry",
+            "Comment",
+            [
+              752,
+              454,
+              276,
+              88
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "toggle button",
+            "Archive metadata"
+          ],
+          "extents": [
+            752,
+            557,
+            145,
+            28
+          ],
+          "point": [
+            824,
+            571
+          ],
+          "found": [
+            "toggle button",
+            "Archive metadata",
+            [
+              752,
+              557,
+              145,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Desktop smoke edited.zip"
+          ],
+          "extents": [
+            186,
+            644,
+            144,
+            20
+          ],
+          "point": [
+            258,
+            654
+          ],
+          "found": [
+            "button",
+            "Desktop smoke edited.zip",
+            [
+              186,
+              644,
+              144,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Back"
+          ],
+          "extents": [
+            186,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            200,
+            125
+          ],
+          "found": [
+            "button",
+            "Back",
+            [
+              186,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Forward"
+          ],
+          "extents": [
+            222,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            236,
+            125
+          ],
+          "found": [
+            "button",
+            "Forward",
+            [
+              222,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Desktop smoke edited.zip"
+          ],
+          "extents": [
+            271,
+            115,
+            176,
+            20
+          ],
+          "point": [
+            359,
+            125
+          ],
+          "found": [
+            "button",
+            "Desktop smoke edited.zip",
+            [
+              271,
+              115,
+              176,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Name"
+          ],
+          "extents": [
+            186,
+            150,
+            177,
+            27
+          ],
+          "point": [
+            274,
+            163
+          ],
+          "found": [
+            "column header",
+            "Name",
+            [
+              186,
+              150,
+              177,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Modified"
+          ],
+          "extents": [
+            371,
+            150,
+            175,
+            27
+          ],
+          "point": [
+            458,
+            163
+          ],
+          "found": [
+            "column header",
+            "Modified",
+            [
+              371,
+              150,
+              175,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Size"
+          ],
+          "extents": [
+            554,
+            150,
+            47,
+            27
+          ],
+          "point": [
+            577,
+            163
+          ],
+          "found": [
+            "column header",
+            "Size",
+            [
+              554,
+              150,
+              47,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Kind"
+          ],
+          "extents": [
+            609,
+            150,
+            68,
+            27
+          ],
+          "point": [
+            643,
+            163
+          ],
+          "found": [
+            "column header",
+            "Kind",
+            [
+              609,
+              150,
+              68,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Ratio"
+          ],
+          "extents": [
+            685,
+            150,
+            49,
+            27
+          ],
+          "point": [
+            709,
+            163
+          ],
+          "found": [
+            "column header",
+            "Ratio",
+            [
+              685,
+              150,
+              49,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Guide.txt"
+          ],
+          "extents": [
+            186,
+            177,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            191
+          ],
+          "found": [
+            "table row",
+            "Guide.txt",
+            [
+              186,
+              177,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Renamed notes.txt"
+          ],
+          "extents": [
+            186,
+            205,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            219
+          ],
+          "found": [
+            "table row",
+            "Renamed notes.txt",
+            [
+              186,
+              205,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            186,
+            626,
+            548,
+            10
+          ],
+          "point": [
+            460,
+            631
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              186,
+              626,
+              548,
+              10
+            ]
+          ],
+          "is_control": true
+        }
+      ]
+    },
+    "closed folder": {
+      "coordinates": "window",
+      "lists": {
+        "Files": [
+          [
+            9,
+            150,
+            162,
+            427
+          ]
+        ],
+        "Archive contents": [
+          [
+            186,
+            150,
+            548,
+            486
+          ]
+        ]
+      },
+      "under_a_scroll_bar": [],
+      "too_small": [],
+      "controls": [
+        {
+          "control": [
+            "menu item",
+            "File"
+          ],
+          "extents": [
+            8,
+            2,
+            27,
+            20
+          ],
+          "point": [
+            21,
+            12
+          ],
+          "found": [
+            "menu item",
+            "File",
+            [
+              8,
+              2,
+              27,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Edit"
+          ],
+          "extents": [
+            42,
+            2,
+            30,
+            20
+          ],
+          "point": [
+            57,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Edit",
+            [
+              42,
+              2,
+              30,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "View"
+          ],
+          "extents": [
+            79,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            96,
+            12
+          ],
+          "found": [
+            "menu item",
+            "View",
+            [
+              79,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Go"
+          ],
+          "extents": [
+            122,
+            2,
+            23,
+            20
+          ],
+          "point": [
+            133,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Go",
+            [
+              122,
+              2,
+              23,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Help"
+          ],
+          "extents": [
+            152,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            169,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Help",
+            [
+              152,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Files"
+          ],
+          "extents": [
+            10,
+            30,
+            70,
+            34
+          ],
+          "point": [
+            45,
+            47
+          ],
+          "found": [
+            "check box",
+            "Files",
+            [
+              10,
+              30,
+              70,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Open"
+          ],
+          "extents": [
+            94,
+            30,
+            77,
+            34
+          ],
+          "point": [
+            132,
+            47
+          ],
+          "found": [
+            "button",
+            "Open",
+            [
+              94,
+              30,
+              77,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Add files"
+          ],
+          "extents": [
+            174,
+            30,
+            98,
+            34
+          ],
+          "point": [
+            223,
+            47
+          ],
+          "found": [
+            "button",
+            "Add files",
+            [
+              174,
+              30,
+              98,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Extract"
+          ],
+          "extents": [
+            275,
+            30,
+            99,
+            34
+          ],
+          "point": [
+            324,
+            47
+          ],
+          "found": [
+            "button",
+            "Extract",
+            [
+              275,
+              30,
+              99,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Save changes"
+          ],
+          "extents": [
+            388,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            405,
+            47
+          ],
+          "found": [
+            "button",
+            "Save changes",
+            [
+              388,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Delete selected"
+          ],
+          "extents": [
+            425,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            442,
+            47
+          ],
+          "found": [
+            "button",
+            "Delete selected",
+            [
+              425,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "View"
+          ],
+          "extents": [
+            789,
+            30,
+            83,
+            34
+          ],
+          "point": [
+            830,
+            47
+          ],
+          "found": [
+            "button",
+            "View",
+            [
+              789,
+              30,
+              83,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Search archive"
+          ],
+          "extents": [
+            886,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            903,
+            47
+          ],
+          "found": [
+            "check box",
+            "Search archive",
+            [
+              886,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Inspector"
+          ],
+          "extents": [
+            923,
+            30,
+            104,
+            34
+          ],
+          "point": [
+            975,
+            47
+          ],
+          "found": [
+            "check box",
+            "Inspector",
+            [
+              923,
+              30,
+              104,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Close search"
+          ],
+          "extents": [
+            928,
+            73,
+            101,
+            28
+          ],
+          "point": [
+            978,
+            87
+          ],
+          "found": [
+            "button",
+            "Close search",
+            [
+              928,
+              73,
+              101,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search archive"
+          ],
+          "extents": [
+            561,
+            73,
+            360,
+            28
+          ],
+          "point": [
+            741,
+            87
+          ],
+          "found": [
+            "entry",
+            "Search archive",
+            [
+              561,
+              73,
+              360,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search Files"
+          ],
+          "extents": [
+            9,
+            594,
+            124,
+            28
+          ],
+          "point": [
+            71,
+            608
+          ],
+          "found": [
+            "entry",
+            "Search Files",
+            [
+              9,
+              594,
+              124,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Refresh folder"
+          ],
+          "extents": [
+            140,
+            589,
+            29,
+            27
+          ],
+          "point": [
+            154,
+            602
+          ],
+          "found": [
+            "button",
+            "Refresh folder",
+            [
+              140,
+              589,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Pin Folder to Sidebar"
+          ],
+          "extents": [
+            9,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            23,
+            640
+          ],
+          "found": [
+            "button",
+            "Pin Folder to Sidebar",
+            [
+              9,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Unpin Folder"
+          ],
+          "extents": [
+            42,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            56,
+            640
+          ],
+          "found": [
+            "button",
+            "Unpin Folder",
+            [
+              42,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Rename Pinned Folder"
+          ],
+          "extents": [
+            75,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            89,
+            640
+          ],
+          "found": [
+            "button",
+            "Rename Pinned Folder",
+            [
+              75,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Up"
+          ],
+          "extents": [
+            108,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            122,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Up",
+            [
+              108,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Down"
+          ],
+          "extents": [
+            142,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            156,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Down",
+            [
+              142,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Home"
+          ],
+          "extents": [
+            9,
+            150,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            166
+          ],
+          "found": [
+            "tree item",
+            "Home",
+            [
+              9,
+              150,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Empty shelf"
+          ],
+          "extents": [
+            9,
+            182,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            198
+          ],
+          "found": [
+            "tree item",
+            "Empty shelf",
+            [
+              9,
+              182,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Replay shelf"
+          ],
+          "extents": [
+            9,
+            214,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            230
+          ],
+          "found": [
+            "tree item",
+            "Replay shelf",
+            [
+              9,
+              214,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Files pane.zip"
+          ],
+          "extents": [
+            9,
+            246,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            262
+          ],
+          "found": [
+            "tree item",
+            "Files pane.zip",
+            [
+              9,
+              246,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Side archive.zip"
+          ],
+          "extents": [
+            9,
+            278,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            294
+          ],
+          "found": [
+            "tree item",
+            "Side archive.zip",
+            [
+              9,
+              278,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            9,
+            567,
+            162,
+            10
+          ],
+          "point": [
+            90,
+            572
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              9,
+              567,
+              162,
+              10
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "File"
+          ],
+          "extents": [
+            748,
+            112,
+            39,
+            28
+          ],
+          "point": [
+            767,
+            126
+          ],
+          "found": [
+            "page tab",
+            "File",
+            [
+              748,
+              112,
+              39,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Info"
+          ],
+          "extents": [
+            794,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            815,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Info",
+            [
+              794,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Hex"
+          ],
+          "extents": [
+            844,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            865,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Hex",
+            [
+              844,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Files pane.zip"
+          ],
+          "extents": [
+            186,
+            644,
+            75,
+            20
+          ],
+          "point": [
+            223,
+            654
+          ],
+          "found": [
+            "button",
+            "Files pane.zip",
+            [
+              186,
+              644,
+              75,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Papers"
+          ],
+          "extents": [
+            279,
+            644,
+            38,
+            20
+          ],
+          "point": [
+            298,
+            654
+          ],
+          "found": [
+            "button",
+            "Papers",
+            [
+              279,
+              644,
+              38,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Back"
+          ],
+          "extents": [
+            186,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            200,
+            125
+          ],
+          "found": [
+            "button",
+            "Back",
+            [
+              186,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Forward"
+          ],
+          "extents": [
+            222,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            236,
+            125
+          ],
+          "found": [
+            "button",
+            "Forward",
+            [
+              222,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Files pane.zip"
+          ],
+          "extents": [
+            271,
+            115,
+            91,
+            20
+          ],
+          "point": [
+            316,
+            125
+          ],
+          "found": [
+            "button",
+            "Files pane.zip",
+            [
+              271,
+              115,
+              91,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Name"
+          ],
+          "extents": [
+            186,
+            150,
+            177,
+            27
+          ],
+          "point": [
+            274,
+            163
+          ],
+          "found": [
+            "column header",
+            "Name",
+            [
+              186,
+              150,
+              177,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Modified"
+          ],
+          "extents": [
+            371,
+            150,
+            175,
+            27
+          ],
+          "point": [
+            458,
+            163
+          ],
+          "found": [
+            "column header",
+            "Modified",
+            [
+              371,
+              150,
+              175,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Size"
+          ],
+          "extents": [
+            554,
+            150,
+            47,
+            27
+          ],
+          "point": [
+            577,
+            163
+          ],
+          "found": [
+            "column header",
+            "Size",
+            [
+              554,
+              150,
+              47,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Kind"
+          ],
+          "extents": [
+            609,
+            150,
+            68,
+            27
+          ],
+          "point": [
+            643,
+            163
+          ],
+          "found": [
+            "column header",
+            "Kind",
+            [
+              609,
+              150,
+              68,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Ratio"
+          ],
+          "extents": [
+            685,
+            150,
+            49,
+            27
+          ],
+          "point": [
+            709,
+            163
+          ],
+          "found": [
+            "column header",
+            "Ratio",
+            [
+              685,
+              150,
+              49,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "From Files.txt"
+          ],
+          "extents": [
+            186,
+            177,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            191
+          ],
+          "found": [
+            "table row",
+            "From Files.txt",
+            [
+              186,
+              177,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Papers"
+          ],
+          "extents": [
+            186,
+            205,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            219
+          ],
+          "found": [
+            "table row",
+            "Papers",
+            [
+              186,
+              205,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Expand Papers"
+          ],
+          "extents": [
+            190,
+            205,
+            16,
+            28
+          ],
+          "point": [
+            198,
+            219
+          ],
+          "found": [
+            "button",
+            "Expand Papers",
+            [
+              190,
+              205,
+              16,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            186,
+            626,
+            548,
+            10
+          ],
+          "point": [
+            460,
+            631
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              186,
+              626,
+              548,
+              10
+            ]
+          ],
+          "is_control": true
+        }
+      ]
+    },
+    "open folder": {
+      "coordinates": "window",
+      "lists": {
+        "Files": [
+          [
+            9,
+            150,
+            162,
+            427
+          ]
+        ],
+        "Archive contents": [
+          [
+            186,
+            150,
+            548,
+            486
+          ]
+        ]
+      },
+      "under_a_scroll_bar": [],
+      "too_small": [],
+      "controls": [
+        {
+          "control": [
+            "menu item",
+            "File"
+          ],
+          "extents": [
+            8,
+            2,
+            27,
+            20
+          ],
+          "point": [
+            21,
+            12
+          ],
+          "found": [
+            "menu item",
+            "File",
+            [
+              8,
+              2,
+              27,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Edit"
+          ],
+          "extents": [
+            42,
+            2,
+            30,
+            20
+          ],
+          "point": [
+            57,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Edit",
+            [
+              42,
+              2,
+              30,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "View"
+          ],
+          "extents": [
+            79,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            96,
+            12
+          ],
+          "found": [
+            "menu item",
+            "View",
+            [
+              79,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Go"
+          ],
+          "extents": [
+            122,
+            2,
+            23,
+            20
+          ],
+          "point": [
+            133,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Go",
+            [
+              122,
+              2,
+              23,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "menu item",
+            "Help"
+          ],
+          "extents": [
+            152,
+            2,
+            35,
+            20
+          ],
+          "point": [
+            169,
+            12
+          ],
+          "found": [
+            "menu item",
+            "Help",
+            [
+              152,
+              2,
+              35,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Files"
+          ],
+          "extents": [
+            10,
+            30,
+            70,
+            34
+          ],
+          "point": [
+            45,
+            47
+          ],
+          "found": [
+            "check box",
+            "Files",
+            [
+              10,
+              30,
+              70,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Open"
+          ],
+          "extents": [
+            94,
+            30,
+            77,
+            34
+          ],
+          "point": [
+            132,
+            47
+          ],
+          "found": [
+            "button",
+            "Open",
+            [
+              94,
+              30,
+              77,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Add files"
+          ],
+          "extents": [
+            174,
+            30,
+            98,
+            34
+          ],
+          "point": [
+            223,
+            47
+          ],
+          "found": [
+            "button",
+            "Add files",
+            [
+              174,
+              30,
+              98,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Extract"
+          ],
+          "extents": [
+            275,
+            30,
+            99,
+            34
+          ],
+          "point": [
+            324,
+            47
+          ],
+          "found": [
+            "button",
+            "Extract",
+            [
+              275,
+              30,
+              99,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Save changes"
+          ],
+          "extents": [
+            388,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            405,
+            47
+          ],
+          "found": [
+            "button",
+            "Save changes",
+            [
+              388,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Delete selected"
+          ],
+          "extents": [
+            425,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            442,
+            47
+          ],
+          "found": [
+            "button",
+            "Delete selected",
+            [
+              425,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "View"
+          ],
+          "extents": [
+            789,
+            30,
+            83,
+            34
+          ],
+          "point": [
+            830,
+            47
+          ],
+          "found": [
+            "button",
+            "View",
+            [
+              789,
+              30,
+              83,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Search archive"
+          ],
+          "extents": [
+            886,
+            30,
+            34,
+            34
+          ],
+          "point": [
+            903,
+            47
+          ],
+          "found": [
+            "check box",
+            "Search archive",
+            [
+              886,
+              30,
+              34,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "check box",
+            "Inspector"
+          ],
+          "extents": [
+            923,
+            30,
+            104,
+            34
+          ],
+          "point": [
+            975,
+            47
+          ],
+          "found": [
+            "check box",
+            "Inspector",
+            [
+              923,
+              30,
+              104,
+              34
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Close search"
+          ],
+          "extents": [
+            928,
+            73,
+            101,
+            28
+          ],
+          "point": [
+            978,
+            87
+          ],
+          "found": [
+            "button",
+            "Close search",
+            [
+              928,
+              73,
+              101,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search archive"
+          ],
+          "extents": [
+            561,
+            73,
+            360,
+            28
+          ],
+          "point": [
+            741,
+            87
+          ],
+          "found": [
+            "entry",
+            "Search archive",
+            [
+              561,
+              73,
+              360,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "entry",
+            "Search Files"
+          ],
+          "extents": [
+            9,
+            594,
+            124,
+            28
+          ],
+          "point": [
+            71,
+            608
+          ],
+          "found": [
+            "entry",
+            "Search Files",
+            [
+              9,
+              594,
+              124,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Refresh folder"
+          ],
+          "extents": [
+            140,
+            589,
+            29,
+            27
+          ],
+          "point": [
+            154,
+            602
+          ],
+          "found": [
+            "button",
+            "Refresh folder",
+            [
+              140,
+              589,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Pin Folder to Sidebar"
+          ],
+          "extents": [
+            9,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            23,
+            640
+          ],
+          "found": [
+            "button",
+            "Pin Folder to Sidebar",
+            [
+              9,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Unpin Folder"
+          ],
+          "extents": [
+            42,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            56,
+            640
+          ],
+          "found": [
+            "button",
+            "Unpin Folder",
+            [
+              42,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Rename Pinned Folder"
+          ],
+          "extents": [
+            75,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            89,
+            640
+          ],
+          "found": [
+            "button",
+            "Rename Pinned Folder",
+            [
+              75,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Up"
+          ],
+          "extents": [
+            108,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            122,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Up",
+            [
+              108,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Move Location Down"
+          ],
+          "extents": [
+            142,
+            627,
+            29,
+            27
+          ],
+          "point": [
+            156,
+            640
+          ],
+          "found": [
+            "button",
+            "Move Location Down",
+            [
+              142,
+              627,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Home"
+          ],
+          "extents": [
+            9,
+            150,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            166
+          ],
+          "found": [
+            "tree item",
+            "Home",
+            [
+              9,
+              150,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Empty shelf"
+          ],
+          "extents": [
+            9,
+            182,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            198
+          ],
+          "found": [
+            "tree item",
+            "Empty shelf",
+            [
+              9,
+              182,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Replay shelf"
+          ],
+          "extents": [
+            9,
+            214,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            230
+          ],
+          "found": [
+            "tree item",
+            "Replay shelf",
+            [
+              9,
+              214,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Files pane.zip"
+          ],
+          "extents": [
+            9,
+            246,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            262
+          ],
+          "found": [
+            "tree item",
+            "Files pane.zip",
+            [
+              9,
+              246,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "tree item",
+            "Side archive.zip"
+          ],
+          "extents": [
+            9,
+            278,
+            162,
+            32
+          ],
+          "point": [
+            90,
+            294
+          ],
+          "found": [
+            "tree item",
+            "Side archive.zip",
+            [
+              9,
+              278,
+              162,
+              32
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            9,
+            567,
+            162,
+            10
+          ],
+          "point": [
+            90,
+            572
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              9,
+              567,
+              162,
+              10
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "File"
+          ],
+          "extents": [
+            748,
+            112,
+            39,
+            28
+          ],
+          "point": [
+            767,
+            126
+          ],
+          "found": [
+            "page tab",
+            "File",
+            [
+              748,
+              112,
+              39,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Info"
+          ],
+          "extents": [
+            794,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            815,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Info",
+            [
+              794,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "page tab",
+            "Hex"
+          ],
+          "extents": [
+            844,
+            112,
+            42,
+            28
+          ],
+          "point": [
+            865,
+            126
+          ],
+          "found": [
+            "page tab",
+            "Hex",
+            [
+              844,
+              112,
+              42,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Files pane.zip"
+          ],
+          "extents": [
+            186,
+            644,
+            75,
+            20
+          ],
+          "point": [
+            223,
+            654
+          ],
+          "found": [
+            "button",
+            "Files pane.zip",
+            [
+              186,
+              644,
+              75,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Papers"
+          ],
+          "extents": [
+            279,
+            644,
+            38,
+            20
+          ],
+          "point": [
+            298,
+            654
+          ],
+          "found": [
+            "button",
+            "Papers",
+            [
+              279,
+              644,
+              38,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Back"
+          ],
+          "extents": [
+            186,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            200,
+            125
+          ],
+          "found": [
+            "button",
+            "Back",
+            [
+              186,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Forward"
+          ],
+          "extents": [
+            222,
+            112,
+            29,
+            27
+          ],
+          "point": [
+            236,
+            125
+          ],
+          "found": [
+            "button",
+            "Forward",
+            [
+              222,
+              112,
+              29,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Files pane.zip"
+          ],
+          "extents": [
+            271,
+            115,
+            91,
+            20
+          ],
+          "point": [
+            316,
+            125
+          ],
+          "found": [
+            "button",
+            "Files pane.zip",
+            [
+              271,
+              115,
+              91,
+              20
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Name"
+          ],
+          "extents": [
+            186,
+            150,
+            177,
+            27
+          ],
+          "point": [
+            274,
+            163
+          ],
+          "found": [
+            "column header",
+            "Name",
+            [
+              186,
+              150,
+              177,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Modified"
+          ],
+          "extents": [
+            371,
+            150,
+            175,
+            27
+          ],
+          "point": [
+            458,
+            163
+          ],
+          "found": [
+            "column header",
+            "Modified",
+            [
+              371,
+              150,
+              175,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Size"
+          ],
+          "extents": [
+            554,
+            150,
+            47,
+            27
+          ],
+          "point": [
+            577,
+            163
+          ],
+          "found": [
+            "column header",
+            "Size",
+            [
+              554,
+              150,
+              47,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Kind"
+          ],
+          "extents": [
+            609,
+            150,
+            68,
+            27
+          ],
+          "point": [
+            643,
+            163
+          ],
+          "found": [
+            "column header",
+            "Kind",
+            [
+              609,
+              150,
+              68,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "column header",
+            "Ratio"
+          ],
+          "extents": [
+            685,
+            150,
+            49,
+            27
+          ],
+          "point": [
+            709,
+            163
+          ],
+          "found": [
+            "column header",
+            "Ratio",
+            [
+              685,
+              150,
+              49,
+              27
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "From Files.txt"
+          ],
+          "extents": [
+            186,
+            177,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            191
+          ],
+          "found": [
+            "table row",
+            "From Files.txt",
+            [
+              186,
+              177,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Papers"
+          ],
+          "extents": [
+            186,
+            205,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            219
+          ],
+          "found": [
+            "table row",
+            "Papers",
+            [
+              186,
+              205,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "button",
+            "Collapse Papers"
+          ],
+          "extents": [
+            190,
+            205,
+            16,
+            28
+          ],
+          "point": [
+            198,
+            219
+          ],
+          "found": [
+            "button",
+            "Collapse Papers",
+            [
+              190,
+              205,
+              16,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "table row",
+            "Inside.txt"
+          ],
+          "extents": [
+            186,
+            233,
+            548,
+            28
+          ],
+          "point": [
+            460,
+            247
+          ],
+          "found": [
+            "table row",
+            "Inside.txt",
+            [
+              186,
+              233,
+              548,
+              28
+            ]
+          ],
+          "is_control": true
+        },
+        {
+          "control": [
+            "scroll bar",
+            "Horizontal scroll bar"
+          ],
+          "extents": [
+            186,
+            626,
+            548,
+            10
+          ],
+          "point": [
+            460,
+            631
+          ],
+          "found": [
+            "scroll bar",
+            "Horizontal scroll bar",
+            [
+              186,
+              626,
+              548,
+              10
+            ]
+          ],
+          "is_control": true
+        }
+      ]
+    }
+  },
+  "tab_trail": {
+    "start": [
+      [
+        "table row",
+        "Guide.txt"
+      ]
+    ],
+    "stops": [
+      {
+        "focused": [
+          [
+            "check box",
+            "Files"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "check box",
+            "Files"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Open"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Open"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Add files"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Add files"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Extract"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Extract"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Delete selected"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Delete selected"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "View"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "View"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "check box",
+            "Search archive"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "check box",
+            "Search archive"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "check box",
+            "Inspector"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "check box",
+            "Inspector"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "entry",
+            "Search Files"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "entry",
+            "Search Files"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Refresh folder"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Refresh folder"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Pin Folder to Sidebar"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Pin Folder to Sidebar"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "tree item",
+            "Home"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "tree item",
+            "Home"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "separator",
+            "Resize panel"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "separator",
+            "Resize panel"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "page tab",
+            "File"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "page tab",
+            "File"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "page tab",
+            "Info"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "page tab",
+            "Info"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "page tab",
+            "Hex"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "page tab",
+            "Hex"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Open Preview Window (Space)"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Open Preview Window (Space)"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "toggle button",
+            "Filename and archive metadata"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "toggle button",
+            "Filename and archive metadata"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "separator",
+            "Resize panel"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "separator",
+            "Resize panel"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "button",
+            "Desktop smoke.zip"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "button",
+            "Desktop smoke.zip"
+          ]
+        ]
+      },
+      {
+        "focused": [
+          [
+            "table row",
+            "Guide.txt"
+          ]
+        ],
+        "events": [
+          [
+            "focused",
+            "table row",
+            "Guide.txt"
+          ]
+        ]
+      }
+    ],
+    "checks": {
+      "started_in_list": true,
+      "first_tab_leaves_list": true,
+      "returned_to_list": true,
+      "list_stops": 1,
+      "list_follows_archive_name": true,
+      "row_stops": [],
+      "header_stops": [],
+      "list_focus": [
+        [
+          "table row",
+          "Guide.txt"
+        ]
+      ],
+      "files_tree_stops": [
+        [
+          [
+            "tree item",
+            "Home"
+          ]
+        ]
+      ],
+      "files_tree_follows_its_controls": true,
+      "files_tree_enters_at_home": true,
+      "no_menu_heading_stops": true,
+      "no_notice_stops": true
+    }
+  },
+  "row_requests": {
+    "after_click": [
+      [
+        "table row",
+        "Notes.txt"
+      ]
+    ],
+    "after_shift_tab": [
+      [
+        "button",
+        "Desktop smoke.zip"
+      ]
+    ],
+    "after_grab_focus": [
+      [
+        "table row",
+        "Guide.txt"
+      ]
+    ]
+  },
+  "pointer_clicks": 3,
+  "menu_headings": {
+    "headings": [
+      {
+        "role": "menu item",
+        "name": "File",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Edit",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "View",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Go",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      },
+      {
+        "role": "menu item",
+        "name": "Help",
+        "description": "",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "focused": [
+      {
+        "key": "F10",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ]
+      },
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "Edit"
+          ]
+        ]
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ]
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ]
+      }
+    ],
+    "after_escape": [
+      [
+        "table row",
+        "Guide.txt"
+      ]
+    ],
+    "after_grab_focus": [
+      [
+        "menu item",
+        "Go"
+      ]
+    ],
+    "arrow_keys": [
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Right",
+        "focused": [
+          [
+            "menu item",
+            "File"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Help"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      },
+      {
+        "key": "Left",
+        "focused": [
+          [
+            "menu item",
+            "Go"
+          ]
+        ],
+        "menu_open": false,
+        "list_unchanged": true
+      }
+    ],
+    "after_down": {
+      "focused": [
+        [
+          "menu item",
+          "Go"
+        ]
+      ],
+      "menu": [
+        "Back",
+        "Forward",
+        "Open Enter",
+        "Enclosing Folder"
+      ]
+    },
+    "after_down_and_escape": [
+      [
+        "menu item",
+        "Go"
+      ]
+    ]
+  },
+  "view_menu": [
+    "Outline",
+    "Full Paths",
+    "Flat List",
+    "Columns",
+    "Icons",
+    "Preview Selected",
+    "Open Preview Window",
+    "Large List Icons",
+    "Folders First",
+    "Sort By",
+    "Visible Columns",
+    "Only Staged Changes",
+    "Files Pane",
+    "Info and Preview",
+    "Inspector Tab",
+    "Hidden Items",
+    "Appearance",
+    "Customize Toolbar…",
+    "Focus Previous Pane",
+    "Focus Next Pane",
+    "Hide Toolbar"
+  ],
+  "menu_item_key": [
+    {
+      "key": "Return",
+      "item": "Info",
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ],
+      "files_button": {
+        "role": "check box",
+        "name": "Files",
+        "description": "Files",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "checked",
+          "enabled",
+          "focusable",
+          "focused",
+          "sensitive",
+          "showing"
+        ]
+      },
+      "files_pane_shown": true,
+      "archive_window_focused": true,
+      "open_dialog": false
+    },
+    {
+      "key": "space",
+      "item": "File",
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ],
+      "files_button": {
+        "role": "check box",
+        "name": "Files",
+        "description": "Files",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "checked",
+          "enabled",
+          "focusable",
+          "focused",
+          "sensitive",
+          "showing"
+        ]
+      },
+      "files_pane_shown": true,
+      "archive_window_focused": true,
+      "open_dialog": false
+    }
+  ],
+  "unused_keys": [
+    {
+      "keys": "alt+Return",
+      "reached_arcforge": true,
+      "files_button_on": true,
+      "files_pane_shown": true,
+      "focused": [
+        [
+          "check box",
+          "Files"
+        ]
+      ]
+    },
+    {
+      "keys": "alt+F2",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "alt+Delete",
+      "reached_arcforge": true,
+      "editor": null,
+      "focused": [
+        [
+          "table row",
+          "Notes.txt"
+        ]
+      ],
+      "archive_unchanged": true
+    },
+    {
+      "keys": "ctrl+alt+s",
+      "reached_arcforge": true,
+      "still_staged": true,
+      "file_unchanged": true
+    }
+  ],
+  "staged_row_name": "Renamed notes.txt, Renamed from Notes.txt",
+  "scene_evidence": {
+    "File menu": "AT-SPI",
+    "Extract submenu": "AT-SPI",
+    "Native Extract confirmation": "AT-SPI",
+    "Extraction report": "AT-SPI"
+  },
+  "extracted_paths": [
+    "Desktop smoke edited-extracted/Guide.txt",
+    "Desktop smoke edited-extracted/Renamed notes.txt"
+  ],
+  "files_tree": {
+    "walk": [
+      {
+        "key": "End",
+        "item": {
+          "role": "tree item",
+          "name": "Side archive.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Side archive.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "4"
+        },
+        "selected": [
+          "Side archive.zip"
+        ]
+      },
+      {
+        "key": "Home",
+        "item": {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "1",
+          "setsize": "4"
+        },
+        "selected": [
+          "Home"
+        ]
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        },
+        "selected": [
+          "Empty shelf"
+        ]
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        },
+        "selected": [
+          "Empty shelf"
+        ]
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "4"
+        },
+        "selected": [
+          "Replay shelf"
+        ]
+      },
+      {
+        "key": "Up",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        },
+        "selected": [
+          "Empty shelf"
+        ]
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        },
+        "selected": [
+          "Empty shelf"
+        ]
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "1",
+          "setsize": "4"
+        },
+        "selected": [
+          "Home"
+        ]
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Empty shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "2",
+          "setsize": "4"
+        },
+        "selected": [
+          "Empty shelf"
+        ]
+      },
+      {
+        "key": "Down",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Collapsed",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "4"
+        },
+        "selected": [
+          "Replay shelf"
+        ]
+      },
+      {
+        "key": "Return",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "5"
+        },
+        "selected": [
+          "Replay shelf"
+        ]
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Files pane.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Replay shelf/Files pane.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "5"
+        },
+        "selected": [
+          "Files pane.zip"
+        ]
+      },
+      {
+        "key": "Left",
+        "item": {
+          "role": "tree item",
+          "name": "Replay shelf",
+          "description": "Expanded",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "3",
+          "setsize": "5"
+        },
+        "selected": [
+          "Replay shelf"
+        ]
+      },
+      {
+        "key": "Right",
+        "item": {
+          "role": "tree item",
+          "name": "Files pane.zip",
+          "description": "/home/runner/work/_temp/replay/flow/home/Replay shelf/Files pane.zip",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "focusable",
+            "focused",
+            "selectable",
+            "selected",
+            "sensitive",
+            "showing"
+          ],
+          "posinset": "4",
+          "setsize": "5"
+        },
+        "selected": [
+          "Files pane.zip"
+        ]
+      }
+    ],
+    "pane": [
+      {
+        "role": "tree",
+        "name": "Files",
+        "description": "",
+        "actions": [],
+        "states": [
+          "enabled",
+          "focusable",
+          "sensitive",
+          "showing"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "role": "tree item",
+        "name": "Home",
+        "description": "Expanded",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "selected",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "1",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Empty shelf",
+        "description": "Collapsed",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "2",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Replay shelf",
+        "description": "Collapsed",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "3",
+        "setsize": "4"
+      },
+      {
+        "role": "tree item",
+        "name": "Side archive.zip",
+        "description": "/home/runner/work/_temp/replay/flow/home/Side archive.zip",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "4",
+        "setsize": "4"
+      }
+    ],
+    "after_click": {
+      "role": "tree item",
+      "name": "Empty shelf",
+      "description": "Expanded",
+      "actions": [
+        "click"
+      ],
+      "states": [
+        "enabled",
+        "focusable",
+        "focused",
+        "selectable",
+        "selected",
+        "sensitive",
+        "showing"
+      ],
+      "posinset": "2",
+      "setsize": "4"
+    },
+    "after_escape_in_search_files": {
+      "role": "tree item",
+      "name": "Home",
+      "description": "Expanded",
+      "actions": [
+        "click"
+      ],
+      "states": [
+        "enabled",
+        "focusable",
+        "focused",
+        "selectable",
+        "selected",
+        "sensitive",
+        "showing"
+      ],
+      "posinset": "1",
+      "setsize": "4"
+    },
+    "pinned_folder_buttons": [
+      {
+        "role": "button",
+        "name": "Unpin Folder",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Rename Pinned Folder",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Move Location Up",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Move Location Down",
+        "description": "Select a pinned folder first.",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "focusable",
+          "showing"
+        ]
+      }
+    ],
+    "notice": [
+      {
+        "role": "label",
+        "name": "No archives",
+        "description": "",
+        "actions": [],
+        "states": [
+          "enabled",
+          "sensitive",
+          "showing"
+        ],
+        "setsize": "4",
+        "interfaces": [
+          "Accessible",
+          "Component"
+        ]
+      }
+    ],
+    "item_menu": [
+      "Show in File Manager",
+      "Open Archive"
+    ],
+    "opened": true,
+    "selected_after_open": [
+      "Files pane.zip"
+    ],
+    "focused_after_open": [
+      [
+        "tree item",
+        "Files pane.zip"
+      ]
+    ],
+    "open_archive_after_up": [
+      {
+        "role": "tree item",
+        "name": "Files pane.zip",
+        "description": "Open in this window",
+        "actions": [
+          "click"
+        ],
+        "states": [
+          "enabled",
+          "focusable",
+          "selectable",
+          "sensitive",
+          "showing"
+        ],
+        "posinset": "4",
+        "setsize": "5"
+      }
+    ]
+  },
+  "open_folder": {
+    "closed folder": {
+      "button": [
+        "Expand Papers",
+        [
+          190,
+          205,
+          16,
+          28
+        ]
+      ],
+      "row": [
+        186,
+        205,
+        548,
+        28
+      ]
+    },
+    "open folder": {
+      "button": [
+        "Collapse Papers",
+        [
+          190,
+          205,
+          16,
+          28
+        ]
+      ],
+      "row": [
+        186,
+        205,
+        548,
+        28
+      ]
+    },
+    "rows": [
+      "From Files.txt",
+      "Papers",
+      "Inside.txt"
+    ],
+    "several_rows_selected": [
+      {
+        "step": "Ctrl+A",
+        "focused": [
+          [
+            "table row",
+            "Papers"
+          ]
+        ]
+      },
+      {
+        "step": "AT-SPI focus on Inside.txt",
+        "focused": [
+          [
+            "table row",
+            "Inside.txt"
+          ]
+        ],
+        "selected": [
+          "From Files.txt",
+          "Papers",
+          "Inside.txt"
+        ]
+      },
+      {
+        "step": "AT-SPI focus on Papers",
+        "focused": [
+          [
+            "table row",
+            "Papers"
+          ]
+        ],
+        "selected": [
+          "From Files.txt",
+          "Papers",
+          "Inside.txt"
+        ]
+      },
+      {
+        "step": "AT-SPI focus on From Files.txt",
+        "focused": [
+          [
+            "table row",
+            "From Files.txt"
+          ]
+        ],
+        "selected": [
+          "From Files.txt",
+          "Papers",
+          "Inside.txt"
+        ]
+      },
+      {
+        "step": "Down",
+        "focused": [
+          [
+            "table row",
+            "Papers"
+          ]
+        ],
+        "selected": [
+          "Papers"
+        ]
+      }
+    ]
+  },
+  "folder_history": [
+    {
+      "keys": "Return",
+      "inside_folder": true,
+      "at_root": false
+    },
+    {
+      "keys": "alt+Up",
+      "inside_folder": false,
+      "at_root": true
+    },
+    {
+      "keys": "alt+Left",
+      "inside_folder": true,
+      "at_root": false
+    },
+    {
+      "keys": "alt+Right",
+      "inside_folder": false,
+      "at_root": true
+    }
+  ],
+  "source_unchanged": true,
+  "saved_copy_verified": true,
+  "saved_entries": [
+    "Guide.txt",
+    "Renamed notes.txt"
+  ],
+  "extracted_verified_bytes": 73,
+  "archive_closed": true,
+  "settings_closed": true
+}

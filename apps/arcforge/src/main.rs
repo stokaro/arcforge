@@ -16,6 +16,12 @@ mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
 mod window_size;
+#[cfg(windows)]
+mod windows_clipboard;
+#[cfg(windows)]
+mod windows_extraction;
+#[cfg(windows)]
+mod windows_settings;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -133,6 +139,7 @@ fn main() -> ExitCode {
             if let Some(settings) = settings {
                 workspace.load_settings(settings, &creation.egui_ctx);
             }
+            platform::install_clipboard(&creation.egui_ctx);
             platform::install_alerts(&mut workspace);
             platform::install_credentials(&mut workspace);
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);
@@ -199,10 +206,12 @@ impl eframe::App for DesktopApp {
             // Clear pixels let DWM paint the backdrop and system buttons.
             return [0.0, 0.0, 0.0, 0.0];
         }
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") && self.workspace.native_shell_failure().is_none() {
             // Native AppKit sidebar materials live below the GPU view. The
             // archive content paints its own opaque panel; only the side-pane
             // regions remain transparent to reveal those semantic materials.
+            // A shell that failed to attach installed no materials (#664),
+            // so that window clears opaque like the other systems.
             return [0.0, 0.0, 0.0, 0.0];
         }
         // A full-size AppKit content view exposes a narrow compositor band
@@ -267,6 +276,7 @@ impl eframe::App for DesktopApp {
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
+        platform::place_x11_input_method_spot(ui.ctx(), frame);
         if self.workspace.take_inline_rename_ime_discard() {
             platform::discard_marked_text(frame);
         }
@@ -277,6 +287,13 @@ impl eframe::App for DesktopApp {
             .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
         #[cfg(not(feature = "native-capture"))]
         let show_native_picker = true;
+        #[cfg(target_os = "macos")]
+        self.native_shell.sync_extraction_sheets(&self.workspace);
+        #[cfg(windows)]
+        let show_native_picker =
+            self.native_shell
+                .service_windows_extraction_form(&mut self.workspace, ui.ctx(), frame)
+                && show_native_picker;
         if show_native_picker {
             self.workspace.service_native_picker(frame, ui.ctx());
         }
@@ -329,6 +346,15 @@ impl eframe::App for DesktopApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The AppKit View > Sort By and View > Columns items name the
+    /// workspace's columns by their index (#703).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_native_column_menus_list_the_workspace_columns_in_order() {
+        let titles = arcforge_ui_egui::Column::ALL.map(arcforge_ui_egui::Column::title);
+        assert_eq!(arcforge_platform_macos::ARCHIVE_COLUMNS, titles);
+    }
 
     fn arguments(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()

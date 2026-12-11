@@ -2,7 +2,7 @@ use egui::{Key, Modifiers, PointerButton, Rect, Sense, Ui, pos2, vec2};
 
 use super::appearance::ContrastScroll as _;
 use super::{
-    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, moving,
+    ArchiveWorkspace, METRICS, RowKey, WorkspaceCommand, appearance, jobs, keys, moving,
     paint_file_type_icon, paint_mark, paint_name_cell, palette, row_display_name, row_full_path,
     row_key, row_mark, typography, workspace_selection_color,
 };
@@ -162,7 +162,7 @@ impl ArchiveWorkspace {
                                         for index in range {
                                             let (rect, response) = ui.allocate_exact_size(
                                                 vec2(ui.available_width(), row_height),
-                                                Sense::click_and_drag(),
+                                                super::ARCHIVE_ITEM_SENSE,
                                             );
                                             content_bottom = rect.bottom();
                                             self.spatial_item(
@@ -264,7 +264,7 @@ impl ArchiveWorkspace {
                         let response = ui.interact(
                             bounds,
                             ui.scope_id().with(("icon", index)),
-                            Sense::click_and_drag(),
+                            super::ARCHIVE_ITEM_SENSE,
                         );
                         self.spatial_item(ui, document, index, bounds, response, true);
                     } else {
@@ -413,12 +413,14 @@ impl ArchiveWorkspace {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                     |ui| {
                         ui.shrink_clip_rect(label);
-                        ui.add(
+                        let label = ui.add(
                             // The tile handles selection and activation over both the icon and the name.
                             egui::Label::new(egui::RichText::new(&name).color(color))
                                 .selectable(false)
                                 .truncate(),
                         );
+                        // The tile has the name for assistive technology.
+                        super::status_announcement::hide_duplicate(&label);
                     },
                 );
             } else {
@@ -434,21 +436,29 @@ impl ArchiveWorkspace {
                 color,
             );
         }
+        // The selected state, not a toggle: UI Automation then offers a
+        // selection item, and AppKit keeps the name (#688).
         response.widget_info(|| {
-            if cfg!(target_os = "linux") {
-                egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
-            } else {
-                egui::WidgetInfo::selected(
-                    egui::Role::ListBoxOption,
-                    ui.is_enabled(),
-                    selected,
-                    &name,
-                )
-            }
+            egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
-        #[cfg(target_os = "linux")]
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_selected(selected);
+            node.add_action(egui::accesskit::Action::Focus);
+        });
+        // The view takes the focus and the item becomes the one it follows
+        // (#712).
+        let reader_selects = ui.is_enabled()
+            && super::focus_requested(ui, response.id)
+            && !self.focus_selected_row(&key, ui.ctx());
+        // Screen readers follow the keyboard-selected item (#681).
+        if selected
+            && self.keyboard_row_key().as_ref() == Some(&key)
+            && let Some(holder) = self.archive_focus_holder(ui.ctx())
+        {
+            let item = response.id.accesskit_id();
+            ui.ctx()
+                .accesskit_node_builder(holder, |node| node.set_active_descendant(item));
+        }
         #[cfg(feature = "native-capture")]
         self.capture_rows.push((row_full_path(document, row), rect));
         let response = if self.context_menu.is_none() && !self.drawn_menu_open() {
@@ -482,9 +492,15 @@ impl ArchiveWorkspace {
             response.dnd_set_drag_payload(payload);
         }
         if !response.clicked() && !response.double_clicked() {
+            if reader_selects && !self.end_inline_rename_elsewhere(ui.ctx()) {
+                self.select_row_for_browsing(index, Modifiers::NONE, ui.ctx());
+            }
             return;
         }
-        let modifiers = ui.input(|input| input.modifiers);
+        if super::clicked_by_reader(ui, response.id) {
+            self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
+        }
+        let modifiers = super::click_modifiers(ui, response.id);
         if self.end_inline_rename_elsewhere(ui.ctx()) {
             self.select_after_rename = Some((key, modifiers));
             return;
@@ -516,10 +532,10 @@ impl ArchiveWorkspace {
             return;
         }
         let rect = Rect::from_min_max(pos2(bounds.left(), start), bounds.max);
-        let response = ui.interact(
+        let response = super::pointer_only(
+            ui,
             rect,
             ui.scope_id().with(("spatial_empty", folder.as_str())),
-            Sense::click_and_drag(),
         );
         self.start_marquee(&response, None);
         if folder == self.applied_folder.as_deref().unwrap_or_default() {
@@ -568,6 +584,43 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The selected row that the arrow keys move from.
+    pub(super) fn active_row_key(&self) -> Option<RowKey> {
+        self.selected_folder
+            .clone()
+            .map(RowKey::Folder)
+            .or_else(|| self.selected.map(RowKey::Entry))
+            .or_else(|| self.selection_anchor.clone())
+            .filter(|key| self.row_selected(key))
+    }
+
+    /// A screen reader put the focus on this row, and the list takes it. A
+    /// selected row becomes the keyboard's row and the selection stays, also
+    /// with other rows in it (#733). Returns false for another row, which the
+    /// caller selects.
+    pub(super) fn focus_selected_row(&mut self, key: &RowKey, context: &egui::Context) -> bool {
+        self.focus_pane_from_row(super::pane_focus::Pane::Archive, context);
+        let selected = self.row_selected(key);
+        if selected {
+            self.keyboard_row = Some(key.clone());
+        }
+        selected
+    }
+
+    /// The row that the arrow keys start from, which is the one that screen
+    /// readers follow. It is not selected after a folder closed over the
+    /// selected row.
+    pub(super) fn keyboard_row_key(&self) -> Option<RowKey> {
+        self.keyboard_row.clone().or_else(|| self.active_row_key())
+    }
+
+    pub(super) fn keyboard_row_index(&self, document: &PreparedDocument) -> Option<usize> {
+        let key = self.keyboard_row_key()?;
+        self.rows
+            .iter()
+            .position(|row| super::row_is(document, *row, &key))
+    }
+
     pub(super) fn archive_arrow_keys(&mut self, ui: &mut Ui) {
         let Some(document) = self.document.clone().filter(|_| !self.rows.is_empty()) else {
             return;
@@ -584,26 +637,22 @@ impl ArchiveWorkspace {
                 Key::ArrowRight,
             ]
             .into_iter()
-            .find(|key| input.consume_key(modifiers, *key))
+            .find(|key| keys::consume(input, modifiers, *key))
         }) else {
             return;
         };
-        let active = self
-            .selected_folder
-            .clone()
-            .map(RowKey::Folder)
-            .or_else(|| self.selected.map(RowKey::Entry))
-            .or_else(|| self.selection_anchor.clone());
-        let selected = active
-            .as_ref()
-            .filter(|key| self.row_selected(key))
-            .and_then(|key| {
-                self.rows
-                    .iter()
-                    .position(|row| row_key(&document, *row) == *key)
-            });
-        let target = if let Some(index) = selected {
-            self.arrow_target(&document, index, key, ui.ctx())
+        let start = self.keyboard_row_index(&document);
+        let target = if let Some(index) = start {
+            let target = self.arrow_target(&document, index, key, ui.ctx());
+            // With no row beyond it, the keyboard row itself gets selected.
+            if target.is_none()
+                && self.selection_count() == 0
+                && matches!(key, Key::ArrowUp | Key::ArrowDown)
+            {
+                Some(index)
+            } else {
+                target
+            }
         } else if matches!(key, Key::ArrowUp | Key::ArrowDown) {
             let column = jobs::archive_columns(self.applied_folder.as_deref()).len() - 1;
             Some(if self.applied_view_mode == ViewMode::Columns {
@@ -620,7 +669,7 @@ impl ArchiveWorkspace {
             None
         };
         if let Some(index) = target {
-            let modifiers = if selected
+            let modifiers = if start
                 .is_some_and(|previous| self.rows[previous].column != self.rows[index].column)
             {
                 Modifiers::NONE

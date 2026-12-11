@@ -169,6 +169,53 @@ fn a_result_is_dropped_when_the_archive_is_opened_again() {
     );
 }
 
+/// The alert's action shows what it selects, also after a search or in a view
+/// that lists one folder (#730).
+#[test]
+fn the_entries_an_alert_selects_are_shown() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    let finding = crate::testing::Finding {
+        generation: workspace.generation,
+        alert: workspace.test_alert().expect("the damage is reported"),
+        select: vec![0, 1, 2],
+    };
+    for (mode, folder, expected) in [
+        (ViewMode::Outline, None, vec![0, 1, 2]),
+        (ViewMode::Outline, Some("docs/"), vec![0, 1, 2]),
+        (ViewMode::FlatList, Some("docs/"), vec![0, 1, 2]),
+        (ViewMode::List, Some("docs/"), vec![0, 1, 2]),
+        // The first column still shows the folder that holds `docs`.
+        (ViewMode::Columns, None, vec![0, 1, 2]),
+        (ViewMode::Icons, None, vec![0, 1]),
+    ] {
+        for query in ["c.txt", ""] {
+            workspace.clear_selection();
+            workspace.view_mode = mode;
+            workspace.folder = folder.map(str::to_owned);
+            workspace.query = query.into();
+            workspace.filter(&context);
+            finish_job(&mut workspace);
+            workspace.select_tested(&finding, &context);
+            finish_job(&mut workspace);
+            let case = format!("{mode:?} {folder:?} {query:?}");
+            let selected: Vec<_> = workspace.selected_entries.iter().copied().collect();
+            assert_eq!(selected, expected, "{case}");
+            let document = workspace.document.clone().unwrap();
+            let shown = workspace
+                .rows
+                .iter()
+                .filter(|row| workspace.row_selected(&row_key(&document, **row)))
+                .count();
+            assert_eq!(shown, expected.len(), "{case}");
+            assert_eq!(workspace.selected, Some(0), "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_changed_file_fails_the_test_and_marks_the_source_changed() {
     let fixture = Fixture::new(b"entry.txt");
@@ -472,8 +519,11 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
         .nodes
         .into_iter()
         .find(|(_, node)| {
-            node.role() == Role::Button
-                && node.label().is_some_and(|label| label.starts_with("CRC32"))
+            node.role() == Role::ComboBox
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Checksum algorithm"))
+                && node.value() == Some("CRC32")
         })
         .expect("focusable checksum picker")
         .0;
@@ -528,6 +578,67 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
     );
     assert!(workspace.inline_rename.is_none());
     assert!(!workspace.drawn_menu_open());
+}
+
+#[test]
+fn inspector_checksum_button_names_its_purpose_and_pop_up_role() {
+    use egui::accesskit::Role;
+
+    let fixture = Fixture::new(b"a.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    let size = egui::vec2(1280.0, 900.0);
+    let checksum_controls = |output: egui::FullOutput| {
+        output
+            .platform_output
+            .accesskit_update
+            .expect("enabled accessibility tree")
+            .nodes
+            .into_iter()
+            .filter_map(|(_, node)| {
+                let label = node.label()?;
+                label.starts_with("Checksum algorithm").then(|| {
+                    (
+                        node.role(),
+                        label.to_owned(),
+                        node.value().map(str::to_owned),
+                        node.is_disabled(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    workspace.select_row(0, egui::Modifiers::NONE);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert_eq!(
+        checksum_controls(output),
+        [(
+            Role::ComboBox,
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "CRC32"),
+            Some("CRC32".to_owned()),
+            false
+        )],
+        "the pop-up button says what it chooses, its value and that it opens a menu",
+    );
+
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert_eq!(
+        checksum_controls(output),
+        [(
+            Role::ComboBox,
+            crate::row_menu::popup_name(context.os(), "Checksum algorithm", "SHA-256"),
+            Some("SHA-256".to_owned()),
+            false
+        )],
+    );
 }
 
 /// What the files of [`rar7_solid_crossing`] need: the first 4 GiB and a

@@ -1,0 +1,190 @@
+{
+  "status": "passed",
+  "stage": "type with AltGr in Search",
+  "product": {
+    "application_sha256": "2ceda70f4fd0df55056873e76cb044289c906cfbc755567da8bc0fdf0e8bc8ea",
+    "driver_commit": "3aa75d6732e3cd564e849baf31fa0251e49188a6",
+    "product_commit": "e945d3403bc277c76e9cb905afda8506102ee294"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261127.230.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "layouts_before": [
+    "04090409",
+    "F0010409",
+    "04150415"
+  ],
+  "layout": {
+    "requested": "00020409",
+    "initial": "04090409",
+    "loaded": "FFFFFFFFF0010409",
+    "active": "FFFFFFFFF0010409"
+  },
+  "keys": [
+    "C",
+    "A",
+    "F",
+    "Apostrophe (dead acute)",
+    "E"
+  ],
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "search": {
+    "trail": [
+      {
+        "key": "C",
+        "value": "c",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "A",
+        "value": "ca",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "F",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "Apostrophe",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "E",
+        "value": "café",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      }
+    ],
+    "value_after_dead_key": "caf",
+    "committed": "café",
+    "dead_key_produced_no_text": true,
+    "rows": [
+      "café notes.txt"
+    ]
+  },
+  "rename": {
+    "trail": [
+      {
+        "key": "C",
+        "value": "c",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "A",
+        "value": "ca",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "F",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "Apostrophe",
+        "value": "caf",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      },
+      {
+        "key": "E",
+        "value": "café",
+        "focused_edit": true,
+        "title": "Dead keys.zip - ArcForge",
+        "windows": 4
+      }
+    ],
+    "value_after_dead_key": "caf",
+    "committed": "café",
+    "dead_key_produced_no_text": true,
+    "rows": [
+      "café.txt",
+      "café notes.txt"
+    ]
+  },
+  "source_unchanged": true,
+  "altgr": {
+    "requested": "00000415",
+    "active": "04150415",
+    "presses": [
+      {
+        "chord": "AltGr+S",
+        "value": "ś",
+        "focused": {
+          "name": "Search archive",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "ś",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "title": "*Dead keys.zip - ArcForge",
+        "windows": 4,
+        "source_sha256": "13d21bbd56eb3a3f28894b87845efb2e0354a902610b5138b3690b37b5f3538e"
+      },
+      {
+        "chord": "Ctrl+Alt+S",
+        "value": "ś",
+        "focused": {
+          "name": "Search archive",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "ś",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "title": "*Dead keys.zip - ArcForge",
+        "windows": 4,
+        "source_sha256": "13d21bbd56eb3a3f28894b87845efb2e0354a902610b5138b3690b37b5f3538e"
+      }
+    ],
+    "saved_entries": [
+      "café notes.txt",
+      "café.txt"
+    ]
+  },
+  "layout_at_end": "04090409",
+  "layouts_unloaded": [
+    {
+      "layout": "FFFFFFFFF0010409",
+      "unloaded": true
+    },
+    {
+      "layout": "04150415",
+      "unloaded": true
+    }
+  ],
+  "layouts_after": [
+    "04090409"
+  ]
+}

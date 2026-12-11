@@ -1,0 +1,2159 @@
+{
+  "scene": "04-extraction-folder-picker",
+  "window_title": "Choose a folder for extraction",
+  "window_class": "#32770",
+  "client": "Windows PowerShell 5.1 System.Windows.Automation",
+  "elements": [
+    {
+      "depth": 0,
+      "path": "",
+      "control_type": "Window",
+      "localized_control_type": "Dialog",
+      "name": "Choose a folder for extraction",
+      "automation_id": null,
+      "class_name": "#32770",
+      "framework_id": "Win32",
+      "patterns": [
+        "Window"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        32,
+        24,
+        625,
+        480
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "DUIViewWndClassName",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        110,
+        609,
+        306
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "ToolBar",
+      "localized_control_type": "tool bar",
+      "name": "Command Module",
+      "automation_id": "FolderBandModuleInner",
+      "class_name": "FolderBandModuleInner",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        110,
+        609,
+        31
+      ],
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "&Help",
+      "automation_id": "HelpButton",
+      "class_name": "Button3d",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        612,
+        112,
+        28,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Get help.",
+      "read_only": true
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "Details",
+      "automation_id": "ViewControl",
+      "class_name": "ViewControl",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        549,
+        112,
+        55,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Change your view.",
+      "read_only": true
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module” > SplitButton “Details”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "View Slider",
+      "automation_id": "SplitMenuButton",
+      "class_name": "Button3d",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        576,
+        112,
+        18,
+        26
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "help_text": "More options",
+      "read_only": true
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Organize",
+      "automation_id": "{7DDC1264-7E4D-4F74-BBC0-D191987C8D0F}",
+      "class_name": "AJOSplitButton",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        43,
+        112,
+        91,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Organize this folder's contents.",
+      "read_only": true
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "New folder",
+      "automation_id": "{E44616AD-6DF1-4B94-85A4-E465AE8A19DB}",
+      "class_name": "AJOSplitButton",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        134,
+        112,
+        88,
+        26
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Create a new folder.",
+      "read_only": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "Control Host",
+      "automation_id": "ProperTreeHost",
+      "class_name": "ProperTreeHost",
+      "framework_id": "DirectUI",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        141,
+        154,
+        275
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host”",
+      "control_type": "Tree",
+      "localized_control_type": "tree",
+      "name": "Namespace Tree Control",
+      "automation_id": "100",
+      "class_name": "SysTreeView32",
+      "framework_id": "Win32",
+      "patterns": [
+        "Selection",
+        "Scroll"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        42,
+        141,
+        154,
+        275
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control”",
+      "control_type": "ScrollBar",
+      "localized_control_type": "scroll bar",
+      "name": "Vertical Scroll Bar",
+      "automation_id": "Vertical ScrollBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "RangeValue"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        141,
+        17,
+        275
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Back by small amount",
+      "automation_id": "SmallDecrement",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        141,
+        17,
+        17
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Back by large amount",
+      "automation_id": "LargeDecrement",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        158,
+        17,
+        80
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+      "control_type": "Thumb",
+      "localized_control_type": "thumb",
+      "name": "Thumb",
+      "automation_id": "Thumb",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        238,
+        17,
+        141
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Forward by large amount",
+      "automation_id": "LargeIncrement",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        379,
+        17,
+        20
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Forward by small amount",
+      "automation_id": "SmallIncrement",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        179,
+        399,
+        17,
+        17
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Desktop",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": true,
+      "findings": [],
+      "value": "Desktop",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Expanded"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Home",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        13,
+        37,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Home",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Desktop",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        77,
+        47,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Desktop",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Downloads",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        109,
+        63,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Downloads",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Documents",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        141,
+        65,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Documents",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "LeafNode"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Pictures",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        173,
+        46,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Pictures",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "LeafNode"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Music",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        205,
+        36,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Music",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "LeafNode"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Videos",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        237,
+        39,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Videos",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "LeafNode"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "This PC",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        301,
+        44,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "This PC",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Temp (D:)",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        333,
+        56,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Temp (D:)",
+      "read_only": false,
+      "selected": true,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > TreeItem “Desktop”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Network",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        93,
+        365,
+        49,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Network",
+      "read_only": false,
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "Shell Folder View",
+      "automation_id": "listview",
+      "class_name": "DUIListView",
+      "framework_id": "DirectUI",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        141,
+        449,
+        275
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View”",
+      "control_type": "List",
+      "localized_control_type": "list",
+      "name": "Items View",
+      "automation_id": null,
+      "class_name": "UIItemsView",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Selection",
+        "Value",
+        "Scroll",
+        "Grid",
+        "Table"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        141,
+        449,
+        275
+      ],
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View”",
+      "control_type": "ScrollBar",
+      "localized_control_type": "scroll bar",
+      "name": "Horizontal",
+      "automation_id": "HorizontalScrollBar",
+      "class_name": "LineHScrollBar",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        399,
+        449,
+        17
+      ],
+      "interactive": false,
+      "findings": [],
+      "value": "0",
+      "read_only": false
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Column left",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": null,
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        399,
+        17,
+        17
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+      "control_type": "Unknown",
+      "localized_control_type": null,
+      "name": "Position",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": null,
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        217,
+        399,
+        298,
+        17
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Page right",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": null,
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        515,
+        399,
+        117,
+        17
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Column right",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": null,
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        632,
+        399,
+        17,
+        17
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View”",
+      "control_type": "Header",
+      "localized_control_type": "header",
+      "name": "Header",
+      "automation_id": null,
+      "class_name": "UIViewHeader",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        141,
+        626,
+        25
+      ],
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "Name",
+      "automation_id": "System.ItemNameDisplay",
+      "class_name": "UIColumnHeader",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "ExpandCollapse",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        200,
+        141,
+        272,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 6,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Name”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Filter dropdown",
+      "automation_id": "DropDown",
+      "class_name": "Button",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        456,
+        141,
+        15,
+        25
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "Date modified",
+      "automation_id": "System.DateModified",
+      "class_name": "UIColumnHeader",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "ExpandCollapse",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        472,
+        141,
+        144,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 6,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Date modified”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Filter dropdown",
+      "automation_id": "DropDown",
+      "class_name": "Button",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        600,
+        141,
+        15,
+        25
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "Type",
+      "automation_id": "System.ItemTypeText",
+      "class_name": "UIColumnHeader",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "ExpandCollapse",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        616,
+        141,
+        120,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 6,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Type”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Filter dropdown",
+      "automation_id": "DropDown",
+      "class_name": "Button",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        720,
+        141,
+        15,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "Size",
+      "automation_id": "System.Size",
+      "class_name": "UIColumnHeader",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "ExpandCollapse",
+        "Value"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        736,
+        141,
+        80,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 6,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Size”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Filter dropdown",
+      "automation_id": "DropDown",
+      "class_name": "Button",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        800,
+        141,
+        15,
+        25
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View”",
+      "control_type": "ListItem",
+      "localized_control_type": "list item",
+      "name": "Extracted",
+      "automation_id": "0",
+      "class_name": "UIItem",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "SelectionItem",
+        "Value",
+        "ScrollItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        214,
+        172,
+        598,
+        24
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "Extracted",
+      "read_only": false,
+      "selected": false
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Name",
+      "automation_id": "System.ItemNameDisplay",
+      "class_name": "UIProperty",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value",
+        "GridItem",
+        "TableItem"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        236,
+        175,
+        236,
+        19
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "value": "Extracted",
+      "read_only": false
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Date modified",
+      "automation_id": "System.DateModified",
+      "class_name": "UIProperty",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value",
+        "GridItem",
+        "TableItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        472,
+        175,
+        144,
+        19
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "‎12/‎10/‎2026 ‏‎8:17 PM",
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Type",
+      "automation_id": "System.ItemTypeText",
+      "class_name": "UIProperty",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value",
+        "GridItem",
+        "TableItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        616,
+        175,
+        120,
+        19
+      ],
+      "interactive": true,
+      "findings": [],
+      "value": "File folder",
+      "read_only": true
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Size",
+      "automation_id": "System.Size",
+      "class_name": "UIProperty",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value",
+        "GridItem",
+        "TableItem"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": [
+        736,
+        175,
+        80,
+        19
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Tree",
+      "localized_control_type": "tree",
+      "name": "Application Controls",
+      "automation_id": "AppControlsModuleInner",
+      "class_name": "AppControlsModuleInner",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": true,
+      "has_keyboard_focus": false,
+      "bounds": null,
+      "interactive": false,
+      "findings": [],
+      "read_only": true
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "Folder:",
+      "automation_id": "1090",
+      "class_name": "Static",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        170,
+        429,
+        36,
+        15
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Folder:",
+      "automation_id": "1152",
+      "class_name": "Edit",
+      "framework_id": "Win32",
+      "patterns": [
+        "Value",
+        "Text"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": true,
+      "bounds": [
+        211,
+        425,
+        421,
+        23
+      ],
+      "interactive": true,
+      "findings": [],
+      "read_only": false
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Select Folder",
+      "automation_id": "1",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        425,
+        453,
+        107,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Cancel",
+      "automation_id": "2",
+      "class_name": "Button",
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        544,
+        453,
+        88,
+        26
+      ],
+      "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "ScrollBar",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        632,
+        479,
+        17,
+        17
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "Pane",
+      "localized_control_type": "Rebar",
+      "name": "",
+      "automation_id": "40965",
+      "class_name": "ReBarWindow32",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        55,
+        609,
+        55
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "ToolBar",
+      "localized_control_type": "tool bar",
+      "name": "Navigation buttons",
+      "automation_id": null,
+      "class_name": "ToolbarWindow32",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        44,
+        66,
+        96,
+        32
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Navigation buttons”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Back (Alt + Left Arrow)",
+      "automation_id": "Item 256",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": false,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        44,
+        66,
+        35,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Back (Alt + Left Arrow)"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Navigation buttons”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Forward (Alt + Right Arrow)",
+      "automation_id": "Item 257",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": false,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        79,
+        66,
+        35,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Forward (Alt + Right Arrow)"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Navigation buttons”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Recent locations",
+      "automation_id": "Item 258",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": false,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        114,
+        66,
+        20,
+        32
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Recent locations"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "ToolBar",
+      "localized_control_type": "tool bar",
+      "name": "Up band",
+      "automation_id": null,
+      "class_name": "ToolbarWindow32",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        140,
+        66,
+        36,
+        36
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Up band”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Up to \"accessibility-tree\" (Alt + Up Arrow)",
+      "automation_id": "Item 256",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        140,
+        66,
+        33,
+        33
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": "Up to \"accessibility-tree\" (Alt + Up Arrow)"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "ProgressBar",
+      "localized_control_type": "progress bar",
+      "name": "Loading",
+      "automation_id": null,
+      "class_name": "msctls_progress32",
+      "framework_id": "Win32",
+      "patterns": [
+        "RangeValue"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        178,
+        65,
+        244,
+        34
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading”",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "Breadcrumb Parent",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        178,
+        65,
+        176,
+        34
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane",
+      "control_type": "ToolBar",
+      "localized_control_type": "tool bar",
+      "name": "Address: D:\\a\\_temp\\e41\\accessibility-tree\\files",
+      "automation_id": "1001",
+      "class_name": "ToolbarWindow32",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        184,
+        65,
+        170,
+        34
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "All locations",
+      "automation_id": "Item 1280",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        184,
+        65,
+        35,
+        33
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "‎accessibility-tree",
+      "automation_id": "Item 1285",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        219,
+        65,
+        55,
+        33
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 5,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+      "control_type": "SplitButton",
+      "localized_control_type": "split button",
+      "name": "‎files",
+      "automation_id": "Item 1286",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        274,
+        65,
+        44,
+        33
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading”",
+      "control_type": "ToolBar",
+      "localized_control_type": "tool bar",
+      "name": "Address band",
+      "automation_id": null,
+      "class_name": "ToolbarWindow32",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        354,
+        65,
+        68,
+        34
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Previous Locations",
+      "automation_id": "Item 202",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        354,
+        65,
+        34,
+        34
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "help_text": "Previous Locations"
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Refresh \"files\" (F5)",
+      "automation_id": "Item 102",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        388,
+        65,
+        34,
+        34
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "help_text": "Refresh \"files\" (F5)"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "SeparatorBand",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        428,
+        80,
+        6,
+        1
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "Search Box",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        434,
+        64,
+        204,
+        36
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "SearchEditBoxWrapperClass",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        439,
+        64,
+        194,
+        36
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane > Pane",
+      "control_type": "Edit",
+      "localized_control_type": "edit",
+      "name": "Search Box",
+      "automation_id": "SearchEditBox",
+      "class_name": "SearchEditBox",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Value",
+        "Text"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        441,
+        74,
+        158,
+        15
+      ],
+      "interactive": true,
+      "findings": [],
+      "help_text": " Search files",
+      "read_only": false
+    },
+    {
+      "depth": 4,
+      "path": "Window “Choose a folder for extraction” > Pane > Pane > Pane",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Search",
+      "automation_id": "SearchBoxSearchButton",
+      "class_name": "Button",
+      "framework_id": "DirectUI",
+      "patterns": [
+        "Invoke",
+        "Value"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        603,
+        64,
+        28,
+        36
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ],
+      "read_only": true
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > Pane",
+      "control_type": "Pane",
+      "localized_control_type": "pane",
+      "name": "",
+      "automation_id": null,
+      "class_name": "SeparatorBand",
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        642,
+        80,
+        7,
+        1
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 1,
+      "path": "Window “Choose a folder for extraction”",
+      "control_type": "TitleBar",
+      "localized_control_type": "title bar",
+      "name": "Choose a folder for extraction",
+      "automation_id": "TitleBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        32,
+        609,
+        23
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > TitleBar “Choose a folder for extraction”",
+      "control_type": "MenuBar",
+      "localized_control_type": "menu bar",
+      "name": "System Menu Bar",
+      "automation_id": "SystemMenuBar",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        32,
+        22,
+        22
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Choose a folder for extraction” > TitleBar “Choose a folder for extraction” > MenuBar “System Menu Bar”",
+      "control_type": "MenuItem",
+      "localized_control_type": "menu item",
+      "name": "System",
+      "automation_id": "Item 1",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        40,
+        32,
+        22,
+        22
+      ],
+      "interactive": true,
+      "findings": [],
+      "access_key": "Alt + Space",
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 2,
+      "path": "Window “Choose a folder for extraction” > TitleBar “Choose a folder for extraction”",
+      "control_type": "Button",
+      "localized_control_type": "button",
+      "name": "Close",
+      "automation_id": "Close",
+      "class_name": null,
+      "framework_id": "Win32",
+      "patterns": [
+        "Invoke"
+      ],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        616,
+        25,
+        34,
+        30
+      ],
+      "interactive": true,
+      "findings": [
+        "not keyboard focusable"
+      ]
+    }
+  ]
+}

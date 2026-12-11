@@ -17,7 +17,7 @@ fn luminance(color: egui::Color32) -> f64 {
     0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
 }
 
-fn contrast(first: egui::Color32, second: egui::Color32) -> f64 {
+pub(super) fn contrast(first: egui::Color32, second: egui::Color32) -> f64 {
     let (first, second) = (luminance(first), luminance(second));
     (first.max(second) + 0.05) / (first.min(second) + 0.05)
 }

@@ -14,6 +14,10 @@ use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, Unsuppo
 const HEAD: usize = 0x8006;
 /// The end record of a ZIP is in its last 64 KiB and 22 bytes.
 const TAIL: u64 = 22 + u16::MAX as u64;
+/// What ArcForge opens, for a file it does not: a family for every format
+/// record that offers to list.
+const OPENED: &str =
+    "This version of ArcForge opens ZIP, 7z, RAR and TAR archives and single compressed files.";
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -194,9 +198,9 @@ impl OpenFailure {
             Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
             Self::UnsupportedFormat { format } => match planned_issues(format) {
                 Some(issues) => format!(
-                    "This version of ArcForge opens ZIP and RAR archives and single compressed files. Support for this format is planned ({issues}); another application may open it now."
+                    "{OPENED} Support for this format is planned ({issues}); another application may open it now."
                 ),
-                None => "This version of ArcForge opens ZIP and RAR archives and single compressed files. Another application may open this one.".into(),
+                None => format!("{OPENED} Another application may open this one."),
             },
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
@@ -503,7 +507,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ARJ" | "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
-        "tar" => "tar",
+        // TAR has a record per layout; one provider reads all three.
+        "tar" => "tar-ustar",
         "ISO disk image" => "iso9660",
         _ => return None,
     };
@@ -604,6 +609,12 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
             ArchiveError::InvalidArchive(problem) => OpenFailure::BrokenArchive {
                 format,
                 problem: problem.clone(),
+            },
+            // Its signature names a format ArcForge reads, and no reader
+            // took it: the header that would make it one is damaged.
+            _ if *error == super::registry::unrecognized() => OpenFailure::BrokenArchive {
+                format,
+                problem: format!("its {format} header is not valid"),
             },
             ArchiveError::Unsupported(reason) => OpenFailure::Other {
                 reason: capitalized(reason),
@@ -860,12 +871,17 @@ mod tests {
                 problem: "the main header is cut short".into()
             }
         );
+        // ArcForge reads TAR, so a TAR header no reader takes is damage
+        // (#672), and so is a 7z or RAR signature whose reader refused it.
         let mut tar = vec![0; 512];
         tar[..9].copy_from_slice(b"notes.txt");
         tar[257..262].copy_from_slice(b"ustar");
         assert_eq!(
             failure(&tar, unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "tar" }
+            OpenFailure::BrokenArchive {
+                format: "tar",
+                problem: "its tar header is not valid".into()
+            }
         );
     }
 
@@ -930,6 +946,39 @@ mod tests {
             assert!(summary.contains("“file.bin”"), "{summary}");
             assert!(!summary.contains("(null)"));
             assert!(!case.explanation().is_empty());
+        }
+    }
+
+    /// The answer for a format ArcForge does not open says what it does
+    /// open: every family of the format records, so a new one cannot be
+    /// left out (#716).
+    #[test]
+    fn an_unsupported_format_is_told_every_family_arcforge_opens() {
+        use crate::archive::stream::StreamFormat;
+        use crate::archive::support::{RECORDS, SupportOperation};
+        let planned = OpenFailure::UnsupportedFormat {
+            format: "Microsoft Cabinet",
+        };
+        let other = OpenFailure::UnsupportedFormat { format: "unknown" };
+        assert_ne!(planned.explanation(), other.explanation());
+        for record in RECORDS
+            .iter()
+            .filter(|record| record.status(SupportOperation::List).offered())
+        {
+            let family = match record.id {
+                id if id.starts_with("zip") => "ZIP",
+                id if id.starts_with("tar-") => "TAR",
+                "7z" => "7z",
+                "rar" => "RAR",
+                id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
+                    "single compressed files"
+                }
+                id => panic!("name the family of {id} here and in OPENED"),
+            };
+            for failure in [&planned, &other] {
+                let text = failure.explanation();
+                assert!(text.contains(family), "{} in {text:?}", record.id);
+            }
         }
     }
 

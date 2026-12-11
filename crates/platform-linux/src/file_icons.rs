@@ -109,17 +109,18 @@ mod tests {
 
     #[test]
     fn a_helper_must_return_the_exact_pixel_count_and_exit() {
-        let run = |program| {
-            read_helper(
-                Command::new("/bin/sh").args(["-c", program]),
-                4,
-                Duration::from_millis(300),
-            )
-        };
-        assert_eq!(run("printf 'rgba'"), Some(b"rgba".to_vec()));
-        assert_eq!(run("printf 'long output'"), None);
+        let run =
+            |program, limit| read_helper(Command::new("/bin/sh").args(["-c", program]), 4, limit);
+        // Long enough for a shell to start on a busy machine.
+        let ample = Duration::from_secs(30);
+        assert_eq!(run("printf 'rgba'", ample), Some(b"rgba".to_vec()));
+        assert_eq!(run("printf 'long output'", ample), None);
+        let limit = Duration::from_millis(300);
         let started = Instant::now();
-        assert_eq!(run("printf 'rgba'; exec 1>&-; exec /bin/sleep 10"), None);
-        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert_eq!(
+            run("printf 'rgba'; exec 1>&-; exec /bin/sleep 10", limit),
+            None
+        );
+        assert!(started.elapsed() >= limit);
     }
 }

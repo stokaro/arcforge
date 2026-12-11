@@ -554,6 +554,7 @@ fn planned<'a>(
     cancel.check()?;
     if let Some(compression) = &options.compression {
         check_write_options(compression)?;
+        crate::archive::backends::require_stream(compression.format)?;
     }
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()

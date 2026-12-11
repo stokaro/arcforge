@@ -1,0 +1,10 @@
+{
+  "source_commit": "c96f9977b60c516d0fbf1e3cfb1158409412e4ca",
+  "source_dirty": false,
+  "target": "aarch64-pc-windows-msvc",
+  "profile": "debug",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "binary_sha256": "fe9d8fd1fbc3539924f5f5c2d3c91436cfd5e0355112e544800efa443432d991",
+  "built_on": "win11-vs2026-arm64 20261127.230.1",
+  "built_by": "p1-parity-replay windows job"
+}

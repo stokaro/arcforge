@@ -1,0 +1,117 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "7e0cb41d6e6440c0233704a2566224eced424e3f",
+  "source_dirty": false,
+  "application_commit": "626aeee431a6f28157e3def277063b40721c8f6f",
+  "github_actions_run": 47804513625,
+  "github_actions_job": 146578827727,
+  "capture_run_sha256": "b0c542b3887e5e240149ee0eef103191b2acd25b094993fc5f766763a115fc24",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "b36a37fc1da1b41589c0bf984dd01cb1509979d542c697c7817dcd75d0e421d5",
+  "runtime": {
+    "architecture": "x86_64",
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "eframe Glow"
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "scene": "35-extract-options",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "metadata_sha256": "e5f2e0cacc4c1123954ddeb365c46b41fb80427e2f8a674ff82768631fb403b1",
+      "frames": [
+        {
+          "file": "01-win32-extraction-options.png",
+          "title": "Extract archive",
+          "dialog_backend": "DialogBoxIndirectParamW",
+          "capture_mode": "desktop-copy",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+          "pixel_dimensions": [
+            601,
+            475
+          ],
+          "dpi": 96,
+          "window_class": "#32770",
+          "window_id": 262886,
+          "parent_window_id": 131242,
+          "ownership_verified": true,
+          "native_control_classes": [
+            "Button",
+            "ComboBox",
+            "Edit",
+            "Static"
+          ],
+          "native_controls_verified": true,
+          "extraction_draft_validation": true,
+          "sha256": "ff569439407f787e779729905a1630a3c81a7b806d70f596d6c1e1e50670a231",
+          "verified_action": "WM_COMMAND/IDOK (verified native Continue button)"
+        },
+        {
+          "file": "02-win32-extraction-confirmation.png",
+          "title": "ArcForge",
+          "dialog_backend": "TaskDialogIndirect",
+          "capture_mode": "desktop-copy",
+          "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+          "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+          "pixel_dimensions": [
+            352,
+            224
+          ],
+          "dpi": 96,
+          "window_class": "#32770",
+          "window_id": 262860,
+          "parent_window_id": 131242,
+          "ownership_verified": true,
+          "native_control_classes": [
+            "Button",
+            "CtrlNotifySink",
+            "DirectUIHWND",
+            "ScrollBar",
+            "SysLink"
+          ],
+          "native_controls_verified": true,
+          "extraction_draft_validation": false,
+          "sha256": "28d138c28cd4047739d0fc49d4323c297390dae2035b194100a01a4c9b94cd3e",
+          "verified_action": "TaskDialog Extract"
+        }
+      ]
+    },
+    {
+      "scene": "36-extract-conflicts",
+      "metadata_sha256": "c8c526820158287c5aeac8338e07bbe00d38f81ebaf269fab8ab06e5c4ceb107",
+      "extraction_conflicts": [
+        "Documents/README.txt",
+        "Documents/Release-notes.md"
+      ],
+      "extraction_chosen": [
+        "Documents/README.txt=keep-both"
+      ],
+      "extraction_nothing_written": true
+    }
+  ]
+}

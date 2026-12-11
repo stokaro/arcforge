@@ -21,6 +21,10 @@ on:
         description: Only test Apple credentials and the signing helper with a small probe app
         type: boolean
         default: false
+      record_evidence:
+        description: Record support evidence from this run's conformance reports (docs/conformance.md)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       sign_macos:
@@ -136,6 +140,10 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_dmg_install.py -v
       - name: Test the Quick Look lifecycle check's pluginkit and host log parsing
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_quicklook_lifecycle.py -v
+      - name: Test what the support evidence script refuses to record
+        run: python3 -B -m unittest discover -s scripts -p test_update_support_evidence.py -v
+      - name: Test which UnRAR the packaged write check runs
+        run: python3 -B -m unittest discover -s scripts -p test_verify_packaged_writes.py -v
       - name: Generate native matrix
         id: targets
         run: |
@@ -156,9 +164,11 @@ jobs:
     # its tests and packaged executables under Rosetta 2
     # (release/targets.json); its limit stays until new timings exist.
     # The Windows legs gained the MSI lifecycle (about 11 minutes) in #659
-    # and took 48 to 59 minutes on 10 December; two x64 runs hit 60 minutes
-    # while saving the cache after every step had passed (#692).
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || matrix.target == 'x86_64-apple-darwin' && 90 || endsWith(matrix.target, '-windows-msvc') && 75 || 60 }}
+    # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
+    # while saving the cache after every step had passed (#692). The packaged
+    # checks add about 1.5 minutes per leg, so Windows gets the same
+    # half-again margin as Intel macOS: 90 minutes.
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
@@ -243,6 +253,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}${{ steps.macos-sdk.outputs.cache-suffix }}
+      # Only a dispatched run that records support evidence sets this, so
+      # the stale-evidence tests let it through; push and PR runs never do.
+      - name: Record support evidence in this run
+        if: inputs.record_evidence
+        run: echo "ARCFORGE_RECORDING_EVIDENCE=1" >> "$GITHUB_ENV"
       - name: Format, layers, Clippy, tests and build
         run: cargo xtask check --target "$TARGET"
       # Official UnRAR 7.23, downloaded from RARLAB at run time and checked
@@ -294,6 +309,13 @@ jobs:
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
+      # The provider conformance harness on this target (#43), uploaded as
+      # the job's last step, so only from a leg that passed everything. The
+      # bundles job's verify-release requires every target's report.
+      - name: Record the provider conformance report
+        env:
+          ARCFORGE_CONFORMANCE_REPORT: ${{ runner.temp }}/arcforge-conformance-report/${{ matrix.target }}.json
+        run: cargo test --locked --target "$TARGET" -p arcforge-core --lib conformance
       - name: Test Linux native alert ownership and ZIP launch
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.
@@ -349,7 +371,10 @@ jobs:
           path: ${{ runner.temp }}/arcforge-notarization/
           if-no-files-found: warn
           retention-days: 30
-      - name: Verify the unpacked development bundle and ZIP and 7z writes
+      # Also checks the bundle's backends with injected faults and runs the
+      # packaged TAR, stream and RAR conformance cases; independent readers
+      # read every TAR, stream and RAR the CLI writes (#43).
+      - name: Verify the unpacked bundle, its backends and its writes
         env:
           ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
@@ -358,6 +383,7 @@ jobs:
             --target "$TARGET"
             --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation"
             --sevenz-write-evidence "$RUNNER_TEMP/arcforge-sevenz-creation"
+            --conformance-evidence "$RUNNER_TEMP/arcforge-conformance"
           )
           if [[ "$ARCFORGE_LARGE_ZIP64" == "true" ]]; then
             options+=(--large-zip64)
@@ -388,6 +414,27 @@ jobs:
             ${{ runner.temp }}/arcforge-sevenz-creation/arcforge-smoke-created.7z
           if-no-files-found: error
           retention-days: 14
+      - name: Upload packaged conformance evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-conformance-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-conformance/
+          if-no-files-found: error
+          retention-days: 14
+      # Report only: hosted runners vary too much for a timing threshold. A
+      # command over its 120-second ceiling fails as a hang (#43).
+      - name: Report packaged CLI performance
+        timeout-minutes: 15
+        run: |
+          cargo xtask bench-package --target "$TARGET" --report "$RUNNER_TEMP/arcforge-performance"
+          cat "$RUNNER_TEMP/arcforge-performance/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the performance report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-performance/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arcforge-${{ matrix.target }}
@@ -428,7 +475,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Exercise Windows selection, pane transitions, and Open by Path with native input
+      - name: Exercise Windows selection, pane transitions, and native dialogs
         id: windows-marquee
         if: runner.os == 'Windows'
         # Collect the independent GUI captures before failing this job.
@@ -554,6 +601,13 @@ jobs:
       - name: Require the Windows native input checks
         if: always() && (steps.windows-marquee.outcome == 'failure' || steps.windows-archive-scroll.outcome == 'failure' || steps.windows-archive-pointer.outcome == 'failure' || steps.windows-preview-handler.outcome == 'failure' || steps.windows-msi.outcome == 'failure')
         run: exit 1
+      - name: Upload the provider conformance report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-conformance-report/
+          if-no-files-found: error
+          retention-days: 30
   # Captures, and the archive pointer and outline scroll checks that only
   # this desktop runs: on a pull request only with the ci-screenshots label.
   macos-current-capture:
@@ -900,6 +954,18 @@ jobs:
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
         run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
+      # The entries in the conformance manifest are what CPython, 7-Zip and
+      # UnRAR find in each fixture, so they are read again here. UnRAR is
+      # the Linux build that the native leg downloads.
+      - name: Read the conformance fixtures with the independent readers again
+        env:
+          UNRAR_SHA256: 759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends 7zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rar.tar.gz" https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz
+          echo "$UNRAR_SHA256  $RUNNER_TEMP/rar.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/rar.tar.gz" -C "$RUNNER_TEMP" rar/unrar
+          ARCFORGE_UNRAR="$RUNNER_TEMP/rar/unrar" python3 -I scripts/update_conformance_manifest.py --check
       - name: Retain exact interoperability commands and tool versions
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -928,12 +994,51 @@ jobs:
           pattern: arcforge-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: conformance-*
+          path: conformance-reports
+          merge-multiple: true
       - name: Verify all targets, checksums, source revisions and native evidence
         env:
           ARCFORGE_SIGN_MACOS: ${{ inputs.sign_macos || false }}
         run: |
-          options=(--directory dist --commit "$(git rev-parse HEAD)")
+          options=(--directory dist --commit "$(git rev-parse HEAD)" --conformance-reports conformance-reports)
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then
             options+=(--sign-macos)
           fi
           cargo xtask verify-release "${options[@]}"
+  # Writes support/evidence.json from the reports of a dispatched run whose
+  # every leg and bundle check passed; a developer commits the artifact.
+  support-evidence:
+    name: Record support evidence
+    if: inputs.record_evidence
+    needs: [native, bundles]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: conformance-*
+          path: ${{ runner.temp }}/conformance-reports
+          merge-multiple: true
+      - name: Write and check evidence.json from the six reports
+        env:
+          REPORTS: ${{ runner.temp }}/conformance-reports
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          reports=("$REPORTS"/*.json)
+          test "${#reports[@]}" -eq 6
+          python3 -I scripts/update_support_evidence.py --run "$RUN_URL" "${reports[@]}"
+          python3 -I scripts/update_support_evidence.py --check --run "$RUN_URL" "${reports[@]}"
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: support-evidence
+          path: crates/core/src/archive/support/evidence.json
+          if-no-files-found: error
+          retention-days: 30

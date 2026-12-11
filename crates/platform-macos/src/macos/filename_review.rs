@@ -5,12 +5,14 @@ use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadOnly, runtime::Sel, sel};
 use objc2_app_kit::{
     NSBackingStoreType, NSBorderType, NSButton, NSButtonCell, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSScrollView, NSTableColumn,
-    NSTableView, NSTableViewStyle, NSTextField, NSTextView, NSView, NSWindow, NSWindowStyleMask,
+    NSControlStateValueOn, NSFont, NSPanel, NSPopUpButton, NSScrollView, NSTableCellView,
+    NSTableColumn, NSTableView, NSTableViewStyle, NSTextField, NSTextView, NSView, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use super::ShellTarget;
+use super::extraction_form::accessibility_label;
 use crate::{FilenameReviewForm, FilenameReviewRows};
 
 const WIDTH: f64 = 584.0;
@@ -55,10 +57,21 @@ impl FilenameReviewSheet {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
         let explanation = label(&content, mtm, "", rect(INSET, 393.0, BODY, 20.0));
         explanation.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        label(&content, mtm, "Scope", rect(INSET, 358.0, 118.0, 20.0));
-        let encoding_label = label(&content, mtm, "", rect(INSET, 326.0, 118.0, 20.0));
-        let scope = popup(&content, target, 356.0, sel!(filenameScopeChanged:));
-        let encoding = popup(&content, target, 324.0, sel!(filenameEncodingChanged:));
+        label(&content, mtm, "Scope", beside(INSET, 118.0, 356.0, 24.0));
+        let encoding_label = label(&content, mtm, "", beside(INSET, 118.0, 324.0, 24.0));
+        let scope = popup(
+            &content,
+            target,
+            rect(144.0, 356.0, 416.0, 24.0),
+            sel!(filenameScopeChanged:),
+        );
+        accessibility_label(&scope, "Scope");
+        let encoding = popup(
+            &content,
+            target,
+            rect(144.0, 324.0, 416.0, 24.0),
+            sel!(filenameEncodingChanged:),
+        );
         let recovery = checkbox(
             &content,
             target,
@@ -121,6 +134,7 @@ impl FilenameReviewSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 150.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
+        accessibility_label(&table, "Paths");
         for heading in ["Current Path", "Proposed Path"] {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
@@ -147,6 +161,7 @@ impl FilenameReviewSheet {
         details.setHasVerticalScroller(true);
         details.setAutohidesScrollers(true);
         let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 40.0));
+        accessibility_label(&detail, "Selected path");
         detail.setEditable(false);
         detail.setSelectable(true);
         detail.setDrawsBackground(false);
@@ -154,8 +169,9 @@ impl FilenameReviewSheet {
         detail.setHorizontallyResizable(false);
         detail.setMaxSize(NSSize::new(BODY, 1_000_000.0));
         detail.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-        details.setDocumentView(Some(&detail));
+        super::show_scrolled_text(&details, &detail);
         content.addSubview(&details);
+        panel.recalculateKeyViewLoop();
 
         Self {
             panel,
@@ -196,6 +212,7 @@ impl FilenameReviewSheet {
         set_label(&self.title, title);
         set_label(&self.explanation, explanation);
         set_label(&self.encoding_label, label);
+        accessibility_label(&self.encoding, label);
         set_label(&self.status, form.summary);
         self.recovery.setTitle(&NSString::from_str(recovery));
         self.apply.setTitle(&NSString::from_str(if form.conversion {
@@ -249,7 +266,7 @@ impl FilenameReviewSheet {
         let label = NSTextField::labelWithString(&text, self.panel.mtm());
         label.setToolTip(Some(&text));
         label.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-        Some(Retained::into_super(Retained::into_super(label)))
+        Some(table_cell(self.panel.mtm(), &label))
     }
 
     pub(super) fn update_details(&self) {
@@ -316,11 +333,11 @@ impl FilenameReviewSheet {
     }
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+pub(super) fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn label(
+pub(super) fn label(
     parent: &NSView,
     mtm: MainThreadMarker,
     value: &str,
@@ -332,19 +349,58 @@ fn label(
     field
 }
 
-fn set_label(field: &NSTextField, value: &str) {
+/// The frame of a label in front of a control of `height` at `y`. A label
+/// draws its text at the top of its frame, and a button, pop-up button or
+/// field centers its text, so the label is as high as its line and centered
+/// beside the control.
+pub(super) fn beside(x: f64, width: f64, y: f64, height: f64) -> NSRect {
+    const LINE: f64 = 16.0;
+    rect(x, y + (height - LINE) / 2.0, width, LINE)
+}
+
+/// A table cell that centers `field` in its row. A label that is the cell
+/// itself fills the row and draws its text at the top.
+pub(super) fn table_cell(mtm: MainThreadMarker, field: &NSTextField) -> Retained<NSView> {
+    // Constraints place a label by its text, which the frame insets. With the
+    // inset the text starts below the text of the column heading.
+    const INSET: f64 = 2.0;
+    let cell = NSTableCellView::new(mtm);
+    cell.addSubview(field);
+    // SAFETY: The cell does not retain its text field, but the field is its
+    // subview and nothing removes it, so it lives as long as the cell.
+    unsafe { cell.setTextField(Some(field)) };
+    field.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        field
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&cell.leadingAnchor(), INSET),
+        field
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&cell.trailingAnchor(), -INSET),
+        field
+            .centerYAnchor()
+            .constraintEqualToAnchor(&cell.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    Retained::into_super(cell)
+}
+
+pub(super) fn set_label(field: &NSTextField, value: &str) {
     if field.stringValue().to_string() != value {
         field.setStringValue(&NSString::from_str(value));
         field.setToolTip(Some(&NSString::from_str(value)));
     }
 }
 
-fn popup(parent: &NSView, target: &ShellTarget, y: f64, action: Sel) -> Retained<NSPopUpButton> {
-    let control = NSPopUpButton::initWithFrame_pullsDown(
-        NSPopUpButton::alloc(target.mtm()),
-        rect(144.0, y, 416.0, 24.0),
-        false,
-    );
+pub(super) fn popup(
+    parent: &NSView,
+    target: &ShellTarget,
+    frame: NSRect,
+    action: Sel,
+) -> Retained<NSPopUpButton> {
+    let control =
+        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(target.mtm()), frame, false);
     // SAFETY: Each selector is implemented on the retained shell target and
     // accepts the single NSPopUpButton sender from AppKit.
     unsafe {
@@ -355,7 +411,7 @@ fn popup(parent: &NSView, target: &ShellTarget, y: f64, action: Sel) -> Retained
     control
 }
 
-fn button(
+pub(super) fn button(
     parent: &NSView,
     target: &ShellTarget,
     title: &str,
@@ -376,7 +432,7 @@ fn button(
     button
 }
 
-fn checkbox(
+pub(super) fn checkbox(
     parent: &NSView,
     target: &ShellTarget,
     title: &str,
@@ -397,7 +453,7 @@ fn checkbox(
     button
 }
 
-fn check_state(value: bool) -> isize {
+pub(super) fn check_state(value: bool) -> isize {
     if value {
         NSControlStateValueOn
     } else {
@@ -405,17 +461,17 @@ fn check_state(value: bool) -> isize {
     }
 }
 
-fn set_options(control: &NSPopUpButton, options: &[String], chosen: usize) {
+pub(super) fn set_options(control: &NSPopUpButton, options: &[impl AsRef<str>], chosen: usize) {
     let existing = control.itemTitles();
     if existing.len() != options.len()
         || existing
             .iter()
             .zip(options)
-            .any(|(item, label)| item.to_string() != *label)
+            .any(|(item, label)| item.to_string() != label.as_ref())
     {
         control.removeAllItems();
         for option in options {
-            control.addItemWithTitle(&NSString::from_str(option));
+            control.addItemWithTitle(&NSString::from_str(option.as_ref()));
         }
     }
     if control.indexOfSelectedItem() != chosen as isize {

@@ -20,6 +20,18 @@ Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows co
 
 Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
+An item whose row disappears leaves the selection, so Delete, Extract and the
+other commands never act on something the list does not show as selected. This
+applies to a search, a change of view or folder, and to a folder that closes
+over the item. After a folder closes, the arrow keys go on from its row, and a
+screen reader follows them there. The folder is not selected, because Delete
+would then stage everything in it, and opening it again does not bring the old
+selection back. An AppKit outline view (measured on macOS 27.2) also drops the
+hidden item, selects nothing in its place and restores nothing. Finder's list
+view does the same on macOS 15.8 and 26.7. ArcForge differs from the AppKit
+view in one point: Down there starts at the first row of the outline. File
+Explorer's tree selects the folder instead.
+
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
 ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. A window larger than its monitor is reduced to fit, and the window manager places it, since a saved position can be off every screen once a display is gone (#214).
@@ -68,17 +80,29 @@ the folder hierarchy and each row shows its own name. A folder's
 directory record shares the folder's row, also when the format names
 the folder without a trailing slash, as RAR does.
 
-Click a column heading to sort. Click it again to reverse the order. Turn on
+Click a column heading to sort. Click it again to reverse the order. From
+the keyboard, choose a column, **Archive Order**, **Ascending** or
+**Descending** in **View > Sort By**. Turn on
 **Folders First** from **View** or the column header menu to put folders
 ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
-Columns**. On Windows and Linux, Tab to a column heading and press
-**Shift+F10** or the **Menu** key to open the same menu. Use the arrow keys
-and Enter to choose an option. Escape closes the menu and returns focus
-to the heading. The file selection stays in place. Drag a heading's right
+Columns**; **View > Columns** offers the same choices from the keyboard.
+On Windows and Linux that submenu is **View > Visible Columns** (**Visible
+columns** in Windows capitalization), because **Columns** there is already
+the view. GNOME Files uses this name for the same choice. File Explorer's
+**Choose details…** opens a dialog, so its name does not fit a submenu of
+check marks (#708). Every menu title is in title case on macOS and Linux,
+as the platforms' guidelines ask, and in sentence case on Windows.
+The archive list is one Tab stop, as a native list or outline view is: Tab
+moves into it after the location bar and out of it to the next control,
+and the arrow keys move the selection inside it (#703). The rows, the
+column headings, the folder disclosure triangles and the path bar below
+the list are not Tab stops. A screen reader can still focus a heading;
+**Shift+F10** or the **Menu** key then opens its menu, and Escape returns
+focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
 turned back on. **Name** always stays visible. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
@@ -90,6 +114,79 @@ width. If the columns still overflow, scroll sideways to reach them.
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
 conventionally named AppleDouble metadata stored under `__MACOSX/`.
 ArcForge reads those sizes from the archive directory.
+
+The folders and archives in the Files sidebar are one Tab stop too, a tree as
+in File Explorer's navigation pane or an AppKit sidebar (#707). Up, Down, Home
+and End move in it. Right opens a folder or moves to its first item, Left
+closes it or moves to its parent, and Return opens an archive or opens and
+closes a folder. Moving onto a folder only selects it: ArcForge reads a
+folder when it is opened, so passing over Desktop or Documents on macOS asks
+for no permission. Notices such as "No archives" are text.
+
+One item in Files is selected at a time, the one with the keyboard, as in File
+Explorer's navigation pane and the Finder sidebar (#727). The archive that is
+open in the window has a bolder name, also while another item is selected. A
+screen reader reads "Open in this window" for it. **Unpin Folder**, **Rename
+Pinned Folder** and the two Move commands under the tree change the selected
+pinned folder. With an archive selected they are off, because its folder is not
+the selected item. **Refresh Folder** then refreshes the folder that holds the
+archive.
+
+For assistive technology, the element that takes the keyboard is also the one
+that holds the rows, in the archive list and in Files. It is named "Archive
+contents" or "Files", and no second pane or list has that name. On macOS the
+rows and controls are in three groups, "Files sidebar", "Archive" and
+"Inspector". The VoiceOver cursor stops at each group and goes into it and out
+of it as in any other group (#717). While nothing is selected, as after an
+archive opens, a screen reader is on the list and not on the window (#728).
+When a control of the Inspector goes away, as **Load Full Preview** does, the
+Inspector gets the focus and Tab goes on from there. On macOS a screen reader
+is also there after a click in the Inspector (#762).
+
+A screen reader that follows the pointer or a finger finds the control that
+shows at that point. The list and the tree report the area of their rows, not
+of their pane, and a row that a scroll area cuts off reports only the part that
+shows (#738). A reader that moves to one row of a larger selection gives that
+row the keyboard, and all rows stay selected (#733). On an open folder,
+VoiceOver says how many items are directly in it, also when most of them are
+out of view (#739). The VoiceOver cursor goes into the list or the tree while
+nothing is selected. In the archive list it selects the row it reaches, as in a
+native list, and the list takes the keyboard (#746, #753). The list also takes
+it when that row is selected already, and so does each other control that
+VoiceOver gives the focus (#761). In Files the cursor selects and opens
+nothing. The tooltip of a control is no element of its own, so
+VoiceOver names the control and then says its help (#747). A preview that
+starts with the selection is not announced on macOS, because its status took
+the place of the file's name. A preview that you ask for is (#755). In the
+Icons view each item is one element (#754). On macOS each pop-up button has the
+name of the label beside it, also in Settings, in the filename review and in
+the panel that saves an archive. The tables and the text areas of the sheets
+have names too (#676).
+
+On Windows and Linux, Tab passes over the headings of the menu bar, as over a
+native menu bar. F10 and Alt with an access key reach them (#710). While a
+heading has the keyboard, Left and Right move between the headings, not in the
+archive list, and Down opens the menu (#721).
+
+A key acts only with the modifiers it is meant for: Alt+F2 belongs to the
+desktop on Linux and does not rename, Alt+Delete does not delete, and
+Ctrl+Alt+S, which types a letter on some keyboard layouts, does not save (#729).
+An extra Shift is ignored, because some layouts need it for a digit or a comma.
+
+Escape and Return in **Search archive** on Windows and Linux move the keyboard
+to the archive list, and Escape in **Search Files** moves it to the Files tree
+(#728). The search text stays.
+
+On macOS, Escape in the toolbar's search field clears the search and returns
+the keyboard to the archive list. Tab reaches **Search Files** before the
+Files tree, and Tab and Shift-Tab leave either search field for the
+workspace (#711). With **Keyboard navigation** on in System Settings, Tab also
+stops at **Refresh**, the path bar, the Inspector's page control and **Open
+Preview Window**, each where it is in the window. With the setting off, Tab
+passes over these controls, but VoiceOver can still put the keyboard on one.
+Tab and Shift-Tab then go to the stop after or before it (#718). In Settings
+and in the filename review, **Keyboard navigation** lets Tab reach each control
+(#758).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
@@ -106,6 +203,13 @@ blank area below the archive rows clears the selection and returns the
 inspector to the archive overview. Clicking the open archive in Files also
 clears the selection and shows the archive overview. A selected file's
 CRC32, verification, and copy controls appear on the **Information** tab.
+**View > Inspector** chooses **Overview**, **Information** or **Hex** from
+the keyboard. On Windows and Linux, **View > Inspector tab** chooses
+**File**, **Info** or **Hex**. Either item shows a hidden Inspector on that
+page (#705). On macOS the page control, Search Files with its Refresh
+button, and the path bar below the list are AppKit controls next to the
+workspace view, so VoiceOver reaches them in the window's accessibility
+tree.
 
 ### Open a file in the default app
 
@@ -238,7 +342,7 @@ review edits from an editor without a save hook.
 
 Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**; a file named as an archive offers **Open Archive** first, and any other file **Open as Archive** (see [Archives inside the archive](#archives-inside-the-archive)). A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
-Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the **Menu** key opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
+Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. **Shift+F10** opens the focused column heading's menu, the selected row's menu, or the open folder's menu when no row is selected. The **Menu** key does the same on keyboards that have one. The row menu opens by the selected row when it is visible. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
 The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Windows writes every menu item and submenu title in sentence case, as Explorer and its own menus do, in the menu bar, the row, folder, column header and Files menus alike: **Open in default app**, **Extract selected…**, **Update from disk**, **Total size**, **Pin folder to sidebar**. Names keep their case: a file's or an application's, File Explorer, the Recycle Bin, ZIP, CRC-32. macOS and Linux keep the names this guide uses. An item without a standard access key gets the first free letter that starts a word, and a free letter inside a word only when no initial is free. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
@@ -280,7 +384,7 @@ On macOS, Finder's Open With, a drop on ArcForge's Dock icon, `open -a ArcForge 
 
 - Staged edits are asked about first, with the usual Save, Don't Save and Cancel. Cancel keeps the open archive.
 - A file that does not open is reported as for Open ([below](#when-a-file-does-not-open)). Launch Services records when it opened the file in an extended attribute, which changes the file's status while ArcForge may be reading it, or just after the open has finished. ArcForge takes that change as no change of the file only when the attribute holds a date within a second of when this open started, written just before the change, and the file keeps its length and modification time. An open that sees it, on the file or on another file of its set, reads the file again, three attempts in all, and an archive already open keeps working, so the change is not reported. A request that names the archive the window shows, by the same path, counts as such an open too, so the archive stays usable if you keep it, for example by canceling to keep staged edits or by saving them first. Opening the file in another application later records a new date, which is a change: the window then says the file changed, as it does for any other change. Any other change, of the file's content, length, modification time, identity, permissions or other attributes, such as a file still being downloaded, fails at once as a changed file; on Windows and Linux, which have no such record, so does a change of status.
-- While Open is unavailable (a job runs, an alert, a sheet or the Open panel is up, or a password is asked for), the request waits and the file opens once the window is free. Meanwhile the status bar says so: *“b.zip” opens when the current task ends.* A newer request replaces one that is still waiting, and so does a file you open yourself meanwhile, with the Open panel, a drop, Open by Path or Open Recent.
+- While Open is unavailable (a job runs, an alert, a sheet or the Open panel is up, or a password is asked for), the request waits and the file opens once the window is free. Meanwhile the status bar says so: *“b.zip” opens when the current task ends.* While the extraction form is open it says *“b.zip” opens when you finish or cancel the extraction.* A newer request replaces one that is still waiting, and so does a file you open yourself meanwhile, with the Open panel, a drop, Open by Path or Open Recent.
 - The window shows one archive. Of several files, the first opens, and the message line then names the others, as in *Did not open 2 more files: “b.zip”, “c.zip”. This window shows one archive at a time.* A window for each file is [#50](https://github.com/stokaro/arcforge/issues/50).
 - A file the system cannot find, such as one deleted since Finder listed it or on a volume that is not mounted, is counted in the message line: *1 file could not be found.* A request of such files only says so and opens nothing.
 
@@ -326,7 +430,7 @@ searches it again to find the archive; both report. An archive further into the 
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
-A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… in the Windows File menu and the GNOME primary menu), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). An entry of an open archive opens as an archive in the same window, read-only (see [Archives inside the archive](#archives-inside-the-archive)); the CLI's `--inner` reaches one too. Editing a child and saving it back stay in #54.
+A file that opened and lists **Can also open as** is reopened another way with **File > Open As…** (Open as… on Windows), which asks with the same native alert, or from the Info card's context menu, which lists each interpretation. Both are available while nothing is staged and no task runs; the document is replaced only if it is still the one the choice was made for. The files beside an archive are resolved only by plain name in its own folder; a missing or refused one is reported with Choose File…, which opens the platform's open panel for it, and Show in Finder (see the table above). An entry of an open archive opens as an archive in the same window, read-only (see [Archives inside the archive](#archives-inside-the-archive)); the CLI's `--inner` reaches one too. Editing a child and saving it back stay in #54.
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
@@ -1579,7 +1683,7 @@ UTF-8 it retains the original ZIP creator. For a retained legacy creator
 that does not use Unix modes, only the read-only attribute follows the disk
 file. The active [ZIP write limits](#zip-write-limits) apply. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 
-**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
+**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. On Windows only one process at a time can have the clipboard open, and security tools and the clipboard history open it after every copy, so there Copy, Cut and Paste, in text fields too, wait up to half a second for it. If the clipboard is still busy, the status line says that the Copy, Cut or Paste did nothing and why. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
 
 **Staged changes in the list**: until the save, a row the save changes carries a small marker at its icon, ringed in the row color so it stays visible on a selected row. Each kind has its own shape, so the marker does not depend on color: a green plus for a copy or a new folder, an orange text cursor for a renamed item, an orange arrow for a moved one, and a gray dot on a collapsed folder that holds a change, a deleted item included. A folder counts as moved when every item it held now sits under one new path that did not exist before (not a folder the archive had, a staged new folder or a copy); it is marked once, and an item inside it is marked only if it was renamed or moved again within it. The tooltip and accessibility text name the change: "Renamed from guide.txt", "Moved from Docs/", "Moved from the top level", "Copy of Documents/README.txt, written when you save", "Contains staged changes". **View > Only Staged Changes** shows just the changed rows and the folders above them, opened without changing which folders are expanded; a click on a status bar count of renames, moves, new folders or copies does the same. While it is on, the bar above the list says "Only staged changes" with **Show All** next to it, as Mail says what a mailbox is filtered by. Deleted items have no row to show; the status bar counts them. The filter turns itself off when Undo removes the last change, and Close, Save and a new archive reset it. Undo and Redo update markers and the filter with the list.
 
@@ -1933,7 +2037,13 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Stop, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
-In the conflict list, **Choose…** opens the system menu on macOS and Windows. The button then shows the chosen action. Escape closes the menu and keeps the previous choice. On Linux the choices use the workspace popup, since the current Linux window does not provide a native menu presenter.
+In the extraction options, **If a file exists**, **If a folder exists**, and
+**If names repeat** open system menus on macOS and Windows. The menu marks the
+current choice, and keyboard focus returns to its control after a selection or
+Escape. The menu changes the extraction options before any files are written.
+In the conflict list, **Choose…** uses the same system menu and shows the chosen
+action on the button. On Linux these choices use workspace popups, since the
+current Linux window does not provide a native menu presenter.
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 

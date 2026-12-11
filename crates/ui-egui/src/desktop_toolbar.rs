@@ -147,10 +147,23 @@ impl ArchiveWorkspace {
                         }
                     });
             });
+        self.update_desktop_toolbar(layout, ui.ctx());
+    }
+
+    pub(super) fn desktop_toolbar_names(&self) -> [&'static str; ToolbarItem::DEFAULT_ORDER.len()] {
+        let state = self.toolbar_state();
+        ToolbarItem::DEFAULT_ORDER.map(|item| tool(item, &state).label)
+    }
+
+    pub(super) fn update_desktop_toolbar(
+        &mut self,
+        layout: DesktopToolbar,
+        context: &egui::Context,
+    ) {
         if layout != self.desktop_toolbar_layout {
             self.desktop_toolbar_layout = layout;
-            self.save_setting(super::preferences::Change::DesktopToolbar(layout), ui.ctx());
-            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+            self.save_setting(super::preferences::Change::DesktopToolbar(layout), context);
+            context.request_repaint_of(egui::ViewportId::ROOT);
         }
     }
 
@@ -472,14 +485,17 @@ impl Tool {
                     ui.visuals_mut().selection.bg_fill = selection_color().gamma_multiply(0.18);
                     ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
                 }
-                ui.add_enabled(
-                    self.enabled,
-                    Button::new("")
-                        .min_size(vec2((content_width + 16.0).ceil().max(34.0), 34.0))
-                        .corner_radius(5)
-                        .selected(selected)
-                        .frame_when_inactive(selected),
-                )
+                let button = Button::new("")
+                    .min_size(vec2((content_width + 16.0).ceil().max(34.0), 34.0))
+                    .corner_radius(5)
+                    .frame_when_inactive(selected);
+                // A selected state, even false, makes a screen reader announce
+                // a toggle; commands are plain buttons (#677).
+                let button = match self.selected {
+                    Some(_) => button.selected(selected),
+                    None => button,
+                };
+                ui.add_enabled(self.enabled, button)
             })
             .inner;
         let enabled = response.enabled();

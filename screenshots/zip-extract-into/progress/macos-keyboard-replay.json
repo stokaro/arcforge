@@ -1,0 +1,25 @@
+{
+  "run": "https://github.com/stokaro/arcforge/actions/runs/47822136094",
+  "application_source": "e489c174458f3a1e1402b8cc6f97423342cac53b",
+  "capture_checkout": "5ba68f95427d443badcfce6d3296c0b1c4f298f7",
+  "target": "aarch64-apple-darwin",
+  "os": "macos",
+  "viewport": [
+    1280,
+    800
+  ],
+  "pixels_per_point": 1.0,
+  "theme": "light",
+  "fixture": "workspace-demo.zip",
+  "key": {
+    "foreground_verified": true,
+    "key": "Escape",
+    "method": "Quartz HID keyboard event",
+    "parent_window_id": 31,
+    "sheet_window_id": 74
+  },
+  "worker_canceled": true,
+  "archive_snapshot_retained": true,
+  "progress_serial_retained": true,
+  "archive_and_destination_unchanged": true
+}

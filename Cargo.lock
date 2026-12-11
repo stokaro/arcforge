@@ -68,8 +68,6 @@ dependencies = [
 [[package]]
 name = "accesskit_macos"
 version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -262,6 +260,7 @@ dependencies = [
 name = "arcforge"
 version = "0.1.0-dev"
 dependencies = [
+ "arboard",
  "arcforge-core",
  "arcforge-platform-linux",
  "arcforge-platform-macos",
@@ -418,6 +417,7 @@ version = "0.1.0-dev"
 name = "arcforge-ui-egui"
 version = "0.1.0-dev"
 dependencies = [
+ "accesskit_consumer",
  "arcforge-core",
  "arcforge-save-name",
  "dirs",
@@ -5654,8 +5654,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
+source = "git+https://github.com/stokaro/winit?rev=ad153ccb8e4ab720c310a4da98ea52c44b5214eb#ad153ccb8e4ab720c310a4da98ea52c44b5214eb"
 dependencies = [
  "ahash",
  "android-activity",

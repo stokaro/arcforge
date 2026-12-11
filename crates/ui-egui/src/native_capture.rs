@@ -6,6 +6,8 @@
 use std::io::Read;
 use std::path::Path;
 
+mod extraction_form;
+mod extraction_progress;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
@@ -19,6 +21,8 @@ mod recovery;
 mod storage;
 mod temporary;
 
+pub(super) use extraction_form::EarlierForms;
+pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
 pub use nested::ReadyNested;
@@ -66,6 +70,10 @@ const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
+    /// The window as a new process shows it, before any archive was
+    /// opened: Files, the drop target with its two actions and the empty
+    /// Inspector. Scene 01 then opens the demo archive from this window.
+    FreshStart,
     Text,
     CompactToolbar,
     ZoomedWorkspace,
@@ -109,6 +117,8 @@ pub enum Scene {
     NewFolder,
     ExtractOptions,
     ExtractConflicts,
+    ExtractProgress,
+    ExtractProgressCanceled,
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
@@ -305,6 +315,7 @@ pub enum Scene {
 
 impl Scene {
     pub const ALL: &'static [Self] = &[
+        Self::FreshStart,
         Self::Text,
         Self::CompactToolbar,
         Self::ZoomedWorkspace,
@@ -345,6 +356,8 @@ impl Scene {
         Self::NewFolder,
         Self::ExtractOptions,
         Self::ExtractConflicts,
+        Self::ExtractProgress,
+        Self::ExtractProgressCanceled,
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
@@ -431,6 +444,7 @@ impl Scene {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::FreshStart => "00-fresh-start",
             Self::Text => "01-text-preview",
             Self::CompactToolbar => "61-compact-toolbar",
             Self::ZoomedWorkspace => "62-zoomed-workspace",
@@ -472,6 +486,8 @@ impl Scene {
             Self::NewFolder => "34-new-folder",
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
+            Self::ExtractProgress => "112-extract-progress",
+            Self::ExtractProgressCanceled => "113-extract-progress-canceled",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
@@ -533,9 +549,9 @@ impl Scene {
             Self::EditorHandoff => "109-editor-handoff",
             Self::EditorUpdate => "110-editor-update",
             Self::EditorSavedCopy => "111-editor-saved-copy",
-            Self::NestedOpenProgress => "112-nested-open-progress",
-            Self::NestedArchive => "113-nested-archive",
-            Self::NestedReturn => "114-nested-archive-return",
+            Self::NestedOpenProgress => "115-nested-open-progress",
+            Self::NestedArchive => "116-nested-archive",
+            Self::NestedReturn => "117-nested-archive-return",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -665,6 +681,7 @@ pub enum ReadyScene {
     Move(ReadyMove),
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
+    ExtractionProgress(ReadyExtractionProgress),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
@@ -680,6 +697,7 @@ pub enum ReadyScene {
         picker_pending: bool,
         picker_title: String,
     },
+    FreshStart(ReadyFreshStart),
     Empty,
     OpenFailure(ReadyOpenFailure),
     SplitZip(ReadySplitZip),
@@ -717,7 +735,7 @@ pub enum ReadyScene {
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
     ListPreparation(ReadyPreparation),
-    /// Scenes 112 to 114: the levels of an archive inside another.
+    /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -1037,6 +1055,25 @@ pub struct ReadyNewFolder {
     pub error: Option<String>,
 }
 
+/// Scene 00: the window of a new process before any archive was opened.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFreshStart {
+    /// Opening an archive adds it here and the list is kept only in
+    /// memory, so an empty list means none was opened in this process.
+    pub recent_archives: usize,
+    /// Open archive… and New Archive… accept a click.
+    pub startup_actions_enabled: bool,
+    /// The AppKit buttons on macOS, ArcForge's buttons elsewhere.
+    pub startup_actions: &'static str,
+    /// On macOS, where each AppKit button was placed this frame; both are
+    /// required to be in view.
+    pub native_startup_actions_in_view: usize,
+    /// The places Files lists, after its first scan settled.
+    pub files_places: usize,
+    pub inspector_visible: bool,
+    pub status: String,
+}
+
 /// A recovered listing in the inspector's Info tab.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyScannedInfo {
@@ -1144,6 +1181,8 @@ pub struct ReadyExtraction {
     pub placement: &'static str,
     /// The last component of the chosen folder.
     pub destination: String,
+    /// The name for a new folder, also while the form does not use it.
+    pub folder_name: String,
     pub top_level: Option<String>,
     pub files: &'static str,
     pub folders: &'static str,
@@ -1157,6 +1196,15 @@ pub struct ReadyExtraction {
     pub nothing_written: bool,
     pub status: String,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyExtractionProgress {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub serial: u64,
+    pub canceled: bool,
+    pub status: String,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -1409,6 +1457,22 @@ impl ArchiveWorkspace {
         let clicked = files.iter().find(|(_, staged)| !staged)?.0.clone();
         let selected = files.iter().find(|(path, _)| *path != clicked)?.0.clone();
         Some((selected, clicked))
+    }
+
+    /// What the workspace was doing, for a scene that ran out of time.
+    pub fn capture_wait_state(&self) -> String {
+        format!(
+            "job {:?}, transition pending {}, extraction sheet {}, staged edits {}, selection {}, clipboard items {}, status {:?}, error {:?}",
+            self.current
+                .map(|ticket| (ticket.generation, ticket.request)),
+            self.transition.is_some(),
+            self.extraction.open,
+            self.has_staged_edits(),
+            self.selection_count(),
+            self.has_clipboard_items(),
+            self.status,
+            self.error
+        )
     }
 
     /// The error the workspace shows, if any.
@@ -1745,6 +1809,48 @@ impl ArchiveWorkspace {
         Ok(!self.hold_window_close())
     }
 
+    /// Scene 00 needs the window as it starts: nothing opened, opening or
+    /// selected, Files scanned, and both startup actions drawn and enabled.
+    fn prepare_fresh_start_capture(&self) -> Result<Option<ReadyScene>, String> {
+        if self.document.is_some()
+            || self.initial_path.is_some()
+            || !self.recent_archives.is_empty()
+        {
+            return Err("the fresh start scene began with an archive".into());
+        }
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() || self.temporary.on_screen() {
+            return Ok(None);
+        }
+        if self.selected.is_some() || self.preview.is_some() || self.native_picker_pending() {
+            return Err("the fresh start retained a selection, preview, or active picker".into());
+        }
+        let native = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let native_in_view = self
+            .native_startup_controls
+            .iter()
+            .filter(|control| control.is_some())
+            .count();
+        if native && native_in_view != 2 {
+            return Ok(None);
+        }
+        let files_places = self
+            .filesystem
+            .as_ref()
+            .map_or(0, |browser| browser.roots().len());
+        Ok(Some(ReadyScene::FreshStart(ReadyFreshStart {
+            recent_archives: self.recent_archives.len(),
+            startup_actions_enabled: self.workspace_idle(),
+            startup_actions: if native { "appkit" } else { "drawn" },
+            native_startup_actions_in_view: native_in_view,
+            files_places,
+            inspector_visible: self.show_inspector,
+            status: self.status.clone(),
+        })))
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -1776,6 +1882,20 @@ impl ArchiveWorkspace {
             self.release_nested_hold();
         }
         match scene {
+            Scene::FreshStart => return self.prepare_fresh_start_capture(),
+            // Scene 01 opens the demo archive from scene 00's window, as a
+            // dropped file or a path from the system does.
+            Scene::Text
+                if self.document.is_none()
+                    && self.current.is_none()
+                    && self.initial_path.is_none() =>
+            {
+                if let Some(error) = &self.error {
+                    return Err(error.clone());
+                }
+                self.open(saved_copy.with_file_name(DEMO_FIXTURE), context);
+                return Ok(None);
+            }
             Scene::NestedOpenProgress | Scene::NestedArchive | Scene::NestedReturn => {
                 return self.prepare_nested_capture(scene, context, saved_copy);
             }
@@ -1849,6 +1969,9 @@ impl ArchiveWorkspace {
             }
             #[cfg(not(any(target_os = "macos", windows)))]
             Scene::OpenWithSubmenu => return self.prepare_open_with_capture(context),
+            Scene::ExtractProgress | Scene::ExtractProgressCanceled => {
+                return self.prepare_progress_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -1893,6 +2016,11 @@ impl ArchiveWorkspace {
                 );
             }
             Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                if let Some(width) = self.capture_wide_inspector.take() {
+                    let width_id = crate::side_pane::capture_width_id();
+                    context.data_mut(|data| data.insert_temp(width_id, width));
+                    return Ok(None);
+                }
                 let folder = if scene == Scene::SplitZipMissing {
                     storage::SPLIT_MISSING
                 } else {
@@ -3799,6 +3927,19 @@ impl ArchiveWorkspace {
         self.prepare_staged_changes_capture(context)
     }
 
+    /// The AppKit observer chooses Keep Both through the native popup.
+    #[cfg(target_os = "macos")]
+    pub fn capture_extraction_conflict_row(&self) -> Option<usize> {
+        let super::ExtractionState::Conflicts(conflicts) = &self.extraction.state else {
+            return None;
+        };
+        if !self.native_extraction_conflicts_attached || conflicts.has_choices() {
+            return None;
+        }
+        let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+        (0..conflicts.rows.len()).find(|&row| conflicts.item(row).path == moved)
+    }
+
     /// Scenes 35 and 36 continue from New Folder. Scene 35 ends the name
     /// editor, selects `MOVE_TARGET` and opens the extraction sheet for a
     /// folder next to the fixture that already holds two of its files, so the
@@ -3823,11 +3964,14 @@ impl ArchiveWorkspace {
             .ok_or("extraction capture lost its archive")?;
         let folder = extraction_capture_folder(document.source.path())?;
         if scene == Scene::ExtractOptions {
+            if !self.extraction.open && self.inline_rename.is_some() {
+                self.finish_inline_rename(context, false);
+                return Ok(None);
+            }
+            if !self.earlier_extraction_forms(&folder, context)? {
+                return Ok(None);
+            }
             if !self.extraction.open {
-                if self.inline_rename.is_some() {
-                    self.finish_inline_rename(context, false);
-                    return Ok(None);
-                }
                 let parent = format!("{MOVE_TARGET}/");
                 if self.selected_folders.iter().ne([&parent]) || !self.selected_entries.is_empty() {
                     let key = super::RowKey::Folder(parent.clone());
@@ -3847,13 +3991,18 @@ impl ArchiveWorkspace {
             }
         } else {
             match &mut self.extraction.state {
-                ExtractionState::Editing if !self.extraction.recheck => {
+                ExtractionState::Editing
+                    if !self.native_extraction_form_attached && !self.extraction.recheck =>
+                {
                     self.start_extraction(context);
                     self.answer_extraction_metadata(super::NativeAlertAnswer::Action(0), context);
                     return Ok(None);
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
                 ExtractionState::Conflicts(conflicts) if !conflicts.has_choices() => {
+                    if self.native_extraction_conflicts_attached {
+                        return Ok(None);
+                    }
                     let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
                     let row = (0..conflicts.rows.len())
                         .find(|row| conflicts.item(*row).path == moved)
@@ -3867,7 +4016,9 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if !self.extraction_sheet_settled(context) {
+        let native_sheet = (scene == Scene::ExtractOptions && self.native_extraction_form_attached)
+            || (scene == Scene::ExtractConflicts && self.native_extraction_conflicts_attached);
+        if !native_sheet && !self.extraction_sheet_settled(context) {
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {
@@ -3895,6 +4046,7 @@ impl ArchiveWorkspace {
                 super::Placement::NewDirectory => "new_directory",
             },
             destination: super::extract_into::folder_name(&self.extraction.parent()),
+            folder_name: self.extraction.name_input.clone(),
             top_level: match &self.extraction.top_level {
                 super::extract_into::TopLevel::One { name, .. } => Some(name.clone()),
                 _ => None,
@@ -3955,19 +4107,6 @@ impl ArchiveWorkspace {
     }
 }
 
-pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
-    egui::Id::unique(("native-capture-encoding", id))
-}
-
-pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
-    let id = encoding_position_id("review_filename_encoding").with(if option_open {
-        "cp850"
-    } else {
-        "picker"
-    });
-    context.data(|data| data.get_temp(id))
-}
-
 /// Files the extraction scenes put in the chosen folder before extracting
 /// `MOVE_TARGET` into it, as older copies of two of its files.
 const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [
@@ -3980,12 +4119,8 @@ const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [
 
 /// The folder next to the capture fixtures that the extraction scenes
 /// extract into, created with `EXTRACTION_CAPTURE_FILES` on first use.
-fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
-    let folder = archive
-        .parent()
-        .ok_or("extraction capture: the fixture has no folder")?
-        .join("extract-into")
-        .join("Projects");
+pub(crate) fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
+    let folder = extraction_capture_path(archive)?;
     if !folder.exists() {
         for (path, contents) in EXTRACTION_CAPTURE_FILES {
             let file = folder.join(path);
@@ -3996,6 +4131,14 @@ fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, Strin
         }
     }
     Ok(folder)
+}
+
+fn extraction_capture_path(archive: &Path) -> Result<std::path::PathBuf, String> {
+    Ok(archive
+        .parent()
+        .ok_or("extraction capture: the fixture has no folder")?
+        .join("extract-into")
+        .join("Projects"))
 }
 
 /// Whether `folder` holds exactly `EXTRACTION_CAPTURE_FILES` and their

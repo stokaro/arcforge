@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::{FilenameInteraction, ReadyFilenameWorkflow, ReadyScene, Scene, cp850_click_position};
+use super::{FilenameInteraction, ReadyFilenameWorkflow, ReadyScene, Scene};
 use crate::filename_review::{PreparedChange, ReviewScope};
 use crate::{ArchiveWorkspace, FilenameEncoding, NameState, NativePickerPurpose, WorkspaceCommand};
 
@@ -17,7 +17,7 @@ impl ArchiveWorkspace {
             .then_some(FilenameInteraction::Native(action))
     }
 
-    fn capture_review_encoding(&self, context: &egui::Context) -> Option<FilenameInteraction> {
+    fn capture_review_encoding(&mut self, context: &egui::Context) -> Option<FilenameInteraction> {
         #[cfg(target_os = "macos")]
         if let Some(action) = FilenameEncoding::ALL
             .iter()
@@ -28,8 +28,30 @@ impl ArchiveWorkspace {
         {
             return Some(action);
         }
-        cp850_click_position(context, egui::Popup::is_any_open(context))
-            .map(FilenameInteraction::Click)
+        // A native Windows menu runs its own modal loop, which the scene
+        // cannot click into; once the window shows the pop-up button, the
+        // scene sends the menu's CP850 command as the shell reports a choice.
+        // A drawn menu is opened with a click on the button, then answered
+        // the same way.
+        let button = *self.filename_review.controls.get("encoding")?;
+        let cp850 = crate::MenuCommand::ChooseEncoding {
+            menu: crate::row_menu::EncodingMenu::ReviewFilename,
+            previous: self.filename_review.choice,
+            encoding: Some(FilenameEncoding::Cp850),
+        };
+        if !self.native_context_menus && self.drawn_menu.is_none() {
+            return Some(FilenameInteraction::Click(button.center()));
+        }
+        let listed = self.drawn_menu.as_ref().is_none_or(|pending| {
+            pending.menu.entries.iter().any(|entry| {
+                matches!(entry, crate::MenuEntry::Item { command, .. } if *command == cp850)
+            })
+        });
+        self.drawn_menu = None;
+        if listed {
+            self.run_menu_command(cp850, context);
+        }
+        None
     }
 
     fn capture_review_button(&self, name: &str) -> Option<FilenameInteraction> {

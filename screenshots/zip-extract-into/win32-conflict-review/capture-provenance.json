@@ -1,0 +1,88 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "1d0c5f393b75e779480d58bcbbbfada3a6f9ff8d",
+  "source_dirty": false,
+  "application_commit": "f31907ee906f52aa73bcd92977a79762df53a994",
+  "github_actions_run": 47808399769,
+  "github_actions_job": 146592178236,
+  "capture_run_sha256": "b7e8dd5c0cb29a0642adf0d6ebd4e857bf5c45d8cb2955ef1667e63bfe57c6c1",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "398277267a714328b04c3899a0d09e8bcd10c6fd26b9a9d64b1b5ea631639fe9",
+  "runtime": {
+    "architecture": "x86_64",
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "eframe Glow"
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scene": {
+    "name": "36-extract-conflicts",
+    "file": "01-win32-conflict-review.png",
+    "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+    "capture_mode": "desktop-copy",
+    "bounds": {
+      "height": 512,
+      "width": 678,
+      "x": 173,
+      "y": 100
+    },
+    "pixel_dimensions": [
+      678,
+      512
+    ],
+    "dpi": 96,
+    "window_class": "#32770",
+    "dialog_backend": "DialogBoxIndirectParamW",
+    "ownership_verified": true,
+    "owner_disabled_during_review": true,
+    "native_control_classes": [
+      "Button",
+      "ComboBox",
+      "Edit",
+      "Static",
+      "SysHeader32",
+      "SysListView32"
+    ],
+    "conflict_choice": "Keep both (verified native selection)",
+    "sha256": "afab51b247f588dda75b67ae11aa9d8f465922bb266b351e9104c14c2e0a37fe",
+    "metadata_sha256": "10fd0d09f65bfe4e7c8621d39390312015f55ddbe3b4ce54f8c150994af95462",
+    "pixels_per_point": 1.0,
+    "theme": "light",
+    "native_extraction_conflicts": {
+      "parent_window_id": 196994,
+      "window_id": 459390
+    },
+    "options_window_id": 262902,
+    "confirmation_window_id": 262884,
+    "extraction_conflicts": [
+      "Documents/README.txt",
+      "Documents/Release-notes.md"
+    ],
+    "extraction_chosen": [
+      "Documents/README.txt=keep-both"
+    ],
+    "extraction_nothing_written": true
+  }
+}

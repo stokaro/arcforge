@@ -9,22 +9,48 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+mod command_catalog;
 mod contrast;
+mod dialog_focus;
+mod dialog_template;
+#[cfg(test)]
+mod dialog_tests;
+mod extraction_conflicts;
+mod extraction_form;
+mod extraction_progress;
 mod menu_bar;
 mod open_path;
 mod password;
 mod process;
 mod save_dialog;
 mod session_end;
+mod settings;
 mod title_bar;
 
+pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
+pub use extraction_conflicts::{
+    ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
+    ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
+    ExtractionConflictUpdate, show_extraction_conflicts,
+};
+pub use extraction_form::{
+    ExtractionForm, ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit,
+    ExtractionPolicyControl, show_extraction_form,
+};
+pub use extraction_progress::{
+    ExtractionProgressEvent, ExtractionProgressForm, show_extraction_progress,
+};
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
 pub use session_end::SessionEnd;
+pub use settings::{
+    SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange, SettingsToolbarItem,
+    show_settings,
+};
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;

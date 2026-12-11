@@ -1,7 +1,9 @@
 //! The extraction sheet: proposed placement, conflict choices, the list of
 //! items that need a choice, and the report for an existing folder.
 
-use arcforge_core::archive::{BlockReason, ConflictChoice, ExistingKind, OutputAction};
+use arcforge_core::archive::{
+    BlockReason, ConflictChoice, ExistingKind, ExtractionLimits, OutputAction,
+};
 
 use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
@@ -63,6 +65,136 @@ fn extract(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         frame(workspace);
         finish_job(workspace);
     }
+}
+
+#[test]
+fn extraction_form_and_start_agree_when_the_folder_or_selection_is_invalid() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    assert_eq!(workspace.extraction.input_error(0), None);
+
+    workspace.extraction.name_input = "nested/output".into();
+    let name_error = workspace.extraction.input_error(0).expect("invalid folder");
+    workspace.start_extraction(&context);
+    assert_eq!(workspace.error.as_deref(), Some(name_error));
+    assert!(workspace.extraction.request.is_none());
+
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.scope = ExtractionScope::Selected;
+    let selection_error = workspace
+        .extraction
+        .input_error(0)
+        .expect("empty selection");
+    assert_ne!(name_error, selection_error);
+    workspace.start_extraction(&context);
+    assert_eq!(workspace.error.as_deref(), Some(selection_error));
+    assert!(workspace.extraction.request.is_none());
+    assert!(fs::read_dir(parent).unwrap().next().is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn native_destination_form_preserves_changes_and_ignores_a_stale_sheet_reply() {
+    use ExtractionFormAction as Action;
+
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let source = fs::read(&fixture.path).unwrap();
+    let first = folder(&fixture);
+    let second = fixture.directory.join("second destination");
+    fs::create_dir(&second).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, first.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    assert!(!frame(&mut workspace).contains("Leave out empty folders"));
+
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::FolderName("../invalid".into()),
+        &context,
+    );
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    workspace.answer_native_extraction_form(serial, Action::Continue, &context);
+    assert!(workspace.extraction.request.is_none());
+
+    workspace.answer_native_extraction_form(serial, Action::NewFolder(false), &context);
+    let replace = ExtractionPolicy::ExistingFile
+        .choices()
+        .iter()
+        .position(|choice| *choice == ConflictChoice::Replace)
+        .unwrap();
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::ExistingFile,
+            choice: replace,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_form(serial, Action::NewFolder(true), &context);
+    let name = "Reviewed folder";
+    workspace.answer_native_extraction_form(serial, Action::FolderName(name.into()), &context);
+    workspace.answer_native_extraction_form(serial, Action::Flatten(true), &context);
+    let shown_choice = workspace.native_extraction_form().unwrap().policies[0].selected;
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::DuplicateName,
+            choice: shown_choice,
+        },
+        &context,
+    );
+    assert_eq!(workspace.extraction_defaults.files, ConflictChoice::Replace);
+    let view = workspace.native_extraction_form().unwrap();
+    assert_eq!(view.policies.len(), 1);
+    assert_eq!(view.policies[0].policy, ExtractionPolicy::DuplicateName);
+    let keep_both = ExtractionPolicy::DuplicateName
+        .choices()
+        .iter()
+        .position(|choice| *choice == ConflictChoice::KeepBoth)
+        .unwrap();
+    workspace.answer_native_extraction_form(
+        serial,
+        Action::ConflictChoice {
+            policy: ExtractionPolicy::DuplicateName,
+            choice: keep_both,
+        },
+        &context,
+    );
+    workspace.answer_native_extraction_form(serial, Action::ChooseParent, &context);
+    assert!(workspace.native_extraction_form().is_none());
+    workspace.answer_native_extraction_form(serial, Action::Cancel, &context);
+    assert!(workspace.extraction.open);
+    assert!(matches!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            keep_name: true
+        })
+    ));
+    workspace.review_extraction_parent(ExtractionScope::All, second.clone(), true);
+
+    let view = workspace.native_extraction_form().unwrap();
+    assert_ne!(view.serial, serial);
+    assert_eq!(view.folder_name, name);
+    assert_eq!(view.policies[0].selected, keep_both);
+    workspace.answer_native_extraction_form(serial, Action::Continue, &context);
+    assert!(workspace.extraction.request.is_none());
+    workspace.answer_native_extraction_form(view.serial, Action::Continue, &context);
+    assert!(workspace.native_extraction_form().is_none());
+    assert!(!second.join(name).exists());
+    assert!(fs::read_dir(first).unwrap().next().is_none());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(second.join(name).join("one.txt")).unwrap(), b"one");
+    assert_eq!(fs::read(second.join(name).join("two.txt")).unwrap(), b"two");
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
 }
 
 #[test]
@@ -378,6 +510,185 @@ fn extracting_directly_into_a_folder_keeps_what_is_already_there() {
 }
 
 #[test]
+fn extraction_options_present_native_choices_and_do_not_write() {
+    use super::super::row_menu::MenuEntry;
+
+    let fixture = archive(&[(b"Project/a.txt", b"new")]);
+    let out = folder(&fixture);
+    let existing = out.join("a.txt");
+    fs::write(&existing, b"old").unwrap();
+    let source = fs::read(&fixture.path).unwrap();
+    let size = egui::vec2(1100.0, 800.0);
+
+    for (placement, flatten, initial, choices) in [
+        (
+            Placement::ExistingDirectory,
+            false,
+            "Ask",
+            &["Ask", "Replace", "Replace if newer", "Keep both", "Skip"][..],
+        ),
+        (
+            Placement::ExistingDirectory,
+            false,
+            "Merge",
+            &["Merge", "Ask", "Keep both", "Skip"],
+        ),
+        (
+            Placement::NewDirectory,
+            true,
+            "Stop",
+            &["Stop", "Keep both", "Skip the later file"],
+        ),
+    ] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = open(&fixture);
+        workspace.set_native_context_menus(true);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        workspace.extraction.placement = placement;
+        workspace.extraction.placement_chosen = true;
+        workspace.extraction_defaults.flatten = flatten;
+        let target = workspace.extraction.target();
+
+        for pass in 0..2 {
+            native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
+        }
+        let ready = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let (label, _) = painted_text_rect(&ready, initial).expect("the option picker");
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            label.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+        let menu = workspace
+            .take_context_menu()
+            .expect("the operating system should own the options");
+        assert_eq!(menu.entries.len(), choices.len());
+        for (entry, &expected) in menu.entries.iter().zip(choices) {
+            assert!(matches!(entry, MenuEntry::Item {
+                title, enabled: true, checked: Some(selected), radio: true, ..
+            } if title == expected && *selected == (expected == initial)));
+        }
+        let keep_both = choices
+            .iter()
+            .position(|choice| *choice == "Keep both")
+            .unwrap();
+        workspace.answer_context_menu(Some(keep_both), &context);
+        let defaults = &workspace.extraction_defaults;
+        if initial == "Merge" {
+            assert_eq!(defaults.folders, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.files, ConflictChoice::Stop);
+        } else {
+            assert_eq!(defaults.files, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.folders, ConflictChoice::Merge);
+        }
+        assert!(matches!(
+            workspace.extraction.state,
+            ExtractionState::Editing
+        ));
+        assert_eq!(fs::read(&existing).unwrap(), b"old");
+        assert_eq!(fs::read(&fixture.path).unwrap(), source);
+        if placement == Placement::NewDirectory {
+            assert!(!target.exists());
+        }
+        if initial == "Ask" {
+            let ready = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+            let update = ready.platform_output.accesskit_update.unwrap();
+            let picker = update
+                .nodes
+                .into_iter()
+                .find(|(_, node)| {
+                    let label =
+                        crate::row_menu::popup_name(context.os(), "If a file exists", "Keep both");
+                    node.role() == egui::accesskit::Role::ComboBox
+                        && node.label() == Some(label.as_str())
+                        && node.value() == Some("Keep both")
+                })
+                .expect("accessible name and selected action")
+                .0;
+            assert_eq!(update.focus, picker);
+            let space = |pressed| egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                size,
+                7,
+                vec![space(true), space(false)],
+            );
+            let menu = workspace
+                .take_context_menu()
+                .expect("Space opens the system menu");
+            assert!(matches!(
+                menu.entry(keep_both),
+                Some(MenuEntry::Item {
+                    checked: Some(true),
+                    ..
+                })
+            ));
+            workspace.answer_context_menu(None, &context);
+            assert!(workspace.extraction.open);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                size,
+                8,
+                vec![space(true), space(false)],
+            );
+            workspace
+                .take_context_menu()
+                .expect("the dismissed picker remains focused");
+            workspace.close_extraction_sheet();
+            workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+            workspace.answer_context_menu(Some(1), &context);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+
+            let ready = native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+            let (label, _) = painted_text_rect(&ready, "Keep both").expect("current file action");
+            click_workspace(
+                &context,
+                &mut workspace,
+                size,
+                label.center(),
+                egui::PointerButton::Primary,
+                10,
+            );
+            workspace
+                .take_context_menu()
+                .expect("file choices in edit review");
+            workspace.start_extraction(&context);
+            assert!(workspace.extraction.metadata_review.is_some());
+            workspace.answer_context_menu(Some(1), &context);
+            assert_eq!(
+                workspace.extraction_defaults.files,
+                ConflictChoice::KeepBoth
+            );
+            assert_eq!(
+                workspace.extraction.request.as_ref().unwrap().options.files,
+                ConflictChoice::KeepBoth
+            );
+            assert_eq!(fs::read(&existing).unwrap(), b"old");
+        }
+    }
+}
+
+#[test]
 fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
     let out = folder(&fixture);
@@ -429,8 +740,11 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
         .nodes
         .into_iter()
         .find(|(_, node)| {
+            let label =
+                crate::row_menu::popup_name(context.os(), "Action for Project/a.txt", "Keep both");
             node.role() == egui::accesskit::Role::ComboBox
-                && node.label() == Some("Action for Project/a.txt, Keep both")
+                && node.label() == Some(label.as_str())
+                && node.value() == Some("Keep both")
         })
         .expect("the accessible conflict action for this file")
         .0;
@@ -491,6 +805,75 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     assert_eq!(conflicts(&mut workspace).choice(0), None);
     assert_eq!(fs::read(&existing).unwrap(), b"old");
     assert!(!out.join("Project/b.txt").exists());
+}
+
+#[test]
+fn native_conflict_review_retains_its_rows_and_rejects_an_older_review_answer() {
+    use ExtractionConflictAction as Action;
+
+    let fixture = archive(&[(b"Project/a.txt", b"new a"), (b"Project/b.txt", b"new b")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    let a = out.join("Project/a.txt");
+    let b = out.join("Project/b.txt");
+    fs::write(&a, b"old a").unwrap();
+    fs::write(&b, b"old b").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, &context);
+
+    let review = workspace.native_extraction_conflicts().unwrap();
+    let serial = review.rows.serial;
+    let initial_request = workspace.request;
+    assert_eq!(review.rows.count, 2);
+    assert_eq!(review.rows.row(0).unwrap().path, "Project/a.txt");
+    assert!(review.rows.row(2).is_none());
+    assert_eq!(review.rows.row(0).unwrap().choice, None);
+    assert!(!review.can_continue);
+    assert!(!frame(&mut workspace).contains("Choose what to do with each one"));
+
+    workspace.answer_native_extraction_conflict(serial, Action::Continue, &context);
+    workspace.answer_native_extraction_conflict(
+        serial,
+        Action::ApplyToAll(ConflictChoice::KeepBoth),
+        &context,
+    );
+    let edited = workspace.native_extraction_conflicts().unwrap();
+    assert_eq!(edited.chosen, 2);
+    assert!(edited.can_continue);
+    assert_eq!(
+        edited.rows.row(1).unwrap().choice,
+        Some(ConflictChoice::KeepBoth)
+    );
+    assert_eq!(
+        review.rows.row(1).unwrap().choice,
+        Some(ConflictChoice::KeepBoth)
+    );
+    assert_ne!(edited.rows.revision, review.rows.revision);
+
+    workspace.answer_native_extraction_conflict(serial, Action::Back, &context);
+    extract(&mut workspace, &context);
+    // A held extraction can reuse the worker request when the review changes.
+    let active_request = std::mem::replace(&mut workspace.request, initial_request);
+    let current = workspace.native_extraction_conflicts().unwrap();
+    assert_ne!(current.rows.serial, serial);
+    workspace.answer_native_extraction_conflict(serial, Action::Cancel, &context);
+    workspace.answer_native_extraction_conflict(
+        serial,
+        Action::ApplyToAll(ConflictChoice::Replace),
+        &context,
+    );
+    assert_eq!(workspace.native_extraction_conflicts().unwrap().chosen, 0);
+    workspace.request = active_request;
+    workspace.answer_native_extraction_conflict(current.rows.serial, Action::Cancel, &context);
+    assert!(workspace.native_extraction_conflicts().is_none());
+    assert_eq!(fs::read(a).unwrap(), b"old a");
+    assert_eq!(fs::read(b).unwrap(), b"old b");
+    assert_eq!(fs::read_dir(out.join("Project")).unwrap().count(), 2);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]
@@ -1580,4 +1963,187 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
         "{}",
         alerts[0].detail
     );
+}
+
+#[test]
+fn native_extraction_progress_cancels_only_its_current_stage() {
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let target = folder(&fixture);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, target.clone(), false);
+    workspace.set_native_extraction_progress_attached(true);
+
+    workspace.begin_extraction_progress(true);
+    let checking = workspace.native_extraction_progress().unwrap();
+    assert_eq!(checking.heading, "Checking the destination…");
+    assert_eq!(checking.fraction, None);
+    assert!(checking.can_cancel);
+    let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
+        panic!("checking stage has no progress state");
+    };
+    *progress = Some(arcforge_core::archive::ExtractionProgress {
+        phase: ExtractionPhase::Checking,
+        completed_entries: 0,
+        total_entries: 0,
+        bytes_written: 0,
+        total_bytes: 0,
+        current_entry: None,
+    });
+    let estimating = workspace.native_extraction_progress().unwrap();
+    assert_eq!(estimating.fraction, None);
+    assert_eq!(estimating.counts, None);
+
+    // A held worker can resume on the same ticket. The second stage must
+    // still reject a click made against the first stage's progress window.
+    workspace.begin_extraction_progress(false);
+    let writing = workspace.native_extraction_progress().unwrap();
+    assert_ne!(writing.serial, checking.serial);
+    workspace.cancel_native_extraction_progress(checking.serial, &context);
+    assert!(workspace.native_extraction_progress().unwrap().can_cancel);
+
+    let ExtractionState::Running { progress, .. } = &mut workspace.extraction.state else {
+        panic!("writing stage has no progress view");
+    };
+    *progress = Some(arcforge_core::archive::ExtractionProgress {
+        phase: ExtractionPhase::Extracting,
+        completed_entries: 5,
+        total_entries: 10,
+        bytes_written: u64::MAX / 2 + 1,
+        total_bytes: u64::MAX,
+        current_entry: None,
+    });
+    let view = workspace.native_extraction_progress().unwrap();
+    assert_eq!(view.fraction, Some(500));
+    assert!(view.counts.unwrap().starts_with("5 of 10 entries"));
+
+    workspace.cancel_native_extraction_progress(writing.serial, &context);
+    let stopping = workspace.native_extraction_progress().unwrap();
+    assert_eq!(stopping.heading, "Canceling extraction…");
+    assert!(!stopping.can_cancel);
+    assert!(stopping.notice.contains("retained"));
+    assert!(fs::read_dir(target).unwrap().next().is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn captured_destination_check_waits_for_the_workspaces_cancel() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = archive(&[(b"Documents/README.txt", b"new readme")]);
+    let destination = crate::native_capture::extraction_capture_folder(&fixture.path).unwrap();
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.selected_folders.insert("Documents/".into());
+    workspace.set_native_extraction_progress_attached(true);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let running = loop {
+        workspace.poll();
+        if let Some(ReadyScene::ExtractionProgress(progress)) = workspace
+            .prepare_progress_capture(Scene::ExtractProgress, &context)
+            .unwrap()
+        {
+            break progress;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert!(!running.canceled);
+    assert!(workspace.current.is_some());
+    workspace.cancel_native_extraction_progress(running.serial, &context);
+    finish_job(&mut workspace);
+    let Some(ReadyScene::ExtractionProgress(canceled)) = workspace
+        .prepare_progress_capture(Scene::ExtractProgressCanceled, &context)
+        .unwrap()
+    else {
+        panic!("the worker did not report cancellation");
+    };
+    assert!(canceled.canceled);
+    assert_eq!(canceled.serial, running.serial);
+    assert_eq!(canceled.snapshot_id, running.snapshot_id);
+    assert!(!workspace.extraction.open);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+
+    fs::remove_dir_all(&destination).unwrap();
+    assert!(
+        workspace
+            .prepare_progress_capture(Scene::ExtractProgressCanceled, &context)
+            .is_err()
+    );
+    assert!(!destination.exists());
+}
+
+/// The vertical centers of the labels in `rows`, next to the center of the
+/// text in the control of the same row.
+fn row_centers(workspace: &mut ArchiveWorkspace, rows: &[(&str, &str)]) -> Vec<(String, f32, f32)> {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = None;
+    for pass in 0..3 {
+        let mut frame = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 800.0),
+                )),
+                time: Some(f64::from(pass) * 0.1),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        frame.textures_delta.clear();
+        output = Some(frame);
+    }
+    let mut output = output.unwrap();
+    // Look in the sheet first, which is painted last: the Windows and Linux
+    // menu bar has a File of its own.
+    output.shapes.reverse();
+    let center = |text: &str| {
+        painted_text_rect(&output, text)
+            .unwrap_or_else(|| panic!("{text} is not drawn"))
+            .0
+            .center()
+            .y
+    };
+    rows.iter()
+        .map(|(label, control)| ((*label).to_owned(), center(label), center(control)))
+        .collect()
+}
+
+#[test]
+fn drawn_extraction_labels_share_the_center_line_of_their_controls() {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    fs::write(out.join("Project/a.txt"), b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, out, false);
+    let mut centers = row_centers(
+        &mut workspace,
+        &[
+            ("Where", "Choose…"),
+            ("If a file exists", "Ask"),
+            ("If a folder exists", "Merge"),
+        ],
+    );
+    extract(&mut workspace, &context);
+    centers.extend(row_centers(
+        &mut workspace,
+        &[
+            ("Apply to all:", "Replace"),
+            ("Project/a.txt", "Choose…"),
+            ("File", "Choose…"),
+        ],
+    ));
+    for (label, text, control) in centers {
+        assert!(
+            (text - control).abs() <= 1.0,
+            "{label}: label center {text}, control center {control}"
+        );
+    }
 }

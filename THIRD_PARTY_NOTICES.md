@@ -109,6 +109,17 @@ AES feature disabled. The
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.
 
+## winit source
+
+ArcForge builds `winit` 0.30.13 from a pinned commit of the
+[`arcforge-0.30` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge-0.30),
+a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
+that fixes X11 input method preedits after a commit, control characters
+committed during a composition, and Escape during a composition. The
+[winit inventory](docs/reference/winit.md) names the commit, its upstream
+base and the modifications. The crate stays under the **Apache-2.0**
+license, and the [dependency notices](licenses/dependencies.md) include it.
+
 ## rars source
 
 ArcForge builds the `rars` crate from the
@@ -220,6 +231,16 @@ ArcForge carries local copies of eframe 0.37.0 and egui-wgpu 0.37.0 under the
 [egui-wgpu MIT terms](vendor/egui-wgpu/LICENSE-MIT). The
 [source inventory](docs/reference/eframe-accesskit.md) records the exact
 release and changes to the Glow accessibility integration.
+
+ArcForge also carries a local copy of accesskit_macos 0.27.2 from
+[upstream commit `f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos),
+under the [MIT](vendor/accesskit_macos/LICENSE-MIT) or
+[Apache-2.0](vendor/accesskit_macos/LICENSE-APACHE) terms, with the
+[Chromium BSD terms](vendor/accesskit_macos/LICENSE.chromium) for the parts
+derived from Chromium. The [source
+inventory](docs/reference/eframe-accesskit.md#outline-rows-and-panes-on-macos)
+lists the changes: the state, level and index of outline rows, and panes as
+groups.
 
 ArcForge also embeds unmodified **Open Sans Regular and Semibold, internal Version 1.10**, from the fixed Debian `fonts-open-sans 1.11-2` source distribution as readable proportional fallbacks. These specific files are **Apache-2.0**, with original Google Corporation copyright records retained in [OpenSans-NOTICE.txt](licenses/fonts/OpenSans-NOTICE.txt) and the complete original [Apache license](licenses/fonts/OpenSans-Apache-2.0.txt). [Typography provenance](docs/reference/typography.md) records exact source URLs, hashes, actual weights, and the system-font selection boundary. Installed Apple/Microsoft fonts are read only at runtime on the corresponding user's system and are not redistributed in ArcForge.
 

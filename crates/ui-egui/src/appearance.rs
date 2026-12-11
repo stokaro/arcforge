@@ -66,7 +66,24 @@ pub(super) fn editor_color(ui: &Ui) -> Option<Color32> {
     system_contrast(ui.ctx()).map(|colors| colors.window_text)
 }
 
+/// Draw the border that shows the keyboard focus in an editor. egui's own one
+/// has the color of selected text, which is white on a white field (#740).
 pub(super) fn editor_outline(ui: &Ui, response: &egui::Response) {
+    if system_contrast(ui.ctx()).is_some() {
+        contrast_outline(ui, response);
+    } else if response.enabled() && response.has_focus() {
+        let focused = &ui.visuals().widgets.active;
+        ui.painter().rect_stroke(
+            response.rect.expand(focused.expansion),
+            focused.corner_radius,
+            Stroke::new(2.0, super::selection_color()),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// The border of an editor in a Windows contrast theme.
+pub(super) fn contrast_outline(ui: &Ui, response: &egui::Response) {
     if let Some(colors) = system_contrast(ui.ctx())
         && response.enabled()
         && (response.has_focus() || response.hovered())
@@ -106,14 +123,16 @@ impl ContrastScroll for ScrollArea {
         ui: &mut Ui,
         contents: impl FnOnce(&mut Ui) -> R,
     ) -> ScrollAreaOutput<R> {
-        scroll_colors(ui, |ui, style| {
+        let output = scroll_colors(ui, |ui, style| {
             self.show(ui, |ui| {
                 if let Some(style) = style {
                     ui.set_style(style);
                 }
                 contents(ui)
             })
-        })
+        });
+        name_scroll_bars(ui.ctx(), output.id);
+        output
     }
 
     fn show_rows_contrasted<R>(
@@ -123,14 +142,37 @@ impl ContrastScroll for ScrollArea {
         count: usize,
         contents: impl FnOnce(&mut Ui, Range<usize>) -> R,
     ) -> ScrollAreaOutput<R> {
-        scroll_colors(ui, |ui, style| {
+        let output = scroll_colors(ui, |ui, style| {
             self.show_rows(ui, height, count, |ui, range| {
                 if let Some(style) = style {
                     ui.set_style(style);
                 }
                 contents(ui, range)
             })
-        })
+        });
+        name_scroll_bars(ui.ctx(), output.id);
+        output
+    }
+}
+
+/// egui reports each scroll bar it shows without a name, which UI
+/// Automation flags in the Hex view (#688). Name the bars of a scroll area
+/// as Windows and GTK name their own.
+pub(super) fn name_scroll_bars(context: &Context, scroll_area: Id) {
+    use egui::accesskit::Orientation;
+
+    // egui keys each bar by its axis index.
+    for (axis, name, orientation) in [
+        (0_usize, "Horizontal scroll bar", Orientation::Horizontal),
+        (1, "Vertical scroll bar", Orientation::Vertical),
+    ] {
+        let bar = scroll_area.with(axis);
+        if context.has_accesskit_node(bar) {
+            context.accesskit_node_builder(bar, |node| {
+                node.set_label(name);
+                node.set_orientation(orientation);
+            });
+        }
     }
 }
 

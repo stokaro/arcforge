@@ -230,25 +230,12 @@ func windowBounds(_ window: [String: Any]) -> CGRect? {
 /// Post one precise scroll phase on the disposable hosted desktop. Confirm
 /// the exact ArcForge window, foreground process, and hit-tested accessibility
 /// owner before using the system event tap.
-func postOutlineScroll() {
-    let arguments = CommandLine.arguments
-    let environment = ProcessInfo.processInfo.environment
-    guard environment["GITHUB_ACTIONS"] == "true",
-          environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-          CGPreflightPostEventAccess() else {
-        output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
-        return
-    }
-    guard arguments.count == 8,
-          let pid = Int32(arguments[2]), pid > 0,
-          let windowID = UInt32(arguments[3]), windowID != kCGNullWindowID,
-          let x = Double(arguments[4]), x.isFinite,
-          let y = Double(arguments[5]), y.isFinite,
-          let delta = Int32(arguments[7]), (-16_000...16_000).contains(delta) else {
-        output(["status": "invalid", "reason": "expected PID, window ID, screen x and y, phase and pixel delta"])
-        return
-    }
-    let phase = arguments[6]
+/// Post one precise trackpad scroll event to ArcForge's outline. The
+/// accessibility hit test asks the app for the element at the point, which
+/// can take long enough to break up a gesture, so a session runs it for a
+/// gesture's first event and checks the window list for the rest.
+func postScroll(pid: Int32, windowID: UInt32, point: CGPoint, phase: String, delta: Int32,
+                hitTest: Bool) -> [String: Any] {
     let touch: UInt32
     let momentum: UInt32
     switch phase {
@@ -259,10 +246,11 @@ func postOutlineScroll() {
     case "momentum-changed": (touch, momentum) = (0, 2) // kCGMomentumScrollPhaseContinue
     case "momentum-ended": (touch, momentum) = (0, CGMomentumScrollPhase.end.rawValue)
     default:
-        output(["status": "invalid", "reason": "unknown scroll phase"])
-        return
+        return ["status": "invalid", "reason": "unknown scroll phase"]
     }
-    let point = CGPoint(x: x, y: y)
+    guard (-16_000...16_000).contains(delta) else {
+        return ["status": "invalid", "reason": "the pixel delta is out of range"]
+    }
     let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
@@ -273,38 +261,41 @@ func postOutlineScroll() {
     }
     let topOwnedID = (ownedWindowsAtPoint.first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
     guard topOwnedID == windowID else {
-        output(["status": "blocked",
+        return ["status": "blocked",
                 "reason": "the expected window is not the top ArcForge window at the outline point",
                 "expected_window_id": windowID,
                 "top_owned_window_id": topOwnedID.map { $0 as Any } ?? NSNull(),
-                "owned_windows_at_point": ownedWindowsAtPoint.count])
-        return
+                "owned_windows_at_point": ownedWindowsAtPoint.count]
     }
-    let system = AXUIElementCreateSystemWide()
-    var target: AXUIElement?
-    let hit = AXUIElementCopyElementAtPosition(system, Float(x), Float(y), &target)
-    var hitPID: pid_t = 0
-    guard hit == .success, let target,
-          AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        output(["status": "blocked",
-                "reason": "the desktop hit test did not confirm active ArcForge at the outline point",
-                "hit_test_status": hit.rawValue,
-                "hit_process_matches": hitPID == pid,
-                "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
-        return
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        return ["status": "blocked", "reason": "ArcForge is not the active application",
+                "active_process_matches": false]
+    }
+    if hitTest {
+        let system = AXUIElementCreateSystemWide()
+        var target: AXUIElement?
+        let hit = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &target)
+        var hitPID: pid_t = 0
+        guard hit == .success, let target,
+              AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid else {
+            return ["status": "blocked",
+                    "reason": "the desktop hit test did not confirm ArcForge at the outline point",
+                    "hit_test_status": hit.rawValue,
+                    "hit_process_matches": hitPID == pid]
+        }
     }
     guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                               wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else {
-        output(["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"])
-        return
+        return ["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"]
     }
     event.location = point
     event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(touch))
     event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum))
     event.post(tap: .cghidEventTap)
-    output(["status": "posted", "process_id": pid, "window_id": windowID,
-            "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
+    return ["status": "posted", "process_id": pid, "window_id": windowID,
+            "phase": phase, "pixel_delta": delta,
+            "hit_test": hitTest ? "accessibility" : "window list",
+            "posted_uptime_seconds": ProcessInfo.processInfo.systemUptime]
 }
 
 /// A value for JSON, or null.
@@ -369,7 +360,7 @@ func onHostedRunner() -> Bool {
 /// before the click.
 func postClick() {
     let arguments = CommandLine.arguments
-    guard onHostedRunner(), CGPreflightPostEventAccess() else {
+    guard hostedEventPosting() else {
         output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
         return
     }
@@ -546,8 +537,52 @@ func findText(_ path: String) {
             "scaled": factor, "observations": observations])
 }
 
-if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
-    postOutlineScroll()
+func hostedEventPosting() -> Bool {
+    return onHostedRunner() && CGPreflightPostEventAccess()
+}
+
+func outputLine(_ value: [String: Any]) {
+    let bytes = try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+    FileHandle.standardOutput.write(bytes)
+    FileHandle.standardOutput.write(Data([10]))
+}
+
+/// Post the scroll events that standard input names, one "PHASE DELTA" line
+/// each, and answer each with one JSON line. One process for the whole
+/// sequence keeps the events of a gesture as close together as the check
+/// allows.
+func runOutlineScrollSession() {
+    let arguments = CommandLine.arguments
+    guard hostedEventPosting() else {
+        outputLine(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
+        return
+    }
+    guard arguments.count == 6,
+          let pid = Int32(arguments[2]), pid > 0,
+          let windowID = UInt32(arguments[3]), windowID != kCGNullWindowID,
+          let x = Double(arguments[4]), x.isFinite,
+          let y = Double(arguments[5]), y.isFinite else {
+        outputLine(["status": "invalid", "reason": "expected PID, window ID, and screen x and y"])
+        return
+    }
+    outputLine(["status": "ready"])
+    var first = true
+    while let line = readLine() {
+        let fields = line.split(separator: " ")
+        guard fields.count == 2, let delta = Int32(fields[1]) else {
+            outputLine(["status": "invalid", "reason": "expected PHASE DELTA"])
+            return
+        }
+        let phase = String(fields[0])
+        outputLine(postScroll(pid: pid, windowID: windowID, point: CGPoint(x: x, y: y),
+                              phase: phase, delta: delta,
+                              hitTest: first || phase == "touch-began"))
+        first = false
+    }
+}
+
+if CommandLine.arguments.dropFirst().first == "--outline-scroll-session" {
+    runOutlineScrollSession()
     exit(0)
 }
 
@@ -636,14 +671,16 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--window-nam
 let captureSheetRegion = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet-region"
 let captureSheet = captureSheetRegion
     || (CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet")
-let captureWorkspace = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
+let captureWorkspaceRegion = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
+let captureWorkspaceByWindow = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet-window"
+let captureWorkspace = captureWorkspaceRegion || captureWorkspaceByWindow
 // A context menu has no window number the app can report: AppKit owns the
 // menu window. Select the process's one window at the pop-up menu level.
 let captureMenu = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--menu"
 let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
 guard (3...4).contains(CommandLine.arguments.count) || captureSheet || captureWorkspace,
       let pid = Int32(CommandLine.arguments[1]) else {
-    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet | --sheet-region | --with-sheet SHEET_ID], or --menu"])
+    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet | --sheet-region | --with-sheet SHEET_ID | --with-sheet-window SHEET_ID], or --menu"])
     exit(2)
 }
 let requestedWindowID: UInt32?
@@ -741,10 +778,13 @@ guard let window = selectedWindow,
     ])
     exit(0)
 }
-var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+// An AppKit extraction sheet's window ID yields its owned document
+// composite. Unlike a display region, this excludes other apps' windows.
+let captureWindowID = (captureWorkspaceByWindow ? workspaceSheetID : nil) ?? windowID.uint32Value
+var captureArguments = ["-x", "-o", "-l", String(captureWindowID), CommandLine.arguments[2]]
 var captureAPI = "/usr/sbin/screencapture -x -o -l"
 var captureRegion: Any = NSNull()
-if captureMenu || captureWorkspace || captureSheetRegion {
+if captureMenu || captureWorkspaceRegion || captureSheetRegion {
     // A menu or Add review sheet window number can identify a surface whose
     // window-ID screenshot returns the document window. For these captures
     // use the visible display region at the observed bounds.
@@ -801,6 +841,7 @@ do {
         "capture_presentation": captureWorkspace ? "workspace-with-sheet"
             : captureMenu ? "menu" : captureSheet ? "sheet" : "window",
         "visible_sheet_id": workspaceSheetID.map { $0 as Any } ?? NSNull(),
+        "window_capture_id": captureRegion is NSNull ? captureWindowID as Any : NSNull(),
         "window_layer": window[kCGWindowLayer as String] ?? NSNull(),
         "visible_stable_bounds_seconds": 0.15,
         "visibility_wait_seconds": ProcessInfo.processInfo.systemUptime - visibilityStarted,

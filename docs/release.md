@@ -158,7 +158,7 @@ To regenerate the checked-in native assets on macOS, run
 `--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
 checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
 
-The packager checks executable architecture before archiving. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
+The packager checks executable architecture and completeness before archiving, and where the host runs the target it also runs the staged CLI's backend check (below). `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
@@ -195,7 +195,7 @@ The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verifica
 
 The reference 7z archive is materialized from the committed [solid LZMA2 fixture](../tests/fixtures/7zip-26.06-solid.hex), produced by 7-Zip 26.06 on macOS ARM64. Its [provenance and contents](sevenz.md) are recorded with the provider contract. The packaged verifier consumes the committed bytes without installing 7-Zip.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twenty-four successful command records, including which commands ran with an empty `PATH`. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted. A macOS record also names the bundle's Quick Look extension (`preview_extensions`, see [Quick Look extension](#quick-look-extension)).
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record (schema version 2) binds the artifact name and hash, build metadata, native host target, twenty-four successful command records, including which commands ran with an empty `PATH`, the backend check with its injected faults, and the packaged provider conformance cases. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target. x86_64 macOS evidence may instead record an `aarch64-apple-darwin` host with `"translation": "rosetta-2"`: its executables ran under Rosetta 2 on Apple silicon. No other target or translation is accepted. A macOS record also names the bundle's Quick Look extension (`preview_extensions`, see [Quick Look extension](#quick-look-extension)).
 
 CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
 with the independent ZIP reader. The resulting `bundle-evidence.json` is a
@@ -212,6 +212,198 @@ The workflow artifact includes the generated archive for independent replay. Thi
 development check uses `7zz` on macOS and `7z` on Linux. On Windows it looks
 for the installed 7-Zip under Program Files, then on `PATH`. ArcForge itself
 uses its bundled backend.
+
+### Backend check and injected faults
+
+Before any archive command, `verify-package` fails early on a bundle whose
+backends are missing or broken, with a message that names the part and
+says to rebuild with `cargo xtask package --target TARGET`:
+
+- Every executable and library ArcForge loads is present, a regular file,
+  built for the target, and complete: the file holds every byte its ELF,
+  Mach-O or PE headers place in it. These are the CLI, the GUI, the Linux
+  alert helper, the Windows preview DLL and the macOS Quick Look extension.
+- Each of them loads only what every supported system provides. On Linux
+  that is glibc and libgcc, plus the GTK 4 and libadwaita libraries for
+  the alert helper ([prerequisites](development.md)), with no RPATH or
+  RUNPATH. On macOS it is system libraries under `/usr/lib` and
+  `/System/Library`. On Windows, the static C runtime: no Visual C++ runtime DLL.
+- The Linux helper starts.
+- The unpacked CLI, with an empty `PATH`, reports through `doctor --json`
+  that every codec library passed its self-check and the CLI is ready for
+  archive operations, and the providers it registered and through `formats --json` each bundled
+  provider record. Each provider built for the target must be available.
+  Each provider opened by signature must be registered. A registered
+  provider must have a record, with the same version. Each crate a record
+  names must match `Cargo.lock` at this revision and the bundle's
+  `DEPENDENCIES.json`. A mismatch is reported as version drift.
+
+`verify-package` then proves that these checks catch real faults. It copies
+parts of the verified bundle into fresh temporary folders and damages each
+copy in one way:
+
+| Fault | What the copy has |
+| --- | --- |
+| `missing-component` | No helper, DLL or Quick Look executable |
+| `truncated-component` | That component cut to half its length |
+| `wrong-architecture` | A CLI that claims the other CPU |
+| `runtime-dependency-gap` | A CLI that loads a library the system does not provide: `libzstd.so.1` on Linux, `/opt/lib/libSystem.B.dylib` on macOS, `MSVCR120.dll` on Windows |
+| `unexpected-license-input` | An extra file under `licenses/` in the unpacked bundle |
+| `tar-backend-not-compiled-in` | A `doctor` report without tar-rs |
+| `rar-backend-not-compiled-in` | A `doctor` report without rars |
+| `provider-version-drift` | A `formats` report whose stream-rs crate differs from `Cargo.lock` |
+| `codec-library-failed` | A `doctor` report whose first codec library failed its self-check |
+
+Every copy must fail with the expected message. The evidence records the
+providers and crates, and each fault with its message. `verify-release`
+requires all nine faults to be detected.
+
+### Packaged provider conformance
+
+`verify-package` also runs provider conformance cases for TAR, the
+compressed streams and RAR from the unpacked bundle. Every command
+runs with an empty `PATH`. ZIP and 7z keep the smoke commands above and
+their write evidence.
+
+- **Reads.** The CLI lists, tests and extracts archives that other programs
+  wrote:
+  - the [TAR reference corpus](../tests/fixtures/tar-reference-corpus.txt):
+    GNU, USTAR and PAX layouts and an XZ-compressed TAR, from GNU tar
+    1.35, bsdtar 3.5.3 and XZ Utils;
+  - one file per stream format from the
+    [stream corpus](../tests/fixtures/stream-corpus.txt);
+  - two RAR archives: field notes from RAR 6.24 and a solid RAR 7.23
+    archive.
+
+  Each listing, test result and extracted tree must match the recorded
+  members. Every source fixture must be unchanged afterward.
+- **Writes.** The CLI creates every TAR wrapper (`tar`, `tar.gz`, `tar.zz`,
+  `tar.bz2`, `tar.xz`, `tar.lz`, `tar.zst`, `tar.br`), every stream format
+  it writes, and RAR 5. It then lists, tests and extracts each result.
+- **Tests that cannot check data.** `test` exits 11 with the outcome
+  `unverified` for a raw TAR, a Brotli or `compress` stream and an LZMA
+  alone file. These formats carry no checksum, and the cases expect it.
+
+Each case records:
+
+- an id `<format>/<label>/<operation>`. The label is the fixture's label in
+  the provider conformance manifest, for example `tar-pax/pax.tar/list` or
+  `rar/rar-6.24-field-notes/test`. A write is labeled `packaged-inputs`,
+  with the compression for a compressed TAR, for example
+  `tar-pax/packaged-inputs-xz/create`;
+- the provider and format record ids from `formats --json`;
+- the operation name from the support matrix;
+- the fixture as `path#member`;
+- the input digest, and a digest of the case's definition (`case_sha256`);
+- the creator's name and version;
+- the arguments;
+- the exit code and a digest of the output;
+- the elapsed time.
+
+The core conformance harness, `arcforge.conformance-report`, uses the same
+ids and fields, so a packaged case and the library case for the same
+fixture share an id.
+
+`--conformance-evidence NEW_DIR` copies each created archive into
+`NEW_DIR`. [`scripts/verify_packaged_writes.py`](../scripts/verify_packaged_writes.py)
+then reads each copy with a reader that shares no code with ArcForge:
+
+| Archive | Reader |
+| --- | --- |
+| TAR | CPython's `tarfile` |
+| gzip, zlib, bzip2, xz | CPython's `gzip`, `zlib`, `bz2` and `lzma` |
+| lzip | raw LZMA1 in `lzma`, inside the lzip framing |
+| Zstandard | Python 3.14's `compression.zstd`, Node.js or `zstd` |
+| Brotli | Node.js or `brotli` |
+| RAR | the official UnRAR from `ARCFORGE_UNRAR` |
+
+The members it reports must match what the CLI was asked to write. The
+reader must leave the archive unchanged. `NEW_DIR/bundle-evidence.json`
+keeps the archives, the request and the reader report for replay.
+
+`verify-release` requires an independent reader that `passed`, with its name
+and version, for every write case. The one exception is RAR on Linux ARM64,
+for which RARLAB publishes no UnRAR: there the case carries `unavailable` with
+the reason. The exception is in `reader_exceptions` of the
+[conformance manifest](conformance.md#the-manifest), which the packaged and the
+core evidence share. `verify-package --conformance-evidence` fails at once when
+a reader is missing and not excepted, or when `ARCFORGE_UNRAR` names no file.
+
+### Provider conformance reports
+
+Each native CI leg also runs the provider conformance harness,
+`cargo test -p arcforge-core --lib conformance`, with
+`ARCFORGE_CONFORMANCE_REPORT` set, and uploads `TARGET.json`
+([`arcforge.conformance-report`](conformance.md)) as the workflow
+artifact `conformance-TARGET`, as the job's last step, so only from a leg
+that passed every step. These reports are not release
+assets: the asset set stays as listed below. `verify-release
+--conformance-reports DIR` reads `DIR/TARGET.json` for every target. Each
+report must:
+
+- come from the release commit, from a checkout without changes;
+- have run this revision's `tests/fixtures/conformance-manifest.json`;
+- be made for its target. Only the x86_64 macOS report may say that it ran
+  under `rosetta-2`;
+- have exactly the cases that the manifest gives, each once, with the
+  manifest's provider, format, operation, fixture, input digest and
+  `case_sha256`. `verify-release` derives them from the manifest itself, so a
+  shortened report fails;
+- have passed every case;
+- have an independent reader that passed, with its name and version, for every
+  write, except where `reader_exceptions` says that the target has none.
+
+In CI (`CI=true`) `verify-release` refuses to run without
+`--conformance-reports`. The bundles job and the release workflow pass it. A
+local run may omit the option and reports that the reports were not checked.
+
+The same reports record support evidence, as
+[Recording evidence again](conformance.md#recording-evidence-again)
+describes. A run dispatched with `record_evidence` sets
+`ARCFORGE_RECORDING_EVIDENCE=1` on every native leg. Push and pull request
+runs never set it. After all six legs and the bundles job pass, its
+`support-evidence` job writes `evidence.json` from the six reports with
+`scripts/update_support_evidence.py`. It checks the result with `--check`
+and uploads it as the `support-evidence` artifact. The job does not push.
+Main does not record evidence: a recording run there would let stale
+evidence through on every push.
+
+### Performance report
+
+`cargo xtask bench-package --report NEW_DIR` unpacks the verified package
+and generates a fixed corpus: 1,002 files, about 14 MiB, made of many small
+text notes, one incompressible file and one large table. The packaged CLI,
+with an empty `PATH`, creates a ZIP, 7z, `tar.gz`, `tar.zst` and RAR archive
+from it once each. For each archive it then measures:
+
+- the index, with `list`;
+- a selective read of one note in the middle, with `preview`;
+- whole-archive throughput, with `test` and `extract`;
+- the peak memory of one more extraction, read from BSD `time -l` on macOS
+  or GNU `time -v` on Linux. Windows has no such program and records none.
+
+Each timing is run three times, except creation. One more case measures
+cancellation latency. `test` reads a 2 GiB bzip2 stream of zeros (32
+copies of one 79-byte stream) with `--time-limit-seconds 1`. The report
+records how long after the deadline the command exited.
+
+`report.json` (`arcforge.package-performance` version 1) keeps every
+sample, with the minimum, the median and the throughput. It also records:
+
+- the runner's environment, OS, architecture, image and image version;
+- the CPU model, logical CPUs and memory;
+- the OS version;
+- whether the CLI ran under Rosetta 2;
+- what it did not measure: temporary disk use.
+
+`summary.md` holds the same figures for the job summary.
+
+Hosted runners differ too much between runs and machines for a timing
+threshold, so the report gates nothing except a 120-second ceiling per
+command. A command over the ceiling fails the step as a hang or a gross
+regression. Hosted-runner results are accepted as they are. Measurements on
+pinned hardware, and temporary disk use, are a manual check: see
+[#673](https://github.com/stokaro/arcforge/issues/673).
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 

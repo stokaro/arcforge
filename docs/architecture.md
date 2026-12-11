@@ -44,11 +44,28 @@ Document alerts go through `NativeAlert`, a toolkit-free description of the ques
 
 On every OS an alert belongs to ArcForge's window or process: attached to the window, modal to ArcForge, or shown by a helper process ArcForge starts for the window. It never belongs to a system notification service. Without a parent window, rfd's macOS backend shows a CoreFoundation user notification, an alert that belongs to the system and stays on screen after ArcForge exits. ArcForge therefore never shows an rfd message dialog without a window on macOS: with no presenter installed, such an alert is reported as unavailable. rfd remains in use for the open and save panels, which are ArcForge's own `NSOpenPanel` and `NSSavePanel`, attached to the window.
 
+Extraction options open in a document-modal AppKit sheet on macOS and an owned
+Win32 dialog on Windows. The workspace supplies the current scope, destination,
+policy choices, and validation
+state. The desktop returns typed actions to the shared extraction workflow.
+Each form has a serial so a response from an earlier destination cannot change
+the current draft. The desktop dismisses the options before it presents the
+folder picker, password prompt, or extraction confirmation for that window.
+On Windows, the dialog thread reports edits to the workspace. Its default action
+waits for validation of the latest edit. The Linux workspace draws the form.
+When a destination conflict needs a choice, the macOS window presents a second
+AppKit sheet with a native table. The user selects a row and chooses its action
+from the native popup. The table reads a shared immutable preview on demand.
+Only the current review can apply choices or resume extraction. Back releases
+the held worker and returns to the destination options.
+
 Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Workspace Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
 
 Normal Open and extraction-parent selection use `rfd` native asynchronous panels parented to the real application window. The UI starts and polls the future on its main thread; it retains native `PathBuf` values independently of display text. Native path labels use the UI's `native_path` formatter: Windows separators remain single, controls and invalid native units remain escaped, and labels are never reopened. Extraction result displays keep the chosen native destination, and saved completions carry the published native path even if preparing its view fails. One pending picker prevents duplicate panels. A document generation guards each result, so cancellation or a stale completion cannot replace a newer document. An extraction parent choice is followed by a compact scope/new-folder review; final placement still uses the core's exclusive new-directory contract. A deliberate advanced Open-by-path action remains secondary.
 
 Filesystem Favorites use a separate worker for actual platform Desktop, Documents and Downloads locations, falling back to an existing Home directory when none are available. At start Files selects Downloads, or else the first place, and lists it, except on macOS when the place is privacy-protected (Desktop, Documents, Downloads, iCloud Drive and other File Provider storage, volumes under `/Volumes`): reading one makes macOS ask the user for access, so Files lists it only once the user opens it (#671). Users add a real folder through the platform folder panel, then remove, rename its display label or reorder it in the sidebar. Temporary and recovery locations are excluded. Discovery, availability checks and directory reads happen off the UI thread and cannot cancel an archive job. Scans inspect immediate children only, limited to 512 entries, 1 MiB of retained metadata and 500 ms checked between filesystem calls. OS-blocked calls are not preemptible. The cache holds at most 32 directories with 16 pending requests; per-path generations reject superseded results. A one-second, nonrecursive metadata observer covers custom roots and expanded folders. A change discards the exact cached generation and queues a fresh bounded scan; missing, removable and inaccessible roots keep their native path with an explicit status. Display labels are separate from native paths. A ZIP badge reports a complete immediate scan of regular `.zip` candidates, not recursive totals or proven-valid archives; partial/error listings have no complete-count badge and say that more items are not shown. Entries the platform's file manager hides are left out, as Finder, Explorer and GNOME Files do: a leading dot and the `UF_HIDDEN` flag on macOS, a leading dot, a trailing `~` and the folder's `.hidden` list on Linux, and the Hidden attribute on Windows. View > Show Hidden Files (Shift-Command-Period on macOS, Ctrl+H on Linux, Explorer's "Hidden Items" wording on Windows) lists them and is saved in `settings.json`; switching it scans the cached folders again, so a hidden entry counts toward the 512-entry limit only while it is shown. Windows files that are both Hidden and System stay out of view, as Explorer keeps protected system files under a separate option. There is no recursive filesystem index.
+
+On Windows, Copy, Cut and Paste wait for a busy clipboard on the UI thread. This is a deliberate exception to the rule that blocking work stays off that thread ([#709](https://github.com/stokaro/arcforge/issues/709)). Only one process at a time can have the Windows clipboard open, and Microsoft Defender, the clipboard history and remote desktop open it after every copy: 10 to 34 ms each time on the GitHub-hosted runners. The window layer gives up after about 25 ms and drops the operation without a message. `crates/ui-egui/src/system_clipboard.rs` replaces it there and tries again every 5 ms. All copies and pastes of one egui pass share a limit of 500 ms; after that the status line says what did nothing and why, and a held shortcut key cannot add up waits within a pass. A worker thread does not remove the wait. Its paste would arrive behind the characters typed after it, or in another field or archive, unless the window held all input until then, and the user would see the same pause. macOS and Linux have no such lock and keep the window layer.
 
 ## Shared operations
 
@@ -60,7 +77,7 @@ payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
 The command catalog reports features implemented by ArcForge. On Windows and
-Linux, **Command availability** opens a separate window with system chrome.
+Linux, **Command Availability** opens a separate window with system chrome.
 The catalog scrolls independently of the archive and stacks command details
 when space is tight. Escape or the window close button returns focus to the
 archive. The AppKit Settings panel presents the catalog in its own sheet.
@@ -207,7 +224,7 @@ An archive password (#49) is session state, not document state. `ArchivePassword
 
 Current headless tests cover stale read/preview completions, newer requests, cancellation, close, interpretation/search state, exclusive extraction, and retained terminal reports. Extend this coverage to edit/undo and provider replacement when those operations are implemented. Assert that current state and unrelated files remain intact, including when completion and invalidation race.
 
-A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-and-save-as).
+A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-save-and-save-as).
 
 ### Save transaction
 
@@ -365,7 +382,76 @@ Extraction commits each output as it completes. Requested metadata restoration u
 
 ## UI and platform decisions
 
-The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, a native file drop, or, on macOS, the files of an open-documents event. A native file picker, drag-out, menus, accessibility, input methods, multiple windows, and HiDPI behavior still require implementation or verification on the supported desktops, including native Wayland and X11. Headless rendering tests do not complete toolkit feasibility work.
+The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, a native file drop, or, on macOS, the files of an open-documents event. File panels, menus, accessibility, input methods and HiDPI behavior are checked on the desktops themselves, with native Wayland and X11 apart. [The desktop feasibility record](verification/desktop-feasibility.md) lists what is verified on each system and what is still open; headless rendering tests do not replace it. Dragging files out of an archive ([#55](https://github.com/stokaro/arcforge/issues/55)) and several archive windows ([#50](https://github.com/stokaro/arcforge/issues/50)) are not implemented yet.
+
+The archive workspace exposes operation status in a stable AccessKit live region, including when macOS hides the visual status bar. Running work samples the latest status at most once every two seconds for the same job. A new job, completion, or an actionable error updates the region immediately, and errors use assertive priority. On macOS a preview that starts with the selection changes the region without an announcement, because VoiceOver would drop the name of the file for it (#755). Retrying a failed native file chooser produces a fresh announcement if the same failure recurs. The visual status also remains available while the user is reading an error. AccessKit tree tests cover the updates and focus. [The desktop feasibility record](verification/desktop-feasibility.md) tracks the tested operating systems, input methods, and screen reader scenarios for [#41](https://github.com/stokaro/arcforge/issues/41).
+
+On macOS the content view is winit's view, which AccessKit subclasses so that its accessibility children and hit tests come from the AccessKit tree. A subview added to it is therefore missing from the window's accessibility tree, and VoiceOver cannot reach it (#705). ArcForge's AppKit controls over the workspace (Search Files and Refresh, the archive path bar, the Inspector page control, Open Preview Window and the startup buttons) are siblings of the content view in the window's frame view, placed just above it in reading order. ArcForge does not change the view's class again: AppKit observes the first responder with key-value observing, which breaks when another subclass is put on top of its own.
+
+AppKit does not endorse this placement. Eight views are in the frame view: the split view that supplies the sidebar material, since #332, and these seven controls. AppKit logs "adding an unknown subview" for the first one and nothing for later ones in the same process, so a single line in the log does not mean that only one view is affected. A future macOS could move or reorder them. The macOS replay therefore checks their place, reading order and clicks in full screen, after a live resize and with the toolbar hidden. [#714](https://github.com/stokaro/arcforge/issues/714) looks for a placement AppKit endorses.
+
+AppKit's own key view loop covers only the content view, so Tab would stay on one of these controls (#718). The shell turns off the automatic loop of the window and links the content view and the controls into one ring. AppKit passes over hidden controls in it, and a control that is hidden while it has the keyboard gives it back along the ring. Tab itself does not use the ring, because the workspace is a single view to AppKit with many stops of its own. A key event monitor takes Tab and Shift-Tab from a focused control and hands them to the workspace, which keeps a place for each control in its own Tab order (`native_stops.rs`) and goes on from there. Entering works the same way in the other direction.
+
+On Ubuntu 24.04 with Openbox/X11, ArcForge announced the missing file chooser after each of two Ctrl+O presses. Both assertive announcements reached Orca 46.1, and Speech Dispatcher acknowledged each with a separate message ID. The archive window kept focus throughout. Ctrl+W then cleared the previous error and delivered the polite `Archive closed.` announcement through the same speech path. The original ZIP stayed byte-identical. The runner used an isolated PulseAudio null sink. [Native replay and reports](https://github.com/stokaro/arcforge/actions/runs/48065990858/artifacts/16168904324)
+
+The same keyboard replay passed on Ubuntu 24.04 with nested GNOME Shell
+46.0 and Orca 46.1 as native Wayland clients. The Wayland trace recorded
+the same ArcForge surface holding keyboard focus before each command.
+Orca passed both assertive chooser failures and the polite close result
+to Speech Dispatcher, which returned three different message IDs.
+ArcForge ran without an X11 display. The outer Xvfb drove input to the
+nested compositor and supplied Orca's keyboard map. The original ZIP
+stayed byte-identical. [Wayland replay and reports](https://github.com/stokaro/arcforge/actions/runs/48070301974/artifacts/16171874389)
+
+Orca also announced progress for a real archive test on both sessions.
+The replay opened the File menu with Alt+F and invoked Test Archive
+through AT-SPI. While ArcForge verified the two entries of a synthetic ZIP,
+the live region announced the first sampled progress about two seconds
+after the test started. Speech Dispatcher accepted the intermediate
+status and the completion result as separate messages. The test read
+a 2 GiB logical Deflate entry and kept the original ZIP byte-identical.
+[X11 progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16173981641) ·
+[Wayland progress](https://github.com/stokaro/arcforge/actions/runs/48072888553/artifacts/16174190350)
+
+On hosted Windows x64 and ARM64, Ctrl+W delivered exactly one UI
+Automation live-region event named `Archive closed.` with polite
+priority. The same ArcForge window kept keyboard focus while the status
+element never took it. The original ZIP stayed byte-identical.
+[X64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16175110173) ·
+[ARM64 UI Automation report](https://github.com/stokaro/arcforge/actions/runs/48073878911/artifacts/16174795855)
+
+On Windows 11 ARM64 build 26200, the follow-up replay calibrated Narrator
+by asking it to read the synthetic archive's window title. Narrator's
+Speech recap contained both that title and the automatic archive close
+announcement after Ctrl+W. The same replay observed one polite UI
+Automation live-region event, stable window ownership, and an unchanged
+source archive. In the first attempt, which omitted the title control,
+the observer found the Speech recap window and the UI Automation event.
+The automatic result was absent from the fields read in that attempt.
+[Calibrated Narrator report](https://github.com/stokaro/arcforge/actions/runs/48083010506/artifacts/16177323559) ·
+[First attempt](https://github.com/stokaro/arcforge/actions/runs/48077421862/artifacts/16176066560)
+
+On Windows Server 2025 x64 build 26100, the same replay ran the unpacked
+application from clean source `1daac7f2`. Narrator's Speech recap recorded
+the control reading and the automatic archive close announcement. The
+window kept focus after Ctrl+W, exactly one polite live-region event
+arrived, and the archive was byte-identical.
+[Capture provenance](verification/windows-x64-narrator-close.json) ·
+[Original report](https://github.com/stokaro/arcforge/actions/runs/48144279748/artifacts/16206158062)
+
+The same ARM64 package built with the macOS 26 SDK passed on macOS
+15.8.2 (24H232) and 26.7.2 (25G332). On each desktop, an independent
+Accessibility client first found the synthetic ZIP's `notes.txt` entry.
+Command-W changed the window title to `Untitled` and posted one
+`AXAnnouncementRequested` notification with polite priority (50) and the
+text `Archive closed.` The ArcForge window kept focus and the ZIP stayed
+byte-identical. An AppKit reference app exercised the observer APIs
+before each ArcForge replay. In a later replay VoiceOver said this
+announcement on both systems; the
+[VoiceOver record](../screenshots/macos-accessibility-tree/README.md#voiceover)
+has its phrases.
+[macOS 15 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16178736153) ·
+[macOS 26 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16177708902)
 
 OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
 

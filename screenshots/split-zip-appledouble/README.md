@@ -23,6 +23,9 @@ See the report on
 [GTK](../macos-archive-metadata/x86_64-unknown-linux-gnu/99-appledouble-native-report.png),
 and [Plasma](../kde-alerts/README.md#extraction-results-on-plasma-wayland).
 
+[Compact Wayland Inspector](compact-volume-sizes/README.md) shows the exact split ZIP
+sizes at 300 logical points wide.
+
 ## Native replays
 
 The focused native replay built clean source `34ba69dc731ddf3084dfd0cf9ca46c25266db692` with Rust 1.100.1.

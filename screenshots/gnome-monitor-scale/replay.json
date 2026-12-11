@@ -1,0 +1,93 @@
+{
+  "source_commit": "c2af2411bb6b8e0ac5d0ea239147b65f271db149",
+  "session": "gnome",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "input": "XTEST keyboard events only",
+  "monitors": "2",
+  "monitor_scales": "1,2",
+  "monitor_mode": "1920x1200",
+  "status": "passed",
+  "stages": [
+    {
+      "stage": "01-scale-1-monitor",
+      "expected_scale": 1,
+      "output": "5",
+      "output_name": "LVDS1",
+      "output_scale": 1,
+      "preferred_buffer_scale": 1,
+      "fractional_scale": 1.0,
+      "selected": "Guide.txt",
+      "accessible_frame": [
+        0,
+        0,
+        900,
+        520
+      ]
+    },
+    {
+      "stage": "02-scale-2-monitor",
+      "expected_scale": 2,
+      "output": "6",
+      "output_name": "LVDS2",
+      "output_scale": 2,
+      "preferred_buffer_scale": 2,
+      "fractional_scale": 2.0,
+      "selected": "Notes.txt",
+      "accessible_frame": [
+        0,
+        0,
+        1800,
+        1040
+      ]
+    },
+    {
+      "stage": "03-back-on-scale-1-monitor",
+      "expected_scale": 1,
+      "output": "5",
+      "output_name": "LVDS1",
+      "output_scale": 1,
+      "preferred_buffer_scale": 1,
+      "fractional_scale": 1.0,
+      "selected": "Readme.txt",
+      "accessible_frame": [
+        0,
+        0,
+        900,
+        520
+      ]
+    }
+  ],
+  "frames": [
+    "01-scale-1-monitor",
+    "02-scale-2-monitor",
+    "03-back-on-scale-1-monitor"
+  ],
+  "outputs": {
+    "5": {
+      "mode": "3, 1920, 1200, 60000",
+      "scale": 1,
+      "name": "LVDS1"
+    },
+    "6": {
+      "mode": "3, 1920, 1200, 60000",
+      "scale": 2,
+      "name": "LVDS2"
+    }
+  },
+  "client_scale_requests": [
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(2)",
+    "wl_surface.set_buffer_scale(2)",
+    "wl_surface.set_buffer_scale(2)",
+    "wl_surface.set_buffer_scale(2)",
+    "wl_surface.set_buffer_scale(2)",
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(1)",
+    "wl_surface.set_buffer_scale(1)"
+  ],
+  "source_unchanged": true,
+  "pointer_events": 0
+}

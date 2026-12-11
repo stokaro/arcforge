@@ -83,6 +83,52 @@ fn wait_for_file(path: &Path, expected: &str) -> String {
     }
 }
 
+/// egui draws a focused editor's border in the color of selected text, which
+/// is white on the white field (#740).
+#[test]
+fn a_focused_editor_has_a_border_in_the_accent_color() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        drop(frame(&context, &mut workspace, Some(theme)));
+        let field = context.global_style().visuals.text_edit_bg_color();
+        assert!(super::palette::contrast(crate::selection_color(), field) >= 3.0);
+
+        let id = egui::Id::unique("focused-editor");
+        let mut text = String::new();
+        // The painted fields and the accent borders of a frame.
+        let mut paint = |enabled| {
+            let input = egui::RawInput {
+                system_theme: Some(theme),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let edit = egui::TextEdit::singleline(&mut text).id(id);
+                let response = ui.add_enabled(enabled, edit);
+                crate::appearance::editor_outline(ui, &response);
+            });
+            output.textures_delta.clear();
+            let rects = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => Some(rect),
+                _ => None,
+            });
+            let accent = egui::Stroke::new(2.0, crate::selection_color());
+            let fields: Vec<_> = rects.clone().filter(|rect| rect.fill == field).collect();
+            let borders: Vec<_> = rects.filter(|rect| rect.stroke == accent).collect();
+            (
+                fields.iter().map(|rect| rect.rect).collect::<Vec<_>>(),
+                borders.iter().map(|rect| rect.rect).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(paint(true).1, [], "{theme:?} without the focus");
+        context.memory_mut(|memory| memory.request_focus(id));
+        let (fields, borders) = paint(true);
+        assert_eq!(borders.len(), 1, "{theme:?}");
+        assert!(fields.contains(&borders[0]), "{fields:?} {borders:?}");
+        assert_eq!(paint(false).1, [], "{theme:?} turned off");
+    }
+}
+
 #[test]
 fn a_new_workspace_follows_the_system_appearance_as_it_changes() {
     let context = egui::Context::default();
@@ -335,4 +381,44 @@ fn showing_hidden_files_is_saved_and_read_at_the_next_launch() {
     drop(restarted);
     let saved = fs::read_to_string(folder.settings()).unwrap();
     assert!(saved.contains("\"show_hidden_files\": false"), "{saved}");
+}
+
+/// UI Automation flagged the Hex view's unnamed horizontal scroll bar (#688).
+#[test]
+fn the_hex_view_names_its_scroll_bars() {
+    use egui::accesskit::{Orientation, Role};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let text = "0".repeat(64 * 40);
+    let frame = || {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(240.0, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| crate::show_hex(ui, "hex-test", &text),
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update.unwrap()
+    };
+    frame();
+    let update = frame();
+    let bars: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::ScrollBar)
+        .map(|(_, node)| (node.label().map(str::to_owned), node.orientation()))
+        .collect();
+    assert!(
+        bars.contains(&(
+            Some("Horizontal scroll bar".to_owned()),
+            Some(Orientation::Horizontal)
+        )),
+        "{bars:?}"
+    );
+    assert!(bars.iter().all(|(label, _)| label.is_some()), "{bars:?}");
 }

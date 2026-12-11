@@ -1,0 +1,18 @@
+{
+  "architecture" : "arm64",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "both_menus_dismissed_with_escape" : true,
+  "column_header_focus_restored" : true,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "source_commit" : "e489c174458f3a1e1402b8cc6f97423342cac53b",
+  "status" : "passed",
+  "workspace_points" : [
+    1280,
+    800
+  ]
+}

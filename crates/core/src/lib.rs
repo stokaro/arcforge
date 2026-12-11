@@ -361,6 +361,9 @@ pub struct DiagnosticReport {
     pub providers: Vec<ProviderCapabilities>,
     /// The support records in brief; `formats --json` has them in full.
     pub format_support: FormatSupportSummary,
+    /// The codec libraries' self-checks; one that failed makes the build
+    /// not ready (`archive::backends`).
+    pub backends: Vec<archive::backends::BackendStatus>,
     pub os: &'static str,
     pub architecture: &'static str,
     pub scope: &'static str,
@@ -390,8 +393,8 @@ pub struct ProviderAvailabilitySummary {
     pub availability: archive::support::ProviderAvailability,
 }
 
-fn format_support_summary() -> FormatSupportSummary {
-    let report = archive::support::support_report();
+fn format_support_summary(backends: &[archive::backends::BackendStatus]) -> FormatSupportSummary {
+    let report = archive::support::support_report_with(backends);
     FormatSupportSummary {
         schema: report.schema,
         version: report.version,
@@ -426,17 +429,26 @@ fn format_support_summary() -> FormatSupportSummary {
 }
 
 pub fn diagnostics() -> DiagnosticReport {
+    diagnostics_with(archive::backends::backend_status())
+}
+
+/// [`diagnostics`] with the given backend statuses.
+pub fn diagnostics_with(backends: &[archive::backends::BackendStatus]) -> DiagnosticReport {
     let providers: Vec<_> = builtin_registry()
         .descriptors()
         .map(ProviderCapabilities::from)
         .collect();
     DiagnosticReport {
         application: application_info(),
-        ready_for_archive_operations: !providers.is_empty(),
+        ready_for_archive_operations: !providers.is_empty()
+            && backends
+                .iter()
+                .all(|backend| backend.state == archive::backends::BackendState::Ok),
         archive_provider_count: providers.len(),
         supported_archive_formats: unique(providers.iter().flat_map(|provider| &provider.formats)),
         providers,
-        format_support: format_support_summary(),
+        format_support: format_support_summary(backends),
+        backends: backends.to_vec(),
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         scope: "Compiled archive capabilities, including 7z listing, bounded previews and streamed extraction. See format records for supported codecs, encryption and write operations. Extraction requires resolved safe paths and explicit conflict choices.",

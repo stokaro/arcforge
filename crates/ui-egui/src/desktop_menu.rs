@@ -153,11 +153,53 @@ fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
     }
 }
 
-#[cfg(any(windows, test))]
+/// A heading of the drawn menu bar. Tab passes over it, as over a native menu
+/// bar; F10, an access key or a screen reader's focus request reaches it (#710).
+fn menu_heading(ui: &mut egui::Ui, enabled: bool, button: egui::Button<'_>) -> egui::Response {
+    use egui::accesskit::Action;
+
+    let id = ui.next_auto_id();
+    let focused = enabled && super::focused_or_requested(ui, id);
+    let sense = if focused {
+        egui::Sense::click()
+    } else {
+        egui::Sense::CLICK
+    };
+    let response = ui.add_enabled(enabled, button.sense(sense));
+    if response.enabled() {
+        debug_assert_eq!(response.id, id, "the heading takes the next automatic ID");
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.add_action(Action::Focus));
+    }
+    response
+}
+
+/// Left and Right move the focus between the headings while no menu is open.
+fn arrow_to_heading(ui: &egui::Ui, headings: &[&egui::Response]) {
+    let Some(index) = headings.iter().position(|heading| heading.has_focus()) else {
+        return;
+    };
+    let offset = if consume_plain_key(ui, egui::Key::ArrowLeft) {
+        headings.len() - 1
+    } else if consume_plain_key(ui, egui::Key::ArrowRight) {
+        1
+    } else {
+        return;
+    };
+    // Otherwise egui also goes to the nearest widget in that direction.
+    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    headings[(index + offset) % headings.len()].request_focus();
+}
+
+/// Down on a focused heading opens its menu, as in a native menu bar.
 fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
-    response.enabled()
-        && response.has_focus()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+    let opens =
+        response.enabled() && response.has_focus() && consume_plain_key(ui, egui::Key::ArrowDown);
+    if opens {
+        // Otherwise egui also goes to the nearest widget below the bar.
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    opens
 }
 
 fn opens_with_access_key(ui: &egui::Ui, key: egui::Key) -> bool {
@@ -222,6 +264,25 @@ fn consume_single_press(ui: &egui::Ui, shortcut: KeyboardShortcut) -> bool {
     })
 }
 
+/// Remove the key press that chose a menu item. The menu gives the keyboard
+/// back in the same frame, and the control that gets it would also take the
+/// key (#724).
+fn consume_choosing_key(context: &egui::Context) {
+    use egui::{Event, Key};
+
+    context.input_mut(|input| {
+        input.events.retain(|event| match event {
+            Event::Key {
+                key: Key::Enter | Key::Space,
+                pressed: true,
+                ..
+            } => false,
+            Event::Text(text) => text != " ",
+            _ => true,
+        });
+    });
+}
+
 #[derive(Clone, Copy)]
 struct MenuReturnFocus(Option<egui::Id>);
 
@@ -267,9 +328,43 @@ pub(super) fn finish_menu_keyboard_focus(context: &egui::Context) {
 }
 
 struct DesktopHeading<'a> {
+    title: &'a str,
     access_key: egui::Key,
     response: egui::Response,
     entries: &'a [MenuEntry],
+}
+
+/// egui gives its menu bar and every open menu the menu role and no name, so
+/// AT-SPI could not tell the bar from a menu or say which menu opened (#689).
+/// `role` and `name` go to the menu `ui` belongs to.
+fn describe_enclosing_menu(ui: &egui::Ui, role: Option<egui::accesskit::Role>, name: Option<&str>) {
+    let Some(menu) = ui
+        .stack()
+        .iter()
+        .find(|frame| frame.kind() == Some(egui::UiKind::Menu))
+    else {
+        return;
+    };
+    ui.ctx().accesskit_node_builder(menu.unique_id, |node| {
+        if let Some(role) = role {
+            node.set_role(role);
+        }
+        if let Some(name) = name {
+            node.set_label(name);
+        }
+    });
+}
+
+/// A menu title that opens a menu: a menu item with a pop-up menu, expanded
+/// while the menu is open, as GTK and Qt menu bars present theirs.
+fn describe_menu_opener(response: &egui::Response, open: bool) {
+    use egui::accesskit::{HasPopup, Role};
+
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.set_role(Role::MenuItem);
+        node.set_has_popup(HasPopup::Menu);
+        node.set_expanded(open);
+    });
 }
 
 impl DesktopHeading<'_> {
@@ -340,7 +435,7 @@ impl ArchiveWorkspace {
         height: f32,
         caption_buttons: f32,
     ) -> f32 {
-        use egui::{Align, Button, Key, Layout, Modifiers, RichText, pos2, vec2};
+        use egui::{Align, Button, Key, Layout, RichText, pos2, vec2};
 
         let entries = self.desktop_menus();
         let title = self.portable_window_title();
@@ -392,7 +487,7 @@ impl ArchiveWorkspace {
                                 .frame_when_inactive(false)
                         };
                         if compact {
-                            let response = ui.add_enabled(enabled, button("Menu"));
+                            let response = menu_heading(ui, enabled, button("Menu"));
                             menu_point.x = response.rect.left();
                             menu_right = response.rect.right();
                             if response.clicked() || opens_focused_heading(ui, &response) {
@@ -404,7 +499,7 @@ impl ArchiveWorkspace {
                                 let MenuEntry::Submenu { title, .. } = entry else {
                                     continue;
                                 };
-                                let response = ui.add_enabled(enabled, button(title.as_str()));
+                                let response = menu_heading(ui, enabled, button(title.as_str()));
                                 menu_right = response.rect.right();
                                 let key =
                                     enabled && opens_with_access_key(ui, heading_access_key(title));
@@ -420,23 +515,12 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                self.menu_headings = headings.iter().map(|heading| heading.id).collect();
                 if enabled && let Some(first) = headings.first() {
                     if consume_plain_key(ui, Key::F10) {
                         first.request_focus();
-                    } else if let Some(index) = headings.iter().position(egui::Response::has_focus)
-                    {
-                        let offset = ui.input_mut(|input| {
-                            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                                headings.len() - 1
-                            } else if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
-                                1
-                            } else {
-                                0
-                            }
-                        });
-                        if offset != 0 {
-                            headings[(index + offset) % headings.len()].request_focus();
-                        }
+                    } else {
+                        arrow_to_heading(ui, &headings.iter().collect::<Vec<_>>());
                     }
                 }
                 if compact && enabled {
@@ -503,9 +587,9 @@ impl ArchiveWorkspace {
         ]);
         view.push(action(
             if self.show_desktop_toolbar {
-                "Hide toolbar"
+                "Hide Toolbar"
             } else {
-                "Show toolbar"
+                "Show Toolbar"
             },
             true,
             Command::ToggleDesktopToolbar,
@@ -646,14 +730,23 @@ impl ArchiveWorkspace {
             && !self.preview_window_focused(ui.ctx())
             && !self.drawn_menu_open()
             && ui.input(|input| input.focused);
+        // Without its AppKit shell, a macOS window still has a full-size
+        // content view: the menu bar starts below the title bar (#664).
+        let title_bar = self.title_bar_overlap(ui.ctx()).round().clamp(0.0, 120.0) as i8;
         egui::Panel::top("desktop_menu_bar")
             .frame(
                 egui::Frame::NONE
                     .fill(super::chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 2 + title_bar,
+                        bottom: 2,
+                    }),
             )
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
+                    describe_enclosing_menu(ui, Some(egui::accesskit::Role::MenuBar), None);
                     let alert_pending = self.modal_archive_alert_pending();
                     if alert_pending {
                         ui.disable();
@@ -670,12 +763,19 @@ impl ArchiveWorkspace {
                                 return None;
                             };
                             Some(DesktopHeading {
+                                title,
                                 access_key: heading_access_key(title),
-                                response: ui.add_enabled(*enabled, egui::Button::new(title)),
+                                response: menu_heading(ui, *enabled, egui::Button::new(title)),
                                 entries,
                             })
                         })
                         .collect();
+                    self.menu_headings =
+                        headings.iter().map(|heading| heading.response.id).collect();
+                    for heading in &headings {
+                        let open = egui::Popup::is_id_open(ui.ctx(), heading.popup_id());
+                        describe_menu_opener(&heading.response, open);
+                    }
                     if alert_pending {
                         for heading in &headings {
                             egui::Popup::close_id(ui.ctx(), heading.popup_id());
@@ -716,7 +816,9 @@ impl ArchiveWorkspace {
             Some(0)
         } else {
             headings.iter().position(|heading| {
-                heading.response.enabled() && opens_with_access_key(ui, heading.access_key)
+                heading.response.enabled()
+                    && (opens_with_access_key(ui, heading.access_key)
+                        || active.is_none() && opens_focused_heading(ui, &heading.response))
             })
         };
 
@@ -750,6 +852,10 @@ impl ArchiveWorkspace {
         }
 
         let Some(current) = active else {
+            if keyboard_available {
+                let responses: Vec<_> = headings.iter().map(|heading| &heading.response).collect();
+                arrow_to_heading(ui, &responses);
+            }
             return;
         };
         let heading = &headings[current];
@@ -762,6 +868,7 @@ impl ArchiveWorkspace {
             .open_memory(None)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
+                describe_enclosing_menu(ui, None, Some(heading.title));
                 let item = self.desktop_menu_lines(ui, heading.entries, menu_height, opening);
                 if !keyboard_available
                     || (!heading.response.has_focus() && item == MenuItemFocus::None)
@@ -818,7 +925,8 @@ impl ArchiveWorkspace {
             data.insert_temp(wheel_id, enabled);
             enabled
         });
-        egui::ScrollArea::vertical()
+        super::row_menu::show_menu_scroll_bar(ui);
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(scroll_id)
             .max_height(scroll_height)
             .min_scrolled_height(0.0)
@@ -827,8 +935,9 @@ impl ArchiveWorkspace {
                 ..ScrollSource::SCROLL_BAR
             })
             .animated(false)
-            .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height))
-            .inner
+            .show(ui, |ui| self.desktop_menu_rows(ui, entries, menu_height));
+        crate::appearance::name_scroll_bars(ui.ctx(), scroll.id);
+        scroll.inner
     }
 
     fn desktop_menu_rows(
@@ -885,6 +994,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     if response.clicked() {
+                        consume_choosing_key(ui.ctx());
                         restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
                         ui.close();
@@ -908,12 +1018,14 @@ impl ArchiveWorkspace {
                             .right_text(SubMenuButton::arrow_atom(None));
                     let response = ui.add_enabled(*enabled, button);
                     ui.visuals_mut().widgets.inactive = inactive;
+                    describe_menu_opener(&response, open);
                     if response.interact_rect.is_positive() {
                         // Keep the focusable row, but anchor its child to the portion inside the
                         // scroll viewport so a clipped row cannot open an offscreen submenu.
                         let mut anchor = response.clone();
                         anchor.rect = response.interact_rect;
                         SubMenu::new().show(ui, &anchor, |ui| {
+                            describe_enclosing_menu(ui, None, Some(title));
                             self.desktop_menu_lines(ui, entries, menu_height, !open);
                         });
                     } else if open {
@@ -952,8 +1064,8 @@ impl ArchiveWorkspace {
             })
             .collect();
         let export = [
-            ("Full archive", ListingScope::Archive),
-            ("Current view", ListingScope::CurrentView),
+            ("Full Archive", ListingScope::Archive),
+            ("Current View", ListingScope::CurrentView),
             ("Selection", ListingScope::Selection),
         ]
         .map(|(title, scope)| {
@@ -968,17 +1080,17 @@ impl ArchiveWorkspace {
             )
         });
         let mut menu = vec![
-            action("New archive…", state.can_open, Command::NewArchive),
-            action("Open archive…", state.can_open, Command::OpenArchive),
+            action("New Archive…", state.can_open, Command::NewArchive),
+            action("Open Archive…", state.can_open, Command::OpenArchive),
             submenu(
-                "Open recent",
+                "Open Recent",
                 state.can_open && !self.recent_archives.is_empty(),
                 recent,
             ),
-            action("Open by path…", state.can_open_by_path, Command::OpenByPath),
-            action("Open as…", state.can_open_as, Command::OpenAs),
-            action("Close archive", state.can_close, Command::CloseArchive),
-            action("Revert to saved", state.can_reopen, Command::ReopenArchive),
+            action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
+            action("Open As…", state.can_open_as, Command::OpenAs),
+            action("Close Archive", state.can_close, Command::CloseArchive),
+            action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
         ];
         menu.extend(relocation::ARCHIVE_FILE_ITEMS.map(|(title, target)| {
             action(title, state.can_move_archive, Command::MoveArchive(target))
@@ -986,76 +1098,76 @@ impl ArchiveWorkspace {
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
-            action("Save as…", state.can_save_as, Command::SaveAs),
+            action("Save As…", state.can_save_as, Command::SaveAs),
             submenu(
                 "Extract",
                 state.can_extract_all || state.can_extract_selected,
                 extract(state),
             ),
-            action("Test archive", state.can_test, Command::TestArchive),
-            action("Repair archive…", state.can_repair, Command::RepairArchive),
+            action("Test Archive", state.can_test, Command::TestArchive),
+            action("Repair Archive…", state.can_repair, Command::RepairArchive),
             action(
-                "Rebuild volumes…",
+                "Rebuild Volumes…",
                 state.can_rebuild_volumes,
                 Command::RebuildVolumes,
             ),
-            submenu("Export listing", state.can_export_listing, export.into()),
+            submenu("Export Listing", state.can_export_listing, export.into()),
             action(
-                "Add folder…",
+                "Add Folder…",
                 state.can_add,
                 Command::AddFolder(UpdateMode::AddReplace),
             ),
             action(
-                "Add files…",
+                "Add Files…",
                 state.can_add,
                 Command::AddFiles(UpdateMode::AddReplace),
             ),
             submenu(
-                "Update from disk",
+                "Update from Disk",
                 state.can_add,
                 vec![
                     action(
-                        "Update files…",
+                        "Update Files…",
                         state.can_add,
                         Command::AddFiles(UpdateMode::UpdateNewer),
                     ),
                     action(
-                        "Update folder…",
+                        "Update Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::UpdateNewer),
                     ),
                     action(
-                        "Freshen files…",
+                        "Freshen Files…",
                         state.can_add,
                         Command::AddFiles(UpdateMode::Freshen),
                     ),
                     action(
-                        "Freshen folder…",
+                        "Freshen Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::Freshen),
                     ),
                     MenuEntry::Separator,
                     action(
-                        "Synchronize folder…",
+                        "Synchronize Folder…",
                         state.can_add,
                         Command::AddFolder(UpdateMode::Synchronize),
                     ),
                 ],
             ),
-            action("New folder", state.can_new_folder, Command::NewFolder),
+            action("New Folder", state.can_new_folder, Command::NewFolder),
             MenuEntry::Separator,
             action(
-                "Portable cleanup…",
+                "Portable Cleanup…",
                 state.can_cleanup,
                 Command::PortableCleanup,
             ),
             action(
-                "Filename encoding…",
+                "Filename Encoding…",
                 state.can_filename_encoding,
                 Command::FilenameEncoding,
             ),
             action(
-                "Convert filenames to UTF-8…",
+                "Convert Filenames to UTF-8…",
                 state.can_convert_filenames,
                 Command::ConvertFilenamesToUtf8,
             ),
@@ -1074,22 +1186,22 @@ impl ArchiveWorkspace {
         if state.remembers_passwords {
             menu.extend([
                 action(
-                    "Forget remembered password",
+                    "Forget Remembered Password",
                     state.can_forget_password,
                     Command::ForgetRememberedPassword,
                 ),
                 action(
-                    "Forget all remembered passwords…",
+                    "Forget All Remembered Passwords…",
                     state.can_forget_all_passwords,
                     Command::ForgetAllRememberedPasswords,
                 ),
             ]);
         }
         menu.extend([
-            action("Settings…", state.can_open, Command::OpenSettings),
+            action("Settings…", state.can_open_settings, Command::OpenSettings),
             MenuEntry::Separator,
             action(
-                "Cancel operation",
+                "Cancel Operation",
                 state.can_cancel,
                 Command::CancelOperation,
             ),
@@ -1140,8 +1252,8 @@ impl ArchiveWorkspace {
             action("Rename…", state.can_rename, Command::RenameSelected),
             action("Delete", state.can_delete, Command::DeleteSelected),
             MenuEntry::Separator,
-            action("Select all", state.can_select_all, Command::SelectAll),
-            action("Search archive", state.can_search, Command::FocusSearch),
+            action("Select All", state.can_select_all, Command::SelectAll),
+            action("Search Archive", state.can_search, Command::FocusSearch),
             // Files is the pane's name and keeps its case, as in Files pane.
             super::row_menu::named_item(
                 "Search in Files",
@@ -1167,8 +1279,8 @@ impl ArchiveWorkspace {
             .chain([
                 MenuEntry::Separator,
                 action(
-                    "Command availability…",
-                    true,
+                    "Command Availability…",
+                    self.can_show_command_catalog(),
                     Command::ShowCommandAvailability,
                 ),
             ])
@@ -1179,19 +1291,19 @@ impl ArchiveWorkspace {
 pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     vec![
         action(
-            "Extract selected…",
+            "Extract Selected…",
             state.can_extract_selected,
             Command::ExtractSelected,
         ),
-        action("Extract all…", state.can_extract_all, Command::ExtractAll),
+        action("Extract All…", state.can_extract_all, Command::ExtractAll),
     ]
 }
 
 pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
-        ("Full paths", ListView::List, Command::ViewFlat),
-        ("Flat list", ListView::FlatList, Command::ViewFlatList),
+        ("Full Paths", ListView::List, Command::ViewFlat),
+        ("Flat List", ListView::FlatList, Command::ViewFlatList),
         ("Columns", ListView::Columns, Command::ViewColumns),
         ("Icons", ListView::Icons, Command::ViewIcons),
     ]
@@ -1209,7 +1321,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
     entries.extend([
         MenuEntry::Separator,
         action(
-            "Preview selected",
+            "Preview Selected",
             state.can_preview,
             Command::PreviewSelected,
         ),
@@ -1219,42 +1331,72 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             Command::OpenPreviewWindow,
         ),
         marked(
-            "Large list icons",
+            "Large List Icons",
             state.can_change_view,
             state.large_list_icons,
             false,
             Command::ToggleLargeListIcons,
         ),
         marked(
-            "Folders first",
+            "Folders First",
             state.can_change_folder_order,
             state.folders_first,
             false,
             Command::ToggleFoldersFirst,
         ),
+        submenu(
+            "Sort By",
+            true,
+            super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
+        ),
+        // "Columns" is already the view above. GNOME Files calls this
+        // choice Visible Columns. File Explorer has Choose details…, which
+        // opens a dialog; a submenu of check marks is not one (#708).
+        submenu(
+            "Visible Columns",
+            true,
+            super::columns::visibility_menu(state.column_mask, state.auto_size_columns),
+        ),
         marked(
-            "Only staged changes",
+            "Only Staged Changes",
             state.can_show_changes,
             state.showing_changes,
             false,
             Command::ToggleStagedChanges,
         ),
         marked(
-            "Files pane",
+            "Files Pane",
             true,
             state.favorites_visible,
             false,
             Command::ToggleFavorites,
         ),
         marked(
-            "Info and preview",
+            "Info and Preview",
             true,
             state.inspector_visible,
             false,
             Command::ToggleInspector,
         ),
+        // The keyboard reaches each page without Tab, and a hidden Inspector
+        // opens on the chosen page (#705).
+        submenu(
+            "Inspector Tab",
+            state.inspector_has_archive,
+            [(0, "File"), (1, "Info"), (2, "Hex")]
+                .map(|(tab, title)| {
+                    marked(
+                        title,
+                        state.inspector_has_archive,
+                        state.inspector_tab == tab,
+                        true,
+                        Command::SelectInspectorTab(tab),
+                    )
+                })
+                .into(),
+        ),
         marked(
-            "Hidden items",
+            "Hidden Items",
             true,
             state.hidden_files_visible,
             false,
@@ -1279,8 +1421,8 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
     if !cfg!(target_os = "macos") {
         entries.push(MenuEntry::Separator);
         entries.push(action(
-            "Customize toolbar…",
-            state.can_open,
+            "Customize Toolbar…",
+            state.can_open_settings,
             Command::OpenToolbarSettings,
         ));
     }
@@ -1291,6 +1433,107 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
 mod tests {
     use super::*;
     use egui::accesskit::{Role, Toggled};
+
+    /// #689: the bar is a menu bar, each title a menu item with a pop-up,
+    /// and the open menu carries its title.
+    #[test]
+    fn the_menu_bar_and_its_open_menu_have_roles_and_names() {
+        use egui::accesskit::HasPopup;
+
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::default();
+        let frame = |workspace: &mut ArchiveWorkspace, events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 600.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        let f10 = egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut workspace, Vec::new());
+        frame(&mut workspace, vec![f10]);
+        let update = frame(&mut workspace, Vec::new());
+        let find = |role: Role, label: Option<&str>| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == role && node.label() == label)
+                .map(|(_, node)| node.clone())
+        };
+        assert!(find(Role::MenuBar, None).is_some(), "a menu bar");
+        let file = find(Role::MenuItem, Some("File")).expect("File opens a menu");
+        assert_eq!(file.has_popup(), Some(HasPopup::Menu));
+        assert_eq!(file.is_expanded(), Some(true));
+        let edit = find(Role::MenuItem, Some("Edit")).expect("Edit opens a menu");
+        assert_eq!(edit.is_expanded(), Some(false));
+        assert!(
+            find(Role::Menu, Some("File")).is_some(),
+            "the open menu is named"
+        );
+        assert!(
+            !update
+                .nodes
+                .iter()
+                .any(|(_, node)| node.role() == Role::Menu && node.label().is_none()),
+            "no unnamed menu"
+        );
+    }
+
+    #[test]
+    fn a_menu_taller_than_the_window_names_its_scroll_bar() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::default();
+        let mut frame = |events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 240.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        frame(Vec::new());
+        frame(vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        frame(Vec::new());
+        let update = frame(Vec::new());
+        let bars: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::ScrollBar)
+            .map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert_eq!(bars, [Some("Vertical scroll bar".to_owned())]);
+    }
 
     #[test]
     fn view_menu_announces_on_and_off_toggles_and_a_radio_choice() {
@@ -1317,11 +1560,11 @@ mod tests {
             (node.role(), node.toggled())
         };
         assert_eq!(
-            state("Files pane"),
+            state(&platform_case("Files Pane")),
             (Role::MenuItemCheckBox, Some(Toggled::True))
         );
         assert_eq!(
-            state("Info and preview"),
+            state(&platform_case("Info and Preview")),
             (Role::MenuItemCheckBox, Some(Toggled::False))
         );
         assert_eq!(state("Outline"), (Role::MenuItemRadio, Some(Toggled::True)));

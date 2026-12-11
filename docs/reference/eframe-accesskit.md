@@ -22,6 +22,21 @@ without changing the requested focus behavior. Events route by the live native
 window ID. Tracking active adapters keeps egui's shared accessibility switch
 enabled while any window still has an accessibility client.
 
+In [`src/native/epi_integration.rs`](../../vendor/eframe/src/native/epi_integration.rs)
+a key pressed with Super, the Windows key, is not passed to egui on Windows and
+Linux. egui has no flag for that key and would act on the key alone
+([#729](https://github.com/stokaro/arcforge/issues/729)).
+
+In the same file a focus event on macOS gets the state that AppKit reports for
+the window. winit 0.30.13 sends a "focus lost" for each new window, and that
+event can come after the window got the keyboard (winit issue 4371).
+egui-winit asks the window itself, but passes the event to AccessKit as it is.
+ArcForge then had no focused element after 4 of 24 starts on macOS 26, until
+the user went to another app and back
+([#752](https://github.com/stokaro/arcforge/issues/752)). Run the unit tests
+of both changes with `cargo test --lib --no-default-features --features
+accesskit,default_fonts,glow` in a copy of the directory outside the workspace.
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at
@@ -50,6 +65,108 @@ record the exposed controls and actions.
 The [detached Preview replays](../../screenshots/wayland-detached-preview/README.md)
 verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
 Plasma Wayland, with keyboard focus returning to the archive after Escape.
+
+## Outline rows and panes on macOS
+
+A row of an `NSOutlineView` reports whether it is open, its level and its
+index. VoiceOver speaks them. accesskit_macos 0.27.2 passes none of the three
+on, and neither does 0.27.3, the newest release on 2026-12-11, whose source
+files are the same ([#715](https://github.com/stokaro/arcforge/issues/715)).
+
+It also gives a pane the role `AXUnknown`. The VoiceOver cursor passes over
+such an element and everything inside, so it reached neither the archive list
+nor Files ([#717](https://github.com/stokaro/arcforge/issues/717)).
+
+The local copy under [vendor/accesskit_macos](../../vendor/accesskit_macos)
+comes from the [accesskit_macos 0.27.2 package](https://crates.io/crates/accesskit_macos/0.27.2)
+at upstream revision [`f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos).
+The original registry package SHA-256 is
+`123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84`.
+The crate is **MIT OR Apache-2.0**, and its accessibility abstraction derives
+from Chromium under a BSD license. The package holds no license files, so
+[LICENSE-MIT](../../vendor/accesskit_macos/LICENSE-MIT),
+[LICENSE-APACHE](../../vendor/accesskit_macos/LICENSE-APACHE) and
+[LICENSE.chromium](../../vendor/accesskit_macos/LICENSE.chromium) come from
+the repository at the same revision.
+
+The local changes:
+
+- [`src/node.rs`](../../vendor/accesskit_macos/src/node.rs): a tree item
+  answers `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`,
+  `accessibilityDisclosureLevel` and `accessibilityIndex`. Level and index
+  count from zero, as AppKit counts them. Each is offered only when the
+  application sets it, so a file has no open or closed state. With a state of
+  "not open", VoiceOver called every file collapsed. Opening or closing sends
+  the Expand or Collapse action, and the row reports the new state at once, up
+  to one second before the application confirms it. VoiceOver reads the state
+  back right after its request. While it was the old one, VoiceOver asked
+  again, and the second request closed the folder
+  ([#767](https://github.com/stokaro/arcforge/issues/767)).
+  [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) keeps the
+  request. An open row with a number of items also
+  answers `accessibilityDisclosedRows`, and for that array
+  `accessibilityArrayAttributeCount:` and
+  `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.
+  A tree answers `accessibilityColumns` and `accessibilityVisibleColumns` with
+  one column. `setAccessibilityFocused:` makes the view the first responder of
+  its window before it sends the Focus action, as an AppKit view does, and
+  `isAccessibilityFocused` is true only while the view is the first responder.
+  ArcForge has AppKit controls beside the view, and they kept the keyboard
+  ([#761](https://github.com/stokaro/arcforge/issues/761)).
+- [`src/outline_column.rs`](../../vendor/accesskit_macos/src/outline_column.rs):
+  that column, an `AXColumn` without a name that covers the tree.
+  [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) tells
+  clients that the column is gone when its tree is.
+- [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
+  without a name is left out and its contents take its place, because a group
+  without a name is an empty stop for VoiceOver. A tooltip is left out with its
+  contents: macOS has no element for it, and as a child of its control it made
+  VoiceOver call the control a group
+  ([#747](https://github.com/stokaro/arcforge/issues/747)). The reason why a
+  command is off is also the description of its button, which is `AXHelp`.
+- [`src/event.rs`](../../vendor/accesskit_macos/src/event.rs): a tree item
+  posts `NSAccessibilityRowExpandedNotification` or
+  `NSAccessibilityRowCollapsedNotification` when its state changes.
+- [`tests/integration/outline_rows.rs`](../../vendor/accesskit_macos/tests/integration/outline_rows.rs):
+  tests of the row's answers and actions and of the column. They do not cover
+  the notifications.
+- [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
+  tests of both kinds of pane and of their frames. An element without bounds
+  has an empty frame, so ArcForge gives its panes bounds.
+- [`tests/integration/focus.rs`](../../vendor/accesskit_macos/tests/integration/focus.rs):
+  a test of the keyboard between an AppKit button and the view.
+- [`tests/integration/tooltips.rs`](../../vendor/accesskit_macos/tests/integration/tooltips.rs):
+  a button is the same element with and without its tooltip. Run the tests with
+  `cargo test` in a copy of the directory outside the workspace.
+
+The rows that an open row discloses are not complete: a virtualized list has no
+elements for the rows outside its viewport. The array has the elements that
+exist, and its count is the number of items directly in the folder, which the
+application sets as the size of the row's set. In an AppKit window without
+ArcForge, VoiceOver on macOS 15.8 and 26.7 said that count ("40 items
+enclosed") for a folder with three rows. Without the third method, a client
+that read the array in parts got an error, because the array is shorter than
+its count.
+
+VoiceOver enters an outline without a selected row only if the outline has a
+column, its rows have cells, or a row has the keyboard. Otherwise it says "No
+selection." and stays on the outline
+([#746](https://github.com/stokaro/arcforge/issues/746)). This was measured on
+macOS 15.8 and 26.7 in an AppKit window without ArcForge, with one of these
+parts at a time. With a column the cursor goes to the row, so VoiceOver still
+says its state and its number of items. With a cell it goes to the cell and
+says only the name. In the archive list VoiceOver then selects the row with a
+click, as it selects a row of a native outline, and the list takes the keyboard
+([#753](https://github.com/stokaro/arcforge/issues/753)). The rows of Files
+offer no selection, and the local copy adds no setter for `AXSelectedRows`:
+with one, VoiceOver selected each row that its cursor reached, and in Files
+that opens the folder or the archive.
+
+A native row also reports the row that discloses it. ArcForge leaves that out:
+the row can be outside the viewport, and VoiceOver said the same without it. A
+native row has no `AXExpanded` attribute, so ArcForge adds none. Remove the copy
+when a release of accesskit_macos reports the same state, the same number and
+the same groups.
 
 ## Wayland immediate viewport redraws
 

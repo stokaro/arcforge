@@ -78,7 +78,8 @@ impl ArchiveWorkspace {
     /// Act on a waiting request once Open is available.
     pub(super) fn service_system_open(&mut self, context: &egui::Context) {
         if self.system_open.is_none()
-            || !self.workspace_idle()
+            // Also waits for an open extraction form, whose options would be lost.
+            || !self.can_open_archive()
             // A transition that is saving leaves the workspace idle, but its
             // own Open or Close comes next.
             || self.transition.is_some()
@@ -118,10 +119,12 @@ impl ArchiveWorkspace {
     /// The status bar's line while a request waits.
     pub(super) fn system_open_waiting(&self) -> Option<String> {
         let first = self.system_open.as_ref()?.paths.first()?;
-        Some(format!(
-            "“{}” opens when the current task ends.",
-            archive_label(first)
-        ))
+        let after = if self.extraction.open {
+            "you finish or cancel the extraction"
+        } else {
+            "the current task ends"
+        };
+        Some(format!("“{}” opens when {after}.", archive_label(first)))
     }
 
     /// The document at `path` has opened; name the files its request left

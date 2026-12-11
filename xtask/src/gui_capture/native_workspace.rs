@@ -12,7 +12,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
     cfg!(windows)
         && matches!(
             scene,
-            "01-text-preview"
+            "00-fresh-start"
+                | "01-text-preview"
                 | "02-image-preview"
                 | "03-empty-window"
                 | "41-dark-staged-changes"
@@ -24,7 +25,7 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "71-rar-archive-info"
                 | "95-split-zip-info"
                 // The title names the archive inside another and its chain.
-                | "113-nested-archive"
+                | "116-nested-archive"
         )
 }
 

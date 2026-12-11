@@ -1,0 +1,18 @@
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+kwin-wayland	4:6.6.7-0ubuntu0.1
+libegl-mesa0:amd64	26.2.4-1ubuntu1~26.04.1
+plasma-workspace	4:6.6.7-0ubuntu0.1
+xdg-desktop-portal	1.21.1+ds-1ubuntu3.1
+xdg-desktop-portal-kde	6.6.7-0ubuntu0.1

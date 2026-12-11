@@ -5,18 +5,18 @@
 
 pub mod native;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EntryId,
-    FilenameChoice, FilenameDecisionLimits, FilenameDecisionPreview, FilenameDecisionScope,
-    FilenameEncoding, NameState, OpenProgressSink, Utf8ConversionPlan, apply_filename_decision,
-    forget_filename_policy, load_remembered_filename_policy, plan_utf8_conversion_with,
-    preview_filename_decision_with_progress, preview_filename_policy_with_progress, reinterpret,
-    remember_filename_policy,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice,
+    EntryId, FilenameChoice, FilenameDecisionLimits, FilenameDecisionPreview,
+    FilenameDecisionScope, FilenameEncoding, NameState, OpenProgressSink, Utf8ConversionPlan,
+    apply_filename_decision, forget_filename_policy, load_remembered_filename_policy,
+    plan_utf8_conversion_with, preview_filename_decision_with_progress,
+    preview_filename_policy_with_progress, reinterpret, remember_filename_policy,
 };
 
 use super::appearance::ContrastScroll as _;
@@ -25,7 +25,11 @@ use super::jobs::{
     PreparedDocument, ReportProgress, Task, ViewMode, ViewRow, check_cancel, open_progress,
     preparation_sample, work_progress,
 };
-use super::{ArchiveWorkspace, ExtractionScope, NativePickerPurpose, appearance, encoding_picker};
+use super::row_menu::EncodingMenu;
+use super::{
+    ArchiveWorkspace, ExtractionScope, NativePickerPurpose, RowKey, appearance, encoding_picker,
+    keys,
+};
 
 /// Status-line actions of the review's progress, matching the status each
 /// task starts with.
@@ -162,7 +166,7 @@ pub(super) enum FilenameCompleted {
         rows: Vec<ViewRow>,
         folder: Option<String>,
         expanded: BTreeSet<String>,
-        selected: BTreeSet<EntryId>,
+        selection: FilenameSelection,
         converted: bool,
         /// The rows are the staged-changes list.
         changed_only: bool,
@@ -188,6 +192,48 @@ fn session_only(document: &PreparedDocument) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// The paths in `after` of those `folders` of `before` that still exist. The
+/// entries are the same, but another encoding can rename a folder, and can
+/// split it when it changes only some of the names in it.
+fn renamed_folders(
+    before: &PreparedDocument,
+    after: &PreparedDocument,
+    folders: &BTreeSet<String>,
+    cancel: &CancellationToken,
+) -> Result<BTreeMap<String, BTreeSet<String>>, ArchiveError> {
+    let mut renamed = BTreeMap::<String, BTreeSet<String>>::new();
+    if folders.is_empty() {
+        return Ok(renamed);
+    }
+    let path = |entry: &ArchiveEntry| {
+        let name = entry.name.display.trim_end_matches('/');
+        format!("{name}{}", if entry.is_directory { "/" } else { "" })
+    };
+    for entry in &before.snapshot.entries {
+        check_cancel(cancel)?;
+        let Some(new) = after.entry(entry.id) else {
+            continue;
+        };
+        let (old, new) = (path(entry), path(new));
+        for ((from, _), (to, _)) in old.match_indices('/').zip(new.match_indices('/')) {
+            if folders.contains(&old[..=from]) {
+                let names = renamed.entry(old[..=from].into()).or_default();
+                names.insert(new[..=to].into());
+            }
+        }
+    }
+    // A new empty folder has no entry in the archive.
+    for folder in folders {
+        renamed
+            .entry(folder.clone())
+            .or_insert_with(|| BTreeSet::from([folder.clone()]));
+    }
+    for names in renamed.values_mut() {
+        names.retain(|name| after.folders.binary_search(name).is_ok());
+    }
+    Ok(renamed)
 }
 
 fn now_seconds() -> Result<u64, ArchiveError> {
@@ -358,11 +404,6 @@ impl FilenameTask {
                         (document.source.clone(), true)
                     }
                 };
-                let selected = document.expand_selection(
-                    view.selection.ids.clone(),
-                    view.selection.folders.clone(),
-                    cancel,
-                )?;
                 let preparation = open_progress(progress);
                 preparation.report_now(preparation_sample(0, source.entries.len()));
                 let mut updated =
@@ -372,7 +413,20 @@ impl FilenameTask {
                 if updated.source.policy != document.source.policy {
                     updated.filename_preferences.active = false;
                 }
+                let mut shown = view.selection.folders.clone();
+                shown.extend(view.expanded.iter().chain(&view.folder).cloned());
+                let renamed = renamed_folders(document, &updated, &shown, cancel)?;
+                let under_new_names = |folders: &BTreeSet<String>| {
+                    let names = folders.iter().filter_map(|folder| renamed.get(folder));
+                    names.flatten().cloned().collect::<BTreeSet<_>>()
+                };
                 let mut folder = view.folder.clone();
+                if let Some(names) = folder.as_ref().and_then(|folder| renamed.get(folder))
+                    && !names.contains(folder.as_deref().unwrap_or_default())
+                    && let Some(name) = names.first()
+                {
+                    folder = Some(name.clone());
+                }
                 while let Some(current) = &folder {
                     if updated.folders.binary_search(current).is_ok() {
                         break;
@@ -382,8 +436,11 @@ impl FilenameTask {
                         .rfind('/')
                         .map(|end| current[..=end].into());
                 }
-                let mut expanded = view.expanded.clone();
-                expanded.retain(|path| updated.folders.binary_search(path).is_ok());
+                let expanded = under_new_names(&view.expanded);
+                let selection = FilenameSelection {
+                    ids: view.selection.ids.clone(),
+                    folders: under_new_names(&view.selection.folders),
+                };
                 let changed_only = view.changed_only && updated.has_row_changes();
                 let rows = updated.view_rows_with(
                     &view.query,
@@ -410,7 +467,7 @@ impl FilenameTask {
                     rows,
                     folder,
                     expanded,
-                    selected,
+                    selection,
                     converted,
                     changed_only,
                 })
@@ -528,6 +585,61 @@ impl ArchiveWorkspace {
     pub(super) fn queue_filename_placement(&mut self, action: PlacementAction) {
         self.filename_review.placement = Some(action);
         self.filename_review.check_placement = true;
+    }
+
+    /// A choice from an encoding pop-up menu of Settings or the review. A
+    /// menu whose control has changed or closed since it opened does nothing.
+    pub(super) fn choose_menu_encoding(
+        &mut self,
+        menu: EncodingMenu,
+        previous: FilenameChoice,
+        encoding: Option<FilenameEncoding>,
+        context: &egui::Context,
+    ) {
+        let choice = super::filename_encoding_choice(previous, encoding);
+        if choice == previous {
+            return;
+        }
+        let review = &mut self.filename_review;
+        let editable = review.open && !review.applying;
+        match menu {
+            EncodingMenu::SettingsFallback { generation } => {
+                if generation == self.generation && self.policy.archive == previous {
+                    self.dispatch_command(
+                        super::WorkspaceCommand::ReviewSettingsFilenameFallback {
+                            generation,
+                            choice,
+                        },
+                        context,
+                    );
+                    if self.filename_review.open {
+                        self.show_settings = false;
+                    }
+                }
+                return;
+            }
+            EncodingMenu::ReviewFilename
+                if editable
+                    && review.purpose == ReviewPurpose::Interpretation
+                    && review.choice == previous =>
+            {
+                review.choice = choice;
+                review.choice_changed = true;
+            }
+            EncodingMenu::ReviewComment
+                if editable
+                    && review.purpose == ReviewPurpose::Conversion
+                    && comment_filename_choice(review.comment_choice) == previous =>
+            {
+                review.comment_choice = CommentChoice {
+                    encoding: choice.encoding,
+                    recovery: choice.recovery,
+                };
+            }
+            EncodingMenu::ReviewFilename | EncodingMenu::ReviewComment => return,
+        }
+        self.filename_review.needs_preview = true;
+        self.pump_filename_review(context);
     }
 
     pub(super) fn pump_filename_review(&mut self, context: &egui::Context) {
@@ -696,7 +808,7 @@ impl ArchiveWorkspace {
                 rows,
                 folder,
                 expanded,
-                selected,
+                selection,
                 converted,
                 changed_only,
             } => {
@@ -706,9 +818,19 @@ impl ArchiveWorkspace {
                 self.policy = document.snapshot.policy.clone();
                 self.clear_preview();
                 self.apply_edit(document, rows, folder, expanded, None);
-                self.selected_entries = selected;
-                self.selected_folders.clear();
-                self.selected_folder = None;
+                self.selected_entries = selection.ids;
+                self.selected_folders = selection.folders;
+                self.selected_folder = (self.selection_count() == 1)
+                    .then(|| self.selected_folders.first().cloned())
+                    .flatten();
+                if self.selection_anchor.is_none() {
+                    self.selection_anchor = self.selected_folder.clone().map(RowKey::Folder);
+                }
+                // An extraction that waits for these names still needs its
+                // items, also when a search no longer finds the new names.
+                if placement.is_none() {
+                    self.keep_visible_selection();
+                }
                 self.filename_review = FilenameReview {
                     placement,
                     ..FilenameReview::default()
@@ -813,6 +935,9 @@ impl ArchiveWorkspace {
         } else {
             "Filename encoding"
         };
+        // A control counts only while the window shows it.
+        #[cfg(feature = "native-capture")]
+        self.filename_review.controls.clear();
         ui.heading(title);
         ui.label(if self.filename_review.purpose == ReviewPurpose::Conversion {
             "Review filename, comment and metadata changes. Apply stages one undoable change; Save As writes the copy."
@@ -834,7 +959,14 @@ impl ArchiveWorkspace {
                 }
             });
             if self.filename_review.purpose == ReviewPurpose::Interpretation {
-                changed |= encoding_picker(ui, "review_filename_encoding", &mut self.filename_review.choice);
+                let current = self.filename_review.choice;
+                let (button, recovery) = encoding_picker(ui, "Filename encoding", &mut self.filename_review.choice);
+                changed |= recovery;
+                #[cfg(feature = "native-capture")]
+                self.filename_review.controls.insert("encoding", button.rect);
+                if button.clicked() {
+                    self.open_encoding_menu(EncodingMenu::ReviewFilename, current, &button);
+                }
                 ui.horizontal_wrapped(|ui| {
                     let accept = ui.button("Accept current CP437");
                     let reset = ui.button("Reset to Automatic");
@@ -874,10 +1006,15 @@ impl ArchiveWorkspace {
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Entry comments");
-                    let mut choice = FilenameChoice { encoding: self.filename_review.comment_choice.encoding, recovery: self.filename_review.comment_choice.recovery, representation: None };
-                    if encoding_picker(ui, "review_comment_encoding", &mut choice) {
+                    let mut choice = comment_filename_choice(self.filename_review.comment_choice);
+                    let current = choice;
+                    let (button, recovery) = encoding_picker(ui, "Entry comment encoding", &mut choice);
+                    if recovery {
                         self.filename_review.comment_choice = CommentChoice { encoding: choice.encoding, recovery: choice.recovery };
                         changed = true;
+                    }
+                    if button.clicked() {
+                        self.open_encoding_menu(EncodingMenu::ReviewComment, current, &button);
                     }
                 });
             }
@@ -933,7 +1070,8 @@ impl ArchiveWorkspace {
         });
         if can_apply
             && !egui::Popup::is_any_open(ui.ctx())
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+            && ui
+                .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Enter))
         {
             self.apply_filename_review(ui.ctx());
         }
@@ -1068,5 +1206,14 @@ impl ArchiveWorkspace {
                 }
             }
         }
+    }
+}
+
+/// A comment reading as the choice an encoding pop-up button shows.
+fn comment_filename_choice(choice: CommentChoice) -> FilenameChoice {
+    FilenameChoice {
+        encoding: choice.encoding,
+        recovery: choice.recovery,
+        representation: None,
     }
 }

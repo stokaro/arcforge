@@ -1,0 +1,3418 @@
+{
+  "status": "audited",
+  "stage": "unsaved changes alert",
+  "product": {
+    "application_sha256": "2ceda70f4fd0df55056873e76cb044289c906cfbc755567da8bc0fdf0e8bc8ea",
+    "driver_commit": "3aa75d6732e3cd564e849baf31fa0251e49188a6",
+    "product_commit": "e945d3403bc277c76e9cb905afda8506102ee294"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261127.230.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "known_issues": {},
+  "problems": [],
+  "scenes": [
+    {
+      "scene": "01-main-window",
+      "note": "Archive open, Guide.txt selected, Search shown, Inspector File tab",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "01-main-window.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "01-main-window.json",
+      "elements": 89,
+      "interactive_on_screen": 49,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 28,
+        "CheckBox": 3,
+        "Edit": 2,
+        "TreeItem": 5,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 5
+      },
+      "text_with_invoke": 24,
+      "arcforge_findings": 2,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Accessibility audit.zip",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            222,
+            648,
+            102,
+            20
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Expand Docs",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            226,
+            208,
+            16,
+            24
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "keyboard_focusable": true,
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": false
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          }
+        ],
+        "rows": [
+          {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Docs"
+          },
+          {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Guide.txt"
+          }
+        ]
+      },
+      "files_tree": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "items": [
+          {
+            "name": "Desktop",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Desktop"
+          },
+          {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Documents"
+          },
+          {
+            "name": "Downloads",
+            "control_type": "TreeItem",
+            "position_in_set": 3,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Downloads"
+          }
+        ],
+        "children": [
+          {
+            "control_type": "TreeItem",
+            "name": "Desktop",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Documents",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Downloads",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": true,
+            "expand_state": "Expanded"
+          },
+          {
+            "control_type": "Text",
+            "name": "No archives",
+            "patterns": [],
+            "keyboard_focusable": false,
+            "selected": null,
+            "expand_state": null
+          }
+        ]
+      },
+      "focused": {
+        "name": "Guide.txt",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "01-rename-editor",
+      "note": "Inline Rename editor opened with F2",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "01-rename-editor.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "01-rename-editor.json",
+      "elements": 90,
+      "interactive_on_screen": 50,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 28,
+        "CheckBox": 3,
+        "Edit": 3,
+        "TreeItem": 5,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 5
+      },
+      "text_with_invoke": 24,
+      "arcforge_findings": 2,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Accessibility audit.zip",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            222,
+            648,
+            102,
+            20
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Expand Docs",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            226,
+            208,
+            16,
+            24
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "keyboard_focusable": true,
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": false
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "Edit",
+            "name": "New name",
+            "patterns": [
+              "Value",
+              "Text"
+            ],
+            "keyboard_focusable": true
+          }
+        ],
+        "rows": [
+          {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Docs"
+          },
+          {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Guide.txt"
+          }
+        ]
+      },
+      "files_tree": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "items": [
+          {
+            "name": "Desktop",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Desktop"
+          },
+          {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Documents"
+          },
+          {
+            "name": "Downloads",
+            "control_type": "TreeItem",
+            "position_in_set": 3,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Downloads"
+          }
+        ],
+        "children": [
+          {
+            "control_type": "TreeItem",
+            "name": "Desktop",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Documents",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Downloads",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": true,
+            "expand_state": "Expanded"
+          },
+          {
+            "control_type": "Text",
+            "name": "No archives",
+            "patterns": [],
+            "keyboard_focusable": false,
+            "selected": null,
+            "expand_state": null
+          }
+        ]
+      },
+      "focused": {
+        "name": "New name",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "Guide.txt",
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "02-inspector-info",
+      "note": "Inspector Info tab reached with Tab and chosen with Space",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "02-inspector-info.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "02-inspector-info.json",
+      "elements": 86,
+      "interactive_on_screen": 50,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 28,
+        "CheckBox": 3,
+        "Edit": 2,
+        "TreeItem": 5,
+        "Separator": 2,
+        "TabItem": 3,
+        "ComboBox": 1,
+        "DataItem": 5
+      },
+      "text_with_invoke": 20,
+      "arcforge_findings": 2,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Accessibility audit.zip",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            222,
+            648,
+            102,
+            20
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Expand Docs",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            226,
+            208,
+            16,
+            24
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "keyboard_focusable": true,
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": false
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          }
+        ],
+        "rows": [
+          {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Docs"
+          },
+          {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Guide.txt"
+          }
+        ]
+      },
+      "files_tree": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "items": [
+          {
+            "name": "Desktop",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Desktop"
+          },
+          {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Documents"
+          },
+          {
+            "name": "Downloads",
+            "control_type": "TreeItem",
+            "position_in_set": 3,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Downloads"
+          }
+        ],
+        "children": [
+          {
+            "control_type": "TreeItem",
+            "name": "Desktop",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Documents",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Downloads",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": true,
+            "expand_state": "Expanded"
+          },
+          {
+            "control_type": "Text",
+            "name": "No archives",
+            "patterns": [],
+            "keyboard_focusable": false,
+            "selected": null,
+            "expand_state": null
+          }
+        ]
+      },
+      "focused": {
+        "name": "Info",
+        "control_type": "TabItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "focus_trail": [
+        "Guide.txt",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract",
+        "Delete selected",
+        "View",
+        "Search archive",
+        "Inspector",
+        "Close search",
+        "Search archive",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "File",
+        "Info"
+      ]
+    },
+    {
+      "scene": "02-inspector-hex",
+      "note": "Inspector Hex tab reached with Tab and chosen with Space",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "02-inspector-hex.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "02-inspector-hex.json",
+      "elements": 75,
+      "interactive_on_screen": 48,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 26,
+        "CheckBox": 3,
+        "Edit": 2,
+        "TreeItem": 5,
+        "Separator": 2,
+        "TabItem": 3,
+        "ScrollBar": 1,
+        "DataItem": 5
+      },
+      "text_with_invoke": 11,
+      "arcforge_findings": 2,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Accessibility audit.zip",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            222,
+            648,
+            102,
+            20
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Expand Docs",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            226,
+            208,
+            16,
+            24
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "keyboard_focusable": true,
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Docs",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "Button",
+            "name": "Expand Docs",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": false
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true
+          }
+        ],
+        "rows": [
+          {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Docs"
+          },
+          {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 2,
+            "level": 1,
+            "row": "Guide.txt"
+          }
+        ]
+      },
+      "files_tree": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "items": [
+          {
+            "name": "Desktop",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Desktop"
+          },
+          {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Documents"
+          },
+          {
+            "name": "Downloads",
+            "control_type": "TreeItem",
+            "position_in_set": 3,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Downloads"
+          }
+        ],
+        "children": [
+          {
+            "control_type": "TreeItem",
+            "name": "Desktop",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Documents",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Downloads",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": true,
+            "expand_state": "Expanded"
+          },
+          {
+            "control_type": "Text",
+            "name": "No archives",
+            "patterns": [],
+            "keyboard_focusable": false,
+            "selected": null,
+            "expand_state": null
+          }
+        ]
+      },
+      "focused": {
+        "name": "Hex",
+        "control_type": "TabItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "focus_trail": [
+        "Info",
+        "Hex"
+      ]
+    },
+    {
+      "scene": "02-list-view",
+      "note": "List view chosen with Ctrl+1",
+      "window_title": "Accessibility audit.zip - ArcForge",
+      "window_class": "Window Class",
+      "capture": "02-list-view.png",
+      "capture_pixels": [
+        993,
+        681
+      ],
+      "tree": "02-list-view.json",
+      "elements": 89,
+      "interactive_on_screen": 49,
+      "interactive_by_type": {
+        "MenuItem": 1,
+        "Button": 27,
+        "CheckBox": 3,
+        "Edit": 2,
+        "TreeItem": 3,
+        "Separator": 2,
+        "TabItem": 3,
+        "DataItem": 5,
+        "ListItem": 2,
+        "ScrollBar": 1
+      },
+      "text_with_invoke": 24,
+      "arcforge_findings": 1,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Minimize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            917,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Maximize",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            964,
+            25,
+            46,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            1010,
+            25,
+            47,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > TitleBar “Accessibility audit.zip - ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "ArcForge",
+          "control_type": "Button",
+          "name": "Accessibility audit.zip",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            222,
+            648,
+            102,
+            20
+          ],
+          "framework_id": "AccessKit",
+          "class_name": null,
+          "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": {
+        "control_type": "List",
+        "patterns": [
+          "Selection"
+        ],
+        "keyboard_focusable": true,
+        "children": [
+          {
+            "control_type": "DataItem",
+            "name": "Name",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Modified",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Size",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Kind",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "DataItem",
+            "name": "Ratio",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "ListItem",
+            "name": "Guide.txt",
+            "patterns": [
+              "SelectionItem"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "ListItem",
+            "name": "Docs/Notes.txt",
+            "patterns": [
+              "SelectionItem"
+            ],
+            "keyboard_focusable": true
+          },
+          {
+            "control_type": "ScrollBar",
+            "name": "Horizontal scroll bar",
+            "patterns": [
+              "Invoke"
+            ],
+            "keyboard_focusable": false
+          }
+        ],
+        "rows": [
+          {
+            "name": "Guide.txt",
+            "control_type": "ListItem",
+            "position_in_set": 1,
+            "size_of_set": 2,
+            "level": 0,
+            "row": "Guide.txt"
+          },
+          {
+            "name": "Docs/Notes.txt",
+            "control_type": "ListItem",
+            "position_in_set": 2,
+            "size_of_set": 2,
+            "level": 0,
+            "row": "Docs/Notes.txt"
+          }
+        ]
+      },
+      "files_tree": {
+        "control_type": "Tree",
+        "patterns": [
+          "Selection"
+        ],
+        "items": [
+          {
+            "name": "Desktop",
+            "control_type": "TreeItem",
+            "position_in_set": 1,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Desktop"
+          },
+          {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "position_in_set": 2,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Documents"
+          },
+          {
+            "name": "Downloads",
+            "control_type": "TreeItem",
+            "position_in_set": 3,
+            "size_of_set": 3,
+            "level": 1,
+            "row": "Downloads"
+          }
+        ],
+        "children": [
+          {
+            "control_type": "TreeItem",
+            "name": "Desktop",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Documents",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": false,
+            "expand_state": "Collapsed"
+          },
+          {
+            "control_type": "TreeItem",
+            "name": "Downloads",
+            "patterns": [
+              "SelectionItem",
+              "ExpandCollapse"
+            ],
+            "keyboard_focusable": true,
+            "selected": true,
+            "expand_state": "Expanded"
+          },
+          {
+            "control_type": "Text",
+            "name": "No archives",
+            "patterns": [],
+            "keyboard_focusable": false,
+            "selected": null,
+            "expand_state": null
+          }
+        ]
+      },
+      "focused": {
+        "name": "File",
+        "control_type": "TabItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "03-settings",
+      "note": "Settings opened with Ctrl+Comma",
+      "window_title": "ArcForge Settings",
+      "window_class": "#32770",
+      "capture": "03-settings.png",
+      "capture_pixels": [
+        520,
+        437
+      ],
+      "tree": "03-settings.json",
+      "elements": 30,
+      "interactive_on_screen": 11,
+      "interactive_by_type": {
+        "ComboBox": 1,
+        "Button": 6,
+        "CheckBox": 1,
+        "TabItem": 2,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            724,
+            264,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge Settings” > ComboBox “Archive filename fallback”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            738,
+            139,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge Settings” > TitleBar “ArcForge Settings”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "",
+        "control_type": "Pane",
+        "automation_id": "100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "04-extraction-folder-picker",
+      "note": "System folder picker owned by the workspace",
+      "window_title": "Choose a folder for extraction",
+      "window_class": "#32770",
+      "capture": "04-extraction-folder-picker.png",
+      "capture_pixels": [
+        611,
+        473
+      ],
+      "tree": "04-extraction-folder-picker.json",
+      "elements": 80,
+      "interactive_on_screen": 44,
+      "interactive_by_type": {
+        "Button": 23,
+        "SplitButton": 7,
+        "TreeItem": 7,
+        "ListItem": 1,
+        "Edit": 5,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "View Slider",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            576,
+            112,
+            18,
+            26
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button3d",
+          "path": "Window “Choose a folder for extraction” > Pane > ToolBar “Command Module” > SplitButton “Details”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Back by small amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            141,
+            17,
+            17
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Back by large amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            158,
+            17,
+            80
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Forward by large amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            379,
+            17,
+            20
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Forward by small amount",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            179,
+            399,
+            17,
+            17
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Control Host” > Tree “Namespace Tree Control” > ScrollBar “Vertical Scroll Bar”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Column left",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            200,
+            399,
+            17,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Page right",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            515,
+            399,
+            117,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Column right",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            632,
+            399,
+            17,
+            17
+          ],
+          "framework_id": null,
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ScrollBar “Horizontal”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Filter dropdown",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            456,
+            141,
+            15,
+            25
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Name”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Filter dropdown",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            600,
+            141,
+            15,
+            25
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > Header “Header” > SplitButton “Date modified”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Edit",
+          "name": "Name",
+          "patterns": [
+            "Value",
+            "GridItem",
+            "TableItem"
+          ],
+          "bounds": [
+            236,
+            175,
+            236,
+            19
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "UIProperty",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane “Shell Folder View” > List “Items View” > ListItem “Extracted”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "All locations",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            184,
+            65,
+            35,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "‎accessibility-tree",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            219,
+            65,
+            55,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "SplitButton",
+          "name": "‎files",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            274,
+            65,
+            44,
+            33
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > Pane > ToolBar “Address: D:\\a\\_temp\\e41\\accessibility-tree\\files”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Previous Locations",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            354,
+            65,
+            34,
+            34
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Refresh \"files\" (F5)",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            388,
+            65,
+            34,
+            34
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > Pane > ProgressBar “Loading” > ToolBar “Address band”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Search",
+          "patterns": [
+            "Invoke",
+            "Value"
+          ],
+          "bounds": [
+            603,
+            64,
+            28,
+            36
+          ],
+          "framework_id": "DirectUI",
+          "class_name": "Button",
+          "path": "Window “Choose a folder for extraction” > Pane > Pane > Pane",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            616,
+            25,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Choose a folder for extraction” > TitleBar “Choose a folder for extraction”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "",
+        "control_type": "Pane",
+        "automation_id": "1152",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "05-extract-window",
+      "note": "Extract options for the whole archive (native Extract archive dialog)",
+      "window_title": "Extract archive",
+      "window_class": "#32770",
+      "capture": "05-extract-window.png",
+      "capture_pixels": [
+        601,
+        475
+      ],
+      "tree": "05-extract-window.json",
+      "elements": 29,
+      "interactive_on_screen": 13,
+      "interactive_by_type": {
+        "ComboBox": 2,
+        "Button": 6,
+        "Edit": 1,
+        "CheckBox": 3,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            779,
+            200,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > ComboBox “Scope”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Drop Down Button",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            779,
+            275,
+            15,
+            21
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > ComboBox “Placement”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        },
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            778,
+            120,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “Extract archive” > TitleBar “Extract archive”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "All entries (2)",
+        "control_type": "Pane",
+        "automation_id": "101",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "06-alert-extract-confirmation",
+      "note": "Native confirmation before writing",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "06-alert-extract-confirmation.png",
+      "capture_pixels": [
+        352,
+        239
+      ],
+      "tree": "06-alert-extract-confirmation.json",
+      "elements": 10,
+      "interactive_on_screen": 5,
+      "interactive_by_type": {
+        "Button": 4,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            215,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "Extract",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "07-alert-extraction-report",
+      "note": "Native extraction report",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "07-alert-extraction-report.png",
+      "capture_pixels": [
+        352,
+        209
+      ],
+      "tree": "07-alert-extraction-report.json",
+      "elements": 9,
+      "interactive_on_screen": 4,
+      "interactive_by_type": {
+        "Button": 3,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            230,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "Done",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_2",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "scene": "08-alert-unsaved-changes",
+      "note": "Close Archive with a staged deletion",
+      "window_title": "ArcForge",
+      "window_class": "#32770",
+      "capture": "08-alert-unsaved-changes.png",
+      "capture_pixels": [
+        352,
+        170
+      ],
+      "tree": "08-alert-unsaved-changes.json",
+      "elements": 10,
+      "interactive_on_screen": 5,
+      "interactive_by_type": {
+        "Button": 4,
+        "MenuItem": 1
+      },
+      "text_with_invoke": 0,
+      "arcforge_findings": 0,
+      "findings": [
+        {
+          "owner": "Windows",
+          "control_type": "Button",
+          "name": "Close",
+          "patterns": [
+            "Invoke"
+          ],
+          "bounds": [
+            678,
+            249,
+            34,
+            30
+          ],
+          "framework_id": "Win32",
+          "class_name": null,
+          "path": "Window “ArcForge” > TitleBar “ArcForge”",
+          "findings": [
+            "not keyboard focusable"
+          ]
+        }
+      ],
+      "archive_contents": null,
+      "files_tree": null,
+      "focused": {
+        "name": "Save",
+        "control_type": "Pane",
+        "automation_id": "CommandButton_100",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "row_focus_trail": [
+        "Guide.txt"
+      ]
+    }
+  ],
+  "hit_tests": {
+    "Outline": {
+      "listed": [
+        {
+          "control": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "bounds": [
+              41,
+              602,
+              128,
+              24
+            ]
+          },
+          "point": [
+            105,
+            614
+          ],
+          "found": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "bounds": [
+              41,
+              602,
+              128,
+              24
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Refresh folder",
+            "control_type": "Button",
+            "bounds": [
+              176,
+              595,
+              29,
+              27
+            ]
+          },
+          "point": [
+            190,
+            608
+          ],
+          "found": {
+            "name": "Refresh folder",
+            "control_type": "Button",
+            "bounds": [
+              176,
+              595,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Pin Folder to Sidebar",
+            "control_type": "Button",
+            "bounds": [
+              41,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            55,
+            644
+          ],
+          "found": {
+            "name": "Pin Folder to Sidebar",
+            "control_type": "Button",
+            "bounds": [
+              41,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Unpin Folder",
+            "control_type": "Button",
+            "bounds": [
+              75,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            89,
+            644
+          ],
+          "found": {
+            "name": "Unpin Folder",
+            "control_type": "Button",
+            "bounds": [
+              75,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Rename Pinned Folder",
+            "control_type": "Button",
+            "bounds": [
+              109,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            123,
+            644
+          ],
+          "found": {
+            "name": "Rename Pinned Folder",
+            "control_type": "Button",
+            "bounds": [
+              109,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Move Location Up",
+            "control_type": "Button",
+            "bounds": [
+              144,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            158,
+            644
+          ],
+          "found": {
+            "name": "Move Location Up",
+            "control_type": "Button",
+            "bounds": [
+              144,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Move Location Down",
+            "control_type": "Button",
+            "bounds": [
+              178,
+              631,
+              28,
+              27
+            ]
+          },
+          "point": [
+            192,
+            644
+          ],
+          "found": {
+            "name": "Move Location Down",
+            "control_type": "Button",
+            "bounds": [
+              178,
+              631,
+              28,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Back",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              143,
+              29,
+              27
+            ]
+          },
+          "point": [
+            236,
+            156
+          ],
+          "found": {
+            "name": "Back",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              143,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Forward",
+            "control_type": "Button",
+            "bounds": [
+              258,
+              143,
+              29,
+              27
+            ]
+          },
+          "point": [
+            272,
+            156
+          ],
+          "found": {
+            "name": "Forward",
+            "control_type": "Button",
+            "bounds": [
+              258,
+              143,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              648,
+              102,
+              20
+            ]
+          },
+          "point": [
+            273,
+            658
+          ],
+          "found": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              648,
+              102,
+              20
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              307,
+              146,
+              112,
+              20
+            ]
+          },
+          "point": [
+            363,
+            156
+          ],
+          "found": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              307,
+              146,
+              112,
+              20
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "bounds": [
+              41,
+              208,
+              166,
+              28
+            ]
+          },
+          "point": [
+            124,
+            222
+          ],
+          "found": {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "bounds": [
+              41,
+              208,
+              166,
+              28
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "bounds": [
+              222,
+              232,
+              489,
+              24
+            ]
+          },
+          "point": [
+            466,
+            244
+          ],
+          "found": {
+            "name": "Guide.txt",
+            "control_type": "TreeItem",
+            "bounds": [
+              222,
+              232,
+              489,
+              24
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "bounds": [
+              222,
+              208,
+              489,
+              24
+            ]
+          },
+          "point": [
+            466,
+            220
+          ],
+          "found": {
+            "name": "Docs",
+            "control_type": "TreeItem",
+            "bounds": [
+              222,
+              208,
+              489,
+              24
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Expand Docs",
+            "control_type": "Button",
+            "bounds": [
+              226,
+              208,
+              16,
+              24
+            ]
+          },
+          "point": [
+            234,
+            220
+          ],
+          "found": {
+            "name": "Expand Docs",
+            "control_type": "Button",
+            "bounds": [
+              226,
+              208,
+              16,
+              24
+            ]
+          },
+          "hit": true
+        }
+      ],
+      "all_drawn": {
+        "tested": 45,
+        "misses": []
+      }
+    },
+    "List view": {
+      "listed": [
+        {
+          "control": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "bounds": [
+              41,
+              602,
+              128,
+              24
+            ]
+          },
+          "point": [
+            105,
+            614
+          ],
+          "found": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "bounds": [
+              41,
+              602,
+              128,
+              24
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Refresh folder",
+            "control_type": "Button",
+            "bounds": [
+              176,
+              595,
+              29,
+              27
+            ]
+          },
+          "point": [
+            190,
+            608
+          ],
+          "found": {
+            "name": "Refresh folder",
+            "control_type": "Button",
+            "bounds": [
+              176,
+              595,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Pin Folder to Sidebar",
+            "control_type": "Button",
+            "bounds": [
+              41,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            55,
+            644
+          ],
+          "found": {
+            "name": "Pin Folder to Sidebar",
+            "control_type": "Button",
+            "bounds": [
+              41,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Unpin Folder",
+            "control_type": "Button",
+            "bounds": [
+              75,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            89,
+            644
+          ],
+          "found": {
+            "name": "Unpin Folder",
+            "control_type": "Button",
+            "bounds": [
+              75,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Rename Pinned Folder",
+            "control_type": "Button",
+            "bounds": [
+              109,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            123,
+            644
+          ],
+          "found": {
+            "name": "Rename Pinned Folder",
+            "control_type": "Button",
+            "bounds": [
+              109,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Move Location Up",
+            "control_type": "Button",
+            "bounds": [
+              144,
+              631,
+              29,
+              27
+            ]
+          },
+          "point": [
+            158,
+            644
+          ],
+          "found": {
+            "name": "Move Location Up",
+            "control_type": "Button",
+            "bounds": [
+              144,
+              631,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Move Location Down",
+            "control_type": "Button",
+            "bounds": [
+              178,
+              631,
+              28,
+              27
+            ]
+          },
+          "point": [
+            192,
+            644
+          ],
+          "found": {
+            "name": "Move Location Down",
+            "control_type": "Button",
+            "bounds": [
+              178,
+              631,
+              28,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Back",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              143,
+              29,
+              27
+            ]
+          },
+          "point": [
+            236,
+            156
+          ],
+          "found": {
+            "name": "Back",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              143,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Forward",
+            "control_type": "Button",
+            "bounds": [
+              258,
+              143,
+              29,
+              27
+            ]
+          },
+          "point": [
+            272,
+            156
+          ],
+          "found": {
+            "name": "Forward",
+            "control_type": "Button",
+            "bounds": [
+              258,
+              143,
+              29,
+              27
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              648,
+              102,
+              20
+            ]
+          },
+          "point": [
+            273,
+            658
+          ],
+          "found": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              222,
+              648,
+              102,
+              20
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              307,
+              146,
+              112,
+              20
+            ]
+          },
+          "point": [
+            363,
+            156
+          ],
+          "found": {
+            "name": "Accessibility audit.zip",
+            "control_type": "Button",
+            "bounds": [
+              307,
+              146,
+              112,
+              20
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "bounds": [
+              41,
+              208,
+              166,
+              28
+            ]
+          },
+          "point": [
+            124,
+            222
+          ],
+          "found": {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "bounds": [
+              41,
+              208,
+              166,
+              28
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Guide.txt",
+            "control_type": "ListItem",
+            "bounds": [
+              222,
+              208,
+              489,
+              24
+            ]
+          },
+          "point": [
+            466,
+            220
+          ],
+          "found": {
+            "name": "Guide.txt",
+            "control_type": "ListItem",
+            "bounds": [
+              222,
+              208,
+              489,
+              24
+            ]
+          },
+          "hit": true
+        },
+        {
+          "control": {
+            "name": "Docs/Notes.txt",
+            "control_type": "ListItem",
+            "bounds": [
+              222,
+              232,
+              489,
+              24
+            ]
+          },
+          "point": [
+            466,
+            244
+          ],
+          "found": {
+            "name": "Docs/Notes.txt",
+            "control_type": "ListItem",
+            "bounds": [
+              222,
+              232,
+              489,
+              24
+            ]
+          },
+          "hit": true
+        }
+      ],
+      "all_drawn": {
+        "tested": 43,
+        "misses": []
+      }
+    }
+  },
+  "dpi": 96,
+  "client_pixels": [
+    1024,
+    680
+  ],
+  "round_trip": {
+    "file_tab_placeholder": [],
+    "info_trail": [
+      "File",
+      "Info"
+    ],
+    "tab_cycle": [
+      {
+        "name": "Info",
+        "control_type": "TabItem",
+        "list": ""
+      },
+      {
+        "name": "Hex",
+        "control_type": "TabItem",
+        "list": ""
+      },
+      {
+        "name": "Checksum algorithm",
+        "control_type": "ComboBox",
+        "list": ""
+      },
+      {
+        "name": "Read the complete preview and verify CRC32",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Copy CRC32",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Resize panel",
+        "control_type": "Separator",
+        "list": ""
+      },
+      {
+        "name": "Accessibility audit.zip",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Guide.txt",
+        "control_type": "TreeItem",
+        "list": "archive"
+      },
+      {
+        "name": "Files",
+        "control_type": "CheckBox",
+        "list": ""
+      },
+      {
+        "name": "Open",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Add files",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Extract",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Delete selected",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "View",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Search archive",
+        "control_type": "CheckBox",
+        "list": ""
+      },
+      {
+        "name": "Inspector",
+        "control_type": "CheckBox",
+        "list": ""
+      },
+      {
+        "name": "Close search",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "list": ""
+      },
+      {
+        "name": "Search Files",
+        "control_type": "Edit",
+        "list": ""
+      },
+      {
+        "name": "Refresh folder",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Pin Folder to Sidebar",
+        "control_type": "Button",
+        "list": ""
+      },
+      {
+        "name": "Downloads",
+        "control_type": "TreeItem",
+        "list": "files"
+      },
+      {
+        "name": "Resize panel",
+        "control_type": "Separator",
+        "list": ""
+      },
+      {
+        "name": "File",
+        "control_type": "TabItem",
+        "list": ""
+      }
+    ],
+    "tab_problems": [],
+    "info_checksum": [
+      "Checksum algorithm"
+    ],
+    "checksum_trail": [
+      "Info",
+      "Hex",
+      "Checksum algorithm"
+    ],
+    "file_trail": [
+      "Checksum algorithm",
+      "Hex",
+      "Info",
+      "File"
+    ]
+  },
+  "pointer_focus": {
+    "after_click_Shift+Tab": {
+      "focus_after_click": {
+        "name": "Guide.txt",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "expected": "Button Accessibility audit.zip",
+      "reached": {
+        "name": "Accessibility audit.zip",
+        "control_type": "Button",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    "after_click_Tab": {
+      "focus_after_click": {
+        "name": "Guide.txt",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "expected": "CheckBox Files",
+      "reached": {
+        "name": "Files",
+        "control_type": "CheckBox",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    "files_item": "Desktop",
+    "focus_after_files_click": {
+      "name": "Desktop",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "files_after_click": {
+      "name": "Desktop",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true,
+      "position_in_set": 1,
+      "size_of_set": 3,
+      "level": 1,
+      "expand_state": "Expanded"
+    },
+    "files_rows_after_click": {
+      "focused": {
+        "name": "Desktop",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "rows": [
+        {
+          "name": "Desktop",
+          "is_selected": true,
+          "has_keyboard_focus": true,
+          "is_keyboard_focusable": true,
+          "expand_state": "Expanded",
+          "rectangle": "10, 156, 166, 28",
+          "ring_pixels": 0,
+          "fill": "#DEE1E6",
+          "full_description": "C:\\Users\\runneradmin\\Desktop\n0 archives in this folder",
+          "help_text": ""
+        },
+        {
+          "name": "Documents",
+          "is_selected": false,
+          "has_keyboard_focus": false,
+          "is_keyboard_focusable": true,
+          "expand_state": "Collapsed",
+          "rectangle": "10, 212, 166, 28",
+          "ring_pixels": 0,
+          "fill": "#F7F7F8",
+          "full_description": "C:\\Users\\runneradmin\\Documents",
+          "help_text": ""
+        },
+        {
+          "name": "Downloads",
+          "is_selected": false,
+          "has_keyboard_focus": false,
+          "is_keyboard_focusable": true,
+          "expand_state": "Expanded",
+          "rectangle": "10, 240, 166, 28",
+          "ring_pixels": 0,
+          "fill": "#F7F7F8",
+          "full_description": "C:\\Users\\runneradmin\\Downloads\n0 archives in this folder",
+          "help_text": ""
+        }
+      ]
+    },
+    "ring_pixels_after_click": 0,
+    "frame_after_click": [
+      993,
+      681
+    ],
+    "focus_after_files_key": {
+      "name": "Desktop",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "files_after_key": {
+      "name": "Desktop",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true,
+      "position_in_set": 1,
+      "size_of_set": 3,
+      "level": 1,
+      "expand_state": "Expanded"
+    },
+    "ring_pixels_after_key": 376,
+    "frame_after_key": [
+      993,
+      681
+    ],
+    "folder_click_from_files": {
+      "docs_selected": true,
+      "focused": {
+        "name": "Docs",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    },
+    "down_after_folder_click": {
+      "guide_selected": true,
+      "docs_selected": false,
+      "focused": {
+        "name": "Guide.txt",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    }
+  },
+  "source_unchanged": true,
+  "extracted": [],
+  "checksum_control": {
+    "control_type": "ComboBox",
+    "name": "Checksum algorithm",
+    "value": "CRC32",
+    "expand_state": "Collapsed",
+    "patterns": [
+      "Selection",
+      "ExpandCollapse",
+      "Value"
+    ]
+  },
+  "finding_count": 50,
+  "arcforge_finding_count": 9
+}
