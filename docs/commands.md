@@ -26,6 +26,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | ArcForge | Show All |  |
 | ArcForge | Quit ArcForge | Command-Q |
 | File | New Archive… | Command-N |
+| File › New Archive with Preset | Edit Presets… |  |
 | File | Open… | Command-O |
 | File | Open by Path… |  |
 | File | Open As… |  |
@@ -33,6 +34,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Close Archive | Command-W |
 | File | Extract All… | Command-R |
 | File | Extract Selected… | Shift-Command-R |
+| File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
 | File | ZIP Write Limits… |  |

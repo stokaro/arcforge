@@ -1060,6 +1060,7 @@ impl ArchiveWorkspace {
                 // A later change is not in this file yet.
                 Ok(settings) if saver.waiting == 0 => {
                     self.presets = settings.presets();
+                    self.saved_filters = settings.saved();
                     self.stored = settings;
                 }
                 Ok(_) => {}

@@ -2024,7 +2024,7 @@ impl ArchiveWorkspace {
             let detail = match (retry, &creation.problem) {
                 (Some(retry), _) => retry.text().into(),
                 // Such as a password of the preset that is gone (#48).
-                (None, Some(problem)) => format!("{problem} {detail}").into(),
+                (None, Some(problem)) => format!("{problem} {detail}"),
                 (None, None) => detail.into(),
             };
             let request = PasswordRequest {

@@ -536,12 +536,13 @@ fn private_file(options: &mut fs::OpenOptions) -> &mut fs::OpenOptions {
     options
 }
 
-/// The lock of the log, held while it lives. A file system without locks
-/// leaves the log unlocked: losing an entry is better than losing the log.
-struct Lock(Option<fs::File>);
+/// The lock of the log or of the settings, held while it lives. It is a
+/// file beside `path`. A file system without locks leaves it unlocked:
+/// losing an entry is better than losing the log.
+pub(crate) struct Lock(Option<fs::File>);
 
 impl Lock {
-    fn take(path: &Path) -> io::Result<Self> {
+    pub(crate) fn take(path: &Path) -> io::Result<Self> {
         let file = private_file(
             fs::OpenOptions::new()
                 .write(true)

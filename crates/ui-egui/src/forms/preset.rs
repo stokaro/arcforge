@@ -480,10 +480,7 @@ impl ArchiveWorkspace {
         item: &Saved<Preset>,
         kind: PresetKind,
     ) -> Vec<Line> {
-        let default = self
-            .stored
-            .default_preset(kind)
-            .is_some_and(|default| default.id == item.id);
+        let default = self.stored.default_preset_id(kind) == Some(item.id.as_str());
         let refused = state.refused(key::NAME);
         let (label, detail) = match kind {
             PresetKind::Create => (
