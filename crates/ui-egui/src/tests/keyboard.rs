@@ -525,6 +525,39 @@ fn a_list_that_voiceover_focuses_moves_on_from_the_selected_row() {
     assert_eq!(window.workspace.favorites_query, "Notes");
 }
 
+/// A click in the Inspector gives the focus to no widget, but the keyboard is
+/// there, and AppKit needs an element that has it.
+#[cfg(target_os = "macos")]
+#[test]
+fn readers_are_in_the_inspector_after_a_click_there() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    window.reader_click(named(&update, "first.txt").0);
+    let inspector = window.context.read_response(Pane::Inspector.id()).unwrap();
+    let empty = inspector.rect.left_bottom() + egui::vec2(20.0, -20.0);
+    let primary = egui::PointerButton::Primary;
+    window.frame += 3;
+    let frame = window.frame;
+    click_workspace(
+        &window.context,
+        &mut window.workspace,
+        SIZE,
+        empty,
+        primary,
+        frame,
+    );
+    window.frame += 3;
+    let update = nodes(window.draw(vec![]));
+    assert_eq!(window.focused(), None);
+    assert_eq!(reader_place(&update).label(), Some("Inspector"));
+
+    // Tab goes on from there, and not from the top of the window.
+    window.press(Key::Tab, Modifiers::NONE);
+    let next = window.focused().expect("the next control");
+    let next = window.context.read_response(next).unwrap();
+    assert!(inspector.rect.contains(next.rect.center()), "{next:?}");
+}
+
 /// The tile has the name, so its label is no element of its own.
 #[test]
 fn a_tile_is_in_the_tree_once() {

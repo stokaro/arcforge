@@ -139,6 +139,9 @@ rows and controls are in three groups, "Files sidebar", "Archive" and
 "Inspector". The VoiceOver cursor stops at each group and goes into it and out
 of it as in any other group (#717). While nothing is selected, as after an
 archive opens, a screen reader is on the list and not on the window (#728).
+When a control of the Inspector goes away, as **Load Full Preview** does, the
+Inspector gets the focus and Tab goes on from there. On macOS a screen reader
+is also there after a click in the Inspector (#762).
 
 A screen reader that follows the pointer or a finger finds the control that
 shows at that point. The list and the tree report the area of their rows, not

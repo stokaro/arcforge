@@ -98,11 +98,17 @@ impl ArchiveWorkspace {
     /// The list has the keyboard also while no widget has the focus, as after
     /// a click on a row. Tab and Shift-Tab then leave from the list. Without
     /// this, egui starts from the ends of the window, and the first Shift-Tab
-    /// only reaches the list.
+    /// only reaches the list. On macOS the Inspector can be that place too.
     pub(super) fn start_tab_from_archive(&self, context: &Context) {
+        let pane = if self.inspector_holds_keyboard(context) {
+            Pane::Inspector
+        } else {
+            Pane::Archive
+        };
         if context.input(|input| input.key_pressed(egui::Key::Tab))
             && self.document.is_some()
-            && self.archive_focus_holder(context) == Some(egui::accesskit_root_id())
+            && (pane == Pane::Inspector
+                || self.archive_focus_holder(context) == Some(egui::accesskit_root_id()))
             && self.workspace_idle()
             && self.files_search_available()
             && self.inline_rename.is_none()
@@ -112,8 +118,19 @@ impl ArchiveWorkspace {
             && !self.settings_block_workspace(context)
             && !self.preview_window_focused(context)
         {
-            context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+            context.memory_mut(|memory| memory.request_focus(pane.id()));
         }
+    }
+
+    /// The keyboard is in the Inspector after a click there, but a click gives
+    /// the focus to no widget. On macOS no element had the focus then, so a
+    /// reader could not say where the keyboard is (#762). Elsewhere it is on the
+    /// window.
+    fn inspector_holds_keyboard(&self, context: &Context) -> bool {
+        cfg!(target_os = "macos")
+            && !self.native_text_editing
+            && self.focused_pane(context) == Pane::Inspector
+            && context.memory(|memory| memory.focused()).is_none()
     }
 
     fn focused_workspace_widget(&self, context: &Context) -> Option<Pane> {
@@ -258,6 +275,12 @@ impl ArchiveWorkspace {
                 .shrink2(egui::vec2(divider, 0.0));
             ui.ctx()
                 .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+            if pane == Pane::Inspector && self.inspector_holds_keyboard(ui.ctx()) {
+                ui.ctx()
+                    .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                        node.set_active_descendant(panel.unique_id.accesskit_id());
+                    });
+            }
             accessible_bounds::set(ui, panel.unique_id, area);
         }
         // While no widget has the focus the keyboard is on the list, as after
@@ -307,7 +330,38 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A control of the Inspector that had the focus is gone, as "Load Full
+    /// Preview" is when it starts. egui then gives the focus to nothing, and
+    /// the next Tab starts from the top of the window. The pane gets it
+    /// (#762).
+    fn keep_focus_in_inspector(&self, context: &Context) {
+        if self.last_workspace_pane != Some(Pane::Inspector) || !self.pane_visible(Pane::Inspector)
+        {
+            return;
+        }
+        let Some(id) = context.memory(|memory| memory.focused()) else {
+            return;
+        };
+        let gone = context.viewport(|viewport| {
+            viewport
+                .this_pass
+                .widgets
+                .get(id)
+                .is_none()
+                .then(|| viewport.prev_pass.widgets.get(id).copied())
+                .flatten()
+        });
+        if gone.is_some_and(|widget| {
+            // Windows and menus are drawn after this.
+            widget.layer_id.order == egui::Order::Background
+                && Pane::at(context, widget.interact_rect.center()) == Some(Pane::Inspector)
+        }) {
+            context.memory_mut(|memory| memory.request_focus(Pane::Inspector.id()));
+        }
+    }
+
     pub(super) fn finish_workspace_pane_focus(&mut self, ui: &Ui) {
+        self.keep_focus_in_inspector(ui.ctx());
         if self.pane_focus_requested.is_some_and(|pane| {
             pane == Pane::Files
                 || !self.pane_visible(pane)
