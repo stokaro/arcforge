@@ -134,6 +134,7 @@ impl FilenameReviewSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 150.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
+        accessibility_label(&table, "Paths");
         for heading in ["Current Path", "Proposed Path"] {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
@@ -160,6 +161,7 @@ impl FilenameReviewSheet {
         details.setHasVerticalScroller(true);
         details.setAutohidesScrollers(true);
         let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 40.0));
+        accessibility_label(&detail, "Selected path");
         detail.setEditable(false);
         detail.setSelectable(true);
         detail.setDrawsBackground(false);

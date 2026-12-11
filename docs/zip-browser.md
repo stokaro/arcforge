@@ -155,7 +155,8 @@ starts with the selection is not announced on macOS, because its status took
 the place of the file's name. A preview that you ask for is (#755). In the
 Icons view each item is one element (#754). On macOS each pop-up button has the
 name of the label beside it, also in Settings, in the filename review and in
-the panel that saves an archive (#676).
+the panel that saves an archive. The tables and the text areas of the sheets
+have names too (#676).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
