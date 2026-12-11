@@ -36,7 +36,10 @@ fn scan_with_hidden(path: &Path, limits: ScanLimits, show_hidden: bool) -> Direc
         path,
         7,
         limits,
-        show_hidden,
+        Show {
+            hidden: show_hidden,
+            every_volume: true,
+        },
         &AtomicBool::new(false),
         &AtomicBool::new(false),
         || fs::read_dir(path),
@@ -78,7 +81,7 @@ fn browser_channels() -> (
             generation: 0,
             watch_generation: 0,
             watched: BTreeSet::new(),
-            show_hidden: false,
+            show: Show::default(),
         },
         incoming,
         outgoing,
@@ -226,6 +229,54 @@ fn requesting_another_page_keeps_rows_visible_and_increases_the_bound() {
 }
 
 #[test]
+fn files_lists_one_row_for_a_volume_set_unless_every_volume_is_asked_for() {
+    let directory = TemporaryDirectory::new();
+    for name in [
+        "set.part1.rar",
+        "set.part2.rar",
+        "set.part3.rar",
+        "wide.part01.RAR",
+        "wide.part02.rar",
+        "lost.part2.rar",
+        "part2.zip",
+        "plain.rar",
+    ] {
+        fs::write(directory.0.join(name), b"fixture").unwrap();
+    }
+    let listed = |show| {
+        let listing = scan_directory(
+            &directory.0,
+            7,
+            ScanLimits::default(),
+            show,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+            || fs::read_dir(&directory.0),
+        );
+        labels(&listing)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        listed(Show::default()),
+        [
+            "lost.part2.rar",
+            "part2.zip",
+            "plain.rar",
+            "set.part1.rar",
+            "wide.part01.RAR"
+        ],
+        "a later volume without its first one stays"
+    );
+    let every = listed(Show {
+        every_volume: true,
+        ..Show::default()
+    });
+    assert_eq!(every.len(), 8);
+}
+
+#[test]
 fn waiting_for_folder_access_does_not_spend_the_listing_budget() {
     let directory = TemporaryDirectory::new();
     for name in ["one.zip", "two.zip"] {
@@ -237,7 +288,7 @@ fn waiting_for_folder_access_does_not_spend_the_listing_budget() {
         &directory.0,
         7,
         limits,
-        false,
+        Show::default(),
         &AtomicBool::new(false),
         &AtomicBool::new(false),
         || {
@@ -296,7 +347,7 @@ fn count_is_unavailable_for_truncated_timed_out_or_failed_observations() {
         &cancelled_path,
         1,
         ScanLimits::default(),
-        false,
+        Show::default(),
         &AtomicBool::new(true),
         &AtomicBool::new(false),
         || fs::read_dir(&cancelled_path),
@@ -920,7 +971,7 @@ fn showing_hidden_files_scans_cached_folders_again() {
     let path = PathBuf::from("/fixture");
     browser.request(path.clone()).unwrap();
     let first = incoming.try_recv().unwrap();
-    assert!(!first.show_hidden);
+    assert!(!first.show.hidden);
     outgoing.send(reply(&first)).unwrap();
     assert!(browser.poll());
     assert!(browser.listing(&path).is_some());
@@ -928,7 +979,7 @@ fn showing_hidden_files_scans_cached_folders_again() {
     browser.set_show_hidden(true);
     assert!(browser.pending(&path), "the cached folder is scanned again");
     let again = incoming.try_recv().unwrap();
-    assert!(again.show_hidden);
+    assert!(again.show.hidden);
     assert!(again.generation > first.generation);
     // Choosing the same again does not scan.
     outgoing.send(reply(&again)).unwrap();

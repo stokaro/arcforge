@@ -205,7 +205,10 @@ needed 67 MiB that way and 153 MiB whole, in the same time (release build,
 macOS ARM64, largest resident size of a separate decoder process). Choosing
 another entry stops the decoder. Other formats can only be decoded whole;
 above the limit the preview names the picture's size, the memory it needs
-and the limit, and the Hex tab keeps the bytes.
+and the limit, and the Hex tab keeps the bytes. A TIFF is refused with the
+reason when one of its strips or tiles takes more than 96 MiB, and, above
+the limit, when it keeps its colors in separate planes or has samples of
+other sizes than 8 or 16 bits (1 bit for black and white).
 
 A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 

@@ -75,6 +75,7 @@ impl ExtractionDefaults {
             files: self.files,
             folders: self.folders,
             choices: BTreeMap::new(),
+            leave_out_download_mark: false,
         }
     }
 }

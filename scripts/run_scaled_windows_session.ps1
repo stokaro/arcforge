@@ -54,6 +54,15 @@ Set-Location -LiteralPath '$((Get-Location).Path.Replace("'", "''"))'
 `$code = 1
 try {
     "session `$([Diagnostics.Process]::GetCurrentProcess().SessionId) started" | Out-File '$log'
+    Add-Type -Namespace ArcForge -Name Dpi -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+[DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+'@
+    # Per monitor, version 2: an unaware thread is told 96 at any scale.
+    [void][ArcForge.Dpi]::SetThreadDpiAwarenessContext([IntPtr]-4)
+    `$dpi = [ArcForge.Dpi]::GetDpiForSystem()
+    "the desktop has `$dpi DPI" | Out-File -Append '$log'
+    if (`$dpi -ne $(96 * $Scale / 100)) { throw "The session's desktop has `$dpi DPI instead of $Scale%." }
     & { $Command } *>&1 | Out-File -Append '$log'
     `$code = `$LASTEXITCODE
 } catch { `$_ | Out-File -Append '$log' }

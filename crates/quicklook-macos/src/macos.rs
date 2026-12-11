@@ -125,10 +125,10 @@ extern_protocol!(
     }
 );
 
-/// Default keys in the extension's own (sandbox container) domain.
 /// 2026-01-28 22:58 on a clock, and every 30 days after it, for the widest
 /// date.
 const WIDE_DATE: i64 = 1_769_641_080;
+/// Default keys in the extension's own (sandbox container) domain.
 const COLUMNS_KEY: &str = "Columns";
 const SHOW_HIDDEN_KEY: &str = "ShowHiddenItems";
 const EXPAND_FOLDERS_KEY: &str = "ExpandFolders";

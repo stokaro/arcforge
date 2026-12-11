@@ -425,21 +425,27 @@ fn a_split_zip_reports_reading_its_directory_across_the_files() {
     assert_eq!(snapshot.entries.len(), 28);
     let seen = seen.lock().unwrap();
     // Before the ZIP is read from the joined files, its directory is read
-    // across them: Reading, bytes of the directory.
+    // across them, in a phase of its own: Reading counts the same bytes
+    // again from 0.
     let before: Vec<&OpenProgress> = seen
         .iter()
-        .take_while(|sample| sample.total_bytes == Some(directory))
+        .take_while(|sample| sample.phase == OpenPhase::Joining)
         .collect();
     assert!(before.len() >= 28, "{seen:?}");
     assert!(
         before
             .iter()
-            .all(|sample| sample.phase == OpenPhase::Reading && sample.total_entries.is_none())
+            .all(|sample| sample.total_bytes == Some(directory) && sample.total_entries.is_none())
+    );
+    assert!(
+        seen[before.len()..]
+            .iter()
+            .all(|sample| sample.phase != OpenPhase::Joining)
     );
     assert_eq!(before[0].bytes, 0);
     assert_eq!(before.last().unwrap().bytes, directory);
     assert!(before.windows(2).all(|pair| pair[0].bytes <= pair[1].bytes));
     cancel_at(&last, move |sample| {
-        sample.total_bytes == Some(directory) && sample.bytes > 0
+        sample.phase == OpenPhase::Joining && sample.bytes > 0
     });
 }

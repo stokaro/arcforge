@@ -723,8 +723,10 @@ impl ArchiveWorkspace {
 
     /// What a canceled or failed review says about the document.
     pub(super) fn unchanged_status(&self) -> &'static str {
-        if self.has_unsaved_changes() {
+        if self.has_staged_edits() {
             "Your staged changes are unchanged."
+        } else if self.pending_comment_draft().is_some() {
+            "Your unsaved comment is unchanged."
         } else {
             "The archive is unchanged."
         }

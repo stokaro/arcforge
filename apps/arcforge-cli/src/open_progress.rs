@@ -131,6 +131,7 @@ fn phase_status(sample: &OpenProgress) -> String {
     let bytes = format!("{}{percent}", of_total(sample.bytes, sample.total_bytes));
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {bytes}"),
+        OpenPhase::Joining => format!("Joining the volumes… {bytes}"),
         OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
             Some(total) => format!(
                 "Reading archive metadata… volume {} of {total} · {bytes}",
@@ -142,7 +143,7 @@ fn phase_status(sample: &OpenProgress) -> String {
             ),
         },
         OpenPhase::Reading => match (sample.total_entries, sample.entries) {
-            (Some(_), _) => format!("Reading archive metadata… {entries}"),
+            (Some(_), _) => format!("Reading entries… {entries}"),
             (None, 0) => format!("Reading archive metadata… {bytes}"),
             (None, _) => format!("Reading archive metadata… {entries} · {bytes}"),
         },
@@ -200,7 +201,7 @@ mod tests {
                 total_bytes: Some(4096),
                 ..OpenProgress::entries(OpenPhase::Reading, 0, Some(10))
             }),
-            "Reading archive metadata… 0 of 10 entries (0%)"
+            "Reading entries… 0 of 10 entries (0%)"
         );
         assert_eq!(
             status(&OpenProgress::entries(OpenPhase::Checking, 5, Some(10))),

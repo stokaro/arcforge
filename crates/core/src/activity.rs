@@ -18,6 +18,8 @@ use serde_json::{Map, Value};
 
 use crate::settings::{decode_native_path, encode_native_path};
 
+/// The log's name in the folder of the settings file.
+pub const FILE_NAME: &str = "activity.jsonl";
 /// The version of the entries this ArcForge writes.
 const VERSION: u64 = 1;
 /// Most bytes of the log file. The oldest entries go first.
@@ -178,7 +180,7 @@ impl ActivityEntry {
     }
 
     /// Cut what is too long, so that one entry cannot fill the log.
-    fn bounded(mut self) -> Self {
+    pub fn bounded(mut self) -> Self {
         cut(&mut self.summary, MAX_WARNING_BYTES);
         if self.warnings.len() > MAX_WARNINGS {
             let more = self.warnings.len() - MAX_WARNINGS;

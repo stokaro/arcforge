@@ -1,0 +1,269 @@
+{
+  "source_commit": "2154c42136d0d1ae05e36251bb54a57c8851f7a7",
+  "run": "https://github.com/stokaro/arcforge/actions/runs/48713259852",
+  "os": {
+    "productName": "Windows Server 2025 Datacenter",
+    "displayVersion": "24H2",
+    "build": "26100.33828",
+    "installationType": "Server",
+    "architecture": "X64",
+    "processArchitecture": "X64",
+    "runnerImage": "win25-vs2026 20261207.335.1"
+  },
+  "dll": {
+    "machine": "x64",
+    "bytes": 12865024,
+    "sha256": "b1051e958dd95dd202edcf72183831a98a73aee3d31f877a1b48ed7f639357fe"
+  },
+  "prevhost": {
+    "path": "C:\\Windows\\System32\\prevhost.exe",
+    "machine": "x64",
+    "integrity": "low"
+  },
+  "corpus": [
+    {
+      "file": "Trip Photos.zip",
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "names": [
+        ".private",
+        "notes.txt",
+        "__MACOSX",
+        "._Trip Photos",
+        "empty",
+        "Trip Photos",
+        "Beach",
+        "readme.txt",
+        "readme.txt",
+        "café.txt",
+        "Readme.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Solid.7z",
+      "summary": "5 items, 60 bytes",
+      "names": [
+        "Docs",
+        "Guide.txt",
+        "Empty",
+        "Blank.txt",
+        "README.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Field Notes.rar",
+      "summary": "7 items, 2.24 KB",
+      "names": [
+        "Field Notes",
+        "Data",
+        "readings.csv",
+        "Journal",
+        "2026-11-28.txt",
+        "2026-11-29.txt",
+        "README.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Locked Headers.rar",
+      "title": "This archive is protected by a password",
+      "wrong": []
+    },
+    {
+      "file": "Nested.zip",
+      "summary": "8 items, 11 bytes",
+      "names": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "Deep.txt",
+        "Empty",
+        "Notes.txt"
+      ],
+      "capture": {
+        "file": "15-corpus-nested.png",
+        "pane": "15-corpus-nested-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "wrong": []
+    },
+    {
+      "file": "Empty.zip",
+      "title": "This archive is empty",
+      "wrong": []
+    },
+    {
+      "file": "Unknown Times.zip",
+      "summary": "2 items, 11 bytes",
+      "names": [
+        "No Time.txt",
+        "Timed.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Unicode Names.zip",
+      "summary": "5 items, 38 bytes",
+      "names": [
+        "café.txt",
+        "café.txt",
+        "Привет.txt",
+        "🏖.txt",
+        "日本語.txt"
+      ],
+      "capture": {
+        "file": "16-corpus-unicode-names.png",
+        "pane": "16-corpus-unicode-names-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "wrong": []
+    },
+    {
+      "file": "Legacy Names.zip",
+      "summary": "2 items, 10 bytes",
+      "names": [
+        "ÄΓτ±Γ.txt",
+        "Plain.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Invalid Names.zip",
+      "summary": "7 items, 35 bytes",
+      "names": [
+        "../Escape.txt",
+        "/Root.txt",
+        "\\xff\\xfe\\x2e\\x74\\x78\\x74",
+        "a//b.txt",
+        "Bidi\\u{202e}txt.exe",
+        "Fine.txt",
+        "Tab\\tBell\\u{7}.txt"
+      ],
+      "capture": {
+        "file": "17-corpus-invalid-names.png",
+        "pane": "17-corpus-invalid-names-pane.png",
+        "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+      },
+      "wrong": []
+    },
+    {
+      "file": "Duplicates.zip",
+      "summary": "6 items, 24 bytes",
+      "names": [
+        "Folder",
+        "Inside.txt",
+        "Folder",
+        "Folder",
+        "Same.txt",
+        "Same.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Encrypted and Unsupported.zip",
+      "summary": "3 items, 17 bytes, 1 encrypted",
+      "names": [
+        "Odd.bin",
+        "Plain.txt",
+        "Secret.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Huge Declaration.zip",
+      "summary": "2 items, 4.00 EB",
+      "names": [
+        "Huge.bin",
+        "Small.txt"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Lying Count.zip",
+      "title": "This archive is damaged and can't be read",
+      "wrong": []
+    },
+    {
+      "file": "Damaged Directory.zip",
+      "title": "This archive is damaged and can't be read",
+      "wrong": []
+    },
+    {
+      "file": "Cut Short.zip",
+      "title": "This archive is damaged and can't be read",
+      "wrong": []
+    },
+    {
+      "file": "Not an Archive.7z",
+      "title": "ArcForge can't preview this file",
+      "wrong": []
+    },
+    {
+      "file": "Links and Hidden.tar",
+      "summary": "7 items, 24 bytes, 1 hidden",
+      "names": [
+        "Docs",
+        "Latest",
+        "Plan.txt",
+        "Привет.txt",
+        "Photos",
+        "Beach",
+        "Sand.txt",
+        ".notes"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Compressed.tar.gz",
+      "summary": "7 items, 24 bytes, 1 hidden",
+      "names": [
+        "Docs",
+        "Latest",
+        "Plan.txt",
+        "Привет.txt",
+        "Photos",
+        "Beach",
+        "Sand.txt",
+        ".notes"
+      ],
+      "wrong": []
+    },
+    {
+      "file": "Stream.txt.gz",
+      "summary": "1 item, size unknown",
+      "names": [
+        "Stream.txt"
+      ],
+      "wrong": []
+    }
+  ],
+  "rapidSelection": {
+    "selections": 82,
+    "milliseconds": 8609
+  },
+  "hostResources": {
+    "before": {
+      "handles": 274,
+      "threads": 7,
+      "userObjects": 27,
+      "gdiObjects": 63,
+      "privateBytes": 5570560
+    },
+    "after": {
+      "handles": 264,
+      "threads": 7,
+      "userObjects": 24,
+      "gdiObjects": 63,
+      "privateBytes": 5541888
+    },
+    "selections": 82
+  },
+  "fixtures": 28,
+  "sourcesChanged": [],
+  "filesAdded": [],
+  "crashEvents": [],
+  "errors": []
+}

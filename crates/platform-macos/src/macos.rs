@@ -51,7 +51,6 @@ mod open_path;
 mod password;
 mod quick_look;
 mod save_panel;
-mod settings;
 mod sidebar_surface;
 pub use alert::show_alert;
 pub use file_icons::{
@@ -421,6 +420,7 @@ enum Action {
     /// A View > Inspector page; its tag is `INSPECTOR_PAGE_TAG` plus the
     /// page's index in `INSPECTOR_PAGES`.
     InspectorPage,
+    Activity,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -557,6 +557,7 @@ impl Action {
             90 => Self::ToggleColumn,
             91 => Self::AutoSizeColumns,
             92 => Self::InspectorPage,
+            93 => Self::Activity,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             tag if inspector_page(tag).is_some() => Self::InspectorPage,
@@ -665,6 +666,7 @@ impl Action {
         Some(match self {
             Self::NewArchive => Command::NewArchive,
             Self::PortableCleanup => Command::PortableCleanup,
+            Self::Activity => Command::ShowActivity,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
@@ -781,7 +783,6 @@ struct TargetIvars {
     /// section. It is installed before the toolbar asks for default items.
     split_view: OnceCell<Retained<NSView>>,
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
-    settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
     extraction_form: OnceCell<extraction_form::ExtractionSheet>,
     extraction_conflicts: OnceCell<extraction_conflicts::ConflictSheet>,
@@ -1001,12 +1002,6 @@ define_class!(
             {
                 return;
             }
-            if matches!(action, Action::Close)
-                && let Some(settings) = self.ivars().settings.get()
-                && settings.close_if_key()
-            {
-                return;
-            }
             if matches!(action, Action::SelectAll | Action::Copy | Action::Cut | Action::Paste)
                 && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
                     NSApplication::sharedApplication(self.mtm()).keyWindow()
@@ -1179,29 +1174,6 @@ define_class!(
             }
         }
 
-        // SAFETY: Only controls in the retained Settings panel use these actions.
-        #[unsafe(method(settingsDraftChanged:))]
-        fn settings_draft_changed(&self, _sender: &NSControl) {
-            if let Some(panel) = self.ivars().settings.get() {
-                panel.update_recovery();
-            }
-        }
-
-        #[unsafe(method(reviewSettingsFallback:))]
-        fn review_settings_fallback(&self, _sender: &NSControl) {
-            if let Some(panel) = self.ivars().settings.get()
-                && let Some((generation, option, recovery)) = panel.draft()
-            {
-                panel.hide();
-                self.enqueue(Command::ReviewSettingsFilenameFallback { generation, option, recovery });
-            }
-        }
-
-        #[unsafe(method(resetWorkspaceSettings:))]
-        fn reset_workspace_settings(&self, _sender: &NSControl) {
-            self.enqueue(Command::ResetWorkspaceSettings);
-        }
-
         // SAFETY: These selectors are installed only on the sheet controls
         // with the given one-object sender type.
         #[unsafe(method(filenameScopeChanged:))]
@@ -1286,11 +1258,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(showSettingsCommands:))]
-        fn show_settings_commands(&self, _sender: &NSControl) {
-            self.enqueue(Command::SettingsCommandAvailability);
-        }
-
     }
 );
 
@@ -1347,7 +1314,6 @@ impl ShellTarget {
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
-            settings: OnceCell::new(),
             filename_review: OnceCell::new(),
             extraction_form: OnceCell::new(),
             extraction_conflicts: OnceCell::new(),
@@ -1978,7 +1944,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         add_submenu(&listing, title, &scope, mtm);
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
-    target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    target.add_menu_item(&file, "Test Archive", "t", Action::Test);
     target.add_menu_item(&file, "Repair Archive…", "", Action::RepairArchive);
     target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
     target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
@@ -2139,6 +2105,11 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let window = new_menu(mtm, "Window");
     add_standard(&window, "Minimize", "m", sel!(performMiniaturize:), mtm);
     add_standard(&window, "Zoom", "", sel!(performZoom:), mtm);
+    window.addItem(&NSMenuItem::separatorItem(mtm));
+    // Mail's Activity window has the same place and key.
+    let activity = target.add_menu_item(&window, "Activity", "0", Action::Activity);
+    activity
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     window.addItem(&NSMenuItem::separatorItem(mtm));
     add_standard(
         &window,
@@ -2863,22 +2834,6 @@ impl NativeShell {
         self.target.ivars().queue.borrow_mut().drain(..).collect()
     }
 
-    pub fn show_settings(
-        &self,
-        codecs: &[&str],
-        generation: u64,
-        option: usize,
-        recovery: bool,
-        enabled: bool,
-    ) {
-        let panel = self
-            .target
-            .ivars()
-            .settings
-            .get_or_init(|| settings::SettingsPanel::new(&self.target, &self.window, codecs));
-        panel.show(generation, option, recovery, enabled);
-    }
-
     /// Positions the Files controls in the reserved, top-origin content row.
     pub fn update_files_controls(&self, row: Option<([f64; 4], &str, bool)>) {
         const BUTTON_WIDTH: f64 = 28.0;
@@ -3290,38 +3245,6 @@ impl NativeShell {
         self.target.ivars().filename_review.get()?.window_number()
     }
 
-    pub fn update_settings(
-        &self,
-        generation: u64,
-        option: usize,
-        recovery: bool,
-        enabled: bool,
-        can_reset: bool,
-    ) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            panel.update(generation, option, recovery, enabled, can_reset);
-        }
-    }
-
-    pub fn show_settings_command_availability(&self, entries: &str) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            panel.show_commands(entries);
-        }
-    }
-
-    pub fn confirm_settings_reset(&self, review: InputReview<'_>) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            let target = Weak::new(&*self.target);
-            panel.show_review(review, move |answer| {
-                if answer == Some(0)
-                    && let Some(target) = target.load()
-                {
-                    target.enqueue(Command::ConfirmedSettingsReset);
-                }
-            });
-        }
-    }
-
     pub fn show_open_path(&self, draft: &str) {
         if self.target.ivars().open_path.borrow().is_some() || self.window.attachedSheet().is_some()
         {
@@ -3373,13 +3296,6 @@ impl NativeShell {
             // the archive workspace itself cannot change its selection.
             let customizing = matches!(action, Action::CustomizeToolbar | Action::ToggleToolbar)
                 && self.toolbar.customizationPaletteIsRunning();
-            let closes_settings = matches!(action, Action::Close)
-                && self
-                    .target
-                    .ivars()
-                    .settings
-                    .get()
-                    .is_some_and(settings::SettingsPanel::is_visible);
             let closes_filename_review = matches!(action, Action::Close)
                 && self
                     .target
@@ -3412,7 +3328,6 @@ impl NativeShell {
                     && (!open_path_active || edits_text)
                     && (!extraction_form_active || edits_text || closes_extraction_form)
                     && (closes_extraction_form
-                        || closes_settings
                         || closes_filename_review
                         || edits_text
                         || self.target.action_enabled(action, state)),

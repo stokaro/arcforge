@@ -122,6 +122,16 @@ pub(super) fn first_volume_names(selected: &Path) -> Vec<OsString> {
     names
 }
 
+/// The names the first volume of a set may have when `name` is a later
+/// volume of it. Empty for a first volume and for a file that is no volume.
+pub fn first_volume_of(name: &OsStr) -> Vec<OsString> {
+    let name = Path::new(name);
+    match rars::volume_name::parse(name) {
+        Some(volume) if volume.index.is_some_and(|index| index > 0) => first_volume_names(name),
+        _ => Vec::new(),
+    }
+}
+
 /// `name` with its extension in the other case, when it is all lower or all
 /// upper case.
 fn other_case(name: &OsStr) -> Option<OsString> {

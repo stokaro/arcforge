@@ -1,0 +1,634 @@
+{
+  "source_commit": "2154c42136d0d1ae05e36251bb54a57c8851f7a7",
+  "run": "https://github.com/stokaro/arcforge/actions/runs/48713259852",
+  "host": {
+    "machine": "arm64",
+    "os": "macOS",
+    "os_build": "25G332",
+    "os_version": "26.7.2",
+    "screen": {
+      "console_is_this_user": true,
+      "locked": false
+    }
+  },
+  "fixtures": {
+    "added": [],
+    "changed": [],
+    "files": 53
+  },
+  "corpus": [
+    {
+      "fixture": "Trip Photos.zip",
+      "covers": "folders with and without a record, hidden items, two files with one name",
+      "expected_state": "Complete",
+      "expected_rows": 11,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 20,
+          "request": 1,
+          "rows": 11,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Solid.7z",
+      "covers": "a 7z archive that records no times, with an empty folder and an empty file",
+      "expected_state": "Complete",
+      "expected_rows": 5,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 5,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Field Notes.rar",
+      "covers": "a RAR archive with folders two levels deep",
+      "expected_state": "Complete",
+      "expected_rows": 7,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 6,
+          "request": 1,
+          "rows": 7,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Locked Headers.rar",
+      "covers": "names that need a password, which a preview never asks for",
+      "expected_state": "Unavailable(PasswordRequired)",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 2,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(PasswordRequired)"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Nested.zip",
+      "covers": "folders five levels deep that only a file's path names, and an empty folder",
+      "expected_state": "Complete",
+      "expected_rows": 8,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Empty.zip",
+      "covers": "an archive without entries",
+      "expected_state": "Empty",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Empty"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Unknown Times.zip",
+      "covers": "an entry whose MS-DOS date is zero, which is no date",
+      "expected_state": "Complete",
+      "expected_rows": 2,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 3,
+          "request": 1,
+          "rows": 2,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Unicode Names.zip",
+      "covers": "composed and decomposed forms of one name, Cyrillic, Japanese and an emoji",
+      "expected_state": "Complete",
+      "expected_rows": 5,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 5,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Legacy Names.zip",
+      "covers": "a CP866 name without the UTF-8 flag, read as CP437 until the user chooses",
+      "expected_state": "Complete",
+      "expected_rows": 2,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 2,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Invalid Names.zip",
+      "covers": "bytes that are not UTF-8, paths out of the archive's folder, control and direction characters",
+      "expected_state": "Complete",
+      "expected_rows": 7,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 7,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Duplicates.zip",
+      "covers": "two files, two folders, and a file and a folder with one name",
+      "expected_state": "Complete",
+      "expected_rows": 6,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 2,
+          "request": 1,
+          "rows": 6,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Encrypted and Unsupported.zip",
+      "covers": "an encrypted entry and a compression method without a reader, both listed and never read",
+      "expected_state": "Complete",
+      "expected_rows": 3,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 5,
+          "request": 1,
+          "rows": 3,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Huge Declaration.zip",
+      "covers": "an entry of 5 bytes that declares 4 EiB",
+      "expected_state": "Complete",
+      "expected_rows": 2,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 1,
+          "request": 1,
+          "rows": 2,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Lying Count.zip",
+      "covers": "an end record that promises 60,000 entries for one",
+      "expected_state": "Unavailable(Corrupt)",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Damaged Directory.zip",
+      "covers": "a central directory that does not start as one",
+      "expected_state": "Unavailable(Corrupt)",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Cut Short.zip",
+      "covers": "a ZIP archive without its last 30 bytes",
+      "expected_state": "Unavailable(Corrupt)",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 1,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Corrupt)"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Not an Archive.7z",
+      "covers": "a text file with the extension of an archive",
+      "expected_state": "Unavailable(Unsupported)",
+      "expected_rows": 0,
+      "shown": [
+        {
+          "focus": "none (message shown)",
+          "ms": 2,
+          "request": 1,
+          "rows": 0,
+          "state": "Unavailable(Unsupported)"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Links and Hidden.tar",
+      "covers": "a symbolic link, a hidden file and folders without a record",
+      "expected_state": "Complete",
+      "expected_rows": 8,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 4,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Compressed.tar.gz",
+      "covers": "the same TAR inside gzip",
+      "expected_state": "Complete",
+      "expected_rows": 8,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 19,
+          "request": 1,
+          "rows": 8,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": true,
+      "focus_ok": true,
+      "passed": true
+    },
+    {
+      "fixture": "Stream.txt.gz",
+      "covers": "one compressed stream that records neither its size nor a time",
+      "expected_state": "Complete",
+      "expected_rows": 1,
+      "shown": [
+        {
+          "focus": "outline",
+          "ms": 17,
+          "request": 1,
+          "rows": 1,
+          "state": "Complete"
+        }
+      ],
+      "matches_expected": true,
+      "closed_logged": false,
+      "focus_ok": true,
+      "passed": true
+    }
+  ],
+  "quick_selection": {
+    "files": 20,
+    "last": "Stream.txt.gz",
+    "shown": [
+      {
+        "focus": "outline",
+        "ms": 23,
+        "request": 1,
+        "rows": 11,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 5,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 7,
+        "request": 1,
+        "rows": 1,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 24,
+        "request": 1,
+        "rows": 11,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 25,
+        "request": 1,
+        "rows": 7,
+        "state": "Complete"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 1,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(PasswordRequired)"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 5,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 7,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 8,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 2,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 5,
+        "state": "Complete"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 1,
+        "request": 1,
+        "rows": 0,
+        "state": "Empty"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 2,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 2,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 7,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 0,
+        "request": 1,
+        "rows": 2,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 6,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 7,
+        "request": 1,
+        "rows": 3,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 5,
+        "request": 1,
+        "rows": 2,
+        "state": "Complete"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 2,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Corrupt)"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 3,
+        "state": "Complete"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 8,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Corrupt)"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 7,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Corrupt)"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 5,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Corrupt)"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 7,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Unsupported)"
+      },
+      {
+        "focus": "none (message shown)",
+        "ms": 1,
+        "request": 1,
+        "rows": 0,
+        "state": "Unavailable(Corrupt)"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 8,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 8,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 0,
+        "request": 1,
+        "rows": 1,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 8,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 1,
+        "request": 1,
+        "rows": 8,
+        "state": "Complete"
+      },
+      {
+        "focus": "outline",
+        "ms": 2,
+        "request": 1,
+        "rows": 11,
+        "state": "Complete"
+      }
+    ],
+    "dropped": 0,
+    "held_open": [],
+    "problems": []
+  }
+}

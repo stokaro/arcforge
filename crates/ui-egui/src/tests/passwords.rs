@@ -76,10 +76,12 @@ fn the_window_holds_still_under_the_password_prompt() {
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.password_on_screen());
     let under = enabled_buttons(&context, &mut workspace);
+    // "Open" on Windows and Linux, "Open Archive…" on macOS.
     for label in ["Open", "New"] {
-        assert!(!under.iter().any(|found| found == label), "{under:?}");
+        let shows = |labels: &[String]| labels.iter().any(|found| found.starts_with(label));
+        assert!(shows(&before), "{before:?}");
+        assert!(!shows(&under), "{under:?}");
     }
-    assert!(before.iter().any(|label| label == "Open"), "{before:?}");
     workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
     workspace.dispatch_command(WorkspaceCommand::OpenArchive, &context);
     assert!(workspace.new_archive.is_none());
@@ -107,6 +109,42 @@ fn the_window_holds_still_under_the_password_prompt() {
     let mut open = input();
     ArchiveWorkspace::default().hold_input_under_a_dialog(&mut open);
     assert_eq!(open.events, input().events);
+}
+
+/// Whether the command asked the platform to close the window.
+fn closes_the_window(workspace: &mut ArchiveWorkspace) -> bool {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |_| {
+        workspace.dispatch_command(WorkspaceCommand::CloseWindow, &context);
+    });
+    output.textures_delta.clear();
+    output
+        .viewport_output
+        .values()
+        .flat_map(|viewport| &viewport.commands)
+        .any(|command| *command == egui::ViewportCommand::Close)
+}
+
+/// Quit and Close Window withdraw a password prompt with the window; an
+/// alert waits for its answer.
+#[test]
+fn the_window_closes_under_the_password_prompt_but_not_under_an_alert() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_password_prompt(Box::new(|_, _| Box::pin(std::future::pending())));
+    let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.password_on_screen());
+    assert!(closes_the_window(&mut workspace));
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.modal_archive_alert_pending());
+    assert!(!closes_the_window(&mut workspace));
 }
 
 /// Run the worker and the prompt until neither has anything left to do.

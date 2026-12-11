@@ -18,12 +18,7 @@ pub(super) struct Template {
 
 impl Template {
     pub(super) fn new(title: &str, size: [u16; 2], items: u16) -> Self {
-        Self::with_style(title, size, items, 0)
-    }
-
-    pub(super) fn with_style(title: &str, size: [u16; 2], items: u16, style: u32) -> Self {
-        let frame =
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER as u32 | DS_MODALFRAME as u32 | style;
+        let frame = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER as u32 | DS_MODALFRAME as u32;
         Self::with_font(title, size, items, frame, FONT_POINTS)
     }
 

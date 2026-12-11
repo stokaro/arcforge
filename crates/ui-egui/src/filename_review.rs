@@ -552,7 +552,6 @@ impl ArchiveWorkspace {
             needs_preview: true,
             ..FilenameReview::default()
         };
-        self.show_settings = false;
         self.finish_inline_rename(context, false);
         self.pump_filename_review(context);
     }
@@ -604,21 +603,6 @@ impl ArchiveWorkspace {
         let review = &mut self.filename_review;
         let editable = review.open && !review.applying;
         match menu {
-            EncodingMenu::SettingsFallback { generation } => {
-                if generation == self.generation && self.policy.archive == previous {
-                    self.dispatch_command(
-                        super::WorkspaceCommand::ReviewSettingsFilenameFallback {
-                            generation,
-                            choice,
-                        },
-                        context,
-                    );
-                    if self.filename_review.open {
-                        self.show_settings = false;
-                    }
-                }
-                return;
-            }
             EncodingMenu::ReviewFilename
                 if editable
                     && review.purpose == ReviewPurpose::Interpretation

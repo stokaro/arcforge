@@ -1245,6 +1245,46 @@ fn extraction_from_a_marked_archive_marks_what_it_creates() {
 }
 
 #[test]
+fn extraction_leaves_the_download_mark_out_only_when_asked() {
+    let fixture = Fixture::new(&[
+        Entry::directory("docs/"),
+        Entry::file("docs/guide.txt", b"guide"),
+    ]);
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: no download mark on this system or temporary file system");
+        return;
+    }
+    let options = ExtractionOptions {
+        leave_out_download_mark: true,
+        ..ExtractionOptions::default()
+    };
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.download_mark, DownloadMarkOutcome::LeftOut);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    for item in ["", "docs", "docs/guide.txt"] {
+        assert!(
+            marks::get(&output_item(&fixture, item)).is_none(),
+            "{item:?}"
+        );
+    }
+    // The archive keeps its own mark.
+    assert_eq!(
+        marks::get(&fixture.archive()).as_deref(),
+        Some(marks::VALUE)
+    );
+}
+
+#[test]
 fn extraction_from_an_unmarked_archive_adds_no_mark() {
     let fixture = Fixture::new(&[Entry::file("folder/file.txt", b"data")]);
     let report = fixture.extract(ExtractionSelection::All).unwrap();

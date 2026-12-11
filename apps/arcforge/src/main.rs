@@ -12,6 +12,8 @@ mod alert_replay;
 mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
+#[cfg(any(windows, target_os = "macos"))]
+mod form_windows;
 mod open_requests;
 mod platform;
 mod startup_failure;
@@ -22,8 +24,6 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
-#[cfg(windows)]
-mod windows_settings;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -211,6 +211,8 @@ fn desktop_workspace(path: Option<PathBuf>) -> ArchiveWorkspace {
 struct DesktopApp {
     workspace: ArchiveWorkspace,
     native_shell: platform::NativeShell,
+    #[cfg(any(windows, target_os = "macos"))]
+    form_windows: form_windows::FormWindows,
     window_size: window_size::WindowSizeKeeper,
     open_requests: open_requests::OpenRequestRouter,
     #[cfg(feature = "native-capture")]
@@ -260,10 +262,19 @@ impl eframe::App for DesktopApp {
         self.workspace.hold_input_under_a_dialog(input);
     }
 
-    fn logic(&mut self, context: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, context: &eframe::egui::Context, frame: &mut eframe::Frame) {
         // eframe calls only this while the window is minimized or covered,
-        // which is when Finder or the Dock usually sends a file.
+        // which is when Finder or the Dock usually sends a file. Settings
+        // and Activity can be in front then.
         self.open_requests.route(&mut self.workspace, context);
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let forms = &mut self.form_windows;
+            forms.service(&mut self.workspace, frame, context);
+            forms.present_question(&mut self.workspace, context);
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = frame;
         // The root pass has consumed the input options. Restore them before
         // an immediate preview viewport can process its own pointer events.
         #[cfg(target_os = "macos")]
@@ -318,6 +329,9 @@ impl eframe::App for DesktopApp {
             self.native_shell
                 .service_windows_extraction_form(&mut self.workspace, ui.ctx(), frame)
                 && show_native_picker;
+        // `logic` presents a question over the window it was asked in.
+        #[cfg(any(windows, target_os = "macos"))]
+        let show_native_picker = show_native_picker && self.workspace.question_window().is_none();
         if show_native_picker {
             self.workspace.service_native_picker(frame, ui.ctx());
         }
