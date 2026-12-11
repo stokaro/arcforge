@@ -29,6 +29,7 @@ impl PostActionHost for SystemHost {
 }
 
 /// Run `command`, which has no input and whose output nobody reads.
+#[cfg(not(windows))]
 fn finish(command: &mut Command, name: &str) -> Result<(), String> {
     let output = command
         .stdin(Stdio::null())
@@ -77,9 +78,8 @@ fn notify(notice: &Notice) -> Result<(), String> {
 
 #[cfg(windows)]
 fn unavailable(feature: HostFeature) -> Option<String> {
-    (feature == HostFeature::Notify).then(|| {
-        "Windows shows notifications of installed applications only. Use the ArcForge window".into()
-    })
+    (feature == HostFeature::Notify)
+        .then(|| "Windows shows notifications of installed applications only".into())
 }
 
 #[cfg(windows)]
