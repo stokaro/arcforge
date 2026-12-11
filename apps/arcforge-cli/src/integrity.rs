@@ -273,6 +273,11 @@ pub(crate) fn report(
                 text.push_str(SCAN_NOTE);
                 text.push('\n');
             }
+            // What the format let the test compare, such as a package's
+            // digests, and what it does not check, such as a signature.
+            for check in &report.checks {
+                let _ = writeln!(text, "{check}");
+            }
             emit(stdout, &text, code, String::new())
         }
         IntegrityMode::Sha256 => {
