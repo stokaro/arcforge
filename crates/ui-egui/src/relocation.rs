@@ -122,6 +122,15 @@ pub(super) struct Relocating {
     result: mpsc::Receiver<Result<Outcome, String>>,
 }
 
+/// The file type of the rename panel on Windows, for an archive of the format
+/// `label`. Explorer hides the suffix unless the user wants to see it, and
+/// then the panel does too. Only with a type does it put the suffix back on
+/// the name that the user types.
+pub(super) fn panel_type(label: &str, name: &str) -> Option<(String, String)> {
+    let suffix = Path::new(name).extension()?.to_string_lossy();
+    Some((format!("{label} archive"), suffix.into_owned()))
+}
+
 impl ArchiveWorkspace {
     /// The archive file can be moved: it is open, it is a file on disk, and
     /// nothing else is working on it.

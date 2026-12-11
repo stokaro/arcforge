@@ -685,6 +685,9 @@ public static class ArcForgeNativeFocus
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("oleacc.dll")]
     static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid type,
         [MarshalAs(UnmanagedType.IDispatch)] out object accessible);
@@ -708,6 +711,33 @@ public static class ArcForgeNativeFocus
         return text.ToString();
     }
 
+    static string ClassOf(IntPtr hwnd)
+    {
+        var name = new StringBuilder(128);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
+    static object Accessible(IntPtr hwnd)
+    {
+        var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
+        return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref dispatch, out object accessible) == 0 ? accessible : null;
+    }
+
+    // The selected row of the first visible list in the window.
+    public static string SelectedRow(IntPtr window)
+    {
+        IntPtr list = IntPtr.Zero;
+        EnumChildWindows(window, (child, data) => {
+            if (IsWindowVisible(child) && ClassOf(child) == "SysListView32") list = child;
+            return list == IntPtr.Zero;
+        }, IntPtr.Zero);
+        object accessible = list == IntPtr.Zero ? null : Accessible(list);
+        // A number is one row. Several rows come as an enumerator.
+        object row = accessible == null ? null : Read(accessible, "accSelection");
+        return row is int && (int)row != 0 ? Read(accessible, "accName", row) as string : null;
+    }
+
     // The control of this window's thread that has the keyboard focus, and
     // the focused item when it is a list.
     public static Dictionary<string, object> Describe(IntPtr window)
@@ -715,12 +745,9 @@ public static class ArcForgeNativeFocus
         var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
         if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), ref info) || info.Focus == IntPtr.Zero) return null;
         var result = new Dictionary<string, object>();
-        var name = new StringBuilder(128);
-        GetClassName(info.Focus, name, name.Capacity);
-        result["class"] = name.ToString();
-        var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
-        if (AccessibleObjectFromWindow(info.Focus, 0xFFFFFFFC, ref dispatch, out object accessible) != 0 || accessible == null)
-            return result;
+        result["class"] = ClassOf(info.Focus);
+        object accessible = Accessible(info.Focus);
+        if (accessible == null) return result;
         result["role"] = Role(Read(accessible, "accRole", 0));
         result["name"] = Read(accessible, "accName", 0) as string;
         result["value"] = Read(accessible, "accValue", 0) as string;

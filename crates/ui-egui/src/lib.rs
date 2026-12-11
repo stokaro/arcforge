@@ -2944,7 +2944,12 @@ impl ArchiveWorkspace {
                         name: format!("{} {scope} listing.{extension}", stem.to_string_lossy()),
                     }
                 }
-                NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::MoveAs => {
+                    filter = save_format
+                        .filter(|_| cfg!(windows))
+                        .and_then(|format| relocation::panel_type(&format.label, &archive_name));
+                    Save { name: archive_name }
+                }
                 NativePickerPurpose::ExportAppleDoubleValue => {
                     let Some(export) = &self.apple_double.export else {
                         return;
