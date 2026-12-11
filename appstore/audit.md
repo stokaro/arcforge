@@ -69,8 +69,10 @@ Sources: [Export compliance overview](https://developer.apple.com/help/app-store
 
 ## Redistribution and notices
 
-- ArcForge's original source is [MIT](../LICENSE). Each dependency and embedded
-  asset retains its own terms; the root license does not replace them.
+- ArcForge's original source is [MIT](../LICENSE), except the code for macOS and
+  Windows only, which is [PolyForm Strict](../licenses/PolyForm-Strict-1.0.0.txt)
+  ([licensing](../docs/decisions/licensing.md)). Each dependency and embedded
+  asset retains its own terms; neither license replaces them.
 - [Third-party notices](../THIRD_PARTY_NOTICES.md),
   [dependency terms](../licenses/dependencies.md),
   [full source notices](../licenses/dependency-source-notices.md) and
