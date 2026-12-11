@@ -299,6 +299,7 @@ impl Running {
         )];
         lines.extend(report.stopped.iter().cloned());
         lines.extend(report.archive_damage.iter().cloned());
+        lines.extend(report.checks.iter().cloned());
         if self.secret_names {
             return lines;
         }

@@ -782,3 +782,52 @@ fn a_solid_rar_past_4_gib_asks_for_its_memory_once() {
         );
     }
 }
+
+/// The bytes of a file of the package corpus, which the formats' own tools
+/// wrote (#85).
+fn package_fixture(name: &str) -> Vec<u8> {
+    let corpus = include_str!("../../../../tests/fixtures/package-corpus.txt");
+    let hex = corpus
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{name} ")))
+        .and_then(|row| row.split_once(' '))
+        .map(|(_, hex)| hex)
+        .unwrap_or_else(|| panic!("{name} is in the corpus"));
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// A package's test says what it compared: the macOS report shows it as
+/// details of an intact archive, and the activity log keeps it everywhere.
+#[test]
+fn a_package_test_says_what_it_compared() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path = fixture.directory.join("fixture.deb");
+    fs::write(&fixture.path, package_fixture("xz.deb")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Cancel);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+
+    let compared = "files with the package's md5sums list";
+    if cfg!(target_os = "macos") {
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts[0].kind, AlertKind::Question, "{:?}", alerts[0]);
+        let details = alerts[0].details.clone().unwrap_or_default();
+        assert!(details.contains(compared), "{details}");
+    }
+    let logged: Vec<String> = workspace
+        .activity
+        .entries()
+        .iter()
+        .map(|(_, entry)| entry.report.clone())
+        .collect();
+    assert!(
+        logged.iter().any(|report| report.contains(compared)),
+        "{logged:?}"
+    );
+}
