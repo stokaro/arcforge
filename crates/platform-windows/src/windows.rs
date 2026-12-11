@@ -1265,7 +1265,9 @@ pub(super) fn open_with(
     Ok(())
 }
 
+mod default_apps;
 mod reveal;
+pub(super) use default_apps::open_default_apps;
 pub(super) use reveal::reveal;
 
 /// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the

@@ -71,6 +71,26 @@ impl arcforge_ui_egui::Applications for Platform {
     fn has_chooser(&self) -> bool {
         false
     }
+
+    fn is_arcforge(&self, application: &arcforge_ui_egui::Application) -> bool {
+        // Another copy of ArcForge is ArcForge too.
+        let path = std::path::Path::new(&application.id);
+        path.file_name().is_some_and(|name| name == "ArcForge.app")
+            || arcforge_platform_macos::own_bundle().is_some_and(|own| own == path)
+    }
+
+    fn default_change(&self) -> arcforge_ui_egui::DefaultChange {
+        match arcforge_platform_macos::own_bundle() {
+            Some(_) => arcforge_ui_egui::DefaultChange::Direct,
+            None => arcforge_ui_egui::DefaultChange::Unavailable,
+        }
+    }
+
+    fn make_default(&self, names: &[String]) -> Result<(), String> {
+        let own = arcforge_platform_macos::own_bundle()
+            .ok_or("ArcForge does not run as an installed app")?;
+        arcforge_platform_macos::make_default(&own, names)
+    }
 }
 
 #[cfg(windows)]
@@ -133,7 +153,28 @@ impl arcforge_ui_egui::Applications for Platform {
         });
         Some(Box::pin(std::future::ready(chooser)))
     }
+
+    fn is_arcforge(&self, application: &arcforge_ui_egui::Application) -> bool {
+        // The handler's name is the path of its program.
+        application
+            .id
+            .rsplit(['\\', '/'])
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("arcforge.exe"))
+    }
+
+    fn default_change(&self) -> arcforge_ui_egui::DefaultChange {
+        arcforge_ui_egui::DefaultChange::SystemSettings("Open Default Apps Settings…")
+    }
+
+    fn make_default(&self, _names: &[String]) -> Result<(), String> {
+        arcforge_platform_windows::open_default_apps("ArcForge")
+    }
 }
+
+/// The desktop entry the packages install.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+const DESKTOP_ENTRY: &str = "org.stokaro.arcforge.desktop";
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 struct Platform(arcforge_platform_linux::Environment);
@@ -176,6 +217,20 @@ impl arcforge_ui_egui::Applications for Platform {
     ) -> Result<(), String> {
         let _ = listed_for;
         arcforge_platform_linux::open_with(path, std::path::Path::new(&application.id))
+    }
+
+    fn is_arcforge(&self, application: &arcforge_ui_egui::Application) -> bool {
+        std::path::Path::new(&application.id)
+            .file_name()
+            .is_some_and(|name| name == DESKTOP_ENTRY)
+    }
+
+    fn default_change(&self) -> arcforge_ui_egui::DefaultChange {
+        arcforge_ui_egui::DefaultChange::Direct
+    }
+
+    fn make_default(&self, names: &[String]) -> Result<(), String> {
+        arcforge_platform_linux::make_default(DESKTOP_ENTRY, names, &self.0)
     }
 
     fn chooser(
