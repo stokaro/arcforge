@@ -2,8 +2,10 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
+use arcforge_core::archive::post_action::PreparedPostActions;
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveLimits, FilenamePolicy, NO_STAGED_FILES, NewFolders,
     Renames, SaveTarget, StagedFiles, StreamLimits, Utf8Conversions, escape_display, open_archive,
@@ -12,6 +14,7 @@ use arcforge_core::archive::{
 
 use arcforge_core::settings::ZipWriteProfile;
 
+use super::post_actions;
 use super::{
     Output, ScriptBudget, ZIP_WRITE_LIMITS, archive_error, json_output, open_failure,
     rewrite_review, save_error, usage_error, zip_write_profile,
@@ -52,6 +55,8 @@ struct Request {
     /// The read and time limits a script set, as one budget for the open,
     /// the review and the save.
     budget: ScriptBudget,
+    /// What follows a successful save (`--after-*`).
+    after: Option<Rc<post_actions::Actions>>,
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
@@ -59,6 +64,26 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(request) => request,
         Err(error) => return usage_error(&error),
     };
+    let Some(after) = request.after.clone() else {
+        return clean(request);
+    };
+    let target = match &request.action {
+        Action::Preview(Some(Destination::NewFile(path)))
+        | Action::Save {
+            destination: Destination::NewFile(path),
+            ..
+        } => path,
+        _ => &request.path,
+    };
+    if let Err(refused) =
+        after.prepare(|plan, host| PreparedPostActions::for_edit(plan, target, host))
+    {
+        return refused;
+    }
+    after.finish(clean(request))
+}
+
+fn clean(request: Request) -> Output {
     let cancel = super::interrupt::cancellation();
     let snapshot = match open_archive(
         &request.path,
@@ -199,6 +224,9 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(saved) => saved,
         Err(error) => return save_error(error, request.json),
     };
+    if let Some(after) = &request.after {
+        after.wrote(&saved.snapshot);
+    }
     if request.json {
         json_output(
             &serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":saved.report}}),
@@ -230,6 +258,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     // sets one.
     let mut open_limits = ArchiveLimits::user_started();
     let mut zip_profile = ZipWriteProfile::default();
+    let mut after = post_actions::Options::default();
     let mut seen = BTreeSet::new();
     while let Some(argument) = args.next() {
         if argument == "--" {
@@ -248,6 +277,9 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         let flag = argument
             .to_str()
             .ok_or("use -- before an option-like ZIP path")?;
+        if after.take(flag, &mut args)? {
+            continue;
+        }
         if !seen.insert(flag) {
             return Err(format!("{flag} may be used once"));
         }
@@ -334,5 +366,6 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         open_limits,
         zip_profile,
         budget,
+        after: after.into_actions(json, preview)?,
     })
 }

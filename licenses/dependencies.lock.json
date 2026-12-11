@@ -10,7 +10,7 @@
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "31d08610a8879c02c14c0a85c03ea670074fb5c0885bec903cf2f846118c0463",
     "apps/arcforge/Cargo.toml": "54d6991921ccd334186dae42d98def93bb617e9ef29c3d4bd4cdeac9414c48bd",
-    "apps/arcforge-cli/Cargo.toml": "5d66037477147998f33d769c068abf268bf8581f895c7001692ee4e2a4cca478",
+    "apps/arcforge-cli/Cargo.toml": "b3b582e174aecd550da440c53d60299a5541c4962fcc686775c098d0bb5d49f8",
     "crates/alert-gtk/Cargo.toml": "30f1aaefce7f8f0ce4d98ce35618bf61e9b11ca6f087a54b1de025111f4457e2",
     "crates/core/Cargo.toml": "1b267cd5923ec8519df8053768a7c68f63e8f5f09d3cbcf3825412a37a06ca56",
     "crates/form/Cargo.toml": "2edb1d7b946d2ead43fcc95babf36e65e0f9a579c1c1c14615705519f8279c1d",

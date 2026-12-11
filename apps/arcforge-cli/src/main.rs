@@ -5,6 +5,7 @@ mod midnight_commander;
 mod open_progress;
 mod password;
 mod portable_cleanup;
+mod post_actions;
 mod quicklook;
 mod recovery;
 mod rewrite_review;
@@ -16,8 +17,10 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
@@ -257,6 +260,25 @@ Options:
                              NAME, such as a volume of a set that is in another folder or
                              has another name; repeat for each. On Linux NAME may be
                              any bytes, as a file name there may be
+  --after-trash-sources      After create, extract or update: move the sources to the
+                             Trash (Windows: the Recycle Bin), never deleting them for
+                             good. The sources are the files and folders put into the
+                             archive, or with extract the archive with every volume
+  --after-move-sources DIR   The same, into the existing folder DIR; nothing in it is
+                             replaced, and to another volume a source is copied,
+                             compared and then removed
+  --after-run PROGRAM        After create, extract or a save: run PROGRAM, a path that is
+                             not looked up in PATH, without a shell. It gets a JSON
+                             document about the operation on standard input. The sources
+                             go only after it ended with exit code 0
+  --after-run-argument TEXT  One argument of PROGRAM; repeat in order. {archive}, {result}
+                             and {operation} as a whole argument stand for that value
+  --after-run-limit SECONDS  End PROGRAM and everything it started after this time
+                             (default 600)
+  --after-reveal             Show the result in the file manager
+  --after-notify             Show a notification (macOS and Linux)
+  --after-plan FILE          Read all of this from a JSON plan instead, which can also run
+                             several programs
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -316,6 +338,8 @@ read in more than one way; choose one with --open-as, or with --inner ID=. 17: a
 the archive needs beside it, such as its next volume, is missing; name it with
 --sidecar NAME=PATH. 18: a file the archive refers to was refused: outside its folder,
 a device, a link or a cycle.
+19: the archive work succeeded, but an --after-* action was not done; the output says
+which, and what was kept.
 check-volumes exits with 10 when a volume is missing or damaged.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
@@ -323,6 +347,11 @@ missing from the archive, or a listing from --scan-entries, which no directory
 confirms) or hash had to leave a path out of its list, and 12 when a limit
 stopped them first. An entry the password does not decrypt is reported as
 Wrong password, apart from Encrypted (no password given) and Damaged.
+No --after-* action runs unless the archive work succeeded, and none is on by default.
+They are shown before the work, and with --dry-run. A source is moved only after the new
+archive was read back and compared with it, or after everything in the archive was
+extracted: an --entry selection or a skipped file keeps the archive. One that changed or
+was replaced meanwhile stays. Never put a password into an argument or a plan.
 No interactive prompts or stdin reads, except for the password that --ask-password
 or --password-stdin asks for.
 ";
@@ -388,7 +417,8 @@ fn main() -> ExitCode {
     let mut stdout = io::stdout().lock();
     let output = run(&args, &mut stdout);
     interrupt::finish();
-    let result = if output.code == 0 {
+    // With a failed action after it, the archive work still has its result.
+    let result = if matches!(output.code, 0 | post_actions::EXIT_CODE) {
         stdout.write_all(output.text.as_bytes())
     } else {
         io::stderr().lock().write_all(output.text.as_bytes())
@@ -497,9 +527,18 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     if let Command::Archive(operation) = command
         && operation.capability().is_some()
     {
-        return match archive_options(operation, &args[1..]) {
-            Ok(options) => archive_operation(operation, options, stdout),
-            Err(error) => usage_error(&error),
+        let options = match archive_options(operation, &args[1..]) {
+            Ok(options) => options,
+            Err(error) => return usage_error(&error),
+        };
+        let after = options.after.clone();
+        if let Err(refused) = options.prepare_post_actions(operation) {
+            return refused;
+        }
+        let output = archive_operation(operation, options, stdout);
+        return match after {
+            Some(after) => after.finish(output),
+            None => output,
         };
     }
     // Planned commands reject before interpreting or opening any input paths.
@@ -738,6 +777,8 @@ struct ArchiveOptions {
     /// such as the volumes of a set, by the name as the file system has
     /// it.
     sidecars: Vec<(OsString, PathBuf)>,
+    /// What follows a successful extraction or save (`--after-*`).
+    after: Option<Rc<post_actions::Actions>>,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -804,6 +845,7 @@ fn archive_options(
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
     let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
+    let mut after = post_actions::Options::default();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -815,6 +857,9 @@ fn archive_options(
         let option = argument.to_str();
         if !positional && option.is_some_and(|value| value.starts_with('-')) {
             let option = option.expect("checked UTF-8 option");
+            if after.take(option, &mut args)? {
+                continue;
+            }
             if !matches!(
                 option,
                 "--entry-encoding"
@@ -1203,6 +1248,9 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
+    if after.given() && !saves && operation != ArchiveOperation::Extract {
+        return Err(post_actions::WRONG_COMMAND.into());
+    }
     if zip_profile.is_some() && !saves {
         return Err(format!(
             "{ZIP_WRITE_LIMITS} is an option of create and of the commands that save a ZIP"
@@ -1529,6 +1577,14 @@ fn archive_options(
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
     }
     let checksums = checksum_file;
+    let after = after.into_actions(json, dry_run)?;
+    if mode == UpdateMode::Synchronize && after.as_ref().is_some_and(|after| after.moves_sources())
+    {
+        return Err(
+            "with --mode sync the archive follows the folder, so the folder cannot be moved away after it"
+                .into(),
+        );
+    }
     Ok(ArchiveOptions {
         path,
         json,
@@ -1566,6 +1622,7 @@ fn archive_options(
         inner,
         max_spool_bytes,
         sidecars,
+        after,
     })
 }
 
@@ -1683,6 +1740,11 @@ fn update_archive(
                 ),
             }
         };
+    }
+    if let Some(after) = &options.after
+        && let Err(error) = after.add_inputs(&plan)
+    {
+        return archive_error(error, options.json);
     }
     let mut removed = BTreeSet::new();
     let mut files = StagedFiles::new();
@@ -2363,6 +2425,13 @@ fn archive_operation(
                 stream: options.stream_limits.clone(),
                 ..ExtractionLimits::default()
             };
+            if let Some(after) = &options.after
+                && let Err(refused) = after.prepare(|plan, host| {
+                    PreparedPostActions::for_extraction(plan, &snapshot, destination, host)
+                })
+            {
+                return refused;
+            }
             if options.dry_run {
                 extraction_preview_output(
                     &snapshot,
@@ -2379,7 +2448,7 @@ fn archive_operation(
                     destination,
                     (&options.extraction, &limits),
                     &cancel,
-                    options.json,
+                    (options.json, options.after.as_deref()),
                 )
             }
         }
@@ -2722,7 +2791,7 @@ fn extraction_output(
     destination: &Path,
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
-    json: bool,
+    (json, after): (bool, Option<&post_actions::Actions>),
 ) -> Output {
     let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
     let extracted = extract_archive_with(
@@ -2737,6 +2806,9 @@ fn extraction_output(
     drop(line);
     match extracted {
         Ok(report) => {
+            if let Some(after) = after {
+                after.extracted(snapshot, &report);
+            }
             extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
         }
         Err(error) => filename_commands::operation_error(snapshot, error, json),
@@ -3239,6 +3311,32 @@ impl ArchiveOptions {
         }
     }
 
+    /// Check the plan of a save before the archive opens. An extraction
+    /// needs the archive for that and checks its own.
+    fn prepare_post_actions(&self, operation: ArchiveOperation) -> Result<(), Output> {
+        let Some(after) = &self.after else {
+            return Ok(());
+        };
+        let target = match self.publication {
+            Publication::ReplaceSource => &self.path,
+            _ => self.output.as_ref().unwrap_or(&self.path),
+        };
+        match operation {
+            ArchiveOperation::Extract => Ok(()),
+            ArchiveOperation::Update => after.prepare(|plan, host| {
+                PreparedPostActions::for_inputs(
+                    plan,
+                    PostActionOperation::Update,
+                    &self.sources,
+                    std::slice::from_ref(target),
+                    target,
+                    host,
+                )
+            }),
+            _ => after.prepare(|plan, host| PreparedPostActions::for_edit(plan, target, host)),
+        }
+    }
+
     fn has_save_target(&self) -> bool {
         self.output.is_some() || self.publication == Publication::ReplaceSource
     }
@@ -3264,14 +3362,18 @@ impl ArchiveOptions {
         edits: ArchiveEdits<'_>,
         cancel: &CancellationToken,
     ) -> Result<arcforge_core::archive::SavedArchive, ArchiveError> {
-        rewrite_review::save(
+        let saved = rewrite_review::save(
             snapshot,
             edits,
             self.save_target(),
             self.save_limits(snapshot)?,
             cancel,
             self.expected_rewrite.as_deref(),
-        )
+        )?;
+        if let Some(after) = &self.after {
+            after.wrote(&saved.snapshot);
+        }
+        Ok(saved)
     }
 
     /// The limits of a save of `snapshot`: the ones the command set. Every
