@@ -11,11 +11,16 @@
 //! kept apart: a failed action never turns a good archive into a failure,
 //! and [`PostActionReport`] never claims more than what happened.
 
+mod attributes;
 mod describe;
+mod exclusive;
+mod files;
 mod host;
 mod path;
 mod plan;
+mod relocate;
 mod report;
+mod work;
 
 #[cfg(test)]
 mod plan_tests;
@@ -31,3 +36,4 @@ pub use report::{
     KeptReason, PostActionReport, ProgramReport, SourceOutcome, SourceReport, StepOutcome,
     StepReport,
 };
+pub use work::{PostActionProgress, PostActionWork};
