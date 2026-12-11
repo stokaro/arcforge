@@ -1720,6 +1720,12 @@ impl ShellTarget {
         }
     }
 
+    fn update_move_menus(&self, toolbar: &NSToolbar, state: &State) {
+        for menu in move_menus(toolbar) {
+            self.list_move_places(&menu, state);
+        }
+    }
+
     /// Move the archive file, as BetterZip's Move menu does: the Trash,
     /// the usual folders, the folders the user added, or a folder from the
     /// Open panel. Clicking the button itself opens the panel.
@@ -1935,17 +1941,40 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
     Ok((found, without))
 }
 
-/// The Move menu made with `first` and then given `then`.
+/// The Move menus of a toolbar. The default toolbar has the item in a group.
+fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
+    fn find(item: &NSToolbarItem, found: &mut Vec<Retained<NSMenu>>) {
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for item in group.subitems() {
+                find(&item, found);
+            }
+        } else if item.tag() == Action::MoveOther as isize
+            && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
+        {
+            found.push(item.menu());
+        }
+    }
+    let mut found = Vec::new();
+    for item in toolbar.items() {
+        find(&item, &mut found);
+    }
+    found
+}
+
+/// The Move menu of a toolbar made with `first` and then given `then`.
 pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
     let target = ShellTarget::new(mtm, || {});
     target.ivars().state.replace(first.clone());
-    let item = target.move_item();
-    let menu = item
-        .downcast_ref::<NSMenuToolbarItem>()
-        .ok_or("Move is not a menu item")?
-        .menu();
-    target.list_move_places(&menu, then);
+    // A toolbar of no window, with the items of the default one.
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
+    target.update_move_menus(&toolbar, then);
+    let menus = move_menus(&toolbar);
+    let [menu] = &menus[..] else {
+        return Err(format!("the toolbar has {} Move menus", menus.len()));
+    };
     Ok(menu
         .itemArray()
         .iter()
@@ -3468,13 +3497,7 @@ impl NativeShell {
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
         {
-            for item in self.toolbar.items() {
-                if item.tag() == Action::MoveOther as isize
-                    && let Some(item) = item.downcast_ref::<NSMenuToolbarItem>()
-                {
-                    self.target.list_move_places(&item.menu(), state);
-                }
-            }
+            self.target.update_move_menus(&self.toolbar, state);
         }
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
