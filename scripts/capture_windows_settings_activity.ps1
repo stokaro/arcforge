@@ -1,0 +1,350 @@
+# Capture Settings, Activity, Find a Command and the open menus on Windows.
+# Every action is a SendInput keyboard event. The report names the control
+# that has the focus after each step.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output,
+    [ValidateSet('light', 'dark')][string]$Appearance = 'light'
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    -not [Environment]::UserInteractive) {
+    throw 'The captures require a disposable interactive GitHub-hosted Windows desktop.'
+}
+$Application = [IO.Path]::GetFullPath($Application)
+$null = New-Item -ItemType Directory -Path $Output
+$work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullName
+$settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
+$env:ARCFORGE_PORTABLE_HOME = $settings
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
+    "{`"appearance`":`"$Appearance`",`"window`":{`"width`":960,`"height`":620}}")
+
+$files = [ordered]@{
+    'Notes.txt' = "Field notes of the first week.`n"
+    'Photos/Harbor.txt' = "A caption for the harbor photo.`n"
+    'Photos/Market.txt' = "A caption for the market photo.`n"
+}
+$good = Join-Path $work 'Field report.zip'
+New-FixtureZip $good $files
+$damaged = Join-Path $work 'Damaged report.zip'
+New-FixtureZip $damaged $files
+# The entries are stored, so one changed letter breaks one checksum.
+$bytes = [IO.File]::ReadAllBytes($damaged)
+$text = [Text.Encoding]::Latin1.GetString($bytes)
+$bytes[$text.IndexOf('caption for the harbor', [StringComparison]::Ordinal)] = [byte][char]'K'
+[IO.File]::WriteAllBytes($damaged, $bytes)
+$destination = (New-Item -ItemType Directory -Path (Join-Path $work 'Extracted')).FullName
+
+$report = [ordered]@{
+    status = 'failed'
+    stage = 'start'
+    appearance = $Appearance
+    input = 'SendInput keyboard events'
+    focus = 'Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window'
+    product = Get-ProductIdentity $Application
+    desktop = Get-DesktopIdentity
+    fixture_sha256 = [ordered]@{
+        'Field report.zip' = (Get-FileHash -LiteralPath $good).Hash.ToLowerInvariant()
+        'Damaged report.zip' = (Get-FileHash -LiteralPath $damaged).Hash.ToLowerInvariant()
+    }
+    steps = [Collections.Generic.List[object]]::new()
+    frames = [Collections.Generic.List[object]]::new()
+}
+$app = $null
+$workspace = [IntPtr]::Zero
+
+function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+function Add-Step([string]$Name, [string[]]$Keys, $Focus, $Observed = $null) {
+    $step = [ordered]@{ step = $Name; keys = $Keys; focus = $Focus }
+    if ($Observed) { $step.observed = $Observed }
+    $report.steps.Add($step)
+}
+
+function Save-Frame([IntPtr]$Window, [string]$Name) {
+    $size = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output "$Name.png"))
+    $report.frames.Add([ordered]@{ name = "$Name.png"; pixels = $size; title = [ArcForgeDesktop]::Title($Window)
+        dpi = [ArcForgeDesktop]::GetDpiForWindow($Window) })
+}
+
+function Get-WorkspaceFocus { Describe-Element (Get-Focused $app.Id) }
+
+function Start-Workspace([string]$Archive) {
+    $script:app = Start-Process -FilePath $Application -ArgumentList ('"' + $Archive + '"') -PassThru `
+        -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+    $title = "$([IO.Path]::GetFileName($Archive)) - ArcForge"
+    $script:workspace = Wait-For "the archive window $title" {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $title, $true)
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and (Find-Row $handle 'Notes.txt')) { $handle }
+        }
+    } 30
+    [ArcForgeDesktop]::MoveIntoView($workspace)
+    Start-Sleep -Milliseconds 800
+}
+
+# A window of Win32 controls that belongs to the archive window.
+function Wait-Window([string]$Title) {
+    $found = Wait-For "the $Title window" {
+        $handle = [ArcForgeDesktop]::Find($app.Id, $Title, $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
+            [ArcForgeDesktop]::Owner($handle) -eq $workspace -and [ArcForgeDesktop]::ClassOf($handle) -eq '#32770' -and
+            (Get-NativeFocus $handle)) { $handle }
+    }
+    Start-Sleep -Milliseconds 400
+    $found
+}
+
+function Wait-Workspace([string]$Cause) {
+    $null = Wait-For "the archive window after $Cause" { [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace }
+    Start-Sleep -Milliseconds 400
+}
+
+# Press Tab until the focus is back where it started.
+function Get-NativeTabCycle([IntPtr]$Window) {
+    $stops = [Collections.Generic.List[object]]::new()
+    $first = Get-NativeFocus $Window | ConvertTo-Json -Compress
+    $stops.Add((Get-NativeFocus $Window))
+    for ($i = 0; $i -lt 40; $i++) {
+        Press 'Tab'
+        Start-Sleep -Milliseconds 120
+        $focus = Get-NativeFocus $Window
+        if (($focus | ConvertTo-Json -Compress) -ceq $first) { return $stops.ToArray() }
+        $stops.Add($focus)
+    }
+    throw 'Tab did not return to its first control.'
+}
+
+# Press a key until the probe accepts what has the focus.
+function Move-NativeFocus([IntPtr]$Window, [string]$Chord, [scriptblock]$Probe, [int]$Maximum = 40) {
+    for ($i = 0; $i -le $Maximum; $i++) {
+        $focus = Get-NativeFocus $Window
+        if ($focus -and (& $Probe $focus)) { return $focus }
+        if ($i -lt $Maximum) {
+            Press $Chord
+            Start-Sleep -Milliseconds 120
+        }
+    }
+    throw "$Chord did not reach the control. The focus stayed at $(Get-NativeFocus $Window | ConvertTo-Json -Compress)."
+}
+
+function Test-Item($Focus, [string]$Pattern) { $Focus.Contains('item') -and $Focus.item -match $Pattern }
+
+function Open-Page([IntPtr]$Window, [string]$Page) {
+    $null = Move-NativeFocus $Window 'Shift+Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Pages' }
+    Press 'Home'
+    $focus = Move-NativeFocus $Window 'Down' { param($focus) Test-Item $focus "^$([regex]::Escape($Page))$" } 12
+    Start-Sleep -Milliseconds 500
+    $focus
+}
+
+# The operations in the log.
+function Get-Log {
+    $file = Join-Path $settings 'activity.jsonl'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    @(Get-Content -LiteralPath $file | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+# Run a command through Find a Command, as Help > Find a command… does.
+function Invoke-Found([string]$Query) {
+    Press 'Ctrl+Shift+P'
+    $window = Wait-Window 'Find a Command'
+    [ArcForgeDesktop]::TypeText($app.Id, $Query)
+    $null = Wait-For "a command that matches $Query" {
+        $run = Find-Named $window 'Run'
+        $run -and $run.Current.IsEnabled
+    }
+    Press 'Enter'
+    $null = Wait-For 'Find a Command to close' {
+        [ArcForgeDesktop]::Find($app.Id, 'Find a Command', $true) -eq [IntPtr]::Zero
+    }
+}
+
+# Close what an operation reports, until the archive window is in front.
+function Close-Reports {
+    $titles = [Collections.Generic.List[string]]::new()
+    $quiet = [Diagnostics.Stopwatch]::StartNew()
+    while ($quiet.ElapsedMilliseconds -lt 1500) {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {
+            $titles.Add([ArcForgeDesktop]::Title($foreground))
+            Press 'Escape'
+            $quiet.Restart()
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    $titles.ToArray()
+}
+
+function Wait-AlertWith([string]$Button, [string]$Text) {
+    Wait-For "the alert with $Button" {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
+            (Find-Named $foreground $Button) -and @(Find-NamesContaining $foreground $Text).Count) { $foreground }
+    } 30
+}
+
+try {
+    $report.stage = 'test a damaged archive'
+    Start-Workspace $damaged
+    $report.archive_window = [ordered]@{
+        dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace); client_pixels = [ArcForgeDesktop]::ClientSize($workspace) }
+    Invoke-Found 'test archive'
+    $null = Wait-For 'the failed test in the log' { (Get-Log).Count -eq 1 } 30
+    $closed = Close-Reports
+    Wait-Workspace 'the failed test'
+    Add-Step 'test a damaged archive' @('Ctrl+Shift+P', 'type test archive', 'Enter', 'Escape') (Get-WorkspaceFocus) $closed
+    Press 'Alt+F4'
+    if (-not $app.WaitForExit(10000)) { throw 'ArcForge did not exit after Alt+F4.' }
+
+    $report.stage = 'test and extract an archive'
+    Start-Workspace $good
+    Invoke-Found 'test archive'
+    $null = Wait-For 'the passed test in the log' { (Get-Log).Count -eq 2 } 30
+    $null = Close-Reports
+    Wait-Workspace 'the test'
+    Invoke-Found 'extract all'
+    $null = Wait-For 'the folder dialog' {
+        $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        $dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog
+    } 20
+    $null = Enter-DialogPath $app.Id $destination
+    Press 'Enter'
+    Start-Sleep -Milliseconds 1500
+    if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -ne [IntPtr]::Zero) {
+        # The dialog went into the folder. Choose it with its own button.
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Press 'Enter'
+    }
+    $null = Wait-For 'the extraction options' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        $foreground -ne $workspace -and [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and
+            (Find-Named $foreground 'Continue…')
+    } 20
+    $null = Move-FocusTo $app.Id @('Continue') -Maximum 80
+    Press 'Enter'
+    $null = Wait-AlertWith 'Extract' 'Extract archive entries'
+    $null = Move-FocusTo $app.Id @('Extract') -Maximum 10
+    Press 'Enter'
+    $null = Wait-For 'the extraction in the log' { (Get-Log).Count -eq 3 } 30
+    $null = Close-Reports
+    Wait-Workspace 'the extraction'
+    $report.log = @(Get-Log | ForEach-Object { [ordered]@{ kind = $_.kind; outcome = $_.outcome; summary = $_.summary } })
+    Add-Step 'test and extract an archive' @('Ctrl+Shift+P', 'type the command', 'Enter', 'answer the questions') (Get-WorkspaceFocus)
+
+    $report.stage = 'Settings'
+    Press 'Ctrl+Comma'
+    $window = Wait-Window 'ArcForge Settings'
+    Add-Step 'open Settings' @('Ctrl+Comma') (Get-NativeFocus $window)
+    Save-Frame $window '01-settings-general'
+    $cycle = Get-NativeTabCycle $window
+    Add-Step 'go once around General' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
+
+    $focus = Open-Page $window 'Formats'
+    Add-Step 'open Formats' @('Home', 'Down until Formats') $focus
+    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
+    $focus = Move-NativeFocus $window 'Down' { param($focus) Test-Item $focus '^(ZIP|7z)\b' } 12
+    Start-Sleep -Milliseconds 800
+    Add-Step 'select a format' @('Tab until the list', 'Down') $focus
+    Save-Frame $window '02-settings-formats'
+
+    $focus = Open-Page $window 'Opening files'
+    Add-Step 'open Opening files' @('Shift+Tab until Pages', 'Home', 'Down until Opening files') $focus
+    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Not archives' }
+    Add-Step 'go to Not archives' @('Tab until Not archives') $focus
+    Start-Sleep -Milliseconds 400
+    Save-Frame $window '03-settings-opening-files'
+
+    # The choices about the activity log.
+    $focus = Open-Page $window 'Advanced'
+    Add-Step 'open Advanced' @('Shift+Tab until Pages', 'Home', 'Down until Advanced') $focus
+    Save-Frame $window '04-settings-advanced'
+
+    Press 'Ctrl+F'
+    Add-Step 'go to the search field' @('Ctrl+F') (Get-NativeFocus $window)
+    [ArcForgeDesktop]::TypeText($app.Id, 'hidden')
+    Start-Sleep -Milliseconds 500
+    Save-Frame $window '05-settings-search'
+    Add-Step 'search' @('type hidden') (Get-NativeFocus $window)
+    Press 'Enter'
+    Start-Sleep -Milliseconds 200
+    Add-Step 'go to the result' @('Enter') (Get-NativeFocus $window)
+    Press 'Escape'
+    Start-Sleep -Milliseconds 300
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { throw 'The first Escape closed Settings instead of the search.' }
+    Add-Step 'clear the search' @('Escape') (Get-NativeFocus $window)
+    Press 'Escape'
+    Wait-Workspace 'Escape in Settings'
+    Add-Step 'close Settings' @('Escape') (Get-WorkspaceFocus)
+
+    $report.stage = 'Activity'
+    Press 'Ctrl+J'
+    $window = Wait-Window 'Activity'
+    Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window)
+    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
+    Press 'Home'
+    Start-Sleep -Milliseconds 800
+    Add-Step 'select the extraction' @('Tab until the list', 'Home') (Get-NativeFocus $window)
+    Save-Frame $window '06-activity-extraction'
+    Press 'End'
+    Start-Sleep -Milliseconds 800
+    Add-Step 'select the failed test' @('End') (Get-NativeFocus $window)
+    Save-Frame $window '07-activity-failed-test'
+    $cycle = Get-NativeTabCycle $window
+    Add-Step 'go once around Activity' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
+    Press 'Escape'
+    Wait-Workspace 'Escape in Activity'
+    Add-Step 'close Activity' @('Escape') (Get-WorkspaceFocus)
+
+    $report.stage = 'Find a Command'
+    Press 'Ctrl+Shift+P'
+    $window = Wait-Window 'Find a Command'
+    Add-Step 'open Find a Command' @('Ctrl+Shift+P') (Get-NativeFocus $window)
+    [ArcForgeDesktop]::TypeText($app.Id, 'archive')
+    Press 'Down'
+    Start-Sleep -Milliseconds 600
+    Add-Step 'search and move to the second match' @('type archive', 'Down') (Get-NativeFocus $window)
+    Save-Frame $window '08-find-a-command'
+    Press 'Escape'
+    Start-Sleep -Milliseconds 300
+    Press 'Escape'
+    Wait-Workspace 'Escape in Find a Command'
+    Add-Step 'close Find a Command' @('Escape', 'Escape') (Get-WorkspaceFocus)
+
+    $report.stage = 'the menus'
+    $number = 9
+    foreach ($menu in @(@('View', 'V', 'Activity'), @('Go', 'G', 'Back'), @('Edit', 'E', 'Undo'), @('File', 'F', 'Test archive'),
+            @('Help', 'H', 'Find a command'))) {
+        $name, $letter, $item = $menu
+        Press "Alt+$letter"
+        $null = Wait-For "the open $name menu" { [ArcForgeDesktop]::PopupContains($app.Id, $item) }
+        Start-Sleep -Milliseconds 300
+        Add-Step "open the $name menu" @("Alt+$letter") $null @([ArcForgeDesktop]::Popups($app.Id))
+        Save-Frame $workspace ('{0:d2}-menu-{1}' -f $number++, $name.ToLowerInvariant())
+        for ($i = 0; $i -lt 4 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
+            Press 'Escape'
+            Start-Sleep -Milliseconds 250
+        }
+        Wait-Workspace "Escape in the $name menu"
+    }
+    $report.status = 'captured'
+    $report.stage = 'done'
+} catch {
+    $report.reason = $_.Exception.GetBaseException().Message
+    $report.position = $_.InvocationInfo.PositionMessage
+    if ($app -and -not $app.HasExited) {
+        $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+        try {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            $report.focused = Get-NativeFocus $foreground
+            [void][ArcForgeDesktop]::Capture($foreground, $app.Id, (Join-Path $Output 'failure.png'))
+        } catch { $report.failure_capture = $_.Exception.Message }
+    }
+    throw
+} finally {
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json') -Encoding utf8
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
+}
