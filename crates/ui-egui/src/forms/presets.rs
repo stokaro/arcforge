@@ -511,11 +511,7 @@ impl ArchiveWorkspace {
                     escape_display(reason.trim_end_matches('.'))
                 )),
                 Done::Remembered(preset, Ok(id)) => {
-                    let old = self.presets.get(&preset).cloned();
-                    self.preset_password_kept(&preset, PasswordPolicy::Stored(id), context);
-                    if let Some(old) = old {
-                        self.forget_replaced_password(&old);
-                    }
+                    self.preset_password_kept(&preset, id, context);
                 }
                 Done::Remembered(_, Err(reason)) => {
                     let store = self.credential_store().map_or("", |store| store.name());
@@ -529,7 +525,7 @@ impl ArchiveWorkspace {
                     eprintln!("arcforge: credential store: {reason}");
                     let store = self.credential_store().map_or("", |store| store.name());
                     self.error = Some(format!(
-                        "The password of the removed preset is still in {store}, which cannot be used now."
+                        "A password that no preset uses any more is still in {store}, which cannot be used now."
                     ));
                 }
             }
@@ -679,9 +675,9 @@ impl ArchiveWorkspace {
         context.request_repaint();
     }
 
-    /// `old` is a preset that has another password now. Its former one goes
-    /// when no other preset uses it.
-    pub(super) fn forget_replaced_password(&mut self, old: &Saved<Preset>) {
+    /// `old` is a preset as it was before a change. The password it had goes
+    /// when no preset uses it any more.
+    pub(crate) fn forget_replaced_password(&mut self, old: &Saved<Preset>) {
         let stored = |item: &Saved<Preset>| match item.value.as_ref().ok()?.password()? {
             PasswordPolicy::Stored(id) => Some(id.clone()),
             PasswordPolicy::None | PasswordPolicy::Ask => None,
@@ -699,7 +695,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn forget_preset_password(&mut self, id: CredentialId) {
+    pub(super) fn forget_preset_password(&mut self, id: CredentialId) {
         let Some(store) = self.credentials.clone() else {
             return;
         };

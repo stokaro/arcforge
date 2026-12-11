@@ -85,7 +85,7 @@ A preset never holds a password. It says one of three things:
 | `{"use": "ask"}` | Ask for a new one, typed twice | Ask when the archive needs one |
 | `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first, and this one if there is none or the archive refuses it. For an archive inside another one it asks at once |
 
-The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for.
+The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for. ArcForge deletes the item when no preset refers to it any more: after another choice for the password, a format without one, or the removal of the preset.
 
 Nobody can be asked without a terminal. A create then fails and names `--password-stdin`, which replaces the password of any preset. An extraction goes on, and exits with 15 if the archive needs a password.
 
