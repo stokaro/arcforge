@@ -7,8 +7,9 @@ X11 window manager or the Wayland client trace observe each step.
 
 The workflow itself uses keys only. Before it goes on from browsing, the
 replay also checks what a screen reader or a mouse starts: AT-SPI focus
-requests on an archive row and on a menu heading, and pointer clicks on a row
-and on a Files folder, which must take the keyboard from another pane.
+requests on an archive row, a menu heading and a toolbar button, and pointer
+clicks on a row and on a Files folder, which must take the keyboard from
+another pane.
 """
 
 import json
@@ -437,18 +438,16 @@ def run(application, output, source):
                                          "list_unchanged": list_unchanged()})
         mark("02-menu-bar-arrow-keys")
         press("Down")
-        time.sleep(0.5)
-        record["after_down"] = {"focused": focused_nodes(), "menu_open": any_menu()}
-        if not list_unchanged():
-            findings.append(f"Down on the heading Go moved the selection in the list: {record['after_down']}")
-        if any_menu():
-            press("Escape")
-            expect("Escape closes the menu that Down opened", lambda: not any_menu())
-        # Down can leave the focus on a toolbar button. Return in a menu would
-        # then also press that button (#724), so start the next menu from the list.
+        expect("Down opens the menu of the focused heading Go",
+               lambda: open_menu("Go") and focused_nodes() == [["menu item", "Go"]] and list_unchanged())
+        record["after_down"] = {"focused": focused_nodes(), "menu": open_menu("Go")}
+        press("Escape")
+        expect("Escape closes that menu and returns to the heading Go",
+               lambda: not any_menu() and focused_nodes() == [["menu item", "Go"]])
+        record["after_down_and_escape"] = focused_nodes()
         focus_list()
 
-    def choose_inspector_tab(name, frame=None):
+    def choose_inspector_tab(name, frame=None, key="Return"):
         """View > Inspector Tab selects a page without Tab (#705, #708)."""
         press("alt+v")
         titles = expect("Alt+V opens the View menu", lambda: open_menu("View"))
@@ -463,9 +462,34 @@ def run(application, output, source):
         focus_choice(workspace, {name.casefold()}, navigation="Down")
         if frame:
             mark(frame)
-        press("Return")
-        expect(f"the Inspector shows its {name} tab", lambda: any(
+        press(key)
+        expect(f"{key} shows the {name} tab of the Inspector", lambda: any(
             node.getState().contains(pyatspi.STATE_SELECTED) for node in named(name, ("page tab",))))
+
+    def check_menu_item_key():
+        """The key that chooses a menu item does not also press the focused button (#724)."""
+        record = report["menu_item_key"] = []
+        button = ["check box", "Files"]
+        for key, page in (("Return", "Info"), ("space", "File")):
+            grab_focus(named("Files", ("check box",))[0], "the toolbar's Files button")
+            expect("AT-SPI focus reaches the toolbar's Files button", lambda: focused_nodes() == [button])
+            choose_inspector_tab(page, key=key)
+            expect(f"after {key} in the menu the toolbar's Files button has the focus again",
+                   lambda: not any_menu() and focused_nodes() == [button])
+            # The button would hide the Files pane. Give a late press time to show.
+            time.sleep(0.5)
+            after = {
+                "key": key, "item": page, "focused": focused_nodes(),
+                "files_button": describe(named("Files", ("check box",))[0]),
+                "files_pane_shown": bool(named("Files", ("tree",))),
+                "archive_window_focused": bool(state(ARCHIVE)), "open_dialog": bool(chooser(open_title)),
+            }
+            record.append(after)
+            if not (after["focused"] == [button] and "checked" in after["files_button"]["states"]
+                    and after["files_pane_shown"] and after["archive_window_focused"] and not after["open_dialog"]):
+                findings.append(f"{key} on a View menu item did more than choose it: {after}")
+            if key == "Return":
+                mark("02-menu-item-key")
 
     def files_item():
         """The focused item of the Files tree."""
@@ -512,6 +536,9 @@ def run(application, output, source):
             press(key)
             expect(f"{key} after the click reaches {name} ({description})",
                    lambda: files_item_is(name, description, position, 4))
+            if key == "Left":
+                # The click hid the focus ring, and the first key shows it (#725).
+                mark("12-files-key-after-click")
         press("shift+Tab")
         expect("Shift+Tab leaves the Files tree", lambda: files_item() is None)
         for _ in range(40):
@@ -805,6 +832,7 @@ def run(application, output, source):
             guarded(check_menu_bar)
             guarded(choose_inspector_tab, "Info", "02-inspector-tab-menu")
             guarded(choose_inspector_tab, "File")
+            guarded(check_menu_item_key)
             focus_list()
 
             # Search
