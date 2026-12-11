@@ -52,10 +52,10 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   `descriptorWithDescriptorType:data:`) and the handler registration are
   called through `msg_send!` with four-character codes as `unsigned int`,
   because the typed objc2 bindings need the unlocked `objc2-core-services`
-  crate. `URLByResolvingBookmarkData:` goes through `msg_send!` too: its
-  `BOOL *` argument is spelled `*` on x86_64, where objc2-foundation's
-  `*mut Bool` fails objc2's debug check of the message, so the resolver
-  passes a null pointer typed for each architecture's spelling.
+  crate. `URLByResolvingBookmarkData:` (`src/macos/bookmark.rs`) goes through
+  `msg_send!` too: its `BOOL *` argument is spelled `*` on x86_64, where
+  objc2-foundation's `*mut Bool` fails objc2's debug check of the message, so
+  the pointer is typed for each architecture's spelling.
 - The handler reads the event on the main thread without touching the file
   system: the path of a file URL item, and a copy of the data of a bookmark,
   alias, FSRef or FSSpec item; other items are logged and left out. A thread
@@ -146,6 +146,24 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   answer `Cancel`, and the typed text is never logged; `PasswordReply`'s
   `Debug` output redacts it. The caller moves the text into a zeroized buffer.
   [NSSecureTextField](https://developer.apple.com/documentation/appkit/nssecuretextfield)
+- The access panel of the sandboxed editions (#634) is an `NSOpenPanel` sheet
+  with a message and its own button title. `AccessDelegate`, an `NSObject`
+  subclass with no custom `Drop` and `MainThreadOnly`, implements
+  `panel:shouldEnableURL:` and `panel:validateURL:error:` with the protocol's
+  signatures: only the file or folder that was asked for, or a folder around it,
+  is accepted, and any other choice gets an autoreleased `NSError` with the text
+  to show. The panel holds its delegate weakly, so the sheet's completion
+  handler keeps it until the panel ends. Choosing the item in the panel is what
+  gives the process access; nothing is started or stopped for that.
+  [NSOpenSavePanelDelegate](https://developer.apple.com/documentation/appkit/nsopensavepaneldelegate)
+- Security-scoped bookmarks (#634) are made with
+  `bookmarkDataWithOptions:…` and `NSURLBookmarkCreationWithSecurityScope`, and
+  resolved without interface and without mounting a volume. A resolved URL whose
+  `startAccessingSecurityScopedResource` returned true has one owner,
+  `ScopedAccess`, which calls `stopAccessingSecurityScopedResource` once when it
+  is dropped. `NSURL` is thread-safe, and these calls run on worker threads.
+  macOS makes such bookmarks only for signed code.
+  [startAccessingSecurityScopedResource](https://developer.apple.com/documentation/foundation/nsurl/startaccessingsecurityscopedresource())
 - New Archive's save sheet (#502) is an `NSSavePanel` with an accessory view
   holding a Format label and an `NSPopUpButton` of the archive types. Its
   target is an `NSObject` subclass with no custom `Drop`, which holds the panel

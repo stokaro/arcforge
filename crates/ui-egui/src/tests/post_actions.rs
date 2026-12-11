@@ -494,7 +494,7 @@ fn a_partial_extraction_offers_no_second_try() {
     assert!(workspace.document.is_some());
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn the_window_works_while_a_program_runs_and_stop_keeps_the_sources() {
     let fixture = Fixture::new(b"entry.txt");
@@ -546,7 +546,7 @@ fn the_window_works_while_a_program_runs_and_stop_keeps_the_sources() {
     assert_eq!(logged(&workspace)[0].outcome, ActivityOutcome::Canceled);
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn a_window_that_closes_stops_the_actions_and_waits_for_them() {
     let fixture = Fixture::new(b"entry.txt");
@@ -573,7 +573,7 @@ fn a_window_that_closes_stops_the_actions_and_waits_for_them() {
 }
 
 /// At the end of the session nobody asks the window.
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn a_window_that_is_gone_leaves_no_program_behind() {
     let fixture = Fixture::new(b"entry.txt");
@@ -631,7 +631,7 @@ fn a_failure_waits_for_the_dialog_on_screen_and_holds_the_window() {
 
 /// Arguments and output can hold a password. The names in an archive that
 /// encrypts its list stay out of the log too.
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn the_log_has_no_secret() {
     const SECRET: &str = "sentinel-64-Пароль";

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
+use objc2::{ClassType, msg_send};
 use objc2_foundation::{
     NSData, NSError, NSURL, NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions,
 };
@@ -53,18 +54,12 @@ pub fn create_bookmark(path: &Path) -> io::Result<Vec<u8>> {
 /// Resolve `bookmark` and start access to what it names, without mounting a
 /// volume and without asking the user anything. Blocks on the file system.
 pub fn start_bookmark(bookmark: &[u8]) -> io::Result<ScopedAccess> {
-    let mut stale = Bool::NO;
-    // SAFETY: `stale` is valid for the write for the whole call.
-    let url = unsafe {
-        NSURL::URLByResolvingBookmarkData_options_relativeToURL_bookmarkDataIsStale_error(
-            &NSData::with_bytes(bookmark),
-            NSURLBookmarkResolutionOptions::WithSecurityScope
-                | NSURLBookmarkResolutionOptions::WithoutUI
-                | NSURLBookmarkResolutionOptions::WithoutMounting,
-            None,
-            &mut stale,
-        )
-    }
+    let (url, stale) = resolve(
+        bookmark,
+        NSURLBookmarkResolutionOptions::WithSecurityScope
+            | NSURLBookmarkResolutionOptions::WithoutUI
+            | NSURLBookmarkResolutionOptions::WithoutMounting,
+    )
     .map_err(system_error)?;
     let path = url
         .to_file_path()
@@ -78,11 +73,44 @@ pub fn start_bookmark(bookmark: &[u8]) -> io::Result<ScopedAccess> {
             "macOS no longer allows this folder",
         ));
     }
-    Ok(ScopedAccess {
-        url,
-        path,
-        stale: stale.as_bool(),
-    })
+    Ok(ScopedAccess { url, path, stale })
+}
+
+/// The `BOOL` that `URLByResolvingBookmarkData:` writes, typed so that objc2
+/// encodes the pointer to it as the runtime spells it in the method's
+/// signature. BOOL is `signed char` on x86_64, and the runtime spells this
+/// argument `*`, the code of a C string, which objc2 gives a pointer to `i8`
+/// and not the `^c` of objc2-foundation's `*mut Bool`: the generated binding
+/// fails objc2's check of every message send in a debug build there. BOOL is
+/// `bool` on arm64, where `*mut Bool` is the runtime's `^B`.
+#[cfg(target_arch = "x86_64")]
+type Flag = i8;
+#[cfg(not(target_arch = "x86_64"))]
+type Flag = Bool;
+
+/// The file `bookmark` names, and whether the bookmark has to be made again.
+pub(super) fn resolve(
+    bookmark: &[u8],
+    options: NSURLBookmarkResolutionOptions,
+) -> Result<(Retained<NSURL>, bool), Retained<NSError>> {
+    let data = NSData::with_bytes(bookmark);
+    let mut stale = Bool::NO;
+    // SAFETY: The arguments have the types of the method's signature: an
+    // NSData, NSURLBookmarkResolutionOptions (NSUInteger), a nil NSURL, a
+    // `BOOL *` that is valid for the whole call (`Bool` has the layout of
+    // `Flag`), and the `NSError **` that `error: _` supplies. The method
+    // returns a retained NSURL, or nil with the error set.
+    let url: Result<Retained<NSURL>, Retained<NSError>> = unsafe {
+        msg_send![
+            NSURL::class(),
+            URLByResolvingBookmarkData: &*data,
+            options: options,
+            relativeToURL: None::<&NSURL>,
+            bookmarkDataIsStale: (&raw mut stale).cast::<Flag>(),
+            error: _
+        ]
+    };
+    Ok((url?, stale.as_bool()))
 }
 
 fn system_error(error: Retained<NSError>) -> io::Error {
@@ -96,6 +124,9 @@ mod tests {
     /// Outside the App Sandbox macOS gives every process the access, so this
     /// shows only that a bookmark finds its folder again.
     /// docs/mac-app-store-capabilities.md has the runs of the application.
+    /// macOS makes these bookmarks only for signed code, and the linker signs
+    /// only arm64 programs.
+    #[cfg_attr(target_arch = "x86_64", ignore = "the test program is not signed")]
     #[test]
     fn a_bookmark_follows_its_folder_and_a_deleted_one_is_refused() {
         let place = tempfile::tempdir().unwrap();

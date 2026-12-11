@@ -599,13 +599,15 @@ mod tests {
             let expected: &[&str] = match code {
                 APP => &[
                     "app-sandbox",
-                    "files.user-selected.read-write",
                     "files.user-selected.executable",
+                    "files.user-selected.read-write",
                 ],
                 APPEX => &["app-sandbox", "files.user-selected.read-only"],
                 _ => &["app-sandbox", "inherit"],
             };
             assert_eq!(keys, expected, "{code}");
+            // codesign prints them in this order.
+            assert!(keys.is_sorted(), "{code}");
             assert_eq!(keys.len(), committed.matches("<key>").count());
             check_entitlements(Variant::AppStore, code, committed, committed)?;
         }
