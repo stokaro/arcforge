@@ -47,7 +47,10 @@ fn a_program_that_hangs_ends_with_everything_it_started() {
              [IO.File]::WriteAllText('{0}\\child', \"$($p.Id) \"); Start-Sleep 600",
             folder.0.display()
         );
-        let limit = if cancelled { 600 } else { 20 };
+        // The limit must run out after PowerShell has started its child.
+        // PowerShell took more than 20 seconds to get that far on a loaded
+        // Windows ARM64 runner (#825).
+        let limit = if cancelled { 600 } else { 90 };
         let mut actions = create(&folder, &host, &with(powershell(&command, limit)), &sources);
         let cancel = CancellationToken::new();
         let child = folder.at("child");
@@ -69,7 +72,7 @@ fn a_program_that_hangs_ends_with_everything_it_started() {
             assert_eq!(report.steps[0].outcome, StepOutcome::Cancelled);
         } else {
             assert!(
-                matches!(&report.steps[0].outcome, StepOutcome::Failed { reason } if reason.contains("after 20 seconds")),
+                matches!(&report.steps[0].outcome, StepOutcome::Failed { reason } if reason.contains("after 90 seconds")),
                 "{report:?}"
             );
         }
