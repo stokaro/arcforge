@@ -1,0 +1,3434 @@
+{
+  "activity_log" : [
+    "{\"destination\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f6578747261637465642f547269702050686f746f732d657874726163746564\"},\"finished\":1796985170989,\"kind\":\"extract\",\"outcome\":\"completed\",\"report\":\"4 files · 2 directories · 13.1 KiB\\n4 of 4 planned entries completed\\nThe source archive is unchanged.\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796985170862,\"summary\":\"Extracted 4 files · 13.1 KiB · Source archive unchanged\",\"version\":1}",
+    "{\"finished\":1796985174029,\"kind\":\"test\",\"outcome\":\"completed\",\"report\":\"4 intact · 0 damaged · 0 not checked · 0 not tested\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796985174000,\"summary\":\"Tested “Trip Photos.zip”: all 4 entries are intact.\",\"version\":1}",
+    "{\"finished\":1796985180313,\"kind\":\"test\",\"outcome\":\"warnings\",\"report\":\"2 intact · 1 damaged · 0 not checked · 0 not tested\\nLetters/January.txt: Damaged: Invalid checksum\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f44616d61676564204261636b75702e7a6970\"},\"started\":1796985180261,\"summary\":\"Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact\",\"version\":1}",
+    "{\"finished\":1796985187525,\"kind\":\"test\",\"outcome\":\"canceled\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f4469736b20496d616765732e7a6970\"},\"started\":1796985185811,\"summary\":\"The test of “Disk Images.zip” was canceled.\",\"version\":1}"
+  ],
+  "backing_scale" : 2,
+  "controls" : {
+    "dark Activity" : {
+      "controls" : [
+        "AXRadioGroup row.1.filter: Filter",
+        "AXTextField search: Search",
+        "AXButton row.1.button.1: Copy",
+        "AXButton row.1.button.2: Copy All",
+        "AXButton row.1.button.3: Show in Finder",
+        "AXButton row.1.button.4: Clear Log…",
+        "AXRadioButton -: All",
+        "AXRadioButton -: Problems",
+        "AXRadioButton -: Extract",
+        "AXRadioButton -: Create and save",
+        "AXRadioButton -: Test and repair",
+        "AXButton -: Search",
+        "AXTable row.1: Activity",
+        "AXTextArea row.1.detail: Details",
+        "AXButton -: Started",
+        "AXButton -: Operation",
+        "AXButton -: Archive",
+        "AXButton -: Result"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Advanced" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.80: Keep the activity log",
+        "AXButton row.81: Show Activity",
+        "AXButton row.82: Reset Settings…"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Creating and Saving" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.30: ZIP write limits"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Extracting" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.20: Leave out the download mark",
+        "AXPopUpButton row.21: macOS metadata in archives"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Formats" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXRadioGroup row.50.filter: Filter",
+        "AXButton row.50.button.1: Always Open with ArcForge",
+        "AXRadioButton -: All formats",
+        "AXRadioButton -: Can create",
+        "AXRadioButton -: Can edit",
+        "AXRadioButton -: Opened by ArcForge",
+        "AXTable row.50: Formats",
+        "AXTextArea row.50.detail: Details",
+        "AXButton -: Format",
+        "AXButton -: Extensions",
+        "AXButton -: ArcForge Can",
+        "AXButton -: Opens With"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, General" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.1: Appearance",
+        "AXPopUpButton row.4: File sizes",
+        "AXButton row.5: Use relative dates",
+        "AXButton row.2: Show hidden items in Files",
+        "AXButton row.3: List every volume of a set"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Opening Files" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.40: Filename encoding",
+        "AXButton row.41: Use it even when the archive names another encoding",
+        "AXButton row.42: Review…",
+        "AXTextField row.43: Not archives",
+        "AXButton row.44.button.5: Remove",
+        "AXButton row.44.button.6: Remove All",
+        "AXTable row.44: Applications you chose",
+        "AXButton -: Type",
+        "AXButton -: Application"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Passwords" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.70: Forget All…"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, Places" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.60.button.4: Add…",
+        "AXButton row.60.button.5: Remove",
+        "AXButton row.60.button.1: Move Up",
+        "AXButton row.60.button.2: Move Down",
+        "AXTextField row.61: Name in Files",
+        "AXTable row.60: Folders in Files",
+        "AXButton -: Name",
+        "AXButton -: Folder"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "dark Settings, search" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXButton -: cancel",
+        "AXTable pages: Pages",
+        "AXButton row.3: List every volume of a set",
+        "AXPopUpButton row.21: macOS metadata in archives",
+        "AXButton row.20: Leave out the download mark",
+        "AXPopUpButton row.30: ZIP write limits",
+        "AXButton row.41: Use it even when the archive names another encoding",
+        "AXTextField row.43: Not archives",
+        "AXPopUpButton row.40: Filename encoding",
+        "AXButton row.42: Review…",
+        "AXRadioGroup row.50.filter: Filter",
+        "AXButton row.50.button.1: Always Open with ArcForge",
+        "AXRadioButton -: All formats",
+        "AXRadioButton -: Can create",
+        "AXRadioButton -: Can edit",
+        "AXRadioButton -: Opened by ArcForge",
+        "AXTable row.50: Formats",
+        "AXTextArea row.50.detail: Details",
+        "AXButton -: Format",
+        "AXButton -: Extensions",
+        "AXButton -: ArcForge Can",
+        "AXButton -: Opens With"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Activity" : {
+      "controls" : [
+        "AXRadioGroup row.1.filter: Filter",
+        "AXTextField search: Search",
+        "AXButton row.1.button.1: Copy",
+        "AXButton row.1.button.2: Copy All",
+        "AXButton row.1.button.3: Show in Finder",
+        "AXButton row.1.button.4: Clear Log…",
+        "AXRadioButton -: All",
+        "AXRadioButton -: Problems",
+        "AXRadioButton -: Extract",
+        "AXRadioButton -: Create and save",
+        "AXRadioButton -: Test and repair",
+        "AXButton -: Search",
+        "AXTable row.1: Activity",
+        "AXTextArea row.1.detail: Details",
+        "AXButton -: Started",
+        "AXButton -: Operation",
+        "AXButton -: Archive",
+        "AXButton -: Result"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Advanced" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.80: Keep the activity log",
+        "AXButton row.81: Show Activity",
+        "AXButton row.82: Reset Settings…"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Creating and Saving" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.30: ZIP write limits"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Extracting" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.20: Leave out the download mark",
+        "AXPopUpButton row.21: macOS metadata in archives"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Formats" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXRadioGroup row.50.filter: Filter",
+        "AXButton row.50.button.1: Always Open with ArcForge",
+        "AXRadioButton -: All formats",
+        "AXRadioButton -: Can create",
+        "AXRadioButton -: Can edit",
+        "AXRadioButton -: Opened by ArcForge",
+        "AXTable row.50: Formats",
+        "AXTextArea row.50.detail: Details",
+        "AXButton -: Format",
+        "AXButton -: Extensions",
+        "AXButton -: ArcForge Can",
+        "AXButton -: Opens With"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, General" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.1: Appearance",
+        "AXPopUpButton row.4: File sizes",
+        "AXButton row.5: Use relative dates",
+        "AXButton row.2: Show hidden items in Files",
+        "AXButton row.3: List every volume of a set"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Opening Files" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXPopUpButton row.40: Filename encoding",
+        "AXButton row.41: Use it even when the archive names another encoding",
+        "AXButton row.42: Review…",
+        "AXTextField row.43: Not archives",
+        "AXButton row.44.button.5: Remove",
+        "AXButton row.44.button.6: Remove All",
+        "AXTable row.44: Applications you chose",
+        "AXButton -: Type",
+        "AXButton -: Application"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Passwords" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.70: Forget All…"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, Places" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXTable pages: Pages",
+        "AXButton row.60.button.4: Add…",
+        "AXButton row.60.button.5: Remove",
+        "AXButton row.60.button.1: Move Up",
+        "AXButton row.60.button.2: Move Down",
+        "AXTextField row.61: Name in Files",
+        "AXTable row.60: Folders in Files",
+        "AXButton -: Name",
+        "AXButton -: Folder"
+      ],
+      "unnamed" : [
+
+      ]
+    },
+    "light Settings, search" : {
+      "controls" : [
+        "AXTextField search: Search",
+        "AXButton -: Search",
+        "AXButton -: cancel",
+        "AXTable pages: Pages",
+        "AXButton row.3: List every volume of a set",
+        "AXPopUpButton row.21: macOS metadata in archives",
+        "AXButton row.20: Leave out the download mark",
+        "AXPopUpButton row.30: ZIP write limits",
+        "AXButton row.41: Use it even when the archive names another encoding",
+        "AXTextField row.43: Not archives",
+        "AXPopUpButton row.40: Filename encoding",
+        "AXButton row.42: Review…",
+        "AXRadioGroup row.50.filter: Filter",
+        "AXButton row.50.button.1: Always Open with ArcForge",
+        "AXRadioButton -: All formats",
+        "AXRadioButton -: Can create",
+        "AXRadioButton -: Can edit",
+        "AXRadioButton -: Opened by ArcForge",
+        "AXTable row.50: Formats",
+        "AXTextArea row.50.detail: Details",
+        "AXButton -: Format",
+        "AXButton -: Extensions",
+        "AXButton -: ArcForge Can",
+        "AXButton -: Opens With"
+      ],
+      "unnamed" : [
+
+      ]
+    }
+  },
+  "default_applications" : [
+    {
+      "active_after_the_answer" : "ArcForge",
+      "after" : "public.zip-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+      "before" : "public.zip-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+      "button_is_on" : true,
+      "explanation" : [
+        "The default application was not changed: You kept the other application."
+      ],
+      "format" : "ZIP",
+      "questions" : [
+        {
+          "answer" : "AXPress Keep “Archive Utility”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.zip-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.zip” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        }
+      ],
+      "row" : [
+        "ZIP",
+        ".zip",
+        "Extract, create, edit",
+        "Archive Utility"
+      ]
+    },
+    {
+      "active_after_the_answer" : "ArcForge",
+      "after" : "public.tar-archive: /Applications/ArcForge.app",
+      "after_others" : [
+        "tgz is org.gnu.gnu-zip-tar-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+        "tbz is public.tar-bzip2-archive: /Applications/ArcForge.app",
+        "tbz2 is public.tar-bzip2-archive: /Applications/ArcForge.app",
+        "txz is org.tukaani.tar-xz-archive: /Applications/ArcForge.app",
+        "tzst is com.facebook.tar-zst-archive: /Applications/ArcForge.app"
+      ],
+      "before" : "public.tar-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+      "button_is_on" : true,
+      "explanation" : [
+        "Another application still opens .tgz: You kept the other application."
+      ],
+      "format" : "TAR",
+      "questions" : [
+        {
+          "answer" : "AXPress Use “ArcForge”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.tar-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.tar” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        },
+        {
+          "answer" : "AXPress Keep “Archive Utility”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.tar-archive: /Applications/ArcForge.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.tgz” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        },
+        {
+          "answer" : "AXPress Use “ArcForge”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.tar-archive: /Applications/ArcForge.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extensions “.tbz2” and “.tbz” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        },
+        {
+          "answer" : "AXPress Use “ArcForge”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.tar-archive: /Applications/ArcForge.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.txz” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        }
+      ],
+      "row" : [
+        "TAR (USTAR)",
+        ".tar, .tgz, .tbz, .tbz2, .tb2, .txz, .tzst, .taz",
+        "Extract, create, edit",
+        "ArcForge"
+      ]
+    },
+    {
+      "active_after_the_answer" : "ArcForge",
+      "after" : "public.zip-archive: /Applications/ArcForge.app",
+      "before" : "public.zip-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+      "button_is_on" : false,
+      "explanation" : [
+        "What ArcForge can do with each format. macOS may ask you to confirm a new default application."
+      ],
+      "format" : "ZIP",
+      "questions" : [
+        {
+          "answer" : "AXPress Use “ArcForge”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.zip-archive: /System/Library/CoreServices/Applications/Archive Utility.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.zip” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        }
+      ],
+      "row" : [
+        "ZIP",
+        ".zip",
+        "Extract, create, edit",
+        "ArcForge"
+      ]
+    },
+    {
+      "active_after_the_answer" : "ArcForge",
+      "after" : "public.tar-archive: /Applications/ArcForge.app",
+      "after_others" : [
+        "tgz is org.gnu.gnu-zip-tar-archive: /Applications/ArcForge.app",
+        "tbz is public.tar-bzip2-archive: /Applications/ArcForge.app",
+        "tbz2 is public.tar-bzip2-archive: /Applications/ArcForge.app",
+        "txz is org.tukaani.tar-xz-archive: /Applications/ArcForge.app",
+        "tzst is com.facebook.tar-zst-archive: /Applications/ArcForge.app"
+      ],
+      "before" : "public.tar-archive: /Applications/ArcForge.app",
+      "button_is_on" : false,
+      "explanation" : [
+        "What ArcForge can do with each format. macOS may ask you to confirm a new default application."
+      ],
+      "format" : "TAR",
+      "questions" : [
+        {
+          "answer" : "AXPress Use “ArcForge”",
+          "buttons" : [
+            "Use “ArcForge”",
+            "Keep “Archive Utility”"
+          ],
+          "default_meanwhile" : "public.tar-archive: /Applications/ArcForge.app",
+          "owner" : "CoreServicesUIAgent",
+          "texts" : [
+            "Do you want all documents with the extension “.tgz” to open with “ArcForge”, or to keep using “Archive Utility”?",
+            "The application “ArcForge” requested this change."
+          ]
+        }
+      ],
+      "row" : [
+        "TAR (USTAR)",
+        ".tar, .tgz, .tbz, .tbz2, .tb2, .txz, .tzst, .taz",
+        "Extract, create, edit",
+        "ArcForge"
+      ]
+    }
+  ],
+  "display_points" : [
+    1480,
+    960
+  ],
+  "failures" : [
+
+  ],
+  "input" : "Quartz keyboard events. AXPress only where a step says so.",
+  "keyboard_navigation" : {
+    "Activity" : [
+      "AXTable row.1: Activity",
+      "AXTextArea row.1.detail: Details",
+      "AXButton row.1.button.1: Copy",
+      "AXButton row.1.button.2: Copy All",
+      "AXButton row.1.button.3: Show in Finder",
+      "AXButton row.1.button.4: Clear Log…",
+      "AXRadioButton -: All",
+      "AXTextField search: Search"
+    ],
+    "Settings, Advanced" : [
+      "AXTable pages: Pages",
+      "AXPopUpButton row.80: Keep the activity log",
+      "AXButton row.81: Show Activity",
+      "AXButton row.82: Reset Settings…",
+      "AXTextField search: Search"
+    ],
+    "Settings, Creating and Saving" : [
+      "AXTable pages: Pages",
+      "AXPopUpButton row.30: ZIP write limits",
+      "AXTextField search: Search"
+    ],
+    "Settings, Extracting" : [
+      "AXTable pages: Pages",
+      "AXButton row.20: Leave out the download mark",
+      "AXPopUpButton row.21: macOS metadata in archives",
+      "AXTextField search: Search"
+    ],
+    "Settings, Formats" : [
+      "AXTable pages: Pages",
+      "AXRadioButton -: All formats",
+      "AXTable row.50: Formats",
+      "AXTextArea row.50.detail: Details",
+      "AXTextField search: Search"
+    ],
+    "Settings, General" : [
+      "AXTable pages: Pages",
+      "AXPopUpButton row.1: Appearance",
+      "AXPopUpButton row.4: File sizes",
+      "AXButton row.5: Use relative dates",
+      "AXButton row.2: Show hidden items in Files",
+      "AXButton row.3: List every volume of a set",
+      "AXTextField search: Search"
+    ],
+    "Settings, Opening Files" : [
+      "AXTable pages: Pages",
+      "AXPopUpButton row.40: Filename encoding",
+      "AXButton row.42: Review…",
+      "AXTextField row.43: Not archives",
+      "AXTable row.44: Applications you chose",
+      "AXTextField search: Search"
+    ],
+    "Settings, Passwords" : [
+      "AXTable pages: Pages",
+      "AXButton row.70: Forget All…",
+      "AXTextField search: Search"
+    ],
+    "Settings, Places" : [
+      "AXTable pages: Pages",
+      "AXTable row.60: Folders in Files",
+      "AXButton row.60.button.4: Add…",
+      "AXTextField search: Search"
+    ]
+  },
+  "move_toolbar_item" : {
+    "actions" : [
+      "AXShowMenu",
+      "AXPress"
+    ],
+    "name" : "Move",
+    "parts" : [
+
+    ],
+    "role" : "AXMenuButton",
+    "subrole" : ""
+  },
+  "narrow_toolbar" : {
+    "actions" : [
+      "AXShowMenu"
+    ],
+    "name" : "",
+    "parts" : [
+      {
+        "actions" : [
+          "AXPress",
+          "Name:Move next\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "Sidebar",
+        "parts" : [
+
+        ],
+        "role" : "AXButton",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Inspector",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              },
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Share",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              }
+            ],
+            "role" : "AXGroup",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXConfirm"
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Search",
+                "parts" : [
+
+                ],
+                "role" : "AXButton",
+                "subrole" : ""
+              }
+            ],
+            "role" : "AXTextField",
+            "subrole" : "AXSearchField"
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "AXShowMenu",
+          "AXPress"
+        ],
+        "name" : "more toolbar items",
+        "parts" : [
+
+        ],
+        "role" : "AXPopUpButton",
+        "subrole" : ""
+      }
+    ],
+    "role" : "AXToolbar",
+    "subrole" : ""
+  },
+  "narrow_window_points" : [
+    900,
+    600
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "places" : [
+    "Client Work",
+    "/Users/runner/work/_temp/evidence/places/Client Work",
+    "Old Backups",
+    "/Users/runner/work/_temp/evidence/places/Old Backups",
+    "Archive",
+    "/Users/runner/work/_temp/evidence/places/Office/Archive",
+    "Archive",
+    "/Users/runner/work/_temp/evidence/places/Studio/Archive"
+  ],
+  "source_commit" : "841bb7d84a1bfa7572a7a2efeabda51eb35d219d",
+  "steps" : [
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-R",
+      "part" : "activity log",
+      "step" : "extracted Trip Photos.zip"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-T",
+      "part" : "activity log",
+      "step" : "tested Trip Photos.zip"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Damaged Backup.zip",
+      "keys" : "Command-T",
+      "part" : "activity log",
+      "step" : "tested Damaged Backup.zip"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Disk Images.zip",
+      "keys" : "Command-T, Command-Period",
+      "part" : "activity log",
+      "step" : "canceled the test of Disk Images.zip"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "opened the archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Command-Comma",
+      "part" : "Settings",
+      "step" : "opened Settings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 01-settings-general-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed General"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Extracting"
+          ]
+        ]
+      },
+      "focused_window" : "Extracting",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Extracting"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Creating and Saving"
+          ]
+        ]
+      },
+      "focused_window" : "Creating and Saving",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Creating and Saving"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Opening Files"
+          ]
+        ]
+      },
+      "focused_window" : "Opening Files",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Opening Files"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Opening Files"
+          ]
+        ]
+      },
+      "focused_window" : "Opening Files",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 03-settings-opening-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Formats"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Formats"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Places"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 04-settings-places-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Passwords"
+          ]
+        ]
+      },
+      "focused_window" : "Passwords",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Passwords"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Advanced"
+          ]
+        ]
+      },
+      "focused_window" : "Advanced",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Advanced"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Advanced"
+          ]
+        ]
+      },
+      "focused_window" : "Advanced",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 05-settings-advanced-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "Settings",
+      "step" : "moved to the page"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "Settings",
+      "step" : "moved to the list of formats"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "7z",
+            ".7z",
+            "Extract, create",
+            "Archive Utility"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected a format"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "7z",
+            ".7z",
+            "Extract, create",
+            "Archive Utility"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 02-settings-formats-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Command-F",
+      "part" : "Settings",
+      "step" : "moved to the search"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "archive"
+      },
+      "focused_window" : "Search results",
+      "keys" : "archive",
+      "part" : "Settings",
+      "step" : "searched"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "archive"
+      },
+      "focused_window" : "Search results",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 06-settings-search-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Escape",
+      "part" : "Settings",
+      "step" : "left the search"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Settings",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Option-Command-0",
+      "part" : "Activity",
+      "step" : "opened Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 07-activity-canceled-light.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Damaged Backup.zip",
+            "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Damaged Backup.zip",
+            "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 08-activity-failed-test-light.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 09-activity-extraction-light.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1.detail",
+        "name" : "Details",
+        "role" : "AXTextArea",
+        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1.detail",
+        "name" : "Details",
+        "role" : "AXTextArea",
+        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Activity",
+      "step" : "closed ArcForgeActivity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0] (off)",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1]",
+        "Add Files… [D, modifiers 0]",
+        "Add Folder…",
+        "Update from Disk",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup…",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8…",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        314,
+        761
+      ],
+      "part" : "menus",
+      "step" : "opened File"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Rename…",
+        "Delete Selected",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [E, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        217,
+        355
+      ],
+      "part" : "menus",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline [2, modifiers 0]",
+        "as List [1, modifiers 0]",
+        "as Columns [3, modifiers 0]",
+        "as Icons [4, modifiers 0]",
+        "as Flat List [5, modifiers 0]",
+        "Preview Selected (off)",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "-",
+        "Only Staged Changes (off)",
+        "-",
+        "Hide Sidebar [B, modifiers 0]",
+        "Hide Inspector [I, modifiers 0]",
+        "Inspector",
+        "Focus Previous Pane [, modifiers 2]",
+        "Focus Next Pane [, modifiers 2]",
+        "Show Hidden Files [., modifiers 1]",
+        "Refresh Sidebar",
+        "-",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar [T, modifiers 2]",
+        "Customize Toolbar…",
+        "-",
+        "Appearance",
+        "-",
+        "Enter Full Screen [F, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        238,
+        665
+      ],
+      "part" : "menus",
+      "step" : "opened View"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back [[, modifiers 0] (off)",
+        "Forward [], modifiers 0] (off)",
+        "Open [, modifiers 0]",
+        "Enclosing Folder [, modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        180,
+        106
+      ],
+      "part" : "menus",
+      "step" : "opened Go"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize [M, modifiers 0]",
+        "Minimize All [M, modifiers 2]",
+        "Zoom",
+        "Zoom All",
+        "Fill [F, modifiers 28]",
+        "Center [C, modifiers 28]",
+        "-",
+        "Move & Resize",
+        "Full Screen Tile",
+        "-",
+        "Remove Window from Set",
+        "-",
+        "Move to Apple Virtual",
+        "-",
+        "Activity [0, modifiers 2]",
+        "-",
+        "Bring All to Front",
+        "Arrange in Front",
+        "-",
+        "Trip Photos.zip"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        278,
+        340
+      ],
+      "part" : "menus",
+      "step" : "opened Window"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "_SC_SEARCH_FIELD",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "extract"
+      },
+      "items" : [
+        "-",
+        "ArcForge Help",
+        "-",
+        "Release Notes",
+        "License and Notices",
+        "-",
+        "Report an Issue…",
+        "Copy Diagnostics",
+        "-",
+        "Show Settings File in Finder"
+      ],
+      "keys" : "Control-F2, Right, Down, extract",
+      "menu_points" : [
+        360,
+        98
+      ],
+      "part" : "menus",
+      "step" : "opened Help"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Escape",
+      "part" : "menus",
+      "step" : "closed the menus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "opened the archive"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected in the archive list"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Command-Comma",
+      "part" : "Settings",
+      "step" : "opened Settings"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 01-settings-general-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed General"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Extracting"
+          ]
+        ]
+      },
+      "focused_window" : "Extracting",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Extracting"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Creating and Saving"
+          ]
+        ]
+      },
+      "focused_window" : "Creating and Saving",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Creating and Saving"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Opening Files"
+          ]
+        ]
+      },
+      "focused_window" : "Opening Files",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Opening Files"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Opening Files"
+          ]
+        ]
+      },
+      "focused_window" : "Opening Files",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 03-settings-opening-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Formats"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Formats"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Places"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 04-settings-places-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Passwords"
+          ]
+        ]
+      },
+      "focused_window" : "Passwords",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Passwords"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Advanced"
+          ]
+        ]
+      },
+      "focused_window" : "Advanced",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "showed Advanced"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Advanced"
+          ]
+        ]
+      },
+      "focused_window" : "Advanced",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 05-settings-advanced-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "Settings",
+      "step" : "moved to the page"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "Settings",
+      "step" : "moved to the list of formats"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "7z",
+            ".7z",
+            "Extract, create",
+            "Archive Utility"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected a format"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "7z",
+            ".7z",
+            "Extract, create",
+            "Archive Utility"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 02-settings-formats-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Command-F",
+      "part" : "Settings",
+      "step" : "moved to the search"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "archive"
+      },
+      "focused_window" : "Search results",
+      "keys" : "archive",
+      "part" : "Settings",
+      "step" : "searched"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "archive"
+      },
+      "focused_window" : "Search results",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 06-settings-search-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Escape",
+      "part" : "Settings",
+      "step" : "left the search"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Settings",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Option-Command-0",
+      "part" : "Activity",
+      "step" : "opened Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Disk Images.zip",
+            "The test of “Disk Images.zip” was canceled."
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 07-activity-canceled-dark.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Damaged Backup.zip",
+            "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:33",
+            "Test",
+            "Damaged Backup.zip",
+            "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 08-activity-failed-test-dark.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "selected an operation"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "",
+      "part" : "Activity",
+      "step" : "captured 09-activity-extraction-dark.png",
+      "window_points" : [
+        720,
+        512
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1.detail",
+        "name" : "Details",
+        "role" : "AXTextArea",
+        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Activity",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "2026-12-11 10:32",
+            "Extract",
+            "Trip Photos.zip",
+            "Extracted 4 files · 13.1 KiB · Source archive unchanged"
+          ]
+        ]
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.1.detail",
+        "name" : "Details",
+        "role" : "AXTextArea",
+        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "search",
+        "name" : "Search",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField"
+      },
+      "focused_window" : "Activity",
+      "keys" : "Tab",
+      "part" : "Activity",
+      "step" : "moved in Activity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Activity",
+      "step" : "closed ArcForgeActivity"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Activity",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0] (off)",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1]",
+        "Add Files… [D, modifiers 0]",
+        "Add Folder…",
+        "Update from Disk",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup…",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8…",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        314,
+        761
+      ],
+      "part" : "menus",
+      "step" : "opened File"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Rename…",
+        "Delete Selected",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [E, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        217,
+        355
+      ],
+      "part" : "menus",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline [2, modifiers 0]",
+        "as List [1, modifiers 0]",
+        "as Columns [3, modifiers 0]",
+        "as Icons [4, modifiers 0]",
+        "as Flat List [5, modifiers 0]",
+        "Preview Selected (off)",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "-",
+        "Only Staged Changes (off)",
+        "-",
+        "Hide Sidebar [B, modifiers 0]",
+        "Hide Inspector [I, modifiers 0]",
+        "Inspector",
+        "Focus Previous Pane [, modifiers 2]",
+        "Focus Next Pane [, modifiers 2]",
+        "Show Hidden Files [., modifiers 1]",
+        "Refresh Sidebar",
+        "-",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar [T, modifiers 2]",
+        "Customize Toolbar…",
+        "-",
+        "Appearance",
+        "-",
+        "Enter Full Screen [F, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        238,
+        665
+      ],
+      "part" : "menus",
+      "step" : "opened View"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back [[, modifiers 0] (off)",
+        "Forward [], modifiers 0] (off)",
+        "Open [, modifiers 0]",
+        "Enclosing Folder [, modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        180,
+        106
+      ],
+      "part" : "menus",
+      "step" : "opened Go"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize [M, modifiers 0]",
+        "Minimize All [M, modifiers 2]",
+        "Zoom",
+        "Zoom All",
+        "Fill [F, modifiers 28]",
+        "Center [C, modifiers 28]",
+        "-",
+        "Move & Resize",
+        "Full Screen Tile",
+        "-",
+        "Remove Window from Set",
+        "-",
+        "Move to Apple Virtual",
+        "-",
+        "Activity [0, modifiers 2]",
+        "-",
+        "Bring All to Front",
+        "Arrange in Front",
+        "-",
+        "Trip Photos.zip"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        278,
+        340
+      ],
+      "part" : "menus",
+      "step" : "opened Window"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "_SC_SEARCH_FIELD",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "extract"
+      },
+      "items" : [
+        "-",
+        "ArcForge Help",
+        "-",
+        "Release Notes",
+        "License and Notices",
+        "-",
+        "Report an Issue…",
+        "Copy Diagnostics",
+        "-",
+        "Show Settings File in Finder"
+      ],
+      "keys" : "Control-F2, Right, Down, extract",
+      "menu_points" : [
+        360,
+        98
+      ],
+      "part" : "menus",
+      "step" : "opened Help"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Escape",
+      "part" : "menus",
+      "step" : "closed the menus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.1",
+        "name" : "Appearance",
+        "role" : "AXPopUpButton",
+        "value" : "System"
+      },
+      "focused_window" : "General",
+      "keys" : "",
+      "part" : "keyboard navigation",
+      "step" : "captured 17-keyboard-navigation-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "keyboard navigation",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "keyboard navigation",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "keyboard navigation",
+      "step" : "closed ArcForgeActivity"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "keyboard navigation",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "default application of ZIP, kept",
+      "step" : "moved to the button"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Space",
+      "part" : "default application of ZIP, kept",
+      "step" : "asked for ArcForge as the default"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "default application of ZIP, kept",
+      "step" : "captured 18-default-zip-kept-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "default application of ZIP, kept",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "default application of ZIP, kept",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "default application of TAR, one type kept",
+      "step" : "moved to the button"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Space",
+      "part" : "default application of TAR, one type kept",
+      "step" : "asked for ArcForge as the default"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "default application of TAR, one type kept",
+      "step" : "captured 19-default-tar-partly-changed-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "default application of TAR, one type kept",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down, Up",
+      "part" : "default application of TAR, one type kept",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "default application of ZIP",
+      "step" : "moved to the button"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "ZIP",
+            ".zip",
+            "Extract, create, edit",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Space",
+      "part" : "default application of ZIP",
+      "step" : "asked for ArcForge as the default"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "ZIP",
+            ".zip",
+            "Extract, create, edit",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "default application of ZIP",
+      "step" : "captured 20-default-zip-changed-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "default application of ZIP",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "default application of ZIP",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50.button.1",
+        "name" : "Always Open with ArcForge",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Formats",
+      "keys" : "Tab",
+      "part" : "default application of TAR",
+      "step" : "moved to the button"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "TAR (USTAR)",
+            ".tar, .tgz, .tbz, .tbz2, .tb2, .txz, .tzst, .taz",
+            "Extract, create, edit",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Space",
+      "part" : "default application of TAR",
+      "step" : "asked for ArcForge as the default"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "TAR (USTAR)",
+            ".tar, .tgz, .tbz, .tbz2, .tb2, .txz, .tzst, .taz",
+            "Extract, create, edit",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "default application of TAR",
+      "step" : "captured 21-default-tar-changed-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Porto",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "default application of TAR",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down, Up",
+      "part" : "default application of TAR",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "Space",
+      "panel_belongs_to" : "Places",
+      "part" : "Move menu",
+      "step" : "opened the panel for Client Work"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.60.button.4",
+        "name" : "Add…",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Places",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "Move menu",
+      "step" : "added Client Work"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "Space",
+      "panel_belongs_to" : "Places",
+      "part" : "Move menu",
+      "step" : "opened the panel for Old Backups"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.60.button.4",
+        "name" : "Add…",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Places",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "Move menu",
+      "step" : "added Old Backups"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "Space",
+      "panel_belongs_to" : "Places",
+      "part" : "Move menu",
+      "step" : "opened the panel for Archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.60.button.4",
+        "name" : "Add…",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Places",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "Move menu",
+      "step" : "added Archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "Space",
+      "panel_belongs_to" : "Places",
+      "part" : "Move menu",
+      "step" : "opened the panel for Archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.60.button.4",
+        "name" : "Add…",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Places",
+      "keys" : "Command-Shift-G, the path, Return, Return",
+      "part" : "Move menu",
+      "step" : "added Archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.60.button.4",
+        "name" : "Add…",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Places",
+      "keys" : "",
+      "part" : "Move menu",
+      "step" : "captured 22-places-added-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Weekend.zip",
+      "keys" : "Command-W",
+      "part" : "Move menu",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Weekend.zip",
+      "keys" : "Down",
+      "part" : "Move menu",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Resize panel",
+        "role" : "AXSplitter",
+        "value" : "0.4019047617912292"
+      },
+      "focused_window" : "Weekend.zip",
+      "items" : [
+        "Move to Trash",
+        "-",
+        "Documents",
+        "Desktop",
+        "Downloads",
+        "Client Work",
+        "Old Backups (off)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Office/Archive)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Studio/Archive)",
+        "-",
+        "Other Folder…",
+        "Edit Places…",
+        "-"
+      ],
+      "keys" : "AXShowMenu on AXMenuButton",
+      "part" : "Move menu",
+      "step" : "opened the Move menu"
+    },
+    {
+      "appearance" : "light",
+      "document" : "none",
+      "focus" : {
+        "name" : "Resize panel",
+        "role" : "AXSplitter",
+        "value" : "0.4019047617912292"
+      },
+      "focused_window" : "Weekend.zip",
+      "keys" : "Down, Return",
+      "part" : "Move menu",
+      "sheets" : [
+
+      ],
+      "step" : "moved the archive",
+      "window" : "Weekend.zip"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Move Location Up",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "items" : [
+        "Move to Trash",
+        "-",
+        "Documents",
+        "Desktop",
+        "Downloads",
+        "Client Work",
+        "Old Backups (off)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Office/Archive)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Studio/Archive)",
+        "-",
+        "Other Folder…",
+        "Edit Places…",
+        "-"
+      ],
+      "keys" : "AXShowMenu on AXMenuButton",
+      "part" : "Move menu",
+      "step" : "opened the Move menu again"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "Down, Return",
+      "page" : [
+        "Places"
+      ],
+      "part" : "Move menu",
+      "step" : "chose Edit Places…"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Move Location Up",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "keys" : "Command-W",
+      "part" : "Move menu",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Rename Pinned Folder",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "items" : [
+        "Archive",
+        "Files"
+      ],
+      "keys" : "a click at the trailing edge",
+      "part" : "Move menu",
+      "step" : "opened the overflow menu"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Rename Pinned Folder",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "items" : [
+        "Extract",
+        "Save",
+        "Test",
+        "Move"
+      ],
+      "keys" : "Down, Right",
+      "part" : "Move menu",
+      "step" : "opened Archive in the overflow menu"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Rename Pinned Folder",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "items" : [
+        "Move to Trash",
+        "-",
+        "Documents",
+        "Desktop",
+        "Downloads",
+        "Client Work",
+        "Old Backups (off)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Office/Archive)",
+        "Archive (/Users/runner/work/_temp/evidence/places/Studio/Archive)",
+        "-",
+        "Other Folder…",
+        "Edit Places…"
+      ],
+      "keys" : "Down, Right",
+      "part" : "Move menu",
+      "step" : "opened Move in the overflow menu"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "Places"
+          ]
+        ]
+      },
+      "focused_window" : "Places",
+      "keys" : "Down, Return",
+      "page" : [
+        "Places"
+      ],
+      "part" : "Move menu",
+      "step" : "chose Edit Places…"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Rename Pinned Folder",
+        "role" : "AXButton"
+      },
+      "focused_window" : "Weekend.zip",
+      "keys" : "Command-W",
+      "part" : "Move menu",
+      "step" : "closed ArcForgeSettings"
+    }
+  ],
+  "toolbar_stops_to Move" : [
+    "AXSplitter Resize panel",
+    "AXButton Weekend.zip",
+    "AXOutline Archive contents",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXButton Unpin Folder",
+    "AXButton Rename Pinned Folder",
+    "AXButton Move Location Up",
+    "AXRow Archive",
+    "AXSplitter Resize panel",
+    "AXRadioButton Overview",
+    "AXTextArea Comment",
+    "AXButton Archive metadata",
+    "AXSplitter Resize panel",
+    "AXButton Weekend.zip",
+    "AXOutline Archive contents",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXButton Unpin Folder",
+    "AXButton Rename Pinned Folder"
+  ],
+  "toolbar_stops_to the overflow menu" : [
+    "AXButton Sidebar",
+    "AXCheckBox Inspector",
+    "AXTextField ",
+    "AXOutline Archive contents",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXButton Unpin Folder",
+    "AXButton Rename Pinned Folder",
+    "AXButton Move Location Up",
+    "AXRow Archive",
+    "AXSplitter Resize panel",
+    "AXRadioButton Overview",
+    "AXTextArea Comment",
+    "AXButton Archive metadata",
+    "AXSplitter Resize panel",
+    "AXButton Weekend.zip",
+    "AXOutline Archive contents",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXButton Unpin Folder"
+  ]
+}
