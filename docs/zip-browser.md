@@ -16,7 +16,7 @@ The current Linux window backend delivers disk drops on X11. Native Wayland file
 
 The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
-Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
+Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder, with a small picture in place of the type icon for an image that needs no password and is not larger than 16 MiB. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
 
 Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
@@ -104,7 +104,11 @@ the list are not Tab stops. A screen reader can still focus a heading;
 **Shift+F10** or the **Menu** key then opens its menu, and Escape returns
 focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
-turned back on. **Name** always stays visible. Auto sizing samples the
+turned back on. Drag a heading itself to move its column, with a line that
+shows where it goes, or choose **Move Left** or **Move Right** in the
+heading's menu. Escape puts a dragged heading back. **Settings > Columns**
+has the same choices as a list, with **Move Up** and **Move Down**, for the
+keyboard. **Name** always stays visible and is the first column. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
 metadata columns use less space when the pane narrows. Name keeps its usual

@@ -27,6 +27,7 @@ const LARGE_LIST_ICONS: &str = "large_list_icons";
 const ARCHIVE_COLUMNS: &str = "archive_columns";
 const AUTO_SIZE_COLUMNS: &str = "auto_size_columns";
 const ARCHIVE_COLUMN_WIDTHS: &str = "archive_column_widths";
+const ARCHIVE_COLUMN_ORDER: &str = "archive_column_order";
 const FOLDERS_FIRST: &str = "folders_first";
 
 /// One width slot for each bit in the archive column visibility mask.
@@ -740,6 +741,29 @@ impl Settings {
             .insert(ARCHIVE_COLUMN_WIDTHS.into(), Value::from(widths.to_vec()));
     }
 
+    /// The columns from left to right, each by its bit in the visibility
+    /// mask. Empty for the default order.
+    pub fn archive_column_order(&self) -> Vec<u8> {
+        self.values
+            .get(ARCHIVE_COLUMN_ORDER)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(ARCHIVE_COLUMN_SLOTS)
+            .filter_map(|value| value.as_u64().and_then(|value| u8::try_from(value).ok()))
+            .filter(|column| usize::from(*column) < ARCHIVE_COLUMN_SLOTS)
+            .collect()
+    }
+
+    pub fn set_archive_column_order(&mut self, order: &[u8]) {
+        if order.is_empty() {
+            self.values.remove(ARCHIVE_COLUMN_ORDER);
+        } else {
+            self.values
+                .insert(ARCHIVE_COLUMN_ORDER.into(), Value::from(order.to_vec()));
+        }
+    }
+
     pub fn folders_first(&self) -> bool {
         self.values
             .get(FOLDERS_FIRST)
@@ -885,6 +909,7 @@ impl Settings {
             ARCHIVE_COLUMNS,
             AUTO_SIZE_COLUMNS,
             ARCHIVE_COLUMN_WIDTHS,
+            ARCHIVE_COLUMN_ORDER,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             APPLE_DOUBLE,
@@ -1640,6 +1665,7 @@ mod tests {
         assert_eq!(settings.archive_columns(), None);
         assert!(settings.auto_size_columns());
         assert_eq!(settings.archive_column_widths(), [0; ARCHIVE_COLUMN_SLOTS]);
+        assert!(settings.archive_column_order().is_empty());
         assert!(!settings.folders_first());
         assert_eq!(settings.list_view(), ListView::Outline);
         assert_eq!(settings.window_size(), None);
@@ -1657,6 +1683,7 @@ mod tests {
             widths[0] = 192;
             widths[5] = 80;
             settings.set_archive_column_widths(widths);
+            settings.set_archive_column_order(&[0, 5, 1]);
             settings.set_folders_first(true);
             settings.set_list_view(ListView::List);
             settings.set_window_size(size);
@@ -1670,6 +1697,7 @@ mod tests {
         assert!(!settings.auto_size_columns());
         assert_eq!(settings.archive_column_widths()[0], 192);
         assert_eq!(settings.archive_column_widths()[5], 80);
+        assert_eq!(settings.archive_column_order(), [0, 5, 1]);
         assert!(settings.folders_first());
         assert_eq!(settings.list_view(), ListView::List);
         assert_eq!(

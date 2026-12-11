@@ -54,6 +54,7 @@ pub(super) enum Change {
         mask: u16,
         auto_size: bool,
         widths: [u16; ARCHIVE_COLUMN_SLOTS],
+        order: Vec<u8>,
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
@@ -94,9 +95,11 @@ impl Change {
                 mask,
                 auto_size,
                 widths,
+                order,
             } => {
                 settings.set_archive_columns(*mask, *auto_size);
                 settings.set_archive_column_widths(*widths);
+                settings.set_archive_column_order(order);
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
@@ -670,7 +673,9 @@ impl ArchiveWorkspace {
         self.column_mask = super::Column::DEFAULT_MASK;
         self.auto_size_columns = true;
         self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
+        self.column_order = super::columns::ColumnOrder::default();
         self.column_resize = None;
+        self.column_move = None;
         let reorder = self.list_order.folders_first && self.document.is_some();
         self.list_order.folders_first = false;
         self.saved_folders_first = false;
@@ -822,6 +827,8 @@ impl ArchiveWorkspace {
                     | super::Column::Name.bit();
                 self.auto_size_columns = settings.auto_size_columns();
                 self.column_widths = settings.archive_column_widths();
+                self.column_order =
+                    super::columns::ColumnOrder::from_saved(&settings.archive_column_order());
                 self.list_order.folders_first = settings.folders_first();
                 self.saved_folders_first = settings.folders_first();
                 if self.document.is_none() {

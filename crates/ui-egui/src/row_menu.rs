@@ -1269,8 +1269,10 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn archive_column_menu(&self) -> Vec<MenuEntry> {
+    pub(super) fn archive_column_menu(&self, heading: Option<super::Column>) -> Vec<MenuEntry> {
         super::columns::menu(
+            heading,
+            self.column_order,
             self.column_mask,
             self.auto_size_columns,
             self.applied_list_order.folders_first,
@@ -1297,7 +1299,7 @@ impl ArchiveWorkspace {
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
-        column_header: Option<(egui::Id, egui::Pos2)>,
+        column_header: Option<(egui::Id, super::Column, egui::Pos2)>,
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
@@ -1307,8 +1309,8 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        if let Some((id, anchor)) = column_header {
-            self.open_keyboard_menu(self.archive_column_menu(), anchor, Some(id));
+        if let Some((id, column, anchor)) = column_header {
+            self.open_keyboard_menu(self.archive_column_menu(Some(column)), anchor, Some(id));
             return;
         }
         let list = self.list_rect;

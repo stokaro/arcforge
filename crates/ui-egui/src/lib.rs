@@ -258,6 +258,11 @@ pub enum WorkspaceCommand {
     SortDescending(bool),
     /// View > Columns and the column header menu.
     ToggleColumn(Column),
+    /// Move a column of the archive list one place.
+    MoveColumn {
+        column: Column,
+        left: bool,
+    },
     ToggleAutoSizeColumns,
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
@@ -607,6 +612,13 @@ pub struct NativeWorkspaceColors {
 }
 
 #[derive(Clone, Copy)]
+struct ColumnMove {
+    column: Column,
+    /// From the heading's left edge to the pointer.
+    grip: f32,
+}
+
+#[derive(Clone, Copy)]
 struct ColumnResize {
     column: Column,
     press_x: f32,
@@ -788,6 +800,9 @@ pub struct ArchiveWorkspace {
     auto_size_columns: bool,
     column_widths: [u16; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
     column_resize: Option<ColumnResize>,
+    column_order: columns::ColumnOrder,
+    /// The heading being dragged to another place.
+    column_move: Option<ColumnMove>,
     list_order: columns::Order,
     applied_list_order: columns::Order,
     saved_folders_first: bool,
@@ -1230,6 +1245,8 @@ impl ArchiveWorkspace {
             auto_size_columns: true,
             column_widths: [0; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
             column_resize: None,
+            column_order: columns::ColumnOrder::default(),
+            column_move: None,
             list_order: columns::Order::default(),
             applied_list_order: columns::Order::default(),
             saved_folders_first: false,
@@ -2104,6 +2121,7 @@ impl ArchiveWorkspace {
                 mask: self.column_mask,
                 auto_size: self.auto_size_columns,
                 widths: self.column_widths,
+                order: self.column_order.saved(),
             },
             context,
         );
@@ -2165,6 +2183,81 @@ impl ArchiveWorkspace {
                 self.save_archive_columns(&response.ctx);
             }
         }
+    }
+
+    pub(crate) fn set_auto_size_columns(&mut self, on: bool, context: &egui::Context) {
+        self.column_resize = None;
+        self.auto_size_columns = on;
+        self.save_archive_columns(context);
+    }
+
+    /// Move the heading that is dragged. `headings` are those on screen, from
+    /// left to right. Name stays the first.
+    fn drag_archive_column(
+        &mut self,
+        ui: &egui::Ui,
+        header: egui::Rect,
+        headings: &[(Column, egui::Rect)],
+    ) {
+        let Some(dragged) = self.column_move else {
+            return;
+        };
+        let Some((_, rect)) = headings
+            .iter()
+            .find(|(column, _)| *column == dragged.column)
+        else {
+            self.column_move = None;
+            return;
+        };
+        let (pointer, down) =
+            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let Some(pointer) = pointer else {
+            return;
+        };
+        let before = headings
+            .iter()
+            .skip(1)
+            .find(|(_, rect)| pointer.x < rect.center().x);
+        if !down {
+            self.column_move = None;
+            if self
+                .column_order
+                .move_before(dragged.column, before.map(|(column, _)| *column))
+            {
+                self.save_archive_columns(ui.ctx());
+            }
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let clip = ui.clip_rect();
+        if !clip.x_range().contains(pointer.x) {
+            let edge = egui::Rect::from_center_size(
+                egui::pos2(pointer.x, header.center().y),
+                egui::vec2(24.0, header.height()),
+            );
+            ui.scroll_to_rect_animation(edge, None, egui::style::ScrollAnimation::none());
+            ui.ctx().request_repaint();
+        }
+        let ghost = egui::Rect::from_min_size(
+            egui::pos2(pointer.x - dragged.grip, header.top()),
+            rect.size(),
+        );
+        ui.painter()
+            .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
+        paint_header_cell(ui, ghost, dragged.column, None);
+        let gap = before.map_or_else(
+            || {
+                headings
+                    .last()
+                    .map_or(header.right(), |(_, rect)| rect.right())
+            },
+            |(_, rect)| rect.left(),
+        );
+        ui.painter().vline(
+            gap,
+            header.y_range(),
+            egui::Stroke::new(2.0, workspace_selection_color(ui)),
+        );
     }
 
     fn can_change_folder_order(&self) -> bool {
@@ -2496,10 +2589,15 @@ impl ArchiveWorkspace {
                 self.column_mask ^= column.bit();
                 self.save_archive_columns(context);
             }
+            WorkspaceCommand::MoveColumn { column, left } => {
+                if let Some(before) = self.column_order.step(column, left, self.column_mask)
+                    && self.column_order.move_before(column, before)
+                {
+                    self.save_archive_columns(context);
+                }
+            }
             WorkspaceCommand::ToggleAutoSizeColumns => {
-                self.column_resize = None;
-                self.auto_size_columns = !self.auto_size_columns;
-                self.save_archive_columns(context);
+                self.set_auto_size_columns(!self.auto_size_columns, context);
             }
             WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
                 self.show_changes = !self.show_changes;
@@ -3443,6 +3541,7 @@ impl ArchiveWorkspace {
         {
             if self.marquee.is_some() {
                 self.cancel_marquee();
+            } else if self.column_move.take().is_some() {
             } else if self.inline_rename.is_some() {
                 self.finish_inline_rename(ui.ctx(), false);
             } else if let Some(menu) = self.drawn_menu.take() {
@@ -8959,7 +9058,7 @@ impl ArchiveWorkspace {
                         ui,
                         &document,
                         &self.rows,
-                        self.column_mask,
+                        (self.column_order, self.column_mask),
                         self.auto_size_columns,
                         (self.generation, self.request, self.current.is_some()),
                         (display_mode == ViewMode::List).then_some(icon_size),
@@ -8986,6 +9085,7 @@ impl ArchiveWorkspace {
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
                     let context_menu_active = self.drawn_menu_open() || self.context_menu.is_some();
+                    let mut headings = Vec::with_capacity(columns.len());
                     for (index, &(column, cell_width)) in columns.iter().enumerate() {
                         let rect = egui::Rect::from_min_size(
                             egui::pos2(x, header.top()),
@@ -8999,7 +9099,22 @@ impl ArchiveWorkspace {
                         sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
                         sort_rect.max.x -= RESIZE_HANDLE;
                         let id = ui.scope_id().with(("archive-column", column as u8));
-                        let response = interact_focusable_on_request(ui, sort_rect, id);
+                        let drag = if index == 0 {
+                            egui::Sense::empty()
+                        } else {
+                            egui::Sense::DRAG
+                        };
+                        let response = interact_focusable_on_request(ui, sort_rect, id, drag);
+                        headings.push((column, rect));
+                        if response.drag_started_by(egui::PointerButton::Primary)
+                            && !context_menu_active
+                            && let Some(press) = ui.input(|input| input.pointer.press_origin())
+                        {
+                            self.column_move = Some(ColumnMove {
+                                column,
+                                grip: press.x - rect.left(),
+                            });
+                        }
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::ColumnHeader,
@@ -9010,7 +9125,7 @@ impl ArchiveWorkspace {
                         paint_header_cell(ui, rect, column, sort);
                         if response.has_focus() && response.interact_rect.is_positive() {
                             focused_column_header =
-                                Some((response.id, response.interact_rect.left_bottom()));
+                                Some((response.id, column, response.interact_rect.left_bottom()));
                             if !context_menu_active {
                                 ui.painter().rect_stroke(
                                     response.interact_rect,
@@ -9028,7 +9143,9 @@ impl ArchiveWorkspace {
                             sort_click = Some(column);
                         }
                         if response.secondary_clicked() {
-                            columns_menu = response.interact_pointer_pos();
+                            columns_menu = response
+                                .interact_pointer_pos()
+                                .map(|anchor| (column, anchor));
                         }
                         x += cell_width;
                         let divider = egui::Rect::from_x_y_ranges(
@@ -9042,7 +9159,8 @@ impl ArchiveWorkspace {
                         )
                         .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
                         if resize.secondary_clicked() {
-                            columns_menu = resize.interact_pointer_pos();
+                            columns_menu =
+                                resize.interact_pointer_pos().map(|anchor| (column, anchor));
                         }
                         self.resize_archive_column(column, cell_width, &columns, &resize);
                         side_pane::paint_vertical_hairline(
@@ -9052,6 +9170,7 @@ impl ArchiveWorkspace {
                             true,
                         );
                     }
+                    self.drag_archive_column(ui, header, &headings);
                     if self.rows.is_empty() {
                         ui.add_space(12.0);
                         ui.weak(if document.totals.entries == 0 {
@@ -9634,8 +9753,8 @@ impl ArchiveWorkspace {
                     });
                 });
                 self.finish_marquee_frame(ui, &document);
-                if let Some(anchor) = columns_menu {
-                    self.open_context_menu(self.archive_column_menu(), anchor);
+                if let Some((column, anchor)) = columns_menu {
+                    self.open_context_menu(self.archive_column_menu(Some(column)), anchor);
                 }
                 if let Some(column) = sort_click {
                     self.sort_archive_rows(column, ui.ctx());
@@ -11708,11 +11827,16 @@ fn focused_or_requested(ui: &egui::Ui, id: egui::Id) -> bool {
 /// A control that assistive technology can focus but Tab passes over, as
 /// a native column header: it is focusable only while it has focus or an
 /// accessibility client asks to focus it (#703).
-fn interact_focusable_on_request(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
+fn interact_focusable_on_request(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    drag: egui::Sense,
+) -> egui::Response {
     if focused_or_requested(ui, id) {
-        return ui.interact(rect, id, egui::Sense::click());
+        return ui.interact(rect, id, egui::Sense::click() | drag);
     }
-    let response = ui.interact(rect, id, egui::Sense::CLICK);
+    let response = ui.interact(rect, id, egui::Sense::CLICK | drag);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.add_action(egui::accesskit::Action::Focus);
     });
@@ -12447,7 +12571,7 @@ fn table_columns(
     ui: &egui::Ui,
     document: &PreparedDocument,
     rows: &[ViewRow],
-    mask: u16,
+    (order, mask): (columns::ColumnOrder, u16),
     auto_size: bool,
     view_revision: (u64, u64, bool),
     list_icon_size: Option<f32>,
@@ -12459,9 +12583,15 @@ fn table_columns(
         minimum: f32,
     }
 
-    type LayoutKey = (u16, bool, (u64, u64, bool), Option<f32>);
+    type LayoutKey = (
+        columns::ColumnOrder,
+        u16,
+        bool,
+        (u64, u64, bool),
+        Option<f32>,
+    );
     let key = ui.scope_id().with("archive-column-widths");
-    let signature = (mask, auto_size, view_revision, list_icon_size);
+    let signature = (order, mask, auto_size, view_revision, list_icon_size);
     let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
     let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
     let body_font = typography::regular(METRICS.body);
@@ -12478,9 +12608,8 @@ fn table_columns(
         .and_then(|(previous, widths)| (previous == signature).then_some(widths))
         .unwrap_or_else(|| {
             let scale = METRICS.body / 13.0;
-            let widths: Vec<_> = Column::ALL
-                .into_iter()
-                .filter(|column| mask & column.bit() != 0)
+            let widths: Vec<_> = order
+                .shown(mask)
                 .map(|column| {
                     let mut content = if column == Column::Modified {
                         measure("8888-88-88 88:88:88".into(), body_font.clone())

@@ -140,6 +140,83 @@ impl Column {
     }
 }
 
+/// The columns from left to right, hidden ones included. Name is always the
+/// first, because the outline hangs on it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ColumnOrder([Column; Column::ALL.len()]);
+
+impl Default for ColumnOrder {
+    fn default() -> Self {
+        Self(Column::ALL)
+    }
+}
+
+impl ColumnOrder {
+    /// A column the settings do not name, such as one of a newer version's
+    /// default order, follows those they do.
+    pub fn from_saved(saved: &[u8]) -> Self {
+        let mut order = vec![Column::Name];
+        let saved = saved
+            .iter()
+            .filter_map(|index| Column::ALL.get(usize::from(*index)).copied());
+        for column in saved.chain(Column::ALL) {
+            if !order.contains(&column) {
+                order.push(column);
+            }
+        }
+        Self(order.try_into().unwrap_or(Column::ALL))
+    }
+
+    /// Empty for the default order, so that it can change in a new version.
+    pub fn saved(self) -> Vec<u8> {
+        if self == Self::default() {
+            return Vec::new();
+        }
+        self.0.iter().map(|column| *column as u8).collect()
+    }
+
+    pub fn all(self) -> [Column; Column::ALL.len()] {
+        self.0
+    }
+
+    pub fn shown(self, mask: u16) -> impl Iterator<Item = Column> {
+        self.0
+            .into_iter()
+            .filter(move |column| mask & column.bit() != 0)
+    }
+
+    /// Put `column` in front of `before`, or after every column. Returns
+    /// whether the order changed.
+    pub fn move_before(&mut self, column: Column, before: Option<Column>) -> bool {
+        if column == Column::Name || before == Some(Column::Name) || before == Some(column) {
+            return false;
+        }
+        let mut order: Vec<_> = self.0.into_iter().filter(|item| *item != column).collect();
+        let index = before
+            .and_then(|before| order.iter().position(|item| *item == before))
+            .unwrap_or(order.len());
+        order.insert(index, column);
+        let moved = Self(order.try_into().unwrap_or(self.0));
+        let changed = moved != *self;
+        *self = moved;
+        changed
+    }
+
+    /// The shown column that `column` would stand before after one step, or
+    /// None when there is no step in that direction.
+    pub fn step(self, column: Column, left: bool, mask: u16) -> Option<Option<Column>> {
+        let shown: Vec<_> = self.shown(mask).collect();
+        let index = shown.iter().position(|item| *item == column)?;
+        if column == Column::Name {
+            None
+        } else if left {
+            (index > 1).then(|| Some(shown[index - 1]))
+        } else {
+            (index + 1 < shown.len()).then(|| shown.get(index + 2).copied())
+        }
+    }
+}
+
 pub(super) fn manual_width(column: Column, width: f32) -> u16 {
     let minimum = if column == Column::Name {
         84
@@ -419,8 +496,11 @@ fn marked(
     }
 }
 
-/// The column header menu.
+/// The menu of a column's heading, or of the space beside the headings.
+/// Moving a column by a step is there for those who cannot drag a heading.
 pub(super) fn menu(
+    heading: Option<Column>,
+    order: ColumnOrder,
     mask: u16,
     auto_size: bool,
     folders_first: bool,
@@ -436,6 +516,22 @@ pub(super) fn menu(
         ),
         MenuEntry::Separator,
     ];
+    if let Some(column) = heading.filter(|column| *column != Column::Name) {
+        for (title, left) in [("Move Left", true), ("Move Right", false)] {
+            entries.push(MenuEntry::Item {
+                title: super::new_archive::platform_case(title),
+                enabled: order.step(column, left, mask).is_some(),
+                checked: None,
+                radio: false,
+                shortcut: None,
+                command: MenuCommand::Workspace(super::WorkspaceCommand::MoveColumn {
+                    column,
+                    left,
+                }),
+            });
+        }
+        entries.push(MenuEntry::Separator);
+    }
     entries.extend(visibility_menu(mask, auto_size));
     entries
 }
@@ -610,6 +706,58 @@ fn option_sort_key(document: &PreparedDocument, row: ViewRow, column: Column) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_column_order_keeps_name_first_and_every_column_once() {
+        let order = |saved: &[u8]| ColumnOrder::from_saved(saved);
+        assert_eq!(order(&[]), ColumnOrder::default());
+        assert!(ColumnOrder::default().saved().is_empty());
+
+        // Size before Name, Size twice, and a column this version lacks.
+        let size = Column::Size as u8;
+        let read = order(&[size, Column::Name as u8, size, 15]);
+        assert_eq!(
+            read.shown(Column::DEFAULT_MASK).collect::<Vec<_>>(),
+            [
+                Column::Name,
+                Column::Size,
+                Column::Modified,
+                Column::Kind,
+                Column::Ratio
+            ]
+        );
+        assert_eq!(read.saved().len(), Column::ALL.len());
+        assert_eq!(order(&read.saved()), read);
+    }
+
+    #[test]
+    fn a_column_moves_past_the_shown_ones_and_never_before_name() {
+        let mask = Column::DEFAULT_MASK;
+        let mut order = ColumnOrder::default();
+        let shown = |order: ColumnOrder| order.shown(mask).collect::<Vec<_>>();
+        assert!(!order.move_before(Column::Name, Some(Column::Kind)));
+        assert!(!order.move_before(Column::Size, Some(Column::Name)));
+        assert_eq!(order.step(Column::Modified, true, mask), None);
+        assert_eq!(order.step(Column::Ratio, false, mask), None);
+        assert_eq!(order.step(Column::Name, false, mask), None);
+
+        // Packed is hidden between Kind and Ratio. One step passes it.
+        let before = order.step(Column::Ratio, true, mask).unwrap();
+        assert!(order.move_before(Column::Ratio, before));
+        assert_eq!(
+            shown(order),
+            [
+                Column::Name,
+                Column::Modified,
+                Column::Size,
+                Column::Ratio,
+                Column::Kind
+            ]
+        );
+        let before = order.step(Column::Ratio, false, mask).unwrap();
+        assert!(order.move_before(Column::Ratio, before));
+        assert_eq!(shown(order), shown(ColumnOrder::default()));
+    }
 
     #[test]
     fn a_recorded_moment_shows_on_the_users_clock_and_a_dos_time_as_recorded() {

@@ -293,12 +293,12 @@ and Archive Types both deal with formats, and Advanced collects unrelated
 switches. Its Transcript window is a text log. ArcForge takes the subjects and
 orders them by task (#142, #144, #146, #147).
 
-- **Pages by task.** General, Toolbar, Extracting, Creating and Saving,
-  Opening Files, Formats, Places, Passwords and Advanced. Each setting has one
+- **Pages by task.** General, Toolbar, Columns, Extracting, Creating and
+  Saving, Opening Files, Formats, Places, Passwords and Advanced. Each setting has one
   line that says what it does, so a page needs no manual. Settings for
   features that do not exist yet are not shown.
 - **Search finds the setting, not only the page.** It knows synonyms, such as
-  "quarantine" and "mark of the web" for the download mark. Nine pages are
+  "quarantine" and "mark of the web" for the download mark. Ten pages are
   too many to look through.
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
@@ -311,7 +311,7 @@ orders them by task (#142, #144, #146, #147).
   no passwords, and no names from an archive that hides them.
 
 The hosts differ where the systems do. macOS has a settings window with a
-sidebar, like System Settings, because nine toolbar tabs do not fit a window
+sidebar, like System Settings, because nine or more toolbar tabs do not fit a window
 that also has a search field. It is modeless: macOS applications let you
 change a setting and look at the document. Windows has a Win32 dialog with the
 same page list at the left, owned by the archive window, as a dialog of a
@@ -674,7 +674,12 @@ List, Columns, and Icons. [Original frames](../../screenshots/archive-views/READ
 
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
-widths. Shift+F10 or the Menu key opens the menu for the focused heading.
+widths. A heading can be dragged to another place, as in Finder, File
+Explorer and Nautilus, and Name stays the first column, as it does in
+Finder's list. The menu of a heading has Move Left and Move Right for those
+who cannot drag, and the Columns page of Settings has the list with Move Up
+and Move Down for the keyboard, because the headings are not Tab stops (#51).
+Shift+F10 or the Menu key opens the menu for the focused heading.
 Using the menu retains the file selection and returns focus to the heading
 when it remains visible.
 [Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)

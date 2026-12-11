@@ -1652,7 +1652,7 @@ fn every_windows_menu_is_in_sentence_case() {
     let mut menus = vec![
         workspace.desktop_menus(),
         workspace.background_menu(),
-        workspace.archive_column_menu(),
+        workspace.archive_column_menu(None),
         workspace.move_menu(),
         open_with_entries(0, &Listing::Looking, true),
         open_with_entries(0, &Listing::Found(Vec::new()), false),

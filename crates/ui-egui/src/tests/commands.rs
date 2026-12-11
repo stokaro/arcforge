@@ -85,6 +85,10 @@ commands! {
     C::SortBy(_) => C::SortBy(None), IN_A_MENU;
     C::SortDescending(_) => C::SortDescending(true), IN_A_MENU;
     C::ToggleColumn(_) => C::ToggleColumn(Column::ALL[1]), IN_A_MENU;
+    C::MoveColumn { .. } => C::MoveColumn {
+        column: Column::Size,
+        left: true,
+    }, Some("the menu of a column heading");
     C::ToggleAutoSizeColumns => C::ToggleAutoSizeColumns, IN_A_MENU;
     C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU;
     C::GoBack => C::GoBack, IN_A_MENU;
