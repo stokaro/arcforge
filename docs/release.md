@@ -38,7 +38,7 @@ cargo xtask package --target x86_64-unknown-linux-gnu
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 ```
 
-Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
+Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant](decisions/build-variants.md), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. Intel Mac hardware is no longer exercised in CI: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
@@ -50,6 +50,28 @@ probe uses the separate `com.stokaro.arcforge.signing-probe` identifier.
 Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
+
+### App Store variant
+
+`cargo xtask package --variant app-store` builds the sandboxed Mac App Store
+application ([decision](decisions/build-variants.md)). Its ZIP goes to
+`dist-app-store/`, so it is never among the release assets in `dist/`. It
+differs from the macOS bundle described here in this:
+
+- The CLI is in the application only, at `Contents/MacOS/arcforge-cli`.
+- The application, the extension and the CLI are signed ad hoc with the
+  entitlements in [`release/app-store`](../release/app-store): the App Sandbox
+  and, for the first two, the files the user selects. The reasons are in
+  [its capabilities](mac-app-store-capabilities.md#entitlements).
+- There is no disk image, no Developer ID signature and no native evidence.
+  `verify-package --variant app-store` inspects the package and never starts
+  it: a sandboxed app creates a container in the Library of whoever runs it, and
+  the CLI starts only from the application. Packaging asks the CLI about its
+  backends before it signs it.
+
+CI packages and checks it in the job **App Store variant macOS ARM64**, on main
+only. The package is for tests on a disposable machine. The signature with
+Apple's certificate, the store package and the upload are #636.
 
 ### Quick Look extension
 
@@ -89,14 +111,13 @@ The committed entitlements carry one temporary exception,
 ArcForge through Launch Services
 ([decision](decisions/native-preview-hosts.md#open-in-arcforge)).
 Signing and `verify-package` require exactly that exception, as one string,
-and fail on any other temporary exception. It belongs to the editions
-outside the Mac App Store only. The application's Info.plist declares no URL scheme
+and fail on any other temporary exception. It belongs to the full
+variant only. The application's Info.plist declares no URL scheme
 (`CFBundleURLTypes`).
-Notarization does not judge sandbox exceptions. The Mac App Store edition
-(#571) must sign the extension without the exception and leave out the
-button, because `sbpl` is not a documented entitlement and App Review asks
-for a justification of every temporary exception; its packaging and
-verification, when they exist, must fail on any temporary exception.
+Notarization does not judge sandbox exceptions. The extension of the App Store variant has no
+exception, and the code of the button is not compiled into it, because `sbpl`
+is not a documented entitlement and App Review asks for a justification of
+every temporary exception.
 
 Each macOS package identifies the extension as a component of its own
 (#98). Native `verify-package` writes it into the native evidence as a

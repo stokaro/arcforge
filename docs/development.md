@@ -81,6 +81,13 @@ cargo xtask test --target x86_64-unknown-linux-gnu --release
 cargo xtask package --target x86_64-unknown-linux-gnu --release
 ```
 
+`--variant app-store` builds, tests or packages the sandboxed Mac App Store application instead of the full one; see [build variants](decisions/build-variants.md). It compiles all dependencies again, into `app-store` inside the target folder. Do not start its packaged application on your own Mac: macOS creates a sandbox container for it in your Library, and it shares the bundle ID with the full application. `cargo xtask check --variant app-store` compiles and tests the whole workspace as that variant. After a change to code that asks for the variant, the three packages that do so are enough:
+
+```sh
+RUSTFLAGS='--cfg arcforge_variant="app-store"' CARGO_TARGET_DIR=target/app-store \
+  cargo test --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-quicklook-macos
+```
+
 A target triple alone does not install a linker, SDK, emulator, or runner. Use a compatible native environment for executing tests and packaging OS-specific applications. Cross-compilation and native smoke testing are separate results.
 
 For focused iteration, run the affected Rust package directly with Cargo's `--locked` option. Use the shared checks before opening a PR so dependency-boundary and formatting regressions are caught as well.

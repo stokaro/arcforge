@@ -18,7 +18,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Content types | 18 types of ZIP, 7z, RAR, TAR and its compressed forms, and gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
 | Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
-| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge in the direct edition ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
+| Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), as Xcode's Quick Look template has, and one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). The App Store variant has [no exception](../../release/app-store/ArcForgeQuickLook.entitlements). No network; Quick Look grants read access to the previewed file only, and the extension writes only in its own container |
 | Signing | Ad hoc in the development bundle; the Developer ID identity, hardened runtime and a timestamp in the signed bundle |
 | Frameworks | AppKit, Foundation, QuickLookUI, UniformTypeIdentifiers |
 
@@ -28,7 +28,8 @@ its entitlements, then the app. An app extension must be sandboxed, and the
 entitlement is part of the signature, so an unsigned extension would not
 load. `cargo xtask verify-package` checks the Info.plist, the architecture,
 `codesign --verify --deep --strict`, the sandbox entitlement, and that the
-`lsopen` exception is the only temporary exception.
+`lsopen` exception is the only temporary exception, or that there is none in the
+[App Store variant](../../docs/decisions/build-variants.md).
 `scripts/macos_sign.py sign` signs the extension the same way with the
 Developer ID identity before the app, so notarization covers it; see
 [release](../../docs/release.md#quick-look-extension).
@@ -329,8 +330,9 @@ extension carries one temporary exception for this,
 `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, which
 the owner decided on 2026-12-09; the
 [decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)
-records the diagnosis, the risk and the precedent. The App Store edition
-has neither the exception nor the button.
+records the diagnosis, the risk and the precedent. The App Store variant
+has neither the exception nor the button: `macos/no_open_in_app.rs` takes the
+place of `macos/open_in_app.rs`, so the code is not in its executable.
 
 The button, on a background queue rather than the main thread, opens the
 previewed file with the ArcForge.app around the extension
