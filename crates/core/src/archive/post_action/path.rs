@@ -21,14 +21,19 @@ struct Native {
     hex: String,
 }
 
-pub(super) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+pub(in crate::archive) fn serialize<S: Serializer>(
+    path: &Path,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     match path.to_str() {
         Some(text) => text.serialize(serializer),
         None => crate::archive::inventory::native_name(path.as_os_str(), serializer),
     }
 }
 
-pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
+pub(in crate::archive) fn deserialize<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<PathBuf, D::Error> {
     match Stored::deserialize(deserializer)? {
         Stored::Text(text) => Ok(PathBuf::from(text)),
         Stored::Native(native) => decode(&native)
