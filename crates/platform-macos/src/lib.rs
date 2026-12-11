@@ -431,16 +431,17 @@ pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String
 }
 
 /// Whether the shell finds an overflow button in the default toolbar, for each
-/// width of a window that is never shown. For a test, on the main thread.
+/// width of a window that is never shown. Each width has some seconds to give
+/// the answer in `expected`. For a test, on the main thread.
 #[doc(hidden)]
-pub fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+pub fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
     #[cfg(target_os = "macos")]
     {
-        macos::overflow_button_found(widths)
+        macos::overflow_button_found(expected)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = widths;
+        let _ = expected;
         Err("AppKit toolbars are only on macOS".into())
     }
 }

@@ -93,8 +93,9 @@ fn overflow(_: MainThreadMarker) {
 /// Extract and Move are pop-up buttons too, also in the wide toolbar, and must
 /// not be taken for the overflow button (#781).
 fn overflow_button(_: MainThreadMarker) {
-    let found = overflow_button_found(&[1600.0, 700.0, 1600.0]).unwrap();
-    assert_eq!(found, [false, true, false]);
+    let widths = [(1600.0, false), (700.0, true), (1600.0, false)];
+    let found = overflow_button_found(&widths).unwrap();
+    assert_eq!(found, widths.map(|(_, found)| found));
 }
 
 fn document(_: MainThreadMarker) {
