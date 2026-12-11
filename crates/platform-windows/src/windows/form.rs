@@ -16,12 +16,14 @@ mod table;
 #[cfg(test)]
 mod tests;
 
+use std::num::NonZeroIsize;
 use std::os::windows::io::AsRawHandle;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 use arcforge_form::{Form, FormEvent};
+use raw_window_handle::{HandleError, HasWindowHandle, Win32WindowHandle, WindowHandle};
 use windows_sys::Win32::Foundation::{HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, IsDialogMessageW, IsWindow, MSG, MWMO_INPUTAVAILABLE,
@@ -196,6 +198,18 @@ impl FormWindow {
     /// The window's handle while it is open, to own an alert about it.
     pub fn window(&self) -> Option<OwnerWindow> {
         Some(self.link.mail().window).filter(|&window| window != 0)
+    }
+}
+
+/// For an alert or a file panel about the form.
+impl HasWindowHandle for FormWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let window = self.window().and_then(NonZeroIsize::new);
+        let window = window.ok_or(HandleError::Unavailable)?;
+        // SAFETY: The handle named the form window a moment ago. The user can
+        // close that window at any time, and user32 refuses a handle that is
+        // gone. Nothing in this process reads memory through it.
+        Ok(unsafe { WindowHandle::borrow_raw(Win32WindowHandle::new(window).into()) })
     }
 }
 
