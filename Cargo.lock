@@ -337,6 +337,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-form"
+version = "0.1.0-dev"
+
+[[package]]
 name = "arcforge-platform-fs"
 version = "0.1.0-dev"
 dependencies = [
