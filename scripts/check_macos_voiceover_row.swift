@@ -649,6 +649,8 @@ do {
         var depth = 0
         var unnamedGroups = 0
         var entered: [[String: Any]] = []
+        var lists: Set<String> = []
+        var groups: [String] = []
         for _ in 0..<limit {
             let heard = press(124, vo, "VO-Right", phase: phase, listening: 1.2)
             silent = heard.isEmpty ? silent + 1 : 0
@@ -657,7 +659,17 @@ do {
             if first.hasPrefix("In ") && first.contains("splitter") { break }
             let isGroup = first.split(whereSeparator: { " ,".contains($0) }).contains("group")
             if first.trimmingCharacters(in: .whitespaces) == "group" { unnamedGroups += 1 }
-            if entering && isGroup && depth < 4 {
+            // A list has to be entered too before its rows are read.
+            let isList = first.contains("table") && !first.contains("outline row") && !first.hasPrefix("In ")
+            if entering && isList && !lists.contains(String(first.prefix(12))) {
+                lists.insert(String(first.prefix(12)))
+                var inside = press(125, vo.union(.maskShift), "VO-Shift-Down (enter the list)", phase: phase, listening: 1.4)
+                for _ in 0..<2 { inside += press(125, vo, "VO-Down", phase: phase, listening: 1.2) }
+                let out = press(126, vo.union(.maskShift), "VO-Shift-Up (leave the list)", phase: phase, listening: 1.2)
+                entered.append(["list": first, "entering": inside, "leaving": out])
+                silent = 0
+            } else if entering && isGroup && depth < 4 && groups.filter({ $0 == first }).count < 2 {
+                groups.append(first)
                 let into = press(125, vo.union(.maskShift), "VO-Shift-Down (enter the group)", phase: phase, listening: 1.2)
                 entered.append(["group": first, "entering": into])
                 depth += 1

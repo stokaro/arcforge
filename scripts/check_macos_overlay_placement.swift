@@ -1091,6 +1091,7 @@ func tabAfterClick() throws -> [String: Any] {
 /// Whether AXDisclosing is settable on a row that cannot open: in ArcForge
 /// by list, and in Finder as the native answer (#715).
 var leafSettable: [String: Bool] = [:]
+var disclosureProblems: [String] = []
 
 func settable(_ node: AXUIElement, _ name: String) -> Bool {
     var value = DarwinBoolean(false)
@@ -1145,7 +1146,13 @@ func disclosureCheck(_ title: String, folder: String, child: String, frame: Stri
                     "\(title): \(folder) is not a settable folder of level 0: \(plain(state))")
         if open {
             try require(named(child)?["level"] as? Int == 1, "\(title): \(child) is not of level 1: \(plain(state))")
+            // VoiceOver calls a row collapsed when AXDisclosing is readable and
+            // settable. A native row that cannot open is not settable; AppKit
+            // reports ArcForge's rows as settable, so theirs must not be readable.
             leafSettable[title] = named(child)?["settable"] as? Bool
+            if named(child)?["settable"] as? Bool == true, named(child)?["open"] is Bool {
+                disclosureProblems.append("\(title): \(child) has a readable and settable AXDisclosing, as a closed folder (#715)")
+            }
             capture(frame)
         }
         return "ok"
@@ -1345,11 +1352,7 @@ if application.isRunning {
 }
 do { report["finder_collapse"] = try finderCollapse() } catch { report["finder_collapse"] = "not measured: \(error)" }
 report["disclosing_settable_on_rows_that_cannot_open"] = leafSettable
-if let native = leafSettable["Finder"] {
-    for (place, value) in leafSettable.sorted(by: { $0.key < $1.key }) where value != native {
-        failures.append("AXDisclosing is \(value ? "" : "not ")settable on a row that cannot open (\(place)), in Finder it is \(native ? "" : "not ")settable (#715)")
-    }
-}
+failures += Set(disclosureProblems).sorted()
 do { report["shortcuts: TextEdit"] = try textEditCheck() } catch { report["shortcuts: TextEdit"] = String(describing: error) }
 report["states"] = states
 report["notes"] = notes
