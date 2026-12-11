@@ -22,8 +22,8 @@ use egui::{ViewportId, ViewportIdMap};
 
 use super::ArchiveWorkspace;
 
-/// How long a copy or paste waits for a busy clipboard. Defender needed 12
-/// to 34 ms on the hosted runners.
+/// How long the copies and pastes of one pass wait for a busy clipboard.
+/// Defender needed 10 to 34 ms on the hosted runners.
 const BUSY_LIMIT: Duration = Duration::from_millis(500);
 /// The pause between two attempts.
 const BUSY_PAUSE: Duration = Duration::from_millis(5);
@@ -76,6 +76,8 @@ pub(super) enum ClipboardFailure {
 pub(super) struct ClipboardPlugin {
     clipboard: Box<dyn SystemClipboard>,
     limit: Duration,
+    /// When this pass stops waiting; set by its first copy or paste.
+    deadline: Option<Instant>,
     failures: Vec<ClipboardFailure>,
     /// This pass handles a Cut.
     cut: bool,
@@ -88,6 +90,7 @@ impl ClipboardPlugin {
         Self {
             clipboard: Box::new(clipboard),
             limit,
+            deadline: None,
             failures: Vec::new(),
             cut: false,
             next: ViewportIdMap::default(),
@@ -99,13 +102,17 @@ impl ClipboardPlugin {
     }
 
     fn paste(&mut self) -> Option<egui::Event> {
-        let failed = |failure: &_| matches!(failure, ClipboardFailure::Copy { .. });
-        if self.failures.iter().any(failed) {
-            // The clipboard still has what was there before that copy.
-            self.failures.push(ClipboardFailure::PasteAfterCopy);
-            return None;
+        match self.failures.last() {
+            Some(ClipboardFailure::Copy { .. }) => {
+                // The clipboard still has what was there before that copy.
+                self.failures.push(ClipboardFailure::PasteAfterCopy);
+                return None;
+            }
+            // A held key asks again and again: one message covers them all.
+            Some(_) => return None,
+            None => {}
         }
-        match until_free(self.limit, || self.clipboard.read_text()) {
+        match self.until_free(|clipboard| clipboard.read_text()) {
             // Without text the paste still arrives, so that the workspace
             // can say that the items copied earlier are gone.
             Ok(text) => Some(egui::Event::Paste(
@@ -114,6 +121,23 @@ impl ClipboardPlugin {
             Err(error) => {
                 self.failures.push(ClipboardFailure::Paste(error));
                 None
+            }
+        }
+    }
+
+    /// Repeat `attempt` while the clipboard is busy and this pass has time.
+    fn until_free<T>(
+        &mut self,
+        mut attempt: impl FnMut(&mut dyn SystemClipboard) -> Result<T, ClipboardError>,
+    ) -> Result<T, ClipboardError> {
+        let limit = self.limit;
+        let deadline = *self.deadline.get_or_insert_with(|| Instant::now() + limit);
+        loop {
+            match attempt(self.clipboard.as_mut()) {
+                Err(ClipboardError::Busy) if Instant::now() < deadline => {
+                    std::thread::sleep(BUSY_PAUSE);
+                }
+                result => return result,
             }
         }
     }
@@ -128,6 +152,7 @@ impl egui::Plugin for ClipboardPlugin {
         self.next
             .retain(|viewport, _| input.viewports.contains_key(viewport));
         self.cut = false;
+        self.deadline = None;
         let mut wrote = false;
         let waiting = self.next.remove(&input.viewport_id).unwrap_or_default();
         let events = std::mem::take(&mut input.events);
@@ -153,7 +178,10 @@ impl egui::Plugin for ClipboardPlugin {
                 }
                 Some(Shortcut::Paste) => match self.paste() {
                     Some(paste) => paste,
-                    None => continue,
+                    None => {
+                        context.request_repaint_of(ViewportId::ROOT);
+                        continue;
+                    }
                 },
                 Some(Shortcut::Cut) => egui::Event::Cut,
                 Some(Shortcut::Copy) => egui::Event::Copy,
@@ -172,7 +200,7 @@ impl egui::Plugin for ClipboardPlugin {
                 output.platform_output.commands.push(command);
                 continue;
             };
-            if let Err(error) = until_free(self.limit, || self.clipboard.write_text(&text)) {
+            if let Err(error) = self.until_free(|clipboard| clipboard.write_text(&text)) {
                 let cut = self.cut;
                 self.failures
                     .push(ClipboardFailure::Copy { text, cut, error });
@@ -220,21 +248,6 @@ fn clipboard_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> Option<Shor
         Key::V if command => Some(Shortcut::Paste),
         Key::Insert if modifiers.shift => Some(Shortcut::Paste),
         _ => None,
-    }
-}
-
-fn until_free<T>(
-    limit: Duration,
-    mut attempt: impl FnMut() -> Result<T, ClipboardError>,
-) -> Result<T, ClipboardError> {
-    let started = Instant::now();
-    loop {
-        match attempt() {
-            Err(ClipboardError::Busy) if started.elapsed() < limit => {
-                std::thread::sleep(BUSY_PAUSE);
-            }
-            result => return result,
-        }
     }
 }
 

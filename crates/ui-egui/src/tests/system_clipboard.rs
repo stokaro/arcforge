@@ -255,6 +255,35 @@ fn a_paste_right_after_a_failed_copy_does_not_paste_the_old_text() {
     assert!(clipboard.log().is_empty());
 }
 
+/// Holding the keys down queues a paste per repeat while the window waits.
+/// Waiting for each of them would stop it for as long as the clipboard is
+/// busy and then some.
+#[test]
+fn repeated_pastes_in_one_frame_wait_once_and_give_one_message() {
+    let fixture = Fixture::new(b"unused.txt");
+    let clipboard = FakeClipboard::with_text("notes.txt");
+    let context = context_with(&clipboard, Duration::ZERO);
+    let mut workspace = moving_workspace(&fixture, &context);
+    let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+    let repeated = || vec![shortcut(egui::Key::V); 5];
+    clipboard.keep_busy(FOREVER);
+    frames.send(&mut workspace, repeated());
+    // Without time to wait, each operation is one attempt.
+    assert_eq!(clipboard.0.lock().unwrap().busy, FOREVER - 1);
+    assert_eq!(
+        workspace.status,
+        "Paste did nothing: another application is using the clipboard. Try again."
+    );
+    select_notes(&mut workspace);
+    frames.send(&mut workspace, vec![shortcut(egui::Key::C)]);
+    frames.send(&mut workspace, repeated());
+    assert_eq!(
+        workspace.status,
+        "Copy did nothing: another application is using the clipboard. Try again. \
+         Nothing was pasted."
+    );
+}
+
 #[test]
 fn typing_right_after_a_paste_stays_behind_the_pasted_text() {
     let clipboard = FakeClipboard::with_text("pasted ");
