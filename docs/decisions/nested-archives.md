@@ -311,9 +311,9 @@ case.
 | A folder entry | Exit 4: "entry 7 is not a file, so it cannot be opened as an archive" | Folders keep Open Folder |
 | Two entries named `inner.zip` | IDs 0 and 1 open their own children (`deep.txt`, `other.txt`); `info` reports each `entry_id` | History and jobs keep the ID; the Info tab tells them apart |
 | A stored inner ZIP with one byte changed, so the enclosing entry fails its CRC-32 | Exit 4, `invalid_archive`: "Invalid checksum", after the copy | The damaged alert naming the entry; the parent stays |
-| The enclosing ZIP entry is encrypted (Info-ZIP, ZipCrypto) | Exit 4, `unsupported`: "encrypted entries cannot be streamed", with or without the password | Disabled with that reason until ZIP decryption (#77) |
+| The enclosing ZIP entry is encrypted (Info-ZIP, ZipCrypto) | Before #77: exit 4, `unsupported`: "encrypted entries cannot be streamed", with or without the password. Since #77 as for RAR below: 15 without the password, 14 with a wrong one, opens with it | Before #77 disabled with that reason. Since #77 the native prompt names the entry and its archive |
 | The enclosing RAR entry is encrypted (`rar -p`) | 15, `password_required`, without the password; opens with it; 14, `wrong_password` (`check_value`), with a wrong one | The native prompt names the entry and its archive |
-| The child's own entries are encrypted (ZipCrypto) | Lists; `extract` gives `unsupported` as above | As for a file |
+| The child's own entries are encrypted (ZipCrypto) | Lists; before #77 `extract` gave `unsupported` as above, since #77 it asks for the password | As for a file |
 | The child's headers are encrypted (`rar -hp`) | 15 without the password; opens with it | The prompt names the child |
 | 1 GiB of zeros in a ZIP, deflated to 1.0 MiB in the enclosing ZIP | No limit: the whole GiB is copied in 1.15 s (see above). `--max-spool-bytes 64 MiB` refuses it before writing, from the declared size | Progress against the declared size, and Cancel. The free-space reserve refuses up front when the declared size does not fit |
 | SIGINT or SIGTERM during that copy | Ends by the signal 3 to 4 ms later | Cancel returns to the parent where it was |
@@ -380,7 +380,7 @@ what is left.
 - [x] The window title (and on macOS the subtitle) names the innermost archive and the chain. The Info tab shows **Inside** with the nesting path and the read-only reason; every edit command is disabled with that reason.
 - [x] Content decides: a ZIP under another name opens; a name that is not an archive gets the open-failure alert naming the entry and its parent, classified as for a file (empty, not an archive, incomplete, damaged); an archive after other content asks with the Open As alert.
 - [x] Two entries with the same name open their own children; history, jobs and the Info tab keep the entry ID.
-- [x] A password needed by the enclosing entry or by the child is asked with the native prompt that names the layer, wrong passwords are retried as for a file, and the password the parent took is tried first, as the CLI does. ZIP-encrypted entries keep the existing unsupported reason until #77.
+- [x] A password needed by the enclosing entry or by the child is asked with the native prompt that names the layer, wrong passwords are retried as for a file, and the password the parent took is tried first, as the CLI does. ZIP-encrypted entries kept the unsupported reason until #77, which added ZIP decryption; they now ask as RAR entries do.
 - [x] Changing or replacing the selected file while a child is open makes every read of the child fail with source changed; the window says so and offers to open the chain again from the file. A change during the copy is reported once the copy is checked, without publishing a child.
 - [ ] Preview, Test, hash and Extract work inside a child and name the chain in their reports; extraction keeps the download mark. They work, and Test names the chain; the extraction report names the destination only, as for a file, and the download mark comes from the core (#53) without a desktop test.
 - [ ] Two and three levels, mixing ZIP, RAR, 7z, TAR and compressed TAR, open with no depth limit; a cycle is refused. The desktop tests cover three levels of ZIP and a RAR inside a ZIP; mixing the other formats and the cycle are covered by the core's `open_nested` tests only.
@@ -401,7 +401,8 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   Open as Archive reaches `zip-named.txt` and an archive after other
   content. A peek can still promote such a file to the double-click later.
   An entry named as an archive that cannot be read, such as an encrypted
-  ZIP entry before #77, keeps Open Archive in its row menu, turned off,
+  ZIP entry before #77 or one in a method ArcForge does not read, keeps
+  Open Archive in its row menu, turned off,
   rather than losing it; an entry that needs the archive's password
   stays on, and the password is asked first.
 - **Open as Archive, not Open As.** File > Open As… already means another

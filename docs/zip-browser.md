@@ -538,7 +538,7 @@ items can also be seen and deleted in Keychain Access, Credential Manager or
 Seahorse: each is named “ArcForge archive password” and names no file (see
 the [store schema](architecture.md#remembered-passwords)).
 
-New Archive's password prompt for a RAR archive has **Suggest Password**
+New Archive's password prompt for a ZIP or RAR archive has **Suggest Password**
 (**Suggest** on Windows and in the GTK dialog), which fills both fields with
 six random words from the EFF large word list joined by hyphens, about 77
 bits ([passphrase suggestions](reference/passphrase-words.md)); a way to
@@ -575,12 +575,12 @@ New Archive asks, for a RAR archive, whether to set a password after the
 level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
 Files and Names…**. The last one also encrypts the headers. The password is
 typed twice in the platform's prompt, and the read-back that verifies every
-new RAR archive decrypts it with that password. ZIP encryption is not
-written ([#77](https://github.com/stokaro/arcforge/issues/77)). A type
-other than RAR keeps the password that was typed but writes nothing: the
-review says that the type has none, and waits for RAR again or for **No
-Password** in **Options…**. Editing and saving an encrypted archive stay off,
-with the reason in Info.
+new RAR archive decrypts it with that password. For a ZIP archive it asks
+the same with **No Password** and **Encrypt Files…** only (see [encrypted
+ZIP archives](#encrypted-zip-archives)). A type that ArcForge writes
+without a password keeps the password that was typed but writes nothing:
+the review says that the type has none, and waits for ZIP or RAR again or
+for **No Password** in **Options…**.
 
 The CLI reads a password only when asked to: `--ask-password` prompts on
 the terminal without echo, up to three times after a wrong password, and
@@ -610,6 +610,131 @@ arcforge-cli list locked.rar --ask-password
 printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin
 arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
 ```
+
+### Encrypted ZIP archives
+
+ZIP encrypts the data of each file, never its name, size or date. ArcForge
+reads WinZip AES, in its AE-1 and AE-2 forms with 128, 192 and 256-bit keys,
+and the traditional PKWARE cipher, ZipCrypto
+([#77](https://github.com/stokaro/arcforge/issues/77)). Info shows
+**Content encryption** with the cipher, such as AES-256 or ZipCrypto (weak).
+An archive in PKWARE's strong encryption, or with an AES header that is not
+WinZip's, is listed, and its encrypted files are reported as unsupported,
+not as needing a password.
+
+A ZIP opens and lists without its password. Preview, Open, Test, Hash and
+Extract ask with the same native prompt as for RAR when they reach an
+encrypted file, and the password is used for every encrypted file of the
+archive and remembered as described above. The password is the UTF-8 bytes
+of what was typed, as 7-Zip, libarchive and pyzipper take it; 7-Zip writes
+no ZIP under a password that is not ASCII, and other programs may read such
+a password in another encoding.
+
+The four outcomes stay apart, in the window and in the CLI:
+
+- **Missing password**: the prompt, or exit code 15 and `password_required`.
+- **Wrong password**: AES stores a two-byte check of the password and
+  ZipCrypto one byte, so most wrong passwords are refused before any data
+  is read: the prompt asks again, or exit code 14 and `wrong_password`
+  with `check_value`. One wrong ZipCrypto password in 256 passes its check
+  byte; its CRC-32 then fails, and the result says that the password may be
+  wrong or the file damaged (`checksum`).
+- **Unsupported encryption**: exit code 4 and `unsupported`.
+- **Damage**: an AES file whose authentication code does not match, with a
+  password its check accepted, is damaged, as is an AE-1 file whose CRC-32
+  then fails. Test reports it as damaged (exit 10), and extraction stops
+  with the partial-output report it gives for any damaged file.
+
+No preview, test or hash reports a file as verified before its
+authentication code (AES) or its CRC-32 (ZipCrypto, AE-1) was checked at
+the end of its data. AE-2 records no CRC-32, so its authentication code is
+the check.
+
+#### Methods
+
+Besides Stored (method 0) and Deflate (8), ArcForge reads Deflate64 (9),
+BZIP2 (12), LZMA (14), Zstandard (93), XZ (95) and PPMd version I revision 1
+(98), with or without encryption. Each uses a pure-Rust decoder (see the
+[format page](formats.md#zip-zip)) under the stream decoders' memory rules:
+a dictionary, window or model larger than 256 MiB is refused. ArcForge
+compresses new files with Stored or Deflate only, the two methods every ZIP
+reader takes, including the ones built into Windows and macOS; the others are
+not offered when creating. A file that stays in a saved archive keeps its
+method, also when its password changes, so a reader that lacks the method,
+such as CPython for Deflate64 or PPMd, still cannot read it.
+
+#### Creating and saving with a password
+
+New Archive's ZIP password is typed twice in the same prompt as RAR's, with
+Suggest Password. Every file is encrypted with AES-256 in WinZip's AE-2
+form; 7-Zip 26.06, libarchive 3.8.11 and pyzipper 0.4.0 decrypt what
+ArcForge writes. The names stay readable, and the question in New Archive
+says so. The salt of every
+file is new, from the system's random generator, and the zip crate does the
+encryption. The read-back that verifies every new ZIP decrypts each file with
+the password and checks its authentication code before the archive is
+published. **Encrypt Files and Names…** is not offered for ZIP: a preset or
+a review that asks for hidden names is refused with the reason, and asks for
+RAR or for files only.
+
+ArcForge never writes ZipCrypto. It is broken by known-plaintext attacks,
+so a file encrypted with it is not protected, and every reader that takes
+ZipCrypto also takes AES. The CLI has no option for it.
+
+Save and Save As keep the encryption of the archive:
+
+- Files that stay are copied byte for byte, still encrypted, after their
+  password was checked; the save asks for the archive's password first
+  when it does not have it.
+- Added and replaced files are encrypted with AES-256 under the archive's
+  password when the archive has encrypted files, and written without
+  encryption otherwise.
+- **File > Set Password…** stages a new password for every file, typed twice.
+  On an archive with encrypted files it first asks, in a native alert,
+  whether to change the password or remove it. Undo and Redo take the change
+  back and forth like any other. The save decrypts each file with the old
+  password, encrypts it with the new one, or writes it plain, and verifies
+  the result with the new password before it replaces anything.
+- An archive whose files have different passwords is not saved: one
+  password must open every encrypted file the saved archive keeps.
+
+The save's review and its status line say what happens, such as "New
+password; 3 files encrypted with AES-256". A wrong current password, a
+confirmation that differs, a full disk, Stop, a source that changed or an
+authentication code that fails leaves the original as it was, and the
+password does not appear in a report, a log, JSON or an error.
+
+The CLI does the same with `create --format zip --ask-password` or
+`--password-stdin`, and `password` changes or removes it:
+
+```sh
+arcforge-cli create --output private.zip --ask-password -- project
+arcforge-cli password private.zip --ask-password --ask-new-password --output rekeyed.zip
+arcforge-cli password private.zip --ask-password --remove-password --in-place
+```
+
+With `--password-stdin` and `--new-password-stdin` together, the first line
+of standard input is the current password and the second the new one.
+
+#### Packages: JAR, APK, Office files, EPUB and comics
+
+JAR, WAR and EAR files, Android packages (APK), Office Open XML documents
+(DOCX, XLSX, PPTX), EPUB books and CBZ comics are ZIP files, and ArcForge
+opens, tests and extracts them as such. It does not check that a package is
+valid or its signature genuine. Before it writes anything, a save refuses a
+change that would make a signature invalid:
+
+- A JAR, WAR, EAR or v1-signed APK with signature files in `META-INF`, an
+  Office file with a package signature in `_xmlsignatures`, and an EPUB or
+  OpenDocument file with `META-INF/signatures.xml` are saved only when the
+  same save deletes the signature files, which leaves the package unsigned
+  by choice.
+- An APK with a signing block (scheme v2 and later) is read only, because
+  the block covers every byte of the file.
+- The `mimetype` entry of an EPUB or OpenDocument file stays first, stored
+  and unencrypted: renaming, deleting or encrypting it is refused.
+
+CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 
 ### Copy a file's SHA-256
 
@@ -1573,7 +1698,7 @@ Listing and reinterpretation use the same retained central/local evidence as pre
 
 ## Preview and source consistency
 
-Preview supports unencrypted Stored (0) and Deflate (8) entries. It reads a complete small entry, verifies declared/actual output length and CRC at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
+Preview supports the [methods ArcForge reads](#methods), and encrypted entries once the password is given. It reads a complete small entry, verifies declared/actual output length, the CRC where one is recorded and an AES entry's authentication code at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content without its password, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
 
 The desktop automatically reads up to **25 MiB of uncompressed entry data**.
 Choose **Load Full Preview** for an entry up to **64 MiB**. ArcForge reads
@@ -2018,7 +2143,7 @@ When the contents really changed, Save refuses to overwrite them. The status bar
 
 The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Prefix a destination whose filename looks like a command-line option with `./`. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
 
-The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
+The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular files in a method ArcForge reads, or empty directory records, and use supported, position-independent extra fields; an encrypted file is retained once the archive's password opens it (see [encrypted ZIP archives](#encrypted-zip-archives)). Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
 ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The CLI edit commands, like the desktop, save with No Limits unless `--zip-write-limits standard` (100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline) or `--zip-write-limits large-archives` chooses another profile. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`; each changes one value of the profile. A RAR or TAR edit honors the same options, with no profile under them. It accepts `--zip-write-limits no-limits`, which asks for no limits, so a script that always passes the default still runs, and refuses `standard` and `large-archives`, whose limits it would not apply; so does a create of another format than ZIP. The desktop's ZIP Write Limits do not cover these writes either. Disk-input scans independently count each visited input against the entry limit. The desktop starts with No Limits and offers Standard and Large Archives as described above.
 
@@ -2141,7 +2266,7 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 
 ## Extraction
 
-`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports unencrypted Stored and Deflate files, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
+`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports files in the [methods ArcForge reads](#methods), encrypted ones with their password, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
 
 ### Preflight and destination
 
