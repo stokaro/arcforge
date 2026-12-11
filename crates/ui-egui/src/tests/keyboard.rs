@@ -1,0 +1,450 @@
+//! What a key or a screen reader's focus request acts on, and what is shown
+//! as selected for it.
+
+use egui::accesskit::{Action, ActionRequest, Node, NodeId, TreeId, TreeUpdate};
+use egui::{Key, Modifiers};
+
+use super::super::pane_focus::Pane;
+use super::*;
+
+const SIZE: egui::Vec2 = egui::vec2(1100.0, 700.0);
+/// The other modifier of a shortcut, as each platform reports Control.
+const CONTROL: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::CTRL
+} else {
+    Modifiers {
+        ctrl: true,
+        command: true,
+        ..Modifiers::NONE
+    }
+};
+
+struct Window {
+    context: egui::Context,
+    workspace: ArchiveWorkspace,
+    frame: u32,
+    _fixture: Fixture,
+}
+
+impl Window {
+    /// An archive with two files is open, and Files shows its folder between
+    /// two others.
+    fn new() -> Self {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut workspace = workspace_with_three_panes(&fixture, &context);
+        let home = fixture.path.parent().unwrap();
+        let folder = |expanded| FavoritesRowKind::Directory {
+            expanded,
+            count: None,
+        };
+        workspace.favorites_rows = vec![
+            files_row(&home.join("Desktop"), "Desktop", 0, folder(false)),
+            files_row(home, "Home", 0, folder(true)),
+            files_row(&home.join("Inner"), "Inner", 1, folder(false)),
+            files_row(&fixture.path, "Notes.zip", 1, FavoritesRowKind::Archive),
+            files_row(home, "No archives", 1, FavoritesRowKind::Notice),
+        ];
+        let mut window = Self {
+            context,
+            workspace,
+            frame: 0,
+            _fixture: fixture,
+        };
+        window.draw(vec![]);
+        window.draw(vec![]);
+        window
+    }
+
+    fn home(&self) -> PathBuf {
+        self.workspace.favorites_rows[1].path.clone()
+    }
+
+    fn draw(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        self.draw_with(events, Modifiers::NONE)
+    }
+
+    fn draw_with(&mut self, events: Vec<egui::Event>, modifiers: Modifiers) -> egui::FullOutput {
+        self.frame += 1;
+        native_workspace_frame_with(
+            &self.context,
+            &mut self.workspace,
+            SIZE,
+            self.frame,
+            events,
+            modifiers,
+        )
+    }
+
+    /// Presses a key and returns the frame after it.
+    fn press(&mut self, key: Key, modifiers: Modifiers) -> egui::FullOutput {
+        self.draw_with(archive_key(key, modifiers), modifiers);
+        finish_job(&mut self.workspace);
+        self.draw(vec![])
+    }
+
+    fn focus(&mut self, id: egui::Id) {
+        self.context.memory_mut(|memory| memory.request_focus(id));
+        self.draw(vec![]);
+    }
+
+    fn focused(&self) -> Option<egui::Id> {
+        self.context.memory(|memory| memory.focused())
+    }
+
+    /// A screen reader's focus request.
+    fn reader_focus(&mut self, node: NodeId) {
+        self.draw(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: node,
+            data: None,
+        })]);
+        finish_job(&mut self.workspace);
+    }
+}
+
+fn nodes(output: egui::FullOutput) -> TreeUpdate {
+    output.platform_output.accesskit_update.unwrap()
+}
+
+fn named<'a>(update: &'a TreeUpdate, name: &str) -> &'a (NodeId, Node) {
+    update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(name))
+        .unwrap_or_else(|| panic!("{name} is not in the tree"))
+}
+
+/// The element that a screen reader takes as focused.
+fn reader_place(update: &TreeUpdate) -> &Node {
+    let node = |id| &update.nodes.iter().find(|(node, _)| *node == id).unwrap().1;
+    let focus = node(update.focus);
+    focus.active_descendant().map_or(focus, node)
+}
+
+/// The names of the Files items that have the selection's fill.
+fn highlighted(output: &egui::FullOutput) -> Vec<&'static str> {
+    ["Desktop", "Home", "Inner", "Notes.zip"]
+        .into_iter()
+        .filter(|name| {
+            let Some((label, _)) = painted_text_rect(output, name) else {
+                return false;
+            };
+            output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) => {
+                    shape.fill.a() > 0
+                        && shape.rect.contains(label.center())
+                        && (shape.rect.height() - METRICS.sidebar_row).abs() < 1.0
+                }
+                _ => false,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn files_has_one_selected_item_which_is_the_keyboards() {
+    let mut window = Window::new();
+    let home = window.home();
+    let place = |window: &Window| window.workspace.selected_place.clone();
+    window.focus(Pane::Files.id());
+    window.press(Key::Home, Modifiers::NONE);
+    let check = |output: egui::FullOutput, item: &str| {
+        assert_eq!(highlighted(&output), [item]);
+        let update = nodes(output);
+        assert_eq!(reader_place(&update).label(), Some(item));
+        if !cfg!(target_os = "macos") {
+            let selected = update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::TreeItem)
+                .filter(|(_, node)| node.is_selected() == Some(true))
+                .map(|(_, node)| node.label().unwrap_or_default())
+                .collect::<Vec<_>>();
+            assert_eq!(selected, [item]);
+        }
+        let open = update.nodes.iter().map(|(_, node)| node).find(|node| {
+            node.role() == egui::accesskit::Role::TreeItem && node.label() == Some("Notes.zip")
+        });
+        assert_eq!(
+            open.unwrap().description(),
+            Some("Open in this window"),
+            "the open archive keeps a mark that is not the selection"
+        );
+    };
+    let output = window.press(Key::ArrowDown, Modifiers::NONE);
+    check(output, "Home");
+    let output = window.press(Key::ArrowDown, Modifiers::NONE);
+    check(output, "Inner");
+    assert_eq!(place(&window), Some(home.join("Inner")));
+    let output = window.press(Key::ArrowDown, Modifiers::NONE);
+    check(output, "Notes.zip");
+    assert_eq!(
+        place(&window).as_ref(),
+        Some(&home),
+        "Refresh works on the folder that holds the archive"
+    );
+    let output = window.press(Key::Enter, Modifiers::NONE);
+    check(output, "Notes.zip");
+    let output = window.press(Key::ArrowUp, Modifiers::NONE);
+    check(output, "Inner");
+
+    // The mouse gives the same result.
+    let output = window.draw(vec![]);
+    let archive = painted_text_rect(&output, "Notes.zip").unwrap().0.center();
+    let primary = egui::PointerButton::Primary;
+    window.frame += 3;
+    let frame = window.frame;
+    click_workspace(
+        &window.context,
+        &mut window.workspace,
+        SIZE,
+        archive,
+        primary,
+        frame,
+    );
+    window.frame += 3;
+    let output = window.draw(vec![]);
+    check(output, "Notes.zip");
+    assert_eq!(place(&window), Some(home));
+}
+
+#[test]
+fn one_folder_shown_twice_in_files_is_selected_once() {
+    let mut window = Window::new();
+    let home = window.home();
+    let desktop = home.join("Desktop");
+    window.workspace.favorites_rows[2].path = desktop.clone();
+    window.workspace.select_files_folder(desktop);
+    let output = window.draw(vec![]);
+    assert_eq!(highlighted(&output), ["Desktop"]);
+    window.workspace.select_files_item(2);
+    let output = window.draw(vec![]);
+    assert_eq!(highlighted(&output), ["Inner"]);
+}
+
+/// Unpin, Rename and Move change the selected pinned folder, never the folder
+/// around a selected archive (#727).
+#[test]
+fn pinned_folder_commands_need_a_selected_pinned_folder() {
+    const COMMANDS: [&str; 4] = [
+        "Unpin Folder",
+        "Rename Pinned Folder",
+        "Move Location Up",
+        "Move Location Down",
+    ];
+    let mut window = Window::new();
+    let home = window.home();
+    let pin = |path: PathBuf, label: &str| FavoritePlace {
+        path,
+        label: label.into(),
+    };
+    window.workspace.set_native_context_menus(true);
+    window.workspace.favorite_places = vec![
+        pin(home.join("Desktop"), "Desktop"),
+        pin(home.clone(), "Home"),
+        pin(home.join("Other"), "Other"),
+    ];
+    let states = |window: &mut Window| {
+        let update = nodes(window.draw(vec![]));
+        let buttons = COMMANDS.map(|name| {
+            let node = &named(&update, name).1;
+            (!node.is_disabled(), node.description().map(str::to_owned))
+        });
+        window.workspace.open_compact_files_menu(egui::Pos2::ZERO);
+        let menu = window.workspace.take_context_menu().unwrap();
+        let in_menu = |name: &str| {
+            let title = crate::new_archive::platform_case(name);
+            menu.entries
+                .iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Item {
+                        title: found,
+                        enabled,
+                        ..
+                    } if *found == title => Some(*enabled),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            COMMANDS.map(in_menu),
+            buttons.clone().map(|button| button.0)
+        );
+        assert!(in_menu("Refresh Folder"));
+        buttons
+    };
+    window.workspace.select_files_item(1);
+    for (enabled, _) in states(&mut window) {
+        assert!(enabled, "Home is pinned and between two others");
+    }
+
+    window.workspace.select_files_item(3);
+    for (enabled, reason) in states(&mut window) {
+        assert!(!enabled, "an archive is selected");
+        assert_eq!(reason.as_deref(), Some("Select a pinned folder first."));
+    }
+    let context = window.context.clone();
+    window.workspace.remove_selected_favorite(&context);
+    window.workspace.move_selected_favorite(1, &context);
+    window.workspace.begin_favorite_label_edit();
+    let pinned = &window.workspace.favorite_places;
+    assert_eq!(pinned.len(), 3);
+    assert_eq!(pinned[1].path, home);
+    assert!(window.workspace.favorite_label_edit.is_none());
+
+    // A folder that is not pinned.
+    window.workspace.select_files_item(2);
+    assert!(states(&mut window).iter().all(|(enabled, _)| !enabled));
+}
+
+#[test]
+fn escape_and_return_in_search_give_the_keyboard_to_the_list() {
+    for key in [Key::Escape, Key::Enter] {
+        let mut window = Window::new();
+        // macOS shows this field only without its AppKit toolbar.
+        window.workspace.show_search = true;
+        window.workspace.show_desktop_toolbar = true;
+        window.draw(vec![]);
+        window.focus(egui::Id::unique("archive_search"));
+        assert_eq!(window.focused(), Some(egui::Id::unique("archive_search")));
+        let update = nodes(window.press(key, Modifiers::NONE));
+        assert_eq!(window.focused(), Some(Pane::Archive.id()), "{key:?}");
+        assert_eq!(window.workspace.selection_count(), 0);
+        assert_eq!(reader_place(&update).label(), Some("Archive contents"));
+        window.press(Key::ArrowDown, Modifiers::NONE);
+        assert!(window.workspace.row_selected(&RowKey::Entry(0)));
+    }
+}
+
+#[test]
+fn escape_in_search_files_gives_the_keyboard_to_the_tree() {
+    let mut window = Window::new();
+    let field = egui::Id::unique("files_search");
+    window.focus(field);
+    assert_eq!(window.focused(), Some(field));
+    window.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(window.focused(), Some(Pane::Files.id()));
+}
+
+#[test]
+fn readers_are_on_the_list_after_an_archive_opens() {
+    let mut window = Window::new();
+    for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
+        let context = window.context.clone();
+        window.workspace.set_view(mode, &context);
+        finish_job(&mut window.workspace);
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(window.focused(), None);
+        assert_eq!(window.workspace.selection_count(), 0);
+        assert_eq!(reader_place(&update).label(), Some("Archive contents"));
+    }
+}
+
+#[test]
+fn a_key_with_another_modifier_does_not_act_as_the_plain_key() {
+    let mut window = Window::new();
+    let rename = if cfg!(target_os = "macos") {
+        Key::Enter
+    } else {
+        Key::F2
+    };
+    window.press(Key::ArrowDown, Modifiers::NONE);
+    assert!(window.workspace.row_selected(&RowKey::Entry(0)));
+    for modifiers in [Modifiers::ALT, CONTROL, CONTROL | Modifiers::ALT] {
+        for key in [rename, Key::Delete, Key::Backspace, Key::Space] {
+            window.press(key, modifiers);
+            let workspace = &window.workspace;
+            assert!(workspace.inline_rename.is_none(), "{modifiers:?} {key:?}");
+            assert!(!workspace.has_staged_edits(), "{modifiers:?} {key:?}");
+            assert!(workspace.preview_window.is_none(), "{modifiers:?} {key:?}");
+            assert!(workspace.row_selected(&RowKey::Entry(0)));
+        }
+    }
+    window.press(rename, Modifiers::NONE);
+    assert!(window.workspace.inline_rename.is_some());
+}
+
+/// AltGr reaches the window as Control with Alt on some layouts.
+#[test]
+fn alt_gr_types_a_letter_and_does_not_save() {
+    let mut window = Window::new();
+    window.press(Key::ArrowDown, Modifiers::NONE);
+    window.press(Key::Delete, Modifiers::NONE);
+    assert!(window.workspace.has_staged_edits());
+    window.workspace.show_search = true;
+    window.workspace.show_desktop_toolbar = true;
+    window.draw(vec![]);
+    let field = egui::Id::unique("archive_search");
+    let control = Modifiers::COMMAND | Modifiers::CTRL;
+    for (modifiers, typed) in [(control | Modifiers::ALT, "ś"), (Modifiers::NONE, "śś")] {
+        window.focus(field);
+        let mut events = archive_key(Key::S, modifiers);
+        events.insert(1, egui::Event::Text("ś".into()));
+        window.draw_with(events, modifiers);
+        assert_eq!(window.workspace.query, typed);
+        finish_job(&mut window.workspace);
+        assert!(window.workspace.has_staged_edits(), "nothing was saved");
+    }
+    // The same key without Alt still saves.
+    window.press(Key::S, Modifiers::COMMAND);
+    assert!(!window.workspace.has_staged_edits());
+}
+
+/// egui clicks the focused control on Return or Space whatever else is held.
+#[test]
+fn return_with_alt_does_not_press_the_focused_button() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    let pin = named(&update, "Pin Folder to Sidebar").0;
+    window.reader_focus(pin);
+    let focused = window.focused().map(|id| id.accesskit_id());
+    assert_eq!(focused, Some(pin));
+    for modifiers in [Modifiers::ALT, CONTROL] {
+        for key in [Key::Enter, Key::Space] {
+            window.press(key, modifiers);
+            assert!(window.workspace.native_picker_request.is_none());
+        }
+    }
+    window.press(Key::Enter, Modifiers::NONE);
+    assert!(window.workspace.native_picker_request.is_some());
+}
+
+#[test]
+fn the_empty_folder_hint_is_for_the_pointer_only() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    let notice = update
+        .nodes
+        .iter()
+        .map(|(_, node)| node)
+        .find(|node| [node.label(), node.value()].contains(&Some("No archives")))
+        .expect("the notice");
+    assert_eq!(notice.description(), None);
+    assert!(!notice.supports_action(Action::Click));
+}
+
+/// The row gets the keyboard also from an AppKit field, which the host has to
+/// end first (#733).
+#[test]
+fn a_readers_focus_on_a_row_takes_the_keyboard_from_an_appkit_field() {
+    for (row, pane) in [("second.txt", Pane::Archive), ("Desktop", Pane::Files)] {
+        let mut window = Window::new();
+        window.workspace.set_native_text_editing(true);
+        window.workspace.set_native_files_search_focused(true);
+        let update = nodes(window.draw(vec![]));
+        assert!(!window.workspace.take_render_view_request());
+        let (row, _) = *named(&update, row);
+        window.reader_focus(row);
+        assert!(window.workspace.take_render_view_request());
+        window.workspace.set_native_text_editing(false);
+        window.workspace.set_native_files_search_focused(false);
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(window.focused(), Some(pane.id()));
+        let place = named(&update, reader_place(&update).label().unwrap()).0;
+        assert_eq!(place, row);
+        assert!(!window.workspace.take_render_view_request());
+    }
+}

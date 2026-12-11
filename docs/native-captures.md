@@ -317,8 +317,10 @@ Scenes 35 and 36 continue from New Folder. The capture creates
 `Documents/README.txt` and `Documents/Release-notes.md`, selects `Documents` and
 opens the extraction sheet for that folder without the folder panel. Scene 35
 shows the proposed Directly in placement with its conflict choices. On macOS,
-the observer checks the AppKit sheet and its parent, requires its Folder name
-field to show the workspace's name, then captures their window composite
+the capture first shows and closes two forms with other folder names and
+requires each name in the sheet, which keeps one panel for all forms. The
+observer then checks the AppKit sheet and its parent, requires its Folder name
+field to show the workspace's name, and captures their window composite
 without other applications' windows. Scene 36 activates
 Continue in that sheet and accepts the native Extract confirmation on the same
 archive window. It selects the README in the native conflict table and invokes

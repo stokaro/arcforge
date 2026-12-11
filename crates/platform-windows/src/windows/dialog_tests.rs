@@ -5,14 +5,15 @@ use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DestroyWindow, GUITHREADINFO,
-    GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowThreadProcessId, IDCANCEL,
-    IDOK, SendMessageW, WM_CLOSE, WM_KEYDOWN, WM_NEXTDLGCTL, WS_OVERLAPPED,
+    BM_CLICK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
+    GUITHREADINFO, GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowRect,
+    GetWindowThreadProcessId, IDCANCEL, IDOK, SendMessageW, WM_CLOSE, WM_KEYDOWN, WM_NEXTDLGCTL,
+    WS_OVERLAPPED,
 };
 
 use super::extraction_conflicts::{
@@ -149,11 +150,9 @@ const REPLACE: ExtractionConflictChoice = ExtractionConflictChoice {
     label: "Replace",
 };
 
-#[test]
-fn canceling_a_conflict_list_brings_back_the_choice_that_applies() {
-    let (edits, received) = mpsc::channel();
-    let (updates, for_dialog) = mpsc::channel();
-    let form = ExtractionConflictForm {
+/// A conflict list with one item, which has a choice.
+fn one_conflict() -> ExtractionConflictForm {
+    ExtractionConflictForm {
         heading: "Extract".into(),
         destination: "C:\\Archive".into(),
         summary: "1 item exists".into(),
@@ -174,7 +173,14 @@ fn canceling_a_conflict_list_brings_back_the_choice_that_applies() {
             can_continue: true,
             action: "Extract",
         },
-    };
+    }
+}
+
+#[test]
+fn canceling_a_conflict_list_brings_back_the_choice_that_applies() {
+    let (edits, received) = mpsc::channel();
+    let (updates, for_dialog) = mpsc::channel();
+    let form = one_conflict();
     with_dialog(
         |owner| {
             conflicts::show_extraction_conflicts(owner, form, for_dialog, |event| {
@@ -307,6 +313,39 @@ fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
             assert!(!enabled(cancel));
             assert_eq!(focused(dialog), item(dialog, progress::PHASE));
             drop(updates);
+        },
+    );
+}
+
+/// Extract is the default button, stands left of Cancel and comes before it
+/// in the Tab order, as in the form that the list follows.
+#[test]
+fn extract_comes_before_cancel_in_the_conflict_list() {
+    let (updates, for_dialog) = mpsc::channel();
+    with_dialog(
+        |owner| {
+            conflicts::show_extraction_conflicts(owner, one_conflict(), for_dialog, |_| true)
+                .unwrap();
+        },
+        move |dialog| {
+            let _open = updates;
+            let (extract, cancel) = (item(dialog, IDOK as u16), item(dialog, IDCANCEL as u16));
+            let [from_extract, from_cancel] = [extract, cancel].map(|button| {
+                let mut rect = RECT::default();
+                // SAFETY: Reads the place of a live control into `rect`.
+                assert_ne!(unsafe { GetWindowRect(button, &raw mut rect) }, 0);
+                rect
+            });
+            assert!(from_extract.right < from_cancel.left);
+            assert_eq!(from_extract.top, from_cancel.top);
+            assert_eq!(
+                send(dialog, DM_GETDEFID, 0) & 0xffff,
+                IDOK as isize,
+                "Extract is not the default button"
+            );
+            focus(dialog, IDOK as u16);
+            send(dialog, WM_NEXTDLGCTL, 0);
+            assert_eq!(focused(dialog), cancel, "Tab skips Cancel after Extract");
         },
     );
 }

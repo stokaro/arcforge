@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
+mod extraction_form;
 mod extraction_progress;
 mod filename_workflow;
 mod files_sidebar;
@@ -20,6 +21,7 @@ mod recovery;
 mod storage;
 mod temporary;
 
+pub(super) use extraction_form::EarlierForms;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::ReadyMemoryAlert;
@@ -3962,11 +3964,14 @@ impl ArchiveWorkspace {
             .ok_or("extraction capture lost its archive")?;
         let folder = extraction_capture_folder(document.source.path())?;
         if scene == Scene::ExtractOptions {
+            if !self.extraction.open && self.inline_rename.is_some() {
+                self.finish_inline_rename(context, false);
+                return Ok(None);
+            }
+            if !self.earlier_extraction_forms(&folder, context)? {
+                return Ok(None);
+            }
             if !self.extraction.open {
-                if self.inline_rename.is_some() {
-                    self.finish_inline_rename(context, false);
-                    return Ok(None);
-                }
                 let parent = format!("{MOVE_TARGET}/");
                 if self.selected_folders.iter().ne([&parent]) || !self.selected_entries.is_empty() {
                     let key = super::RowKey::Folder(parent.clone());

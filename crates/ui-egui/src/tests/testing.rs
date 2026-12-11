@@ -169,6 +169,53 @@ fn a_result_is_dropped_when_the_archive_is_opened_again() {
     );
 }
 
+/// The alert's action shows what it selects, also after a search or in a view
+/// that lists one folder (#730).
+#[test]
+fn the_entries_an_alert_selects_are_shown() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    let finding = crate::testing::Finding {
+        generation: workspace.generation,
+        alert: workspace.test_alert().expect("the damage is reported"),
+        select: vec![0, 1, 2],
+    };
+    for (mode, folder, expected) in [
+        (ViewMode::Outline, None, vec![0, 1, 2]),
+        (ViewMode::Outline, Some("docs/"), vec![0, 1, 2]),
+        (ViewMode::FlatList, Some("docs/"), vec![0, 1, 2]),
+        (ViewMode::List, Some("docs/"), vec![0, 1, 2]),
+        // The first column still shows the folder that holds `docs`.
+        (ViewMode::Columns, None, vec![0, 1, 2]),
+        (ViewMode::Icons, None, vec![0, 1]),
+    ] {
+        for query in ["c.txt", ""] {
+            workspace.clear_selection();
+            workspace.view_mode = mode;
+            workspace.folder = folder.map(str::to_owned);
+            workspace.query = query.into();
+            workspace.filter(&context);
+            finish_job(&mut workspace);
+            workspace.select_tested(&finding, &context);
+            finish_job(&mut workspace);
+            let case = format!("{mode:?} {folder:?} {query:?}");
+            let selected: Vec<_> = workspace.selected_entries.iter().copied().collect();
+            assert_eq!(selected, expected, "{case}");
+            let document = workspace.document.clone().unwrap();
+            let shown = workspace
+                .rows
+                .iter()
+                .filter(|row| workspace.row_selected(&row_key(&document, **row)))
+                .count();
+            assert_eq!(shown, expected.len(), "{case}");
+            assert_eq!(workspace.selected, Some(0), "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_changed_file_fails_the_test_and_marks_the_source_changed() {
     let fixture = Fixture::new(b"entry.txt");

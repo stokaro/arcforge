@@ -14,7 +14,7 @@ use objc2_foundation::{NSSize, NSString};
 
 use super::ShellTarget;
 use super::filename_review::{
-    button, check_state, checkbox, label, popup, rect, set_label, set_options,
+    beside, button, check_state, checkbox, label, popup, rect, set_label, set_options,
 };
 use crate::{Command, ExtractionForm, ExtractionFormAction as Action};
 
@@ -29,6 +29,8 @@ const INSET: f64 = 20.0;
 const BODY: f64 = WIDTH - 2.0 * INSET;
 const VALUE_X: f64 = 145.0;
 const VALUE_WIDTH: f64 = WIDTH - VALUE_X - INSET;
+const LABEL_WIDTH: f64 = 120.0;
+const POPUP_HEIGHT: f64 = 26.0;
 
 const SCOPE: isize = 0;
 const PLACEMENT: isize = 1;
@@ -75,17 +77,18 @@ impl ExtractionSheet {
         let title = label(&content, mtm, "", rect(INSET, 354.0, BODY, 24.0));
         title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
 
-        label(&content, mtm, "Scope", rect(INSET, 325.0, 115.0, 20.0));
+        let row = |y, height| beside(INSET, LABEL_WIDTH, y, height);
+        label(&content, mtm, "Scope", row(322.0, POPUP_HEIGHT));
         let scope = extraction_popup(&content, target, SCOPE, 322.0, "Scope");
         if let Some(menu) = scope.menu() {
             menu.setAutoenablesItems(false);
         }
-        label(&content, mtm, "Where", rect(INSET, 293.0, 115.0, 20.0));
+        label(&content, mtm, "Where", row(289.0, 26.0));
         let parent = label(
             &content,
             mtm,
             "",
-            rect(VALUE_X, 293.0, VALUE_WIDTH - 92.0, 20.0),
+            beside(VALUE_X, VALUE_WIDTH - 92.0, 289.0, 26.0),
         );
         if let Some(cell) = parent.cell() {
             cell.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
@@ -98,14 +101,9 @@ impl ExtractionSheet {
             sel!(runExtractionFormButton:),
         );
         choose.setTag(CHOOSE);
-        label(&content, mtm, "Placement", rect(INSET, 261.0, 115.0, 20.0));
+        label(&content, mtm, "Placement", row(258.0, POPUP_HEIGHT));
         let placement = extraction_popup(&content, target, PLACEMENT, 258.0, "Placement");
-        label(
-            &content,
-            mtm,
-            "Folder name",
-            rect(INSET, 229.0, 115.0, 20.0),
-        );
+        label(&content, mtm, "Folder name", row(227.0, 24.0));
         let folder_name = NSTextField::initWithFrame(
             NSTextField::alloc(mtm),
             rect(VALUE_X, 227.0, VALUE_WIDTH, 24.0),
@@ -138,7 +136,7 @@ impl ExtractionSheet {
         let policies = std::array::from_fn(|slot| {
             let y = if slot == 1 { 117.0 } else { 145.0 };
             (
-                label(&content, mtm, "", rect(INSET, y + 3.0, 120.0, 20.0)),
+                label(&content, mtm, "", row(y, POPUP_HEIGHT)),
                 extraction_popup(&content, target, FIRST_POLICY + slot as isize, y, ""),
             )
         });
@@ -428,7 +426,7 @@ fn extraction_popup(
     let control = popup(
         parent,
         target,
-        rect(VALUE_X, y, VALUE_WIDTH, 26.0),
+        rect(VALUE_X, y, VALUE_WIDTH, POPUP_HEIGHT),
         sel!(changeExtractionFormChoice:),
     );
     control.setTag(tag);

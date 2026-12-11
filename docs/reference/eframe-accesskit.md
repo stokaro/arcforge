@@ -22,6 +22,11 @@ without changing the requested focus behavior. Events route by the live native
 window ID. Tracking active adapters keeps egui's shared accessibility switch
 enabled while any window still has an accessibility client.
 
+In [`src/native/epi_integration.rs`](../../vendor/eframe/src/native/epi_integration.rs)
+a key pressed with Super, the Windows key, is not passed to egui on Windows and
+Linux. egui has no flag for that key and would act on the key alone
+([#729](https://github.com/stokaro/arcforge/issues/729)).
+
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
 content in the same transaction. The renderer applies that preference at
@@ -79,9 +84,10 @@ The local changes:
 - [`src/node.rs`](../../vendor/accesskit_macos/src/node.rs): a tree item
   answers `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`,
   `accessibilityDisclosureLevel` and `accessibilityIndex`. Level and index
-  count from zero, as AppKit counts them, and are offered only when the
-  application sets them. Opening or closing sends the Expand or Collapse
-  action. A pane is an `AXGroup`.
+  count from zero, as AppKit counts them. Each is offered only when the
+  application sets it, so a file has no open or closed state. With a state of
+  "not open", VoiceOver called every file collapsed. Opening or closing sends
+  the Expand or Collapse action. A pane is an `AXGroup`.
 - [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
   without a name is left out and its contents take its place, because a group
   without a name is an empty stop for VoiceOver.
@@ -92,8 +98,9 @@ The local changes:
   tests of the row's answers and actions. They do not cover the two
   notifications.
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
-  a test of both kinds of pane. Run the tests with `cargo test` in a copy of
-  the directory outside the workspace.
+  tests of both kinds of pane and of their frames. An element without bounds
+  has an empty frame, so ArcForge gives its panes bounds. Run the tests with
+  `cargo test` in a copy of the directory outside the workspace.
 
 A native row also reports the rows it discloses and the row that discloses
 it. ArcForge leaves both out: a virtualized list has no elements for the rows

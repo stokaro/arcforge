@@ -193,6 +193,10 @@ pub struct EpiIntegration {
     close: bool,
 
     can_drag_window: bool,
+
+    /// ArcForge change: the Super key (the Windows key) is held. egui has no
+    /// flag for it outside macOS.
+    super_held: bool,
     #[cfg(feature = "persistence")]
     persist_window: bool,
 
@@ -282,6 +286,7 @@ impl EpiIntegration {
             pending_full_output: Default::default(),
             close: false,
             can_drag_window: false,
+            super_held: false,
             #[cfg(feature = "persistence")]
             persist_window: native_options.persist_window,
             restored_window_settings,
@@ -318,6 +323,24 @@ impl EpiIntegration {
         } = event
         {
             self.can_drag_window = true;
+        }
+
+        // ArcForge change: a key pressed with Super belongs to the desktop.
+        // egui would take it for the key alone (#729). Releases still go
+        // through, so that no key stays held.
+        if cfg!(not(target_os = "macos")) {
+            match event {
+                WindowEvent::ModifiersChanged(modifiers) => {
+                    self.super_held = modifiers.state().super_key();
+                }
+                WindowEvent::Focused(false) => self.super_held = false,
+                WindowEvent::KeyboardInput { event, .. }
+                    if self.super_held && event.state == ElementState::Pressed =>
+                {
+                    return EventResponse::default();
+                }
+                _ => {}
+            }
         }
 
         egui_winit.on_window_event(window, event)

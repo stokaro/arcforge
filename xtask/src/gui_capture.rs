@@ -2931,9 +2931,12 @@ fn validate_filename_workflow(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "25-filename-conversion-staged"
         && (value["conversion_undo_redo_verified"] != true
-            || value["filename_selected_ids"] != json!([0, 1]))
+            || value["filename_selected_folders"] != json!(["Group/"])
+            || value["filename_selected_ids"] != json!([]))
     {
-        return Err("conversion capture lacks observed keyboard Undo/Redo and retained IDs".into());
+        return Err(
+            "conversion capture lacks observed keyboard Undo/Redo and the selected group".into(),
+        );
     }
     if saved
         && (paths[0][4].as_u64().is_none_or(|flags| flags & 0x0800 == 0)
@@ -7214,12 +7217,14 @@ mod tests {
                 [2,"Other/S¢ren.txt","provisional","4f746865722f539b72656e2e747874",0],
                 [3,"plain.txt","resolved","706c61696e2e747874",0]],
             "document_dirty": true, "pending_conversions": 1, "filename_review_open": false,
-            "filename_remembered": true, "conversion_undo_redo_verified": true, "filename_selected_ids": [0,1],
+            "filename_remembered": true, "conversion_undo_redo_verified": true,
+            "filename_selected_folders": ["Group/"], "filename_selected_ids": [],
         });
         validate_filename_workflow(&observed, "25-filename-conversion-staged").unwrap();
         for (field, value) in [
             ("conversion_undo_redo_verified", json!(false)),
-            ("filename_selected_ids", json!([0, 1, 2])),
+            ("filename_selected_ids", json!([0, 1])),
+            ("filename_selected_folders", json!([])),
             ("document_dirty", json!(false)),
             ("pending_conversions", json!(2)),
             ("filename_remembered", json!(false)),

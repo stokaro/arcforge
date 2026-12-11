@@ -5,7 +5,7 @@ use egui::{
     text_edit::TextEditState,
 };
 
-use super::{ArchiveWorkspace, RowKey, edits::EditAction, row_key};
+use super::{ArchiveWorkspace, RowKey, edits::EditAction, keys, row_key};
 
 pub(super) struct InlineRename {
     pub key: RowKey,
@@ -265,7 +265,7 @@ impl ArchiveWorkspace {
         }
         let submit = selection.is_none()
             && focused
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Enter))
             && !composing_this_frame;
         let response = ui.place(
             rect,

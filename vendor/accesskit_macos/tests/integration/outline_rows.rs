@@ -136,12 +136,16 @@ fn rows_report_their_state_level_and_index() {
         .map(|selector| allowed(row, selector))
     };
     assert_eq!(offers(&rows[0]), [true; 4]);
-    assert_eq!(offers(&rows[1]), [true, false, true, true], "a leaf");
+    assert_eq!(
+        offers(&rows[1]),
+        [false, false, true, true],
+        "a leaf is neither open nor closed"
+    );
     assert_eq!(offers(&rows[2]), [true; 4]);
     assert_eq!(
         offers(&rows[3]),
-        [true, false, false, false],
-        "no level and no index are known"
+        [false; 4],
+        "no state, level or index is known"
     );
 }
 
