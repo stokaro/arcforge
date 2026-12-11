@@ -457,8 +457,9 @@ func openSettings() throws -> AXUIElement {
 }
 
 /// Close the form window and check that the archive stays and has the
-/// keyboard: Down, or Up at the last row, must move its selection.
-func closeForm(_ identifier: String, archive: URL) throws {
+/// keyboard: Down, or Up at the last row, must move its selection. `before`
+/// is the control that had the keyboard, when it was not the archive list.
+func closeForm(_ identifier: String, archive: URL, before control: AXUIElement? = nil) throws {
     try press(Key.w, .maskCommand)
     _ = try awaitState("Command-W did not close \(identifier)") { formWindow(identifier) == nil ? true : nil }
     let window = try awaitState("Command-W also closed the archive") { archiveWindow() }
@@ -466,7 +467,12 @@ func closeForm(_ identifier: String, archive: URL) throws {
     _ = try awaitState("The archive window did not get the keyboard") {
         focusedWindow().map { CFEqual($0, window) } == true ? true : nil
     }
+    pause(0.5)
     record("closed \(identifier)", keys: "Command-W")
+    if let control {
+        try require(focused().map { CFEqual($0, control) } == true, "The keyboard did not go back to \(label(control) ?? role(control))")
+        return
+    }
     let before = focused().flatMap(label)
     var keys = "Down"
     try press(Key.down)
@@ -859,10 +865,11 @@ func useMoveMenu() throws {
 
     (menu, how) = try openToolbarMenu("Move", isMove)
     record("opened the Move menu again", keys: how, ["items": lines(menu)])
+    var control = focused()
     try highlight("Edit Places…", in: menu)
     try press(Key.enter)
     try checkPlaces("Down, Return")
-    try closeForm("ArcForgeSettings", archive: archive)
+    try closeForm("ArcForgeSettings", archive: archive, before: control)
 
     // A narrow window moves the item to the toolbar's overflow menu.
     guard let narrow = archiveWindow() else { throw Failure("The archive is closed") }
@@ -873,26 +880,32 @@ func useMoveMenu() throws {
     report["narrow_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     func isOverflow(_ node: AXUIElement) -> Bool {
         let name = (label(node) ?? "").lowercased()
-        return name.contains("overflow") || name.contains("more toolbar") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
+        return name.contains("overflow") || name.hasPrefix("more") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
             || (["AXMenuButton", "AXPopUpButton"].contains(role(node)) && (name.isEmpty || name == "more"))
     }
     let (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
     record("opened the overflow menu", keys: way, ["items": lines(overflow)])
-    try highlight("Move", in: overflow)
-    try press(Key.right)
-    let submenu = try awaitState("Move has no menu in the overflow menu") {
-        elements(overflow).first { text($0, "AXTitle") == "Move" }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+    control = focused()
+    // The overflow menu has a submenu for each group of the toolbar.
+    var open = [overflow]
+    for title in lines(overflow).contains("Move") ? ["Move"] : ["Archive", "Move"] {
+        try highlight(title, in: open.last!)
+        try press(Key.right)
+        open.append(try awaitState("\(title) has no menu in the overflow menu") {
+            elements(open.last!).first { text($0, "AXTitle") == title }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+        })
+        pause(0.5)
+        record("opened \(title) in the overflow menu", keys: "Down, Right", ["items": lines(open.last!)])
     }
-    pause(0.5)
-    record("opened Move in the overflow menu", keys: "Down, Right", ["items": lines(submenu)])
-    let area = [bounds(narrow), bounds(overflow), bounds(submenu)].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+    let submenu = open.last!
+    let area = ([bounds(narrow)] + open.map(bounds)).compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
     _ = shoot("24-move-menu-in-overflow", area: area.insetBy(dx: -20, dy: -20))
     try highlight("Edit Places…", in: submenu)
     try press(Key.enter)
     try checkPlaces("Down, Return")
     settings = formWindow("ArcForgeSettings") ?? settings
     report["places"] = node("row.60", in: settings).map { descendants($0).compactMap { text($0, "AXValue") } }
-    try closeForm("ArcForgeSettings", archive: archive)
+    try closeForm("ArcForgeSettings", archive: archive, before: control)
 }
 
 // MARK: -
