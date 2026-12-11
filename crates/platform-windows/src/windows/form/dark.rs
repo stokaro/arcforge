@@ -47,6 +47,9 @@ pub(super) const OFF: u32 = 0x80_80_80;
 /// Behind the selected row of a list, on a system without themes.
 const PICKED: u32 = 0x4a_4a_4a;
 
+/// The class name of a progress bar.
+const PROGRESS: &str = "msctls_progress32";
+
 /// Whether the dark controls are in use. ArcForge has one appearance for its
 /// menus and windows.
 static DARK: AtomicBool = AtomicBool::new(false);
@@ -118,6 +121,10 @@ pub(super) fn dress(control: Control, dark: bool) {
         }
     } else if is(STATIC) {
         set_proc(control, label_proc, true);
+    } else if is(PROGRESS) {
+        // The class of the windows in which Explorer copies files. Without
+        // it the part that is not done yet is almost white.
+        set_theme(control.0, dark.then_some("DarkMode_CopyEngine"));
     }
 }
 

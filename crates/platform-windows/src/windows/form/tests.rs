@@ -2281,6 +2281,11 @@ fn form_pictures() {
 }
 
 pub(in crate::windows) fn picture(window: OwnerWindow, file: &std::path::Path) {
+    std::fs::write(file, bitmap(window)).unwrap();
+}
+
+/// What `window` draws, as the bytes of a BMP file.
+pub(in crate::windows) fn bitmap(window: OwnerWindow) -> Vec<u8> {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
         DeleteDC, DeleteObject, GdiFlush, SelectObject,
@@ -2332,5 +2337,5 @@ pub(in crate::windows) fn picture(window: OwnerWindow, file: &std::path::Path) {
         DeleteObject(bitmap);
         DeleteDC(dc);
     }
-    std::fs::write(file, bytes).unwrap();
+    bytes
 }
