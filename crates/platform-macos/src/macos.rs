@@ -4667,7 +4667,7 @@ mod tests {
 
     use super::*;
 
-    /// The error of macOS 26.7.2 after "Keep", read on a hosted runner.
+    /// The error of macOS 26.7.3 after "Keep", read on a hosted runner.
     #[test]
     fn a_kept_default_application_is_not_a_failure_of_the_system() {
         let error = |domain: &str, code: isize, below: Option<&NSError>| -> Retained<NSError> {
