@@ -260,8 +260,8 @@ func postModifiers(_ flags: CGEventFlags, down: Bool) {
     }
 }
 
-func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil) throws {
-    try require(foreground(), "ArcForge lost foreground focus before keyboard input")
+func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toArcForge: Bool = true) throws {
+    try require(!toArcForge || foreground(), "ArcForge lost foreground focus before keyboard input")
     postModifiers(flags, down: true)
     defer { postModifiers(flags, down: false) }
     for down in [true, false] {
@@ -595,6 +595,44 @@ func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum:
     throw Failure("\(name) did not highlight \(title); highlighted \(highlighted(items()) ?? "nothing")")
 }
 
+/// The menu bar heading that Control-F2 highlights in this application.
+/// Escape leaves the menu bar again.
+func controlF2(in app: AXUIElement, toArcForge: Bool) throws -> String {
+    try post(Key.f2, [.maskControl, .maskSecondaryFn], toArcForge: toArcForge)
+    let headings = { element(app, "AXMenuBar").map { children($0) } ?? [] }
+    let first = try? awaitState("menu bar focus", timeout: 4) { highlighted(headings()) }
+    if first != nil {
+        try post(Key.escape, [], toArcForge: toArcForge)
+        pause(0.4)
+    }
+    return first ?? "no menu bar item highlighted"
+}
+
+/// The same key sent to TextEdit in the same session, as the control.
+func controlF2InTextEdit() throws -> [String: Any] {
+    let file = output.appendingPathComponent("control.txt")
+    try Data("Control for Control-F2.\n".utf8).write(to: file)
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = ["-a", "TextEdit", file.path]
+    try open.run()
+    open.waitUntilExit()
+    let textEdit = try awaitState("TextEdit did not start", timeout: 20) {
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" && $0.isFinishedLaunching }
+    }
+    pause(2)
+    textEdit.activate()
+    pause(1)
+    let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == textEdit.processIdentifier
+    let result = try controlF2(in: AXUIElementCreateApplication(textEdit.processIdentifier), toArcForge: false)
+    textEdit.terminate()
+    pause(1)
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not come back to the front") { foreground() ? true : nil }
+    pause(0.6)
+    return ["frontmost": frontmost, "highlighted": result]
+}
+
 /// Open a View submenu from the keyboard. Control-F2 moves focus to the
 /// menu bar, Right walks to View, Down opens it and moves to the submenu,
 /// and Right opens it.
@@ -831,6 +869,8 @@ do {
         return ["title": windowTitle()]
     }
 
+    let f2BeforeOpenPanel = try controlF2(in: appElement, toArcForge: true)
+
     try step("open with Command-O and the AppKit panel") {
         try key(Key.o, .maskCommand, name: "Command-O")
         let panel = try awaitState("Command-O did not show the owned Open panel") { sheet(withButton: ["Open"]) }
@@ -856,10 +896,17 @@ do {
     // The same shortcut later opens View > Inspector and Sort By. Trying it
     // in a fresh window shows whether an earlier step gets in its way.
     try step("Control-F2 in a fresh window", recover: {}) {
-        try key(Key.f2, [.maskControl, .maskSecondaryFn], name: "Control-F2")
-        let first = try? awaitState("menu bar focus", timeout: 4) { highlighted(menuBarItems()) }
-        if first != nil { try key(Key.escape, name: "Escape (leave the menu bar)") }
-        return ["menu_bar_first": try first ?? { throw Failure("Control-F2 did not move focus to the menu bar of a fresh window") }()]
+        var seen: [String: Any] = ["before_the_open_panel": f2BeforeOpenPanel]
+        keyLog.append("Control-F2")
+        let first = try controlF2(in: appElement, toArcForge: true)
+        seen["after_the_open_panel"] = first
+        if first.hasPrefix("no ") {
+            seen["textedit"] = try controlF2InTextEdit()
+            seen["after_textedit"] = try controlF2(in: appElement, toArcForge: true)
+        }
+        report["control_f2"] = seen
+        try require(!first.hasPrefix("no "), "Control-F2 did not move focus to the menu bar of a fresh window: \(seen)")
+        return seen
     }
 
     try step("browse with the arrow keys") {
