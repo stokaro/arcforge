@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
+use std::time::Instant;
 
 use arcforge_core::activity::{
     self, ActivityEntry, ActivityKind, ActivityOutcome, ActivityRetention,
@@ -46,7 +47,8 @@ pub(super) struct Running {
 /// window shows once the result is applied.
 pub(super) struct Finished {
     entry: ActivityEntry,
-    secret_title: bool,
+    /// The status line can have a name that the archive hides.
+    secret_status: bool,
 }
 
 impl Running {
@@ -118,14 +120,20 @@ impl Running {
         };
         let snapshot = document.map(|document| &document.source);
         let secret_title = snapshot.is_some_and(|snapshot| snapshot.inside_encrypted_layer());
+        let hides_names = match task {
+            Task::Create { encryption, .. } => encryption
+                .as_ref()
+                .is_some_and(|encryption| encryption.encrypt_names),
+            _ => snapshot.is_some_and(|snapshot| snapshot.names_encrypted()),
+        };
         Some(Self {
             ticket,
             kind,
             source: source.or_else(|| snapshot.map(|snapshot| snapshot.path().to_owned())),
-            destination,
+            // The output is named after the archive, whose name is hidden.
+            destination: destination.filter(|_| !secret_title),
             started: activity::now(),
-            secret_names: secret_title
-                || snapshot.is_some_and(|snapshot| snapshot.names_encrypted()),
+            secret_names: secret_title || hides_names,
             secret_title,
             document: document.cloned(),
         })
@@ -135,7 +143,7 @@ impl Running {
     /// the window asks for something and starts it again.
     fn finish(self, result: &Result<Completed, ArchiveError>) -> Option<Finished> {
         let mut warnings = Vec::new();
-        let mut destination = self.destination.clone();
+        let mut written = None;
         let (mut outcome, mut report) = match result {
             Ok(Completed::Extraction(report)) => {
                 warnings.clone_from(&report.warnings);
@@ -150,12 +158,12 @@ impl Running {
             }
             Ok(Completed::Saved { report, path, .. }) => {
                 warnings.clone_from(&report.post_commit_warnings);
-                destination = Some(path.clone());
+                written = Some(path.clone());
                 (ActivityOutcome::Completed, Vec::new())
             }
             Ok(Completed::Created { report, path, .. }) => {
                 warnings.clone_from(&report.post_commit_warnings);
-                destination = Some(path.clone());
+                written = Some(path.clone());
                 (
                     ActivityOutcome::Completed,
                     report
@@ -263,14 +271,15 @@ impl Running {
                 kind: self.kind,
                 outcome,
                 source: self.source,
-                destination,
+                destination: written.filter(|_| !self.secret_title).or(self.destination),
                 started: self.started,
                 finished: activity::now(),
                 summary: String::new(),
                 warnings,
                 report: report.join("\n"),
             },
-            secret_title: self.secret_title,
+            secret_status: self.secret_title
+                || self.secret_names && outcome == ActivityOutcome::Failed,
         })
     }
 
@@ -364,9 +373,14 @@ fn bounded<T>(lines: &mut Vec<String>, items: impl Iterator<Item = T>, line: imp
     }
 }
 
+/// How long quitting waits for the last entries. The lock of the log can be
+/// held by another ArcForge, and its folder can be on a server that does not
+/// answer.
+const WRITE_ON_EXIT: std::time::Duration = super::preferences::SAVE_ON_EXIT;
+
 /// What the writer thread does with the file.
 enum Change {
-    Append(Box<ActivityEntry>, ActivityRetention),
+    Append(Vec<ActivityEntry>, ActivityRetention),
     Trim(ActivityRetention),
     Clear,
 }
@@ -379,15 +393,20 @@ enum Written {
 struct Writer {
     changes: mpsc::Sender<Change>,
     results: mpsc::Receiver<Written>,
-    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Writer {
-    /// Read the log at `path` once, then write what comes.
-    fn start(path: PathBuf, context: egui::Context) -> std::io::Result<Self> {
+    /// Read the log at `path` once, then write what comes. A log that is
+    /// kept for the session only is removed instead: another window may
+    /// have written it after the user chose that.
+    fn start(
+        path: PathBuf,
+        retention: ActivityRetention,
+        context: egui::Context,
+    ) -> std::io::Result<Self> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("arcforge-activity".into())
             .spawn(move || {
                 let send = |written| {
@@ -395,11 +414,15 @@ impl Writer {
                     context.request_repaint();
                     sent
                 };
-                send(Written::Loaded(activity::load(&path)));
+                send(Written::Loaded(match retention {
+                    ActivityRetention::Session => activity::trim(&path, retention)
+                        .map(|()| activity::LoadedActivity::default()),
+                    _ => activity::load(&path),
+                }));
                 while let Ok(change) = pending.recv() {
                     let result = match change {
-                        Change::Append(entry, retention) => {
-                            activity::append(&path, *entry, retention)
+                        Change::Append(entries, retention) => {
+                            activity::append_all(&path, entries, retention)
                         }
                         Change::Trim(retention) => activity::trim(&path, retention),
                         Change::Clear => activity::clear(&path),
@@ -407,22 +430,21 @@ impl Writer {
                     send(Written::Saved(result));
                 }
             })?;
-        Ok(Self {
-            changes,
-            results,
-            thread: Some(thread),
-        })
+        Ok(Self { changes, results })
     }
 }
 
 impl Drop for Writer {
-    /// Close the queue and wait for what is in it: an entry of the last
-    /// operation is not lost when the user quits right after it. One entry
-    /// takes milliseconds, and the queue rarely has more.
+    /// Close the queue and wait briefly for what is in it: an entry of the
+    /// last operation is not lost when the user quits right after it.
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.changes, mpsc::channel().0));
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        let deadline = Instant::now() + WRITE_ON_EXIT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            // Disconnected once the thread has finished.
+            if self.results.recv_timeout(left).is_err() {
+                break;
+            }
         }
     }
 }
@@ -486,7 +508,7 @@ impl ActivityLog {
     fn job_lost(&mut self) -> Option<Finished> {
         let running = self.running.take()?;
         Some(Finished {
-            secret_title: running.secret_title,
+            secret_status: running.secret_title,
             entry: ActivityEntry {
                 kind: running.kind,
                 outcome: ActivityOutcome::Failed,
@@ -504,9 +526,9 @@ impl ActivityLog {
     fn add(&mut self, finished: Finished, status: &str) {
         let Finished {
             mut entry,
-            secret_title,
+            secret_status,
         } = finished;
-        entry.summary = if secret_title {
+        entry.summary = if secret_status {
             format!("{} · {}", entry.kind.label(), entry.outcome.label())
         } else {
             status.to_owned()
@@ -516,7 +538,7 @@ impl ActivityLog {
             // Without its thread, the log still works for the session.
             let _ = writer
                 .changes
-                .send(Change::Append(Box::new(entry.clone()), self.retention));
+                .send(Change::Append(vec![entry.clone()], self.retention));
         }
         let key = self.push(entry);
         self.latest = Some((key, status.to_owned()));
@@ -544,10 +566,17 @@ impl ActivityLog {
     }
 
     pub(super) fn set_retention(&mut self, retention: ActivityRetention) {
-        self.retention = retention;
+        let before = std::mem::replace(&mut self.retention, retention);
         self.trim();
         if let Some(writer) = &self.writer {
-            let _ = writer.changes.send(Change::Trim(retention));
+            // The file does not have what was logged for the session only.
+            let change = if before == ActivityRetention::Session {
+                let entries = self.entries.iter().map(|(_, entry)| entry.as_ref().clone());
+                Change::Append(entries.collect(), retention)
+            } else {
+                Change::Trim(retention)
+            };
+            let _ = writer.changes.send(change);
         }
     }
 
@@ -593,8 +622,14 @@ impl ActivityLog {
 }
 
 impl ArchiveWorkspace {
-    /// Read the log beside the settings file and keep it there.
+    /// Read the log beside the settings file and keep it there. Without
+    /// settings nobody knows whether the user wants a file, so the log is
+    /// for the session then and the file stays as it is.
     pub(super) fn load_activity(&mut self, retention: ActivityRetention, context: &egui::Context) {
+        if self.settings_unreadable {
+            self.activity.retention = ActivityRetention::Session;
+            return;
+        }
         self.activity.retention = retention;
         let Some(folder) = self
             .settings_path
@@ -603,7 +638,8 @@ impl ArchiveWorkspace {
         else {
             return;
         };
-        match Writer::start(folder.join(activity::FILE_NAME), context.clone()) {
+        let path = folder.join(activity::FILE_NAME);
+        match Writer::start(path, retention, context.clone()) {
             Ok(writer) => self.activity.writer = Some(writer),
             Err(error) => {
                 self.status = format!("The activity log is kept only until you quit: {error}");

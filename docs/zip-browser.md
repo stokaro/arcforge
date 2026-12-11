@@ -680,11 +680,11 @@ A row has the start time, the operation, the archive and the result. A canceled 
 
 The log never has a password. For an archive that keeps its file names secret it has the counts only, without the names of its files or the texts of its warnings.
 
-**Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes only the log, never archives or output.
+**Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes the log with the damaged files that were set aside, never archives or output. The choice to keep nothing removes them too. ArcForge keeps no log on disk while it cannot read `settings.json`.
 
 ### Find a command
 
-Every command is in a menu with its shortcut; [commands.md](commands.md) lists them for each system. **Help > Find a Command…** (Ctrl+Shift+P) on Windows and Linux searches them by name, menu or synonym. Enter runs the selected command. A command that cannot run now is listed but unavailable. On macOS the search field in the Help menu does this.
+Every command is in a menu with its shortcut; [commands.md](commands.md) lists them for each system. **Help > Find a Command…** (Ctrl+Shift+P) on Windows and Linux searches them by name, menu or synonym. Enter runs the selected command. A command that cannot run now is listed but unavailable. On macOS the search field in the Help menu finds a command by its name.
 
 ### Linux application menu keyboard shortcuts
 

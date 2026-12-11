@@ -36,6 +36,14 @@ impl FormWindow {
     pub const ALL: [Self; 3] = [Self::Settings, Self::Activity, Self::Commands];
 }
 
+/// A row's key made from what the row stands for (FNV-1a), so an event for
+/// it never reaches the row that took its position.
+fn table_key(bytes: impl IntoIterator<Item = u8>) -> u32 {
+    bytes.into_iter().fold(0x811c_9dc5, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
 /// Who shows the windows.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FormHost {
@@ -210,9 +218,12 @@ impl ArchiveWorkspace {
         if self.forms.activity.is_some() {
             self.forms.activate[FormWindow::Activity as usize] = true;
         }
+        // The window opens with the latest operation and its report.
+        let latest = self.activity.entries().last().map(|(key, _)| *key);
+        let opens = self.forms.activity.is_none();
         let state = self.forms.activity.get_or_insert_default();
-        if entry.is_some() {
-            state.show(entry);
+        if entry.is_some() || opens {
+            state.show(entry.or(latest));
         }
     }
 

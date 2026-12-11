@@ -97,6 +97,7 @@ pub use filename_review::native::{
 };
 pub use forms::{FormHost, FormUpdate, FormWindow, SettingsPage};
 pub use help::{Desktop, HelpItem, TrashFile};
+pub use keys::shortcut_text;
 pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };

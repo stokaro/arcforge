@@ -1,5 +1,8 @@
 # Command availability
 
+Help > Find a command… has replaced this dialog (#146). See
+[Settings, Activity and Find a Command](../settings-and-activity/README.md#windows).
+
 This window is gone since #146. [Find a Command](../settings-and-activity/README.md)
 replaced it on Windows and Linux, and the Help menu's search field does its
 work on macOS. The captures show the state before that.

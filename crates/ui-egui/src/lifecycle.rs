@@ -303,7 +303,7 @@ pub(super) enum Transition {
     Revert,
     /// Move, rename or trash the archive file. The document and its edits
     /// stay until the file has moved.
-    Move(super::relocation::MoveTarget),
+    Move(super::relocation::Move),
 }
 
 /// The answer to a transition's alert.

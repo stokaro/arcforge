@@ -8,12 +8,12 @@ use std::sync::Arc;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
 use arcforge_core::settings::{
-    self as stored, Appearance, DesktopToolbar, MAX_FAVORITE_PLACES, SizeUnits, ToolbarItem,
-    ToolbarLabels, ZipWriteProfile,
+    self as stored, Appearance, DesktopToolbar, FavoritePlace, MAX_FAVORITE_PLACES, SizeUnits,
+    ToolbarItem, ToolbarLabels, ZipWriteProfile,
 };
 use arcforge_form::{Column, Control, Form, FormEvent, Page, Row, Table, TableButton, TableRow};
 
-use super::{FormWindow, formats};
+use super::{FormWindow, formats, table_key};
 use crate::new_archive::platform_case;
 use crate::preferences::{self, Change};
 use crate::row_menu::MenuCommand;
@@ -98,6 +98,10 @@ pub(super) struct State {
     editor: Option<u32>,
     place: Option<u32>,
     pub(super) formats: formats::State,
+}
+
+fn place_key(place: &FavoritePlace) -> u32 {
+    table_key(place.path.as_os_str().as_encoded_bytes().iter().copied())
 }
 
 impl State {
@@ -448,7 +452,10 @@ impl ArchiveWorkspace {
             ..row(
                 key::WRITE_LIMITS,
                 "ZIP write limits",
-                "New Archive, Add and Save stop when a ZIP would pass the limit.",
+                format!(
+                    "{}, Add and Save stop when a ZIP would pass the limit.",
+                    platform_case("New Archive")
+                ),
                 choice(&ZipWriteProfile::ALL, &self.zip_write_profile, |profile| {
                     preferences::write_profile_summary(*profile)
                 }),
@@ -462,9 +469,8 @@ impl ArchiveWorkspace {
         let editors: Vec<TableRow> = self
             .preferred_editors
             .iter()
-            .zip(0..)
-            .map(|((extension, id), key)| TableRow {
-                key,
+            .map(|(extension, id)| TableRow {
+                key: table_key(extension.bytes()),
                 cells: vec![format!(".{extension}"), application_name(id)],
                 detail: id.clone(),
                 enabled: true,
@@ -524,8 +530,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::NOT_ARCHIVES,
                     "Not archives",
-                    "Opens these files as documents, though they are archives inside. \
-                     Open as Archive still shows their contents.",
+                    format!(
+                        "Opens these files as documents, though they are archives inside. \
+                         {} still shows their contents.",
+                        platform_case("Open as Archive")
+                    ),
                     Control::Text {
                         value: self.not_archives.join(", "),
                         hint: "docx, xlsx".into(),
@@ -537,7 +546,10 @@ impl ArchiveWorkspace {
                 ..row(
                     key::EDITORS,
                     "Applications you chose",
-                    "Open uses the application you chose for a type in Open With.",
+                    format!(
+                        "Open uses the application you chose for a type in {}.",
+                        platform_case("Open With")
+                    ),
                     Control::Table(Table {
                         columns: vec![column("Type", 30), column("Application", 70)],
                         buttons: vec![
@@ -562,12 +574,18 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The folder a row of the list stands for. The Files pane can change
+    /// the folders while Settings is open.
+    fn place_index(&self, key: Option<u32>) -> Option<usize> {
+        let key = key?;
+        self.favorite_places
+            .iter()
+            .position(|place| place_key(place) == key)
+    }
+
     fn places_rows(&self, state: &State) -> Vec<Row> {
         let places = &self.favorite_places;
-        let selected = state
-            .place
-            .and_then(|place| usize::try_from(place).ok())
-            .filter(|place| *place < places.len());
+        let selected = self.place_index(state.place);
         vec![
             Row {
                 keywords: &["favorites", "sidebar", "pin", "move"],
@@ -579,9 +597,8 @@ impl ArchiveWorkspace {
                         columns: vec![column("Name", 35), column("Folder", 65)],
                         rows: places
                             .iter()
-                            .zip(0..)
-                            .map(|(place, key)| TableRow {
-                                key,
+                            .map(|place| TableRow {
+                                key: place_key(place),
                                 cells: vec![place.label.clone(), native_path::display(&place.path)],
                                 enabled: true,
                                 ..TableRow::default()
@@ -806,16 +823,10 @@ impl ArchiveWorkspace {
                 }
             }
             key::PLACE_NAME => {
-                let Some(index) = self
-                    .forms
-                    .settings
-                    .as_ref()
-                    .and_then(|state| usize::try_from(state.place?).ok())
-                else {
-                    return;
-                };
+                let selected = self.forms.settings.as_ref().and_then(|state| state.place);
                 let name = text.trim();
-                if let Some(place) = self.favorite_places.get_mut(index)
+                if let Some(index) = self.place_index(selected)
+                    && let place = &mut self.favorite_places[index]
                     && place.label != name
                     && (1..=256).contains(&name.len())
                 {
@@ -883,7 +894,6 @@ impl ArchiveWorkspace {
         item: Option<u32>,
         context: &egui::Context,
     ) {
-        let index = item.and_then(|item| usize::try_from(item).ok());
         match (row, pressed) {
             (key::TOOLBAR_ITEMS, button::DEFAULTS) => {
                 self.update_desktop_toolbar(DesktopToolbar::default(), context);
@@ -904,8 +914,10 @@ impl ArchiveWorkspace {
                 }
             }
             (key::EDITORS, button::REMOVE) => {
-                let chosen = index
-                    .and_then(|index| self.preferred_editors.keys().nth(index))
+                let chosen = self
+                    .preferred_editors
+                    .keys()
+                    .find(|extension| Some(table_key(extension.bytes())) == item)
                     .cloned();
                 if let Some(extension) = chosen {
                     self.forget_editor(extension, context);
@@ -926,20 +938,20 @@ impl ArchiveWorkspace {
                 self.forms.asked_from_settings = self.forms.host == crate::FormHost::Modeless;
             }
             (key::PLACES, button::REMOVE) => {
-                if let Some(index) = index.filter(|index| *index < self.favorite_places.len()) {
+                if let Some(index) = self.place_index(item) {
                     self.remove_favorite(index, context);
                     self.select_setting(key::PLACES, None);
                 }
             }
             (key::PLACES, button::UP | button::DOWN) => {
-                let Some(from) = index.filter(|index| *index < self.favorite_places.len()) else {
+                let Some(from) = self.place_index(item) else {
                     return;
                 };
                 let to = from.checked_add_signed(if pressed == button::UP { -1 } else { 1 });
                 if let Some(to) = to.filter(|to| *to < self.favorite_places.len()) {
                     self.favorite_places.swap(from, to);
                     self.persist_favorites(context);
-                    self.select_setting(key::PLACES, u32::try_from(to).ok());
+                    self.select_setting(key::PLACES, item);
                 }
             }
             (key::FORMATS, formats::MAKE_DEFAULT) => self.make_default_for(item, context),

@@ -449,7 +449,7 @@ fn places_are_renamed_moved_and_removed() {
     assert!(!row(&mut workspace, "Name in Files", &context).enabled);
     let select = FormEvent::Select {
         row: places.key,
-        item: Some(1),
+        item: Some(table(&places).rows[1].key),
     };
     workspace.apply_form_event(SETTINGS, select, &context);
     let name = row(&mut workspace, "Name in Files", &context);
@@ -473,6 +473,53 @@ fn places_are_renamed_moved_and_removed() {
     );
     press_button(&mut workspace, SETTINGS, &places, "Remove", &context);
     assert_eq!(names(&workspace), ["one"]);
+}
+
+/// The Files pane stays usable beside Settings, so a folder can go away
+/// between the selection and what the user does with it.
+#[test]
+fn an_action_on_a_folder_never_reaches_the_one_that_took_its_position() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    let place = |name: &str| arcforge_core::settings::FavoritePlace {
+        path: std::path::Path::new("/folders").join(name),
+        label: name.into(),
+    };
+    workspace.favorite_places = ["one", "two", "three"].map(place).into();
+    workspace.open_settings(Some(crate::SettingsPage::Places));
+    let places = row(&mut workspace, "Folders in Files", &context);
+    let two = table(&places).rows[1].key;
+    let name = row(&mut workspace, "Name in Files", &context).key;
+    let select = FormEvent::Select {
+        row: places.key,
+        item: Some(two),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    workspace.favorite_places.remove(1);
+    for event in [
+        FormEvent::Edit {
+            row: name,
+            text: "renamed".into(),
+        },
+        FormEvent::TableButton {
+            row: places.key,
+            button: table(&places)
+                .buttons
+                .iter()
+                .find(|button| button.title == "Remove")
+                .unwrap()
+                .key,
+            item: Some(two),
+        },
+    ] {
+        workspace.apply_form_event(SETTINGS, event, &context);
+    }
+    let left: Vec<&str> = workspace
+        .favorite_places
+        .iter()
+        .map(|place| place.label.as_str())
+        .collect();
+    assert_eq!(left, ["one", "three"]);
 }
 
 /// The folder panel belongs to Settings where it stays open beside the
@@ -525,6 +572,10 @@ impl Applications for FakeApplications {
         };
         if name.ends_with(".rar") {
             return Err("no list".into());
+        }
+        // macOS has no type for it, so nothing opens it by default.
+        if name.ends_with(".tb2") {
+            return Ok(vec![application("Other Unpacker", false)]);
         }
         Ok(vec![
             application("ArcForge", ours),
@@ -656,12 +707,38 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     );
     let formats = settled_formats(&mut workspace, &context);
     assert_eq!(*changed.lock().unwrap(), ["archive.zip"]);
+    let key = formats.key;
     let formats = table(&formats);
     assert_eq!(formats.selection().unwrap().cells[3], "ArcForge");
     assert!(
         !formats.buttons[0].enabled,
         "ArcForge already opens every ZIP"
     );
+
+    // An extension the system has no type for does not keep the button on.
+    let tar = report
+        .formats
+        .iter()
+        .find(|format| format.record.extensions.contains(&"tb2"))
+        .expect("a format with the extension");
+    let extensions = tar.record.extensions;
+    let row = formats
+        .rows
+        .iter()
+        .find(|row| row.cells[0] == tar.record.label);
+    let select = FormEvent::Select {
+        row: key,
+        item: Some(row.expect("its row").key),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    for opens in [false, true] {
+        let formats = settled_formats(&mut workspace, &context);
+        assert_eq!(table(&formats).buttons[0].enabled, !opens);
+        let names = extensions.iter().filter(|extension| **extension != "tb2");
+        let names = names.map(|extension| format!("archive.{extension}"));
+        changed.lock().unwrap().extend(names);
+        workspace.open_with.as_mut().unwrap().forget_lists();
+    }
 }
 
 #[test]

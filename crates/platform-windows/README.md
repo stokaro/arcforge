@@ -104,6 +104,37 @@ and COM interfaces on the same thread.
   revision. The dialog shows the full review notice in a scrollable,
   read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
 
+- Settings, Activity and Find a Command show an `arcforge-form` `Form` in a
+  resizable dialog with system controls. `FormWindow` runs each one on a
+  thread of its own with its own message loop. The archive window leaves a
+  new form in a mailbox and posts a message. Nothing waits for the other
+  thread, except `close`, which returns when the window is gone and its owner
+  is on again. It answers sent messages meanwhile, because enabling and
+  activating the owner sends some to the archive window's thread.
+- Both dialog procedures read their session from `DWLP_USER`, which the
+  creation parameter sets. The session outlives its windows and is cleared
+  with their last message. Nothing in it stays borrowed across a call that
+  can send a message. `WM_NOTIFY` and `WM_GETMINMAXINFO` are the only
+  messages whose pointers it follows, while the message is handled.
+- A thread's windows are not destroyed with an owner on another thread, so a
+  timer looks whether the owner still exists. A window that is the owner of a
+  question lends its handle through `HasWindowHandle`; user32 refuses it once
+  the window is gone.
+- Screen readers get the name of a field or a list from the label before it
+  in the Tab order. Controls without a visible label have a hidden one.
+  `form_pictures` draws the windows into files, for a look at them without a
+  desktop. The layout test needs a scalable font named Segoe UI, which the
+  Windows Server Core container does not have.
+- These windows follow View > Appearance while they are open. The dark look
+  uses the theme classes of Explorer and of the file dialogs,
+  `DarkMode_Explorer`, `DarkMode_CFD` and `DarkMode_ItemsView`, which have no
+  documentation; Windows Terminal and Notepad++ use them too. Documented
+  messages color the rest. It is on only where the dark menus below work. A
+  contrast theme keeps its own colors. `dark.rs` draws the parts for which
+  the theme has no readable color: the title of a check box, the hint of an
+  empty field and, in both appearances, a label that is off. The other
+  dialogs of this crate and the task dialogs stay light.
+
 - Extraction progress uses an owned dialog with a native progress-bar
   control and Cancel button. A workspace stage owns each dialog session.
   Cancel signals the workspace once and keeps the modal loop active until

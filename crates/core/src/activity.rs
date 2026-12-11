@@ -4,13 +4,13 @@
 //! one append. Several ArcForge windows may write it, so every change takes
 //! the lock of a file beside it. A reader takes what it can: a line that is
 //! not an entry sets the whole file aside under another name, and the
-//! entries that do read are kept.
+//! entries that do read are kept. Clearing the log removes those files too.
 //!
 //! The log holds no secret. An entry has no field for a password, and the
 //! caller leaves out the names of an archive that encrypts them.
 
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,6 +24,10 @@ pub const FILE_NAME: &str = "activity.jsonl";
 const VERSION: u64 = 1;
 /// Most bytes of the log file. The oldest entries go first.
 const MAX_LOG_BYTES: usize = 16 * 1024 * 1024;
+/// Most bytes that are read: one entry more, which `append` may have left.
+const MAX_READ_BYTES: usize = MAX_LOG_BYTES + 1024 * 1024;
+/// Most damaged logs that are kept.
+const MAX_SET_ASIDE: u32 = 3;
 /// Most bytes of one entry's report, and of each of its warnings.
 const MAX_REPORT_BYTES: usize = 64 * 1024;
 const MAX_WARNING_BYTES: usize = 2 * 1024;
@@ -136,8 +140,9 @@ pub struct ActivityEntry {
 
 impl ActivityEntry {
     /// The entry as text for a bug report. `when` is the start in words the
-    /// caller chose, because the time zone is the caller's.
-    pub fn text(&self, when: &str) -> String {
+    /// caller chose, because the time zone is the caller's, and `show`
+    /// writes a path.
+    pub fn text(&self, when: &str, show: impl Fn(&Path) -> String) -> String {
         let mut text = format!("{} · {}\n", self.kind.label(), self.outcome.label());
         let mut line = |name: &str, value: &str| {
             text.push_str(name);
@@ -149,7 +154,7 @@ impl ActivityEntry {
         line("Duration", &self.duration());
         for (name, path) in [("Source", &self.source), ("Destination", &self.destination)] {
             if let Some(path) = path {
-                line(name, &shown_path(path));
+                line(name, &show(path));
             }
         }
         line("Result", &self.summary);
@@ -281,6 +286,8 @@ pub struct LoadedActivity {
     /// The entries this version reads, the oldest first.
     pub entries: Vec<ActivityEntry>,
     /// Where a damaged log went. The readable entries stay in the log.
+    /// `None` also when there was no room to write them again: the damaged
+    /// log is then where it was.
     pub set_aside: Option<PathBuf>,
 }
 
@@ -301,9 +308,7 @@ pub fn load(path: &Path) -> io::Result<LoadedActivity> {
     let _lock = Lock::take(path)?;
     let log = LogFile::read(path)?;
     let set_aside = if log.damaged {
-        let aside = set_aside(path)?;
-        log.write(path)?;
-        Some(aside)
+        log.replace_damaged(path).ok()
     } else {
         None
     };
@@ -319,7 +324,20 @@ pub fn load(path: &Path) -> io::Result<LoadedActivity> {
 
 /// Add `entry` to the log at `path` and keep the last `retention` entries.
 pub fn append(path: &Path, entry: ActivityEntry, retention: ActivityRetention) -> io::Result<()> {
-    if retention == ActivityRetention::Session {
+    append_all(path, [entry], retention)
+}
+
+/// Add `entries`, the oldest first, as [`append`] does with one.
+pub fn append_all(
+    path: &Path,
+    entries: impl IntoIterator<Item = ActivityEntry>,
+    retention: ActivityRetention,
+) -> io::Result<()> {
+    let lines: String = entries
+        .into_iter()
+        .map(|entry| entry.bounded().to_line())
+        .collect();
+    if retention == ActivityRetention::Session || lines.is_empty() {
         return Ok(());
     }
     let folder = path
@@ -327,13 +345,11 @@ pub fn append(path: &Path, entry: ActivityEntry, retention: ActivityRetention) -
         .ok_or_else(|| io::Error::other("the log path has no folder"))?;
     fs::create_dir_all(folder)?;
     let _lock = Lock::take(path)?;
-    let line = entry.bounded().to_line();
     let mut file =
         private_file(fs::OpenOptions::new().append(true).create(true).read(true)).open(path)?;
     // A crash may have left the last line without its end.
     let length = file.metadata()?.len();
     if length > 0 {
-        use std::io::{Seek, SeekFrom};
         let mut last = [0];
         file.seek(SeekFrom::End(-1))?;
         file.read_exact(&mut last)?;
@@ -341,30 +357,38 @@ pub fn append(path: &Path, entry: ActivityEntry, retention: ActivityRetention) -
             file.write_all(b"\n")?;
         }
     }
-    file.write_all(line.as_bytes())?;
+    file.write_all(lines.as_bytes())?;
     drop(file);
     trim_locked(path, retention)
 }
 
 /// Keep the last `retention` entries of the log at `path`.
 pub fn trim(path: &Path, retention: ActivityRetention) -> io::Result<()> {
+    if retention == ActivityRetention::Session {
+        return clear(path);
+    }
     if !path.try_exists()? {
         return Ok(());
     }
     let _lock = Lock::take(path)?;
-    if retention == ActivityRetention::Session {
-        return remove(path);
-    }
     trim_locked(path, retention)
 }
 
-/// Remove the log at `path`. Archives and outputs are not touched.
+/// Remove the log at `path` and the damaged logs that were set aside, which
+/// hold older entries. Archives and outputs are not touched.
 pub fn clear(path: &Path) -> io::Result<()> {
-    if !path.try_exists()? {
+    let files: Vec<_> = std::iter::once(path.to_owned())
+        .chain((1..=MAX_SET_ASIDE).map(|number| set_aside_name(path, number)))
+        .filter(|file| file.try_exists().unwrap_or(true))
+        .collect();
+    if files.is_empty() {
         return Ok(());
     }
     let _lock = Lock::take(path)?;
-    remove(path)
+    files
+        .iter()
+        .map(|file| remove(file))
+        .fold(Ok(()), io::Result::and)
 }
 
 fn remove(path: &Path) -> io::Result<()> {
@@ -387,7 +411,7 @@ fn trim_locked(path: &Path, retention: ActivityRetention) -> io::Result<()> {
         drop += 1;
     }
     // A damaged log waits for the next start, which sets it aside.
-    if drop == 0 || log.damaged {
+    if (drop == 0 && !log.cut) || log.damaged {
         return Ok(());
     }
     log.lines.drain(..drop);
@@ -400,20 +424,30 @@ fn trim_locked(path: &Path, retention: ActivityRetention) -> io::Result<()> {
 struct LogFile {
     lines: Vec<(String, Option<ActivityEntry>)>,
     damaged: bool,
+    /// The file is larger than a log gets, and only its end was read.
+    cut: bool,
 }
 
 impl LogFile {
     fn read(path: &Path) -> io::Result<Self> {
+        let mut file = fs::File::open(path)?;
+        let extra = file.metadata()?.len().saturating_sub(MAX_READ_BYTES as u64);
+        file.seek(SeekFrom::Start(extra))?;
         let mut bytes = Vec::new();
-        // One entry more than the limit, which `append` may have left.
-        fs::File::open(path)?
-            .take((MAX_LOG_BYTES + 1024 * 1024) as u64 + 1)
-            .read_to_end(&mut bytes)?;
+        file.take(MAX_READ_BYTES as u64).read_to_end(&mut bytes)?;
         let mut log = Self {
-            damaged: bytes.len() > MAX_LOG_BYTES + 1024 * 1024,
+            cut: extra != 0,
             ..Self::default()
         };
-        for line in bytes.split(|&byte| byte == b'\n') {
+        // The newest entries are at the end, and the first line of a part
+        // of the file is usually half of one.
+        let start = if log.cut {
+            let end = bytes.iter().position(|&byte| byte == b'\n');
+            end.unwrap_or(bytes.len())
+        } else {
+            0
+        };
+        for line in bytes[start..].split(|&byte| byte == b'\n') {
             if line.is_empty() {
                 continue;
             }
@@ -440,6 +474,27 @@ impl LogFile {
 
     /// Replace the log in one rename, so a reader never sees half of it.
     fn write(&self, path: &Path) -> io::Result<()> {
+        self.staged(path, |staged| fs::rename(staged, path))
+    }
+
+    /// Give the damaged log at `path` another name and put the entries that
+    /// read in its place. Only the last few damaged logs stay, so a disk
+    /// that keeps damaging the log does not fill. Nothing is renamed before
+    /// the new log is written.
+    fn replace_damaged(&self, path: &Path) -> io::Result<PathBuf> {
+        let aside = (1..=MAX_SET_ASIDE)
+            .map(|number| set_aside_name(path, number))
+            .find(|candidate| !candidate.exists())
+            .unwrap_or_else(|| set_aside_name(path, MAX_SET_ASIDE));
+        self.staged(path, |staged| {
+            fs::rename(path, &aside)?;
+            fs::rename(staged, path)
+        })?;
+        Ok(aside)
+    }
+
+    /// Write the lines to a file beside `path` and `place` it.
+    fn staged(&self, path: &Path, place: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         let staged = path.with_extension(format!("{}.tmp", std::process::id()));
         let result = (|| {
             let mut file = private_file(
@@ -453,8 +508,11 @@ impl LogFile {
                 file.write_all(line.as_bytes())?;
                 file.write_all(b"\n")?;
             }
+            // Without this a power loss can leave the new name on an empty
+            // file.
+            file.sync_all()?;
             drop(file);
-            fs::rename(&staged, path)
+            place(&staged)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&staged);
@@ -463,17 +521,8 @@ impl LogFile {
     }
 }
 
-/// Move the damaged log to a free name beside it and return that name. Only
-/// the last few stay, so a disk that keeps damaging the log does not fill.
-fn set_aside(path: &Path) -> io::Result<PathBuf> {
-    const KEPT: u32 = 3;
-    let name = |number| path.with_extension(format!("damaged-{number}.jsonl"));
-    let target = (1..=KEPT)
-        .map(name)
-        .find(|candidate| !candidate.exists())
-        .unwrap_or_else(|| name(KEPT));
-    fs::rename(path, &target)?;
-    Ok(target)
+fn set_aside_name(path: &Path, number: u32) -> PathBuf {
+    path.with_extension(format!("damaged-{number}.jsonl"))
 }
 
 /// Only the user reads the log: it names the files of archives.
@@ -519,10 +568,6 @@ fn cut(text: &mut String, limit: usize) {
     }
     text.truncate(text.floor_char_boundary(limit));
     text.push_str("…\n[cut]");
-}
-
-fn shown_path(path: &Path) -> String {
-    crate::archive::escape_display(&path.to_string_lossy())
 }
 
 #[cfg(test)]
@@ -668,6 +713,76 @@ mod tests {
     }
 
     #[test]
+    fn clearing_the_log_and_keeping_none_remove_the_damaged_logs_too() {
+        let removals: [fn(&Path) -> io::Result<()>; 2] =
+            [clear, |path| trim(path, ActivityRetention::Session)];
+        for remove_all in removals {
+            for log_is_there in [true, false] {
+                let folder = Folder::new();
+                fs::write(folder.log(), b"{\"source\":\"/secret.zip\"").unwrap();
+                assert!(load(&folder.log()).unwrap().set_aside.is_some());
+                if !log_is_there {
+                    fs::remove_file(folder.log()).unwrap();
+                }
+                remove_all(&folder.log()).unwrap();
+                assert_eq!(folder.names(), ["activity.lock"]);
+            }
+        }
+    }
+
+    /// A folder takes the place of the staged file, as a full disk would.
+    #[test]
+    fn a_damaged_log_stays_when_the_good_entries_cannot_be_written() {
+        let folder = Folder::new();
+        append(&folder.log(), entry(1), ActivityRetention::Last100).unwrap();
+        let mut bytes = fs::read(folder.log()).unwrap();
+        bytes.extend_from_slice(b"half a line");
+        fs::write(folder.log(), &bytes).unwrap();
+        let staged = format!("activity.{}.tmp", std::process::id());
+        fs::create_dir(folder.0.join(staged)).unwrap();
+
+        let loaded = load(&folder.log()).unwrap();
+        assert_eq!(loaded.entries, [entry(1)]);
+        assert_eq!(loaded.set_aside, None);
+        assert_eq!(fs::read(folder.log()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn the_newest_entries_of_a_log_that_is_too_large_stay() {
+        let folder = Folder::new();
+        let mut large = entry(0);
+        large.report = "r".repeat(MAX_REPORT_BYTES);
+        let line = large.to_line();
+        let mut bytes = line.repeat(MAX_READ_BYTES / line.len() + 2);
+        bytes.push_str(&entry(7).to_line());
+        fs::write(folder.log(), bytes).unwrap();
+        let loaded = load(&folder.log()).unwrap();
+        assert_eq!(loaded.set_aside, None, "a long log is not a damaged one");
+        assert_eq!(loaded.entries.last(), Some(&entry(7)));
+        append(&folder.log(), entry(8), ActivityRetention::Last1000).unwrap();
+        assert!(fs::metadata(folder.log()).unwrap().len() <= MAX_LOG_BYTES as u64);
+        assert_eq!(
+            summaries(&folder.log()).last().unwrap(),
+            "Extracted 8 files"
+        );
+    }
+
+    #[test]
+    fn many_entries_go_into_the_log_at_once() {
+        let folder = Folder::new();
+        append(&folder.log(), entry(0), ActivityRetention::Last100).unwrap();
+        append_all(
+            &folder.log(),
+            (1..105).map(entry),
+            ActivityRetention::Last100,
+        )
+        .unwrap();
+        let kept = summaries(&folder.log());
+        assert_eq!(kept.len(), 100);
+        assert_eq!(kept[99], "Extracted 104 files");
+    }
+
+    #[test]
     fn an_entry_of_a_newer_version_stays_in_the_file() {
         let folder = Folder::new();
         fs::write(folder.log(), "{\"version\":2,\"kind\":\"teleport\"}\n").unwrap();
@@ -715,7 +830,7 @@ mod tests {
         entry.warnings = vec!["One name was changed.".into()];
         entry.report = "Details\n".into();
         assert_eq!(
-            entry.text("2026-12-11 08:00:00"),
+            entry.text("2026-12-11 08:00:00", |path| path.display().to_string()),
             "Extract · Completed with warnings\n\
              Started: 2026-12-11 08:00:00\n\
              Duration: 1.5 s\n\

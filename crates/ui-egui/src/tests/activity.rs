@@ -201,7 +201,10 @@ fn the_log_has_no_password_and_no_secret_file_name() {
     finish_job(&mut workspace);
     let entries = logged(&workspace);
     assert_eq!(entries.len(), 2);
-    let mut text: Vec<String> = entries.iter().map(|entry| entry.text("now")).collect();
+    let mut text: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.text("now", native_path::display))
+        .collect();
     // Dropping the workspace waits for the file.
     drop(workspace);
     text.push(fs::read_to_string(settings.with_file_name(activity::FILE_NAME)).unwrap());
@@ -212,6 +215,154 @@ fn the_log_has_no_password_and_no_secret_file_name() {
             assert!(!text.contains(name), "{name:?} in {text}");
         }
     }
+}
+
+/// An extraction is named after the archive, which is a secret entry here.
+#[test]
+fn the_log_does_not_name_an_archive_from_inside_an_encrypted_one() {
+    use super::temporary_copies::{encrypted_outer, script_alerts, settle};
+
+    let fixture = encrypted_outer(true);
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace
+        .temporary
+        .set_root(fixture.directory.join("sessions"));
+    workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("password".into()),
+            confirmation: None,
+            remember: false,
+        }))
+    }));
+    script_alerts(&mut workspace, &[]);
+    workspace.open(fixture.path.clone(), &context);
+    settle(&mut workspace, &context);
+    let inner = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    workspace.open_entry_as_archive(inner, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    let output = fixture.directory.join("inner-extracted");
+    assert!(output.is_dir(), "{}", workspace.status);
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].source.as_deref(), Some(fixture.path.as_path()));
+    assert_eq!(entries[0].destination, None);
+    let text = entries[0].text("now", native_path::display);
+    assert!(!text.contains("inner"), "{text}");
+}
+
+/// The names that a new archive will hide are the names of its inputs.
+#[test]
+fn a_failed_creation_with_hidden_names_is_logged_without_them() {
+    use crate::activity_log::Running;
+    use crate::jobs::{Reply, Task, Ticket, ViewMode};
+    use arcforge_core::archive::{
+        ArchivePassword, CreateOptions, InputLimits, NewArchiveEncryption, plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    for encrypt_names in [false, true] {
+        let inputs = plan_new_archive_inputs(
+            std::slice::from_ref(&fixture.path),
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let ticket = Ticket {
+            generation: 1,
+            request: 1,
+        };
+        let task = Task::Create {
+            inputs: crate::new_archive::CreationPlan::Combined(Arc::new(inputs)),
+            destination: fixture.directory.join("new.rar"),
+            options: CreateOptions::default(),
+            encryption: Some(Arc::new(NewArchiveEncryption {
+                password: ArchivePassword::new("password".into()).unwrap(),
+                encrypt_names,
+            })),
+            mode: ViewMode::Outline,
+        };
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.activity.running(Running::new(ticket, &task));
+        let finished = workspace.activity.job_finished(&Reply {
+            ticket,
+            result: Err(ArchiveError::InputUnavailable {
+                path: "/plans/secret.txt".into(),
+                reason: "not found".into(),
+            }),
+        });
+        workspace.status = "“secret.txt” is not there.".into();
+        workspace.record_activity(finished.unwrap());
+        let text = logged(&workspace)[0].text("now", native_path::display);
+        assert_eq!(text.contains("secret.txt"), !encrypt_names, "{text}");
+        assert!(text.contains("new.rar"), "{text}");
+    }
+}
+
+#[test]
+fn a_log_for_the_session_only_is_not_read_and_a_kept_one_gets_its_entries() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("session-settings.json");
+    let log = settings.with_file_name(activity::FILE_NAME);
+    let old = ActivityEntry {
+        kind: ActivityKind::Test,
+        outcome: ActivityOutcome::Completed,
+        source: None,
+        destination: None,
+        started: 1,
+        finished: 2,
+        summary: "From another window".into(),
+        warnings: Vec::new(),
+        report: String::new(),
+    };
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings.clone(), &context);
+    workspace.set_activity_retention(ActivityRetention::Session, &context);
+    drop(workspace);
+    // Another window that started before the change still writes the file.
+    activity::append(&log, old, ActivityRetention::Last100).unwrap();
+
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.load_settings(settings.clone(), &context);
+    run(&mut workspace, WorkspaceCommand::TestArchive, &context);
+    workspace.poll_activity();
+    let session = logged(&workspace);
+    assert_eq!(session.len(), 1);
+    assert_eq!(session[0].kind, ActivityKind::Test);
+    workspace.set_activity_retention(ActivityRetention::Last100, &context);
+    drop(workspace);
+    let stored = activity::load(&log).unwrap().entries;
+    assert_eq!(stored, [session[0].as_ref().clone()]);
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings, &context);
+    workspace.set_activity_retention(ActivityRetention::Session, &context);
+    drop(workspace);
+    assert!(!log.exists());
+}
+
+/// Nobody knows then whether the user wants a log on disk.
+#[test]
+fn without_readable_settings_the_log_stays_as_it_is() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("broken-settings.json");
+    let log = settings.with_file_name(activity::FILE_NAME);
+    fs::write(&settings, b"{ broken").unwrap();
+    fs::write(&log, b"an older log").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.load_settings(settings, &context);
+    run(&mut workspace, WorkspaceCommand::TestArchive, &context);
+    assert_eq!(logged(&workspace).len(), 1);
+    drop(workspace);
+    assert_eq!(fs::read(&log).unwrap(), b"an older log");
 }
 
 #[test]

@@ -7,8 +7,8 @@
 
 use arcforge_form::{Accept, Control, Form, FormEvent, Page, Row, Table, TableRow};
 
-use super::FormWindow;
 use super::settings::{column, table_button};
+use super::{FormWindow, table_key};
 use crate::ArchiveWorkspace;
 use crate::row_menu::{MenuCommand, MenuEntry};
 
@@ -63,14 +63,10 @@ fn synonyms(title: &str, menu: &str) -> String {
         .join(" ")
 }
 
-/// FNV-1a over the path, which differs for every command of the menus.
+/// No two commands have the same place in the menus: `move_places` gives
+/// folders with the same name their paths.
 fn command_key(menu: &str, title: &str) -> u32 {
-    menu.bytes()
-        .chain([0])
-        .chain(title.bytes())
-        .fold(0x811c_9dc5, |hash, byte| {
-            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-        })
+    table_key(menu.bytes().chain([0]).chain(title.bytes()))
 }
 
 /// Every command of `menus` in their order. A file of Open Recent is not a
@@ -146,7 +142,7 @@ impl ArchiveWorkspace {
                     found.menu.clone(),
                     found
                         .shortcut
-                        .map(|shortcut| context.format_shortcut(&shortcut))
+                        .map(|shortcut| crate::keys::shortcut_text(context, &shortcut))
                         .unwrap_or_default(),
                 ],
                 keywords: synonyms(&found.title, &found.menu),
