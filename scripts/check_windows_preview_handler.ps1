@@ -1683,6 +1683,13 @@ function Get-HostResources([uint32]$ProcessId) {
     }
 }
 
+# Click Show hidden items and wait until it shows the state asked for.
+function Switch-HiddenItems($State, [bool]$On) {
+    [ArcForgePreviewPane]::Click($State.Hidden)
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Read-Preview 0).HiddenChecked -ne $On -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+}
+
 # One archive of the shared corpus: what Explorer's preview shows against
 # what the corpus says, with every folder open and the hidden items on.
 function Test-CorpusCase([Collections.IDictionary]$Case) {
@@ -1713,6 +1720,12 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
         $entry.wrong = @($wrong)
         return $entry
     }
+    # The choice lasts as long as the preview host, so an earlier scene can
+    # have left it on.
+    if ($state.HiddenChecked) {
+        Switch-HiddenItems $state $false
+        $state = Read-Preview
+    }
     $rows = @($expected['rows'])
     $encrypted = @($rows | Where-Object { $_['encrypted'] }).Count
     $line = if ($expected['items'] -eq 1) { '1 item, ' } else { "$($expected['items']) items, " }
@@ -1723,11 +1736,8 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
     if ($encrypted) { $line += ", $encrypted encrypted" }
     $entry.summary = $state.Summary
     if ($state.Summary -cnotmatch "^$line$") { $wrong.Add("the summary is '$($state.Summary)', not '$line'") }
-    if ($state.HiddenChecked) { $wrong.Add('Show hidden items was already on') }
     if ($expected['hidden']) {
-        [ArcForgePreviewPane]::Click($state.Hidden)
-        $deadline = (Get-Date).AddSeconds(5)
-        while (-not (Read-Preview 0).HiddenChecked -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        Switch-HiddenItems $state $true
         $state = Read-Preview
     }
     # From the last row up: * opens everything below the row, and the rows
