@@ -355,16 +355,23 @@ impl ArchiveWorkspace {
     }
 
     /// Show the preset `id` in its window, because an operation could not
-    /// start with it.
-    pub(crate) fn show_preset_problem(&mut self, id: String, reason: String) {
-        self.open_preset(id);
+    /// start with it. Programs that nobody allowed are on its last page.
+    pub(crate) fn show_preset_problem(&mut self, id: String, reason: String, unapproved: bool) {
+        self.open_preset_window(if unapproved {
+            preset::State::at_afterward(id)
+        } else {
+            preset::State::new(id)
+        });
         self.error = Some(reason);
     }
 
     /// Open the window of the preset `id`. Where Settings holds the archive
     /// window it closes first and comes back afterward.
     pub(super) fn open_preset(&mut self, id: String) {
-        let state = preset::State::new(id);
+        self.open_preset_window(preset::State::new(id));
+    }
+
+    fn open_preset_window(&mut self, state: preset::State) {
         if self.forms.is_modal(FormWindow::Settings) && self.forms.settings.is_some() {
             self.forms.return_to = self.forms.settings.take();
             self.forms.waiting_preset = Some(state);

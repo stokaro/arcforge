@@ -96,6 +96,14 @@ impl State {
         }
     }
 
+    /// At the page Afterward, which is the last one.
+    pub(in crate::forms) fn at_afterward(id: String) -> Self {
+        Self {
+            page: usize::MAX,
+            ..Self::new(id)
+        }
+    }
+
     fn refused(&self, row: u16) -> Option<(&str, &str)> {
         self.refused
             .as_ref()

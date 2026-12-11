@@ -387,6 +387,11 @@ fn a_preset_with_programs_nobody_allowed_starts_nothing() {
     assert!(stage.workspace.form_window_open(FormWindow::Preset));
     let error = stage.workspace.error.clone().unwrap();
     assert!(error.contains("“Upload”") && error.contains("Allow them"));
+    let form = stage.workspace.form(FormWindow::Preset, &stage.context);
+    let page = form.map(|form| form.pages[form.page].clone()).unwrap();
+    assert_eq!(page.title, "Afterward", "the page that has the button");
+    let mut rows = page.rows.iter();
+    assert!(rows.any(|row| row.label == "Programs from another computer"));
 
     // As the default it is left out, and the first question says so.
     let mut stage = Stage::new(|settings, _| {
