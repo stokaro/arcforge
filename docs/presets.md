@@ -27,7 +27,7 @@ Three rules follow from that:
 
 A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
 
-- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once.
+- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. A type that is written without a password does not drop the one the preset wants: the review says so, and nothing is written until you choose RAR again or **No Password** in **Options…**.
 - **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata.
 
 One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.

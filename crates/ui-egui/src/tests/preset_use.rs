@@ -17,7 +17,7 @@ use arcforge_core::settings::Settings;
 use zeroize::Zeroizing;
 
 use super::*;
-use crate::new_archive::platform_case;
+use crate::new_archive::{PanelFormat, platform_case};
 use crate::{FormHost, FormWindow, PasswordAnswer, WorkspaceCommand as C};
 
 struct Shown {
@@ -496,6 +496,160 @@ fn the_password_of_a_preset_comes_from_the_store_or_is_asked_for() {
         stage.detail()
     );
     assert!(!format!("{:?}", stage.detail()).contains("sentinel"));
+}
+
+const ONLY_RAR: &str = "ArcForge writes a password in RAR archives only.";
+
+/// Answer the save panel with a name in Archives and a type of its list.
+fn pick(stage: &mut Stage, name: &str, wanted: PanelFormat) {
+    stage.workspace.native_picker_request = None;
+    let path = stage.archives().join(name);
+    let creation = stage.workspace.new_archive.as_ref().unwrap();
+    let offered = creation.panel_formats();
+    let index = offered.iter().position(|format| *format == wanted);
+    assert!(index.is_some(), "{offered:?}");
+    stage
+        .workspace
+        .creation_destination_picked(Some(path), index, &stage.context);
+    stage.service();
+}
+
+/// Choose `label` behind the review's Options….
+fn option(stage: &mut Stage, label: &str) {
+    stage.answer("Options…");
+    while !stage.labels().contains(&platform_case(label)) {
+        stage.answer("More Options…");
+    }
+    stage.answer(label);
+}
+
+/// The same for a password the user typed: ZIP and one ZIP per item do not
+/// take it, and nothing is written before the user says No Password.
+#[test]
+fn a_type_without_passwords_never_drops_a_typed_password() {
+    let mut stage = Stage::new(|_, _| {});
+    stage.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("sentinel".into()),
+            confirmation: Some(Zeroizing::new("sentinel".into())),
+            remember: false,
+        }))
+    }));
+    stage.review(C::NewArchive);
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    for answer in ["RAR 5…", "Normal", "Not Solid"] {
+        stage.answer(answer);
+    }
+    option(&mut stage, "Password…");
+    stage.answer("Encrypt Files…");
+    assert!(stage.detail().contains("Password protected;"));
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
+    stage.answer("Store");
+    stage.answer("Classic ZIP");
+    assert!(stage.detail().contains(ONLY_RAR), "{}", stage.detail());
+    option(&mut stage, "One ZIP per Input…");
+    let detail = stage.detail();
+    assert!(
+        detail.contains(ONLY_RAR) && !detail.contains("Choose RAR"),
+        "{detail}"
+    );
+    stage.workspace.native_picker_request = None;
+    stage.answer("Choose Destination Folder…");
+    assert!(
+        stage.workspace.native_picker_request.is_none(),
+        "there is nothing to choose a folder for"
+    );
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    option(&mut stage, "No Password");
+    stage.answer("Choose Destination Folder…");
+    assert!(stage.workspace.native_picker_request.is_some());
+}
+
+/// The preset is for a RAR archive with a password, and the user chooses
+/// another type: the archive is not written without the password until No
+/// Password is chosen, and RAR brings the password back.
+#[test]
+fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
+    let id = CredentialId::new().unwrap();
+    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
+    store
+        .remember(
+            &CredentialKey::for_preset(&id),
+            &ArchivePassword::new("sentinel".into()).unwrap(),
+        )
+        .unwrap();
+    let start = |folder: bool| {
+        let mut stage = Stage::new(|settings, root| {
+            let Preset::Create(mut preset) = rar(PasswordPolicy::Stored(id.clone())) else {
+                unreachable!();
+            };
+            preset.destination = folder.then(|| DestinationPolicy::Folder(root.join("Archives")));
+            add(settings, "Secret", Preset::Create(preset));
+        });
+        stage.workspace.set_credential_store(store.clone());
+        stage.review(LISTED);
+        stage
+    };
+    let written = |stage: &Stage| fs::read_dir(stage.archives()).unwrap().count();
+
+    // A type chosen in the save panel, with the panel as the only way to
+    // write: the panel may choose RAR again, and nothing else is written.
+    let mut stage = start(false);
+    assert!(!stage.detail().contains(ONLY_RAR));
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
+    stage.answer("LZMA2");
+    let detail = stage.detail();
+    assert!(
+        detail.contains(ONLY_RAR)
+            && detail.contains(&platform_case("Choose Destination…"))
+            && detail.contains(&platform_case("No Password")),
+        "{detail}"
+    );
+    stage.answer("Choose Destination…");
+    assert!(stage.workspace.native_picker_request.is_some());
+    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
+    assert!(stage.workspace.document.is_none());
+    assert_eq!(written(&stage), 0);
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    // Back to RAR: the password is still there.
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    for answer in ["RAR 5…", "Normal", "Not Solid"] {
+        stage.answer(answer);
+    }
+    let detail = stage.detail();
+    assert!(
+        detail.contains("Password protected; file names are encrypted too.")
+            && !detail.contains(ONLY_RAR),
+        "{detail}"
+    );
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    let document = stage.workspace.document.as_ref().unwrap();
+    assert_ne!(
+        document.snapshot.password_status(),
+        PasswordStatus::NotNeeded
+    );
+
+    // With the folder of the preset, Create Archive asks for no place, so
+    // it is refused itself.
+    let mut stage = start(true);
+    option(&mut stage, "Choose Destination…");
+    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
+    stage.answer("Store");
+    stage.answer("Classic ZIP");
+    stage.answer("Create Archive");
+    assert!(stage.workspace.document.is_none());
+    assert_eq!(written(&stage), 0);
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    option(&mut stage, "No Password");
+    assert!(!stage.detail().contains(ONLY_RAR), "{}", stage.detail());
+    stage.answer("Create Archive");
+    assert!(stage.workspace.document.is_some());
+    assert_eq!(written(&stage), 1);
 }
 
 /// Into its new folder in Archives, without logs, and the archive goes to
