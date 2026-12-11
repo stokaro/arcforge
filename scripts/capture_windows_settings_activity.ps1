@@ -213,15 +213,6 @@ function Close-Menus {
     }
 }
 
-# The selected row of the window's list.
-function Get-SelectedRow([IntPtr]$Window) {
-    $automation = [System.Windows.Automation.AutomationElement]
-    $list = (Get-Root $Window).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, 'SysListView32'))
-    $selected = $list.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-    if ($selected.Count -eq 1) { $selected[0].Current.Name }
-}
-
 function Wait-Dialog([string]$Title) {
     Wait-For "the dialog $Title" {
         $dialog = [ArcForgeDesktop]::Find($app.Id, $Title, $true)
@@ -362,7 +353,7 @@ try {
     [ArcForgeDesktop]::TypeText($app.Id, 'unzip')
     # Extract selected is above it and off, because no row is selected.
     $selected = Wait-For 'Extract all as the selected command' {
-        $row = Get-SelectedRow $window
+        $row = [ArcForgeNativeFocus]::SelectedRow($window)
         if ($row -match '^Extract all') { $row }
     }
     Start-Sleep -Milliseconds 600
@@ -387,7 +378,7 @@ try {
     $report.stage = 'Activity'
     Press 'Ctrl+J'
     $window = Wait-Window 'Activity'
-    $selected = Get-SelectedRow $window
+    $selected = [ArcForgeNativeFocus]::SelectedRow($window)
     if (-not $selected) { throw 'Activity opened without a selected operation.' }
     Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window) @("the selected operation is $selected")
     Start-Sleep -Milliseconds 400
