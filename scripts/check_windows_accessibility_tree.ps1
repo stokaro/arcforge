@@ -172,15 +172,16 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     })
 }
 
-# The controls next to the two lists, and one row of each list: the center of
-# each must belong to it (#738). The archive's name is a button in the location
-# bar and, with a row selected, in the path bar.
-function Add-HitTests([string]$View, [string]$RowType) {
-    $tests = @(Get-HitTests $workspace @(@('Edit', 'Search Files'), @('Button', 'Refresh folder'),
+# The controls next to the two lists, one row of each list and the disclosure
+# button over the Docs row: the center of each must belong to it (#738). The
+# archive's name is a button in the location bar and, with a row selected, in
+# the path bar. The other controls of the window are recorded only.
+function Add-HitTests([string]$View, [object[]]$Rows) {
+    $tests = @(Get-HitTests $workspace (@(@('Edit', 'Search Files'), @('Button', 'Refresh folder'),
         @('Button', 'Pin Folder to Sidebar'), @('Button', 'Unpin Folder'), @('Button', 'Rename Pinned Folder'),
         @('Button', 'Move Location Up'), @('Button', 'Move Location Down'), @('Button', 'Back'), @('Button', 'Forward'),
-        @('Button', 'Accessibility audit.zip'), @('TreeItem', 'Documents'), @($RowType, 'Guide.txt')))
-    $report.hit_tests[$View] = $tests
+        @('Button', 'Accessibility audit.zip'), @('TreeItem', 'Documents')) + $Rows))
+    $report.hit_tests[$View] = [ordered]@{ listed = $tests; all_drawn = Get-DrawnHitTests $workspace }
     foreach ($problem in Test-HitTests $tests) { $report.problems.Add("${View}: $problem") }
 }
 
@@ -224,7 +225,7 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
-    Add-HitTests 'Outline' 'TreeItem'
+    Add-HitTests 'Outline' @(@('TreeItem', 'Guide.txt'), @('TreeItem', 'Docs'), @('Button', 'Expand Docs'))
 
     $report.stage = 'rename editor'
     Press 'F2'
@@ -260,7 +261,7 @@ try {
     $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
     Start-Sleep -Milliseconds 600
     Audit-Window '02-list-view' $workspace 'List view chosen with Ctrl+1'
-    Add-HitTests 'List view' 'ListItem'
+    Add-HitTests 'List view' @(@('ListItem', 'Guide.txt'), @('ListItem', 'Docs/Notes.txt'))
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600

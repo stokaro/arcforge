@@ -1,7 +1,8 @@
 # Replay the primary archive workflow with the keyboard only on Windows (#41).
-# Every action is a SendInput keyboard event, except two UI Automation focus
-# requests. UI Automation, Win32 window queries and the files on disk observe
-# each step; nothing is invoked.
+# Every action is a SendInput keyboard event, except focus requests through UI
+# Automation and the pointer over four buttons, which shows their tooltips. UI
+# Automation, Win32 window queries and the files on disk observe each step;
+# nothing is clicked or invoked.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -42,7 +43,7 @@ $report = [ordered]@{
     status = 'failed'
     problems = [Collections.Generic.List[string]]::new()
     stage = 'launch'
-    input = 'SendInput keyboard events, and UI Automation SetFocus on one archive row and one menu heading'
+    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and the pointer over four buttons'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
@@ -557,6 +558,34 @@ try {
     }
     Add-Step 'focus a row' @('UI Automation SetFocus on Guide.txt') ([ordered]@{ focused = $row })
 
+    # With both rows selected, the one a client focuses gets the keyboard and
+    # both stay selected. The arrow keys go on from it (#733).
+    $report.stage = 'focus a row of a larger selection'
+    Press 'Ctrl+A'
+    $null = Wait-For 'both rows selected' { (Test-Selected $workspace 'Guide.txt') -and (Test-Selected $workspace 'Notes renamed.txt') }
+    $several = [Collections.Generic.List[object]]::new()
+    foreach ($name in 'Notes renamed.txt', 'Guide.txt', 'Notes renamed.txt') {
+        (Find-Row $workspace $name).SetFocus()
+        Start-Sleep -Milliseconds 600
+        $seen = [ordered]@{ requested = $name; focused = Describe-Element (Get-Focused $app.Id)
+            selected_rows = @(Get-Rows $workspace | Where-Object { (Describe-Element $_).selected } | ForEach-Object { $_.Current.Name }) }
+        $several.Add($seen)
+        if (-not $seen.focused -or -not (Test-RowName $seen.focused.name $name)) {
+            $report.problems.Add("With both rows selected, a focus request on $name left the focus on $(if ($seen.focused) { $seen.focused.name } else { 'no element' }).")
+        }
+        if ($seen.selected_rows.Count -ne 2) {
+            $report.problems.Add("With both rows selected, a focus request on $name left $($seen.selected_rows.Count) selected: $($seen.selected_rows -join ', ').")
+        }
+    }
+    Save-Frame $workspace '12-several-selected'
+    Press 'Down'
+    $next = Wait-For 'only Guide.txt selected after Down' {
+        $item = Describe-Element (Get-Focused $app.Id)
+        if ($item -and (Test-RowName $item.name 'Guide.txt') -and $item.selected -and -not (Test-Selected $workspace 'Notes renamed.txt')) { $item }
+    }
+    Add-Step 'focus a row of a larger selection' @('Ctrl+A', 'UI Automation SetFocus on Notes renamed.txt, Guide.txt, Notes renamed.txt',
+        'Down') ([ordered]@{ requests = $several; after_down = $next })
+
     # The menu headings are not Tab stops (#710), but F10 and a UI Automation
     # client still focus them, and the arrow keys move between them.
     $report.stage = 'menu bar with F10'
@@ -718,6 +747,27 @@ try {
     $null = Wait-FilesItem 'ArcForge replay' 'Collapsed'
     $pins = [ordered]@{ on_other_folder = @(Get-FilesCommands $workspace) }
     foreach ($problem in Test-FilesCommands $pins.on_other_folder @() $true) { $report.problems.Add("A folder that is not pinned is selected: $problem") }
+    # A pointer user reads the reason in the tooltip of the disabled button.
+    $pins.tooltips = [ordered]@{}
+    foreach ($name in 'Unpin Folder', 'Rename Pinned Folder', 'Move Location Up', 'Move Location Down') {
+        $rect = (Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+        [ArcForgeDesktop]::MovePointer([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
+        $tip = try {
+            Wait-For "the tooltip of $name" {
+                $texts = @(Find-NamesContaining $workspace 'Select a pinned folder first.')
+                if (@($texts | Where-Object { $_.Contains($name) }).Count) { $texts }
+            } 5
+        } catch { @(Find-NamesContaining $workspace $name) }
+        $pins.tooltips[$name] = @($tip)
+        if (-not @($tip | Where-Object { $_.Contains($name) -and $_.Contains('Select a pinned folder first.') }).Count) {
+            $report.problems.Add("The tooltip of $name does not say to select a pinned folder. Texts: $(@($tip) -join ' / ').")
+        }
+        if ($name -eq 'Unpin Folder') { Save-Frame $workspace '13-unpin-reason' }
+    }
+    # The title bar has no tooltip.
+    $corner = [ArcForgeDesktop]::Origin($workspace)
+    [ArcForgeDesktop]::MovePointer($corner[0] + 300, $corner[1] + 8)
+    $null = Wait-For 'the tooltips gone' { -not @(Find-NamesContaining $workspace 'Select a pinned folder first.').Count }
     $pins.trail = Move-FocusTo $app.Id @('Pin Folder to Sidebar') -Chord 'Shift+Tab' -Maximum 6
     # Enter presses this button, Alt+Enter does not (#729).
     $pins.alt_enter = Test-NoEffect 'Alt+Enter'
@@ -746,7 +796,7 @@ try {
     $pins.on_archive = @(Get-FilesCommands $workspace)
     foreach ($problem in Test-FilesCommands $pins.on_archive @() $true) { $report.problems.Add("An archive is selected, with folders pinned: $problem") }
     Save-Frame $workspace '13-archive-with-pins'
-    Add-Step 'pin folders' @('Left', 'Left', 'Shift+Tab until Pin Folder to Sidebar', 'Alt+Enter', 'Enter', 'choose ArcForge replay',
+    Add-Step 'pin folders' @('Left', 'Left', 'pointer over the four buttons', 'Shift+Tab until Pin Folder to Sidebar', 'Alt+Enter', 'Enter', 'choose ArcForge replay',
         'Tab until Pin Folder to Sidebar', 'Enter', 'choose Inner', 'Tab until the Files tree', 'Home',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip') $pins
 

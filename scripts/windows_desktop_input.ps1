@@ -567,21 +567,20 @@ public static class ArcForgeUiaSet
         return Find(hwnd, name, controlType).ConvertAll(Describe).ToArray();
     }
 
-    // For each of them the point at its center, the element UI Automation
-    // finds there, and whether that is the element itself or inside it.
-    public static Dictionary<string, object>[] HitTests(IntPtr hwnd, string name, int controlType)
+    // The point at the center of each element, the element UI Automation finds
+    // there, and whether that is the element itself or inside it. An element
+    // that scrolled out of view keeps a line at the edge, which is left out.
+    static Dictionary<string, object>[] HitTests(List<IUIAutomationElement> elements)
     {
         var tests = new List<Dictionary<string, object>>();
-        foreach (var element in Find(hwnd, name, controlType))
+        foreach (var element in elements)
         {
+            var bounds = Bounds(element);
+            if (bounds == null || bounds[2] <= 2 || bounds[3] <= 2) continue;
             var test = new Dictionary<string, object>();
             test["control"] = Describe(element);
-            test["point"] = null;
-            test["found"] = null;
             test["hit"] = false;
             tests.Add(test);
-            var bounds = Bounds(element);
-            if (bounds == null) continue;
             var point = new NativePoint();
             point.X = (int)(bounds[0] + bounds[2] / 2);
             point.Y = (int)(bounds[1] + bounds[3] / 2);
@@ -596,6 +595,25 @@ public static class ArcForgeUiaSet
             }
         }
         return tests.ToArray();
+    }
+
+    public static Dictionary<string, object>[] HitTests(IntPtr hwnd, string name, int controlType)
+    {
+        return HitTests(Find(hwnd, name, controlType));
+    }
+
+    // The same for every control of these types that ArcForge draws.
+    public static Dictionary<string, object>[] DrawnHitTests(IntPtr hwnd, int[] controlTypes)
+    {
+        var all = Automation.ElementFromHandle(hwnd).FindAll(4, Automation.CreatePropertyCondition(30024, "AccessKit"));
+        var found = new List<IUIAutomationElement>();
+        for (int i = 0; i < all.Length(); i++)
+        {
+            var element = all.GetElement(i);
+            if (Array.IndexOf(controlTypes, (int)element.GetCurrentPropertyValue(30003)) >= 0 &&
+                !(bool)element.GetCurrentPropertyValue(30022)) found.Add(element);
+        }
+        return HitTests(found);
     }
 
     static Dictionary<string, object> Describe(IUIAutomationElement element)
@@ -783,6 +801,12 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
     } | ForEach-Object { $_.Current.Name })
 }
 
+# A row that scrolled out of view keeps a line of one point at the edge (#738).
+function Test-Shown($Element) {
+    -not $Element.Current.IsOffscreen -and $Element.Current.BoundingRectangle.Height -gt 2 -and
+        $Element.Current.BoundingRectangle.Width -gt 2
+}
+
 # The visible archive rows: the items of the list (List view) or tree
 # (Outline) named "Archive contents" (#688). A staged row appends its change,
 # as in "Notes renamed.txt, renamed".
@@ -800,7 +824,7 @@ function Get-Rows([IntPtr]$Window) {
         })
         $condition = if ($types.Count -eq 1) { $types[0] } else { [System.Windows.Automation.OrCondition]::new($types) }
         $rows = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) |
-            Where-Object { -not $_.Current.IsOffscreen })
+            Where-Object { Test-Shown $_ })
         if ($rows.Count) { return $rows }
     }
     @()
@@ -936,7 +960,7 @@ function Get-FilesItems([IntPtr]$Window) {
     if (-not $tree) { return @() }
     @($tree.FindAll([System.Windows.Automation.TreeScope]::Descendants,
             [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, $types::TreeItem)) |
-        Where-Object { -not $_.Current.IsOffscreen } | Sort-Object { $_.Current.BoundingRectangle.Y })
+        Where-Object { Test-Shown $_ } | Sort-Object { $_.Current.BoundingRectangle.Y })
 }
 
 # The focused item of the Files tree with its place and state, if any.
@@ -1040,6 +1064,11 @@ function ConvertFrom-UiaElement($Element) {
     }
 }
 
+function ConvertFrom-HitTest($Test) {
+    [ordered]@{ control = ConvertFrom-UiaElement $Test['control']; point = $Test['point']
+        found = ConvertFrom-UiaElement $Test['found']; hit = $Test['hit'] }
+}
+
 # What UI Automation finds at the center of each control, which is what a
 # screen reader asks for when it follows the pointer or a finger (#738).
 # $Controls are pairs of a control type and a name. Bounds are left, top,
@@ -1052,11 +1081,17 @@ function Get-HitTests([IntPtr]$Window, [object[]]$Controls) {
             [ordered]@{ control = [ordered]@{ name = $control[1]; control_type = $control[0]; bounds = $null }
                 point = $null; found = $null; hit = $false }
         }
-        foreach ($test in $tests) {
-            [ordered]@{ control = ConvertFrom-UiaElement $test['control']; point = $test['point']
-                found = ConvertFrom-UiaElement $test['found']; hit = $test['hit'] }
-        }
+        foreach ($test in $tests) { ConvertFrom-HitTest $test }
     }
+}
+
+# The same for every control that ArcForge draws in the window: how many there
+# are and which of them belong to another element at their center.
+function Get-DrawnHitTests([IntPtr]$Window) {
+    $types = [int[]]@('Button', 'CheckBox', 'ComboBox', 'Edit', 'ListItem', 'TabItem', 'TreeItem', 'DataItem', 'Separator' |
+        ForEach-Object { [System.Windows.Automation.ControlType]::$_.Id })
+    $tests = @([ArcForgeUiaSet]::DrawnHitTests($Window, $types))
+    [ordered]@{ tested = $tests.Count; misses = @($tests | Where-Object { -not $_['hit'] } | ForEach-Object { ConvertFrom-HitTest $_ }) }
 }
 
 # The controls whose center belongs to another element.
