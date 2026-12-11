@@ -707,8 +707,53 @@ fn a_preset_can_come_from_a_file() {
         2,
     );
     assert!(said.contains("--allow-programs"), "{said}");
+    // With two of one name it would be a guess which is meant.
+    let twins = fixture.text("twins.json");
+    let preset = |name: &str, format: &str| json!({"name": name, "preset": {"version": 1, "kind": "create", "format": format}});
+    let file = json!({"version": 1, "presets": [
+        preset("Twin", "7z"), preset("Twin", "tar"), preset("Other", "tar"),
+    ]});
+    fs::write(&twins, file.to_string()).unwrap();
+    let create = |name: &str| {
+        [
+            "create",
+            "work",
+            "--preset-file",
+            &twins,
+            "--preset",
+            name,
+            "--output",
+            "a.tar",
+            "--dry-run",
+        ]
+        .map(str::to_owned)
+    };
+    let said = fixture.refused(&create("Twin").each_ref().map(String::as_str), 2);
+    assert!(said.contains("more than one preset named “Twin”"), "{said}");
+    fixture.ok(&create("Other").each_ref().map(String::as_str));
     // Using a file saves nothing.
     assert!(!fixture.settings().exists());
+}
+
+/// What is not a list would be lost with the next import.
+#[test]
+fn damaged_settings_are_named_and_not_written_over() {
+    let fixture = Fixture::new();
+    fixture.save("Release", Preset::Create(CreatePreset::default()));
+    let file = fixture.text("release.json");
+    fixture.ok(&["preset", "export", "Release", "--output", &file]);
+    for key in ["presets", "filters"] {
+        let damaged = json!({"appearance": "dark", key: {"Release": {"version": 1}}}).to_string();
+        fs::write(fixture.settings(), &damaged).unwrap();
+        for command in [&["preset", "list"][..], &["preset", "import", &file]] {
+            let said = fixture.refused(command, 4);
+            assert!(
+                said.contains(&format!("“{key}” is not a list")),
+                "{command:?}: {said}"
+            );
+        }
+        assert_eq!(fs::read_to_string(fixture.settings()).unwrap(), damaged);
+    }
 }
 
 #[test]

@@ -45,7 +45,7 @@ arcforge-cli extract archive.zip --preset Inbox
 arcforge-cli create ~/Reports --preset-file release.json --output reports.zip
 ```
 
-`--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file.
+`--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file. A name that the file has twice is refused.
 
 The command line uses a preset only when it is named. The default presets are for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
 
@@ -66,6 +66,8 @@ arcforge-cli preset default --clear create
 Each takes `--json`, except `export`, which writes JSON already. A `preset` command that fails exits with 4 and leaves the settings file as it was. `remove` with several names removes all of them or none. A preset that cannot be used in a `create` or `extract` exits with 2, as a wrong option does.
 
 The settings are in `settings.json` in ArcForge's folder of the user's configuration. `ARCFORGE_PORTABLE_HOME` names another folder, for the desktop and the command line alike.
+
+The file has at most 1 MiB. Versions of ArcForge before presets and saved filters refuse one of more than 64 KiB and start with the defaults, so keep the file small if you use such a version on the same computer. A file that is damaged, also one where `presets` or `filters` is not a list, is named in the error and is not written over.
 
 ## What is checked before the work
 
