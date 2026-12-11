@@ -1,0 +1,300 @@
+//! The AppKit window of a [`Form`]: ArcForge Settings and Activity.
+//!
+//! [`FormHost`] is the delegate, data source and action target of every view
+//! in the window. It keeps the last form only to know what the user sees;
+//! the workspace answers each event with a new one. `page.rs` builds and
+//! lays out the rows of a page, `table.rs` the tables. See ../../README.md.
+
+use std::ptr::NonNull;
+
+use arcforge_form::{Form, FormEvent};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
+use objc2_app_kit::{
+    NSApplication, NSBackingStoreType, NSControl, NSEvent, NSEventModifierFlags,
+    NSModalResponseCancel, NSTableView, NSTextView, NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{MainThreadMarker, NSIndexSet, NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{
+    AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
+};
+
+mod host;
+mod page;
+mod parts;
+mod root;
+mod table;
+
+use host::FormHost;
+
+/// The tag of the list of pages. Every other control has its row's key,
+/// which is never negative.
+const PAGES_TAG: isize = -1;
+
+/// A modeless AppKit window that shows a [`Form`] with native controls.
+///
+/// It belongs to the main thread. The window is released with this handle,
+/// and dropping the handle closes it. `notify` runs on the main thread,
+/// never inside a call of this type and never while the window holds a
+/// borrow of its state, so it may call [`FormWindow::update`], or drop the
+/// handle.
+///
+/// The handle is a [`HasWindowHandle`]: [`show_alert`](super::show_alert)
+/// and [`review_inputs`](super::review_inputs) attach a sheet to this
+/// window when they get its raw handle.
+pub struct FormWindow {
+    host: Retained<FormHost>,
+}
+
+impl FormWindow {
+    /// Show a window for `form`. It follows the appearance of the window
+    /// that holds the `owner` view. `identifier` names the window for
+    /// accessibility and for its saved frame.
+    pub fn open(
+        owner: Option<RawWindowHandle>,
+        identifier: &str,
+        form: Form,
+        notify: impl Fn(FormEvent) + 'static,
+    ) -> Result<Self, String> {
+        let window = Self::prepare(owner, identifier, form, notify)?;
+        window.activate();
+        Ok(window)
+    }
+
+    /// [`FormWindow::open`] without showing the window, for tests.
+    #[doc(hidden)]
+    pub fn prepare(
+        owner: Option<RawWindowHandle>,
+        identifier: &str,
+        form: Form,
+        notify: impl Fn(FormEvent) + 'static,
+    ) -> Result<Self, String> {
+        let mtm = MainThreadMarker::new().ok_or("a form window requires the main thread")?;
+        let owner = owner.and_then(|owner| super::alert::owning_window(mtm, owner));
+        let host = FormHost::new(mtm, identifier, form, Box::new(notify));
+        host.build_window(owner.as_deref(), identifier);
+        Ok(Self { host })
+    }
+
+    /// Show `form` in place of the one on screen.
+    pub fn update(&self, form: Form) {
+        self.host.update(form);
+    }
+
+    /// Bring the window to the front, opening it again if it was closed.
+    pub fn activate(&self) {
+        self.host.ivars().open.set(true);
+        self.window().makeKeyAndOrderFront(None);
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.window().isVisible()
+    }
+
+    /// Close the window, and the sheet on it. [`FormEvent::Closed`] is only
+    /// for a user who closes it. A text edit that had not ended is reported
+    /// after this call.
+    pub fn close(&self) {
+        if self.host.ivars().open.replace(false) {
+            self.host.keep_edits();
+        }
+        end_sheet(self.window());
+        self.window().close();
+    }
+
+    /// The window, for a sheet of the shell.
+    pub(crate) fn window(&self) -> &NSWindow {
+        self.host.window()
+    }
+}
+
+impl Drop for FormWindow {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl HasWindowHandle for FormWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let view = self
+            .window()
+            .contentView()
+            .ok_or(HandleError::Unavailable)?;
+        let handle = AppKitWindowHandle::new(NonNull::from(&*view).cast());
+        // SAFETY: The handle names the window's content view. The window
+        // retains it, and `retired` keeps a replaced one, for the life of
+        // `self`, which the returned handle borrows.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(handle)) })
+    }
+}
+
+/// Dismiss the sheet on `window`, as its Cancel button does.
+fn end_sheet(window: &NSWindow) -> bool {
+    let sheet = window.attachedSheet();
+    if let Some(sheet) = &sheet {
+        window.endSheet_returnCode(sheet, NSModalResponseCancel);
+    }
+    sheet.is_some()
+}
+
+/// The form window that has the keyboard, itself or through its sheet.
+pub(super) fn key_panel(mtm: MainThreadMarker) -> Option<Retained<FormPanel>> {
+    let key = NSApplication::sharedApplication(mtm).keyWindow()?;
+    key.sheetParent()
+        .unwrap_or(key)
+        .downcast::<FormPanel>()
+        .ok()
+}
+
+/// Whether a form window is on screen, so that File > Close applies to it.
+pub(super) fn any_visible(mtm: MainThreadMarker) -> bool {
+    NSApplication::sharedApplication(mtm)
+        .windows()
+        .iter()
+        .any(|window| window.isVisible() && window.downcast_ref::<FormPanel>().is_some())
+}
+
+define_class!(
+    // SAFETY: NSWindow allows subclasses. This one is initialized with the
+    // designated initializer, has no custom Drop, and adds key handling only.
+    #[unsafe(super = NSWindow)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Weak<FormHost>]
+    pub(super) struct FormPanel;
+
+    impl FormPanel {
+        // SAFETY: The signature matches NSWindow's method. Command-F and
+        // Command-W come here before the menu bar, where they belong to
+        // the archive.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn key_equivalent(&self, event: &NSEvent) -> bool {
+            // SAFETY: NSWindow implements the overridden method.
+            let taken: bool = unsafe { msg_send![super(self), performKeyEquivalent: event] };
+            taken || self.window_key(event)
+        }
+
+        // SAFETY: AppKit sends Escape and Command-period up the responder
+        // chain as this action with an optional sender.
+        #[unsafe(method(cancelOperation:))]
+        fn cancel(&self, _sender: Option<&AnyObject>) {
+            self.cancel_operation();
+        }
+    }
+);
+
+impl FormPanel {
+    fn new(
+        mtm: MainThreadMarker,
+        host: Weak<FormHost>,
+        style: NSWindowStyleMask,
+    ) -> Retained<Self> {
+        let allocated = Self::alloc(mtm).set_ivars(host);
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(720.0, 500.0));
+        // SAFETY: This is NSWindow's designated initializer with its
+        // documented argument types.
+        unsafe {
+            msg_send![
+                super(allocated),
+                initWithContentRect: frame,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        }
+    }
+
+    /// Command-F, Command-W and Command-period.
+    fn window_key(&self, event: &NSEvent) -> bool {
+        if self.attachedSheet().is_some() {
+            return false;
+        }
+        match command_letter(event).as_deref() {
+            Some("f") => self.find(),
+            Some("w") => {
+                self.performClose(None);
+                true
+            }
+            // A text takes this key itself, as it does Escape.
+            Some(".") if !self.edits_text() => {
+                self.cancel_operation();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn edits_text(&self) -> bool {
+        self.firstResponder()
+            .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some())
+    }
+
+    /// Escape, when the view with the keyboard has no use for it.
+    fn cancel_operation(&self) {
+        if let Some(host) = self.ivars().load() {
+            host.cancel();
+        }
+    }
+
+    /// File > Close, while this window or its sheet has the keyboard.
+    pub(super) fn close_from_menu(&self) {
+        if !end_sheet(self) {
+            self.performClose(None);
+        }
+    }
+
+    /// Put the keyboard in the search field, if the window has one.
+    pub(super) fn find(&self) -> bool {
+        self.ivars()
+            .load()
+            .and_then(|host| host.root()?.search.clone())
+            .is_some_and(|field| self.makeFirstResponder(Some(&field)))
+    }
+}
+
+/// The letter pressed with Command alone. With Command down, AppKit gives
+/// the Latin letter of the key on a Cyrillic or Greek layout too.
+fn command_letter(event: &NSEvent) -> Option<String> {
+    let held = event.modifierFlags()
+        & (NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command);
+    if held != NSEventModifierFlags::Command {
+        return None;
+    }
+    Some(event.characters()?.to_string().to_lowercase())
+}
+
+fn text(value: &str) -> Retained<NSString> {
+    NSString::from_str(value)
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}
+
+fn view(view: &NSView) -> Retained<NSView> {
+    view.retain()
+}
+
+/// The tag of the controls of the row with `key`.
+fn tag_of(key: u16) -> isize {
+    key as isize
+}
+
+/// The key of the row that `control` belongs to.
+fn row_key(control: &NSControl) -> Option<u16> {
+    u16::try_from(control.tag()).ok()
+}
+
+/// Select `row` alone, or nothing.
+fn select_row(table: &NSTableView, row: Option<usize>) {
+    match row {
+        Some(row) => {
+            table.selectRowIndexes_byExtendingSelection(&NSIndexSet::indexSetWithIndex(row), false)
+        }
+        // SAFETY: nil is a valid sender.
+        None => unsafe { table.deselectAll(None) },
+    }
+}

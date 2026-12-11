@@ -164,12 +164,33 @@ and copies the AppKit file-type bitmap into an owned Rust buffer.
   attached sheet, a replaced menu or an unavailable action and records diagnostic
   state. This is native-menu coverage, not macOS keyboard delivery, and posts no
   input outside the application.
+- `FormWindow` (`src/macos/form.rs`) shows an `arcforge_form::Form` in an
+  `NSWindow` of its own: ArcForge Settings and Activity. `FormHost`, an
+  `NSObject` subclass, is the window's, toolbar's, fields' and tables'
+  delegate, the tables' data source and every control's target. AppKit holds
+  all of these weakly, and `FormWindow` retains the host, which retains the
+  window (`releasedWhenClosed` is off). `FormPanel`, `AreaView` and
+  `FormTable` subclass `NSWindow`, `NSView` and `NSTableView`. They are
+  `MainThreadOnly`, have no custom `Drop`, hold the host through a weak
+  reference, and override only `performKeyEquivalent:`, `cancelOperation:`,
+  `layout`, `setFrameSize:`, `isFlipped` and `keyDown:` with AppKit's signatures. Each action
+  is installed only on controls of the class its method names; the two with
+  an `NSControl` sender downcast it. The host reports an event only after it
+  has released its `RefCell` borrows, and keeps itself and replaced views
+  alive with an autorelease, because the answer may update the window or drop
+  its handle. An edit found during an update goes out from
+  `performSelector:withObject:afterDelay:` with a nil object, for which the
+  run loop retains the host. The raw handle names the content view, which the
+  window retains, or the host when a form of another kind replaced it.
+  `tests/form_window.rs` drives these windows without showing them, and with
+  `ARCFORGE_FORM_PICTURES=<directory>` it writes pictures that AppKit draws
+  into bitmaps of the test process.
 
 The adapter does no archive processing and no filesystem I/O apart from
 resolving the files an open-documents event names, on a thread of its own,
-replaces no native content view, and creates no background AppKit windows or views. Open With
-(#163) asks Launch Services for the applications of a type on a worker
-thread: `UTType` from the name's extension, then `NSWorkspace`'s
+replaces no native content view of the document window, and creates no AppKit
+windows or views in the background. Open With (#163) asks Launch Services for
+the applications of a type on a worker thread: `UTType` from the name's extension, then `NSWorkspace`'s
 `URLsForApplicationsToOpenContentType:` and
 `URLForApplicationToOpenContentType:` (macOS 12 and later), and
 `NSFileManager`'s display name, inside an autorelease pool. objc2 marks

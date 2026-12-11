@@ -1,0 +1,709 @@
+//! The object behind a form window: the delegate, data source and action
+//! target of its views. It turns what AppKit reports into [`FormEvent`]s
+//! and puts each new [`Form`] in the views.
+
+use std::borrow::Cow;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::rc::Rc;
+
+use arcforge_form::{Form, FormEvent, Page};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSButton, NSControl, NSControlStateValueOn, NSControlTextEditingDelegate,
+    NSPopUpButton, NSSearchField, NSSearchFieldDelegate, NSSegmentedControl, NSSwitch,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItemIdentifier,
+    NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowDelegate, NSWindowStyleMask, NSWindowTabbingMode,
+};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSString,
+};
+
+use super::page::{self, Shown};
+use super::root::{Kind, Root, toolbar_items};
+use super::table::{self, TablePane};
+use super::{FormPanel, PAGES_TAG, row_key, tag_of, text, view};
+
+pub(in crate::macos) struct HostState {
+    notify: Box<dyn Fn(FormEvent)>,
+    window: OnceCell<Retained<FormPanel>>,
+    form: RefCell<Rc<Form>>,
+    pub(super) root: RefCell<Option<Rc<Root>>>,
+    shown: RefCell<Option<Rc<Shown>>>,
+    /// What the search field says.
+    query: RefCell<String>,
+    /// AppKit reports a change that the host makes itself.
+    quiet: Cell<bool>,
+    /// The window is open: a close that comes now is the user's.
+    pub(super) open: Cell<bool>,
+    /// Events found during an update, for after it.
+    late: RefCell<Vec<FormEvent>>,
+    /// Content views that a form of another kind replaced. A window handle
+    /// may still name one.
+    pub(super) retired: RefCell<Vec<Retained<NSView>>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants; this class has no custom
+    // Drop. MainThreadOnly keeps AppKit state and callbacks on the main
+    // thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = HostState]
+    pub(in crate::macos) struct FormHost;
+
+    // SAFETY: NSObjectProtocol imposes no additional safety requirements.
+    unsafe impl NSObjectProtocol for FormHost {}
+
+    // SAFETY: The signature matches pinned NSWindowDelegate.
+    unsafe impl NSWindowDelegate for FormHost {
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            if !self.ivars().open.replace(false) {
+                return;
+            }
+            self.commit_edits();
+            self.notify(FormEvent::Closed);
+        }
+    }
+
+    // SAFETY: The signatures match pinned NSToolbarDelegate. The only item
+    // is a standard one, which AppKit makes itself.
+    unsafe impl NSToolbarDelegate for FormHost {
+        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+        fn default_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSToolbarItemIdentifier>> {
+            toolbar_items()
+        }
+
+        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+        fn allowed_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSToolbarItemIdentifier>> {
+            toolbar_items()
+        }
+    }
+
+    // SAFETY: The signatures match pinned NSControlTextEditingDelegate. The
+    // host is the delegate of its own search and text fields and tables.
+    unsafe impl NSControlTextEditingDelegate for FormHost {
+        #[unsafe(method(controlTextDidChange:))]
+        fn text_changed(&self, notification: &NSNotification) {
+            if self.is_search(notification) {
+                self.search_changed();
+            }
+        }
+
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn text_ended(&self, notification: &NSNotification) {
+            if self.is_search(notification) || self.ivars().quiet.get() {
+                return;
+            }
+            let field = notification
+                .object()
+                .and_then(|object| object.downcast::<NSTextField>().ok());
+            if let Some(field) = field
+                && let Some(shown) = self.shown()
+                && let Some(event) = shown.end_edit(&field, &self.form())
+            {
+                self.notify(event);
+            }
+        }
+
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn text_command(&self, control: &NSControl, _editor: &NSTextView, command: Sel) -> bool {
+            self.field_command(control, command)
+        }
+    }
+
+    // SAFETY: The text field delegate inherits the control callbacks above.
+    unsafe impl NSTextFieldDelegate for FormHost {}
+
+    // SAFETY: The search field delegate adds only optional callbacks.
+    unsafe impl NSSearchFieldDelegate for FormHost {}
+
+    // SAFETY: The signature matches pinned NSTableViewDataSource.
+    unsafe impl NSTableViewDataSource for FormHost {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn row_count(&self, table: &NSTableView) -> isize {
+            let rows = if table.tag() == PAGES_TAG {
+                self.form().pages.len()
+            } else {
+                self.with_pane(table.tag(), TablePane::row_count).unwrap_or(0)
+            };
+            rows as isize
+        }
+    }
+
+    // SAFETY: The signatures match pinned NSTableViewDelegate.
+    unsafe impl NSTableViewDelegate for FormHost {
+        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
+        fn cell(
+            &self,
+            table: &NSTableView,
+            column: Option<&NSTableColumn>,
+            row: isize,
+        ) -> Option<Retained<NSView>> {
+            self.table_cell(table, column, row)
+        }
+
+        #[unsafe(method(tableViewSelectionDidChange:))]
+        fn selection_changed(&self, notification: &NSNotification) {
+            if self.ivars().quiet.get() {
+                return;
+            }
+            let table = notification
+                .object()
+                .and_then(|object| object.downcast::<NSTableView>().ok());
+            match table {
+                Some(table) if table.tag() == PAGES_TAG => self.page_chosen(&table),
+                Some(table) => {
+                    if let Some(event) = self.with_pane(table.tag(), TablePane::selected).flatten() {
+                        self.notify(event);
+                    }
+                }
+                None => {}
+            }
+        }
+
+        /// Typing a name in a table selects its row.
+        #[unsafe(method_id(tableView:typeSelectStringForTableColumn:row:))]
+        fn type_select(
+            &self,
+            table: &NSTableView,
+            column: Option<&NSTableColumn>,
+            row: isize,
+        ) -> Option<Retained<NSString>> {
+            self.row_name(table, column, row)
+        }
+    }
+
+    // SAFETY: These selectors are installed only on this window's controls
+    // of the given class, and on no other object.
+    impl FormHost {
+        #[unsafe(method(formToggle:))]
+        fn toggle(&self, sender: &NSSwitch) {
+            if let Some(row) = row_key(sender) {
+                self.notify(FormEvent::Toggle {
+                    row,
+                    on: sender.state() == NSControlStateValueOn,
+                });
+            }
+        }
+
+        #[unsafe(method(formChoose:))]
+        fn choose(&self, sender: &NSPopUpButton) {
+            if let Some(row) = row_key(sender)
+                && let Ok(option) = usize::try_from(sender.indexOfSelectedItem())
+                && !self.form().row(row).is_some_and(|row| page::chosen(row) == Some(option))
+            {
+                self.notify(FormEvent::Choose { row, option });
+            }
+        }
+
+        #[unsafe(method(formPress:))]
+        fn press(&self, sender: &NSButton) {
+            if let Some(row) = row_key(sender) {
+                self.commit_edits();
+                self.notify(FormEvent::Press { row });
+            }
+        }
+
+        // SAFETY: The sender is the pop-up or the segmented control of a
+        // table's filters. Both are NSControl.
+        #[unsafe(method(formFilter:))]
+        fn filter(&self, sender: &NSControl) {
+            let chosen = sender
+                .downcast_ref::<NSSegmentedControl>()
+                .map(NSSegmentedControl::selectedSegment)
+                .or_else(|| {
+                    sender
+                        .downcast_ref::<NSPopUpButton>()
+                        .map(NSPopUpButton::indexOfSelectedItem)
+                });
+            if let Some(row) = row_key(sender)
+                && let Some(filter) = chosen.and_then(|chosen| usize::try_from(chosen).ok())
+                && !self.form().row(row).is_some_and(|row| table::filter(row) == Some(filter))
+            {
+                self.notify(FormEvent::Filter { row, filter });
+            }
+        }
+
+        #[unsafe(method(formCheck:))]
+        fn check(&self, sender: &NSButton) {
+            if let Some(event) = self.with_pane(sender.tag(), |pane| pane.checked(sender)).flatten() {
+                self.notify(event);
+            }
+        }
+
+        #[unsafe(method(formTableButton:))]
+        fn table_button(&self, sender: &NSButton) {
+            let (row, button) = table::button_keys(sender.tag());
+            self.press_table_button(row, button);
+        }
+
+        // SAFETY: The default button sends this, and a table on a double
+        // click. Its tag is the key of the table's row.
+        #[unsafe(method(formAccept:))]
+        fn accept(&self, sender: &NSControl) {
+            let in_list = sender
+                .downcast_ref::<NSTableView>()
+                .is_none_or(|table| table.clickedRow() >= 0);
+            if in_list {
+                self.accept_row(sender.tag());
+            }
+        }
+
+        // SAFETY: The search field sends this when its clear button empties
+        // it, and while the user types.
+        #[unsafe(method(formSearch:))]
+        fn search(&self, _sender: &NSSearchField) {
+            self.search_changed();
+        }
+
+        // SAFETY: Sent by performSelector:withObject:afterDelay: in `later`
+        // with a nil object.
+        #[unsafe(method(sendLateFormEvents:))]
+        fn send_late(&self, _object: Option<&AnyObject>) {
+            self.flush_late();
+        }
+    }
+);
+
+impl FormHost {
+    pub(super) fn new(
+        mtm: MainThreadMarker,
+        identifier: &str,
+        form: Form,
+        notify: Box<dyn Fn(FormEvent)>,
+    ) -> Retained<Self> {
+        let allocated = Self::alloc(mtm).set_ivars(HostState {
+            notify,
+            window: OnceCell::new(),
+            form: RefCell::new(Rc::new(form)),
+            root: RefCell::new(None),
+            shown: RefCell::new(None),
+            query: RefCell::new(String::new()),
+            quiet: Cell::new(false),
+            open: Cell::new(true),
+            late: RefCell::new(Vec::new()),
+            retired: RefCell::new(Vec::new()),
+        });
+        // SAFETY: NSObject's initializer takes no arguments.
+        let host: Retained<Self> = unsafe { msg_send![super(allocated), init] };
+        let panel = FormPanel::new(
+            mtm,
+            Weak::from_retained(&host),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable,
+        );
+        // SAFETY: The host retains the window through every close and reopen.
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setIdentifier(Some(&text(identifier)));
+        panel.setAccessibilityIdentifier(Some(&text(identifier)));
+        panel.setTabbingMode(NSWindowTabbingMode::Disallowed);
+        panel.setCollectionBehavior(
+            NSWindowCollectionBehavior::FullScreenNone
+                | NSWindowCollectionBehavior::MoveToActiveSpace,
+        );
+        panel.setAutorecalculatesKeyViewLoop(true);
+        panel.setDelegate(Some(ProtocolObject::from_ref(&*host)));
+        let _ = host.ivars().window.set(panel);
+        host
+    }
+
+    /// Fill the new window, and give it its saved frame or its first one.
+    pub(super) fn build_window(&self, owner: Option<&NSWindow>, identifier: &str) {
+        let window = self.window();
+        if let Some(owner) = owner {
+            // SAFETY: NSWindow implements NSAppearanceCustomization.
+            unsafe { window.setAppearanceSource(Some(owner)) };
+        }
+        self.build_root();
+        self.refresh();
+        let frame = text(identifier);
+        if identifier.is_empty() || !window.setFrameUsingName(&frame) {
+            window.center();
+        }
+        if !identifier.is_empty() {
+            window.setFrameAutosaveName(&frame);
+        }
+        let root = self.root();
+        let first: Option<Retained<NSView>> = root.as_ref().and_then(|root| {
+            let list = root.sidebar.as_ref().map(|sidebar| view(&sidebar.table));
+            let chooses = self.form().accept.is_some();
+            let search = root
+                .search
+                .as_ref()
+                .filter(|_| chooses)
+                .map(|field| view(field));
+            let table = self
+                .shown()
+                .filter(|_| root.kind == Kind::Table)
+                .and_then(|shown| shown.panes().next().map(|pane| view(&pane.table)));
+            list.or(search).or(table)
+        });
+        window.setInitialFirstResponder(first.as_deref());
+        if let Some(first) = first {
+            window.makeFirstResponder(Some(&first));
+        }
+    }
+
+    pub(super) fn window(&self) -> &FormPanel {
+        self.ivars()
+            .window
+            .get()
+            .expect("the window is made with the host")
+    }
+
+    pub(super) fn form(&self) -> Rc<Form> {
+        self.ivars().form.borrow().clone()
+    }
+
+    pub(super) fn root(&self) -> Option<Rc<Root>> {
+        self.ivars().root.borrow().clone()
+    }
+
+    pub(super) fn shown(&self) -> Option<Rc<Shown>> {
+        self.ivars().shown.borrow().clone()
+    }
+
+    pub(super) fn query(&self) -> String {
+        self.ivars().query.borrow().clone()
+    }
+
+    /// Call `with` on the table of the row with the key `tag`.
+    pub(super) fn with_pane<T>(&self, tag: isize, with: impl FnOnce(&TablePane) -> T) -> Option<T> {
+        let shown = self.shown()?;
+        let pane = shown.panes().find(|pane| tag_of(pane.key) == tag)?;
+        Some(with(pane))
+    }
+
+    fn table_cell(
+        &self,
+        table: &NSTableView,
+        column: Option<&NSTableColumn>,
+        row: isize,
+    ) -> Option<Retained<NSView>> {
+        let row = usize::try_from(row).ok()?;
+        if table.tag() == PAGES_TAG {
+            return self.page_cell(table, row);
+        }
+        let column = column?.identifier().to_string();
+        self.with_pane(table.tag(), |pane| pane.cell(self, &column, row))?
+    }
+
+    fn row_name(
+        &self,
+        table: &NSTableView,
+        column: Option<&NSTableColumn>,
+        row: isize,
+    ) -> Option<Retained<NSString>> {
+        let row = usize::try_from(row).ok()?;
+        if table.tag() == PAGES_TAG {
+            return Some(text(&self.form().pages.get(row)?.title));
+        }
+        let column = column?.identifier().to_string();
+        self.with_pane(table.tag(), |pane| pane.type_select(&column, row))?
+    }
+
+    /// Report `event`. No borrow of the state may be alive. The answer may
+    /// drop the [`FormWindow`], so the host stays until AppKit is done with
+    /// the current event.
+    fn notify(&self, event: FormEvent) {
+        let _ = Retained::autorelease_ptr(self.retain());
+        (self.ivars().notify)(event);
+    }
+
+    /// Report the text edits that have not ended after the current call.
+    pub(super) fn keep_edits(&self) {
+        let edits = self.shown().map(|shown| shown.unfinished_edits());
+        for event in edits.into_iter().flatten() {
+            self.later(event);
+        }
+    }
+
+    /// Report `event` when the current call is over.
+    fn later(&self, event: FormEvent) {
+        self.ivars().late.borrow_mut().push(event);
+        // SAFETY: The run loop retains the host and sends its one-argument
+        // method once, on this thread.
+        let _: () = unsafe {
+            msg_send![
+                self,
+                performSelector: sel!(sendLateFormEvents:),
+                withObject: std::ptr::null::<AnyObject>(),
+                afterDelay: 0.0f64,
+            ]
+        };
+    }
+
+    fn flush_late(&self) {
+        let late = self.ivars().late.take();
+        for event in late {
+            self.notify(event);
+        }
+    }
+
+    /// Run `change`, whose effects AppKit reports, without an event.
+    fn quietly<T>(&self, change: impl FnOnce() -> T) -> T {
+        let before = self.ivars().quiet.replace(true);
+        let result = change();
+        self.ivars().quiet.set(before);
+        result
+    }
+
+    pub(super) fn update(&self, form: Form) {
+        let kind = Kind::of(&form);
+        *self.ivars().form.borrow_mut() = Rc::new(form);
+        if self.root().is_none_or(|root| root.kind != kind) {
+            self.quietly(|| {
+                self.ivars().query.borrow_mut().clear();
+                self.ivars().shown.replace(None);
+                self.build_root();
+            });
+        }
+        self.refresh();
+    }
+
+    /// Make the window show the form and the search, changing only what is
+    /// different.
+    fn refresh(&self) {
+        let Some(root) = self.root() else {
+            return;
+        };
+        let form = self.form();
+        let query = self.query();
+        let searching = root.kind == Kind::Pages && !query.trim().is_empty();
+        let (place, page) = if searching {
+            (None, Cow::Owned(form.results(&query)))
+        } else {
+            let page = form.current().map(Cow::Borrowed);
+            (
+                Some(form.page),
+                page.unwrap_or_else(|| Cow::Owned(Page::default())),
+            )
+        };
+        self.quietly(|| {
+            self.refresh_frame(&root, &form, &page, searching);
+            let table_query = if root.kind == Kind::Table {
+                &*query
+            } else {
+                ""
+            };
+            let shown = self.shown().filter(|shown| shown.fits(place, &page, &form));
+            match shown {
+                Some(shown) => {
+                    if shown.apply(self, &page, &form, table_query) {
+                        root.content.setNeedsLayout(true);
+                    }
+                }
+                None => self.rebuild(&root, place, &page, &form, table_query),
+            }
+        });
+    }
+
+    /// Replace the views of the page.
+    fn rebuild(&self, root: &Root, place: Option<usize>, page: &Page, form: &Form, query: &str) {
+        let old = self.ivars().shown.replace(None);
+        let same_place = old.as_ref().is_some_and(|old| old.place == place);
+        let focus = old.as_ref().and_then(|old| old.focus(self.window()));
+        if !same_place && let Some(old) = &old {
+            // The edit of a page that goes away counts; it is not dropped.
+            for event in old.unfinished_edits() {
+                self.later(event);
+            }
+        }
+        let scrolled = root.scroll.contentView().bounds().origin;
+        if let Some(old) = old {
+            old.remove();
+            // The control whose action led here may still be at work.
+            for view in old.views() {
+                let _ = Retained::autorelease_ptr(view);
+            }
+        }
+        let search = root.search.as_deref().filter(|_| root.kind == Kind::Table);
+        let shown = Rc::new(Shown::new(self, place, page, form, search, &root.document));
+        self.ivars().shown.replace(Some(shown.clone()));
+        shown.apply(self, page, form, query);
+        self.lay_out_content();
+        let clip = root.scroll.contentView();
+        let top = NSPoint::new(0.0, -root.scroll.contentInsets().top);
+        clip.scrollToPoint(
+            clip.constrainBoundsRect(NSRect::new(
+                if same_place { scrolled } else { top },
+                clip.bounds().size,
+            ))
+            .origin,
+        );
+        root.scroll.reflectScrolledClipView(&clip);
+        if same_place && let Some(focus) = focus {
+            shown.restore_focus(self.window(), focus);
+        }
+    }
+
+    fn is_search(&self, notification: &NSNotification) -> bool {
+        notification
+            .object()
+            .is_some_and(|object| object.downcast_ref::<NSSearchField>().is_some())
+    }
+
+    /// The user changed the text of the search field.
+    fn search_changed(&self) {
+        let Some(root) = self.root() else {
+            return;
+        };
+        let Some(field) = &root.search else {
+            return;
+        };
+        let query = field.stringValue().to_string();
+        if query == *self.ivars().query.borrow() {
+            return;
+        }
+        self.ivars().query.replace(query.clone());
+        if root.kind != Kind::Table {
+            self.refresh();
+            return;
+        }
+        let form = self.form();
+        let Some(shown) = self.shown() else {
+            return;
+        };
+        let events: Vec<_> = self.quietly(|| {
+            shown
+                .panes()
+                .filter_map(|pane| {
+                    let table = table::of(form.row(pane.key)?)?;
+                    pane.search(table, &query, form.accept.is_some())
+                })
+                .collect()
+        });
+        for event in events {
+            self.notify(event);
+        }
+    }
+
+    /// Empty the search field and show the page again.
+    fn clear_search(&self) {
+        if let Some(root) = self.root()
+            && let Some(field) = &root.search
+        {
+            field.setStringValue(&text(""));
+            self.search_changed();
+        }
+    }
+
+    /// Escape: clear the search, or close the window.
+    pub(super) fn cancel(&self) {
+        if self.query().is_empty() {
+            self.window().performClose(None);
+        } else {
+            self.clear_search();
+        }
+    }
+
+    /// The user selected a page in the list.
+    fn page_chosen(&self, table: &NSTableView) {
+        let Ok(page) = usize::try_from(table.selectedRow()) else {
+            return;
+        };
+        let form = self.form();
+        let changed = page != form.page;
+        // The page comes at once; the workspace's answer confirms it.
+        if changed {
+            self.commit_edits();
+            let mut form = (*self.form()).clone();
+            form.page = page;
+            *self.ivars().form.borrow_mut() = Rc::new(form);
+        }
+        if let Some(root) = self.root()
+            && let Some(field) = &root.search
+        {
+            field.setStringValue(&text(""));
+            self.ivars().query.borrow_mut().clear();
+        }
+        self.refresh();
+        if changed {
+            self.notify(FormEvent::Page(page));
+        }
+    }
+
+    /// Report the text edits that have not ended, before an event that may
+    /// depend on them.
+    fn commit_edits(&self) {
+        self.flush_late();
+        let edits = self.shown().map(|shown| shown.unfinished_edits());
+        for event in edits.into_iter().flatten() {
+            self.notify(event);
+        }
+    }
+
+    fn press_table_button(&self, row: u16, button: u16) {
+        self.commit_edits();
+        let item = self
+            .with_pane(tag_of(row), TablePane::selected_item)
+            .flatten();
+        self.notify(FormEvent::TableButton { row, button, item });
+    }
+
+    /// Return or a double click on a row: press the button that the default
+    /// button stands for.
+    pub(super) fn accept_row(&self, tag: isize) -> bool {
+        let form = self.form();
+        let Some(accept) = &form.accept else {
+            return false;
+        };
+        let Some(row) = u16::try_from(tag).ok().and_then(|key| form.row(key)) else {
+            return false;
+        };
+        let enabled = table::of(row).is_some_and(|table| {
+            row.enabled
+                && table
+                    .buttons
+                    .iter()
+                    .any(|button| button.key == accept.button && button.enabled)
+        });
+        let selected = self
+            .with_pane(tag, TablePane::selected_item)
+            .flatten()
+            .is_some();
+        if enabled && selected {
+            self.press_table_button(row.key, accept.button);
+        }
+        enabled && selected
+    }
+
+    /// Keys that a field editor gives its control first.
+    fn field_command(&self, control: &NSControl, command: Sel) -> bool {
+        if control.downcast_ref::<NSSearchField>().is_none() {
+            // Escape takes an unfinished edit back before it closes the
+            // window.
+            return command == sel!(cancelOperation:)
+                && self
+                    .shown()
+                    .is_some_and(|shown| shown.take_edit_back(control));
+        }
+        if command == sel!(cancelOperation:) {
+            self.cancel();
+            return true;
+        }
+        let kind = self.root().map(|root| root.kind);
+        if kind != Some(Kind::Table) {
+            return false;
+        }
+        // The arrow keys move through the rows the search leaves.
+        let shown = self.shown();
+        let Some(pane) = shown.as_ref().and_then(|shown| shown.panes().next()) else {
+            return false;
+        };
+        if command == sel!(moveDown:) {
+            pane.step(1);
+            true
+        } else if command == sel!(moveUp:) {
+            pane.step(-1);
+            true
+        } else {
+            command == sel!(insertNewline:) && self.accept_row(tag_of(pane.key))
+        }
+    }
+}
