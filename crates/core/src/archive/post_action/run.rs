@@ -397,6 +397,17 @@ impl PostActions {
         }
     }
 
+    /// The user stopped the operation, but its result was complete already.
+    /// Nothing runs after it then, and nothing can be tried again.
+    pub fn cancel(&mut self) {
+        self.refuse_all("you stopped the work before it");
+    }
+
+    /// Whether nothing will run, whatever is tried.
+    pub fn is_refused(&self) -> bool {
+        self.refused.is_some()
+    }
+
     pub fn report(&self) -> &PostActionReport {
         &self.report
     }

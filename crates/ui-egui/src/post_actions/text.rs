@@ -131,15 +131,21 @@ pub(super) fn stopped(actions: &PostActions) -> String {
         .report()
         .step(PostActionStep::Sources)
         .is_some_and(|step| step.outcome != StepOutcome::Succeeded);
-    format!(
-        "{}. You stopped the actions after it.{}",
-        operation(actions),
-        if sources {
-            " What was not moved is where it was."
+    let operation = operation(actions);
+    if actions.is_refused() {
+        let moved = if sources {
+            ", and nothing was moved"
         } else {
             ""
-        }
-    )
+        };
+        return format!("{operation} before you stopped it. No action after it ran{moved}.");
+    }
+    let rest = if sources {
+        " What was not moved is where it was."
+    } else {
+        ""
+    };
+    format!("{operation}. You stopped the actions after it.{rest}")
 }
 
 /// Why each action that was not done was not, for the alert.

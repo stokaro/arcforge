@@ -30,6 +30,9 @@ the sources stay. The result is still shown, and the notification says what was
 not done. After an archive operation that failed, was stopped or had nothing to
 change, no action runs.
 
+A stop that comes when the result is complete already cannot take the result back,
+but it does stop the actions: no program starts, and every source is kept.
+
 ## When a source may move
 
 What the sources are depends on the operation:
@@ -322,6 +325,7 @@ Actions after several operations can run at once.
 | Every action succeeded | One sentence in the status bar, one entry in Activity |
 | An action failed | An alert says what failed, which sources stay and why. Try Again repeats the failed actions only |
 | Stop | The actions end, and the sources that have not moved stay. No alert |
+| Stop during the archive work, but the archive was complete already | No action runs and nothing moves. The status bar and Activity say so |
 | The window closes or ArcForge quits | The actions are stopped as with Stop. The window waits until they have ended |
 | The archive in the window moved into a folder | The window shows it at its new place |
 | The archive in the window went to the Trash | The document closes. One with unsaved changes stays open and says so |

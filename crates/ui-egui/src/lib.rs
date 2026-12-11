@@ -4076,7 +4076,7 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
             Ok(Completed::CreatedBatch(batch)) => {
-                self.actions_ready = self.creation_actions();
+                self.hold_creation_actions();
                 self.creation_batch_finished(batch);
             }
             Ok(Completed::Created {
@@ -4085,7 +4085,7 @@ impl ArchiveWorkspace {
                 mode,
                 view,
             }) => {
-                self.actions_ready = self.creation_actions();
+                self.hold_creation_actions();
                 self.creation_finished(report, &path, mode, view);
             }
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
@@ -4278,11 +4278,10 @@ impl ArchiveWorkspace {
                     ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
                 };
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
+                self.hold_extraction_actions();
                 self.extraction.open = true;
                 self.extraction.checking = false;
                 self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
-                let request = self.extraction.request.as_ref();
-                self.actions_ready = request.and_then(|request| request.after.as_ref()?.take());
             }
             Ok(Completed::ExtractionPreview(preview)) => {
                 self.apply_extraction_preview(*preview);
