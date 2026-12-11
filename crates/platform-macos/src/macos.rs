@@ -3567,6 +3567,9 @@ impl NativeShell {
                 self.render_view
                     .convertRect_fromView(tabs_rect, Some(&inspector_view)),
             );
+            self.size_inspector_segments(
+                (tabs_rect.size.width / INSPECTOR_PAGES.len() as f64).floor(),
+            );
             let tab = state.inspector_tab.min(2);
             // AppKit sets the segment while tracking the press and sends the
             // action on release. Ordinary workspace repaints must leave that
@@ -3577,6 +3580,23 @@ impl NativeShell {
                     let _: () =
                         msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(tab)];
                 }
+            }
+        }
+    }
+
+    /// On macOS 26 a segmented control that grows keeps the segment widths of
+    /// its earlier, narrower frame, so equal segments leave part of it empty
+    /// (#737). A width set on each segment follows the frame.
+    fn size_inspector_segments(&self, width: f64) {
+        // SAFETY: This is the three-segment NSSegmentedControl created in
+        // attach, and both selectors take and return a CGFloat width.
+        unsafe {
+            let current: f64 = msg_send![&*self.inspector_tabs, widthForSegment: 0isize];
+            if (current - width).abs() < 0.01 {
+                return;
+            }
+            for segment in 0..INSPECTOR_PAGES.len() as isize {
+                let _: () = msg_send![&*self.inspector_tabs, setWidth: width, forSegment: segment];
             }
         }
     }
