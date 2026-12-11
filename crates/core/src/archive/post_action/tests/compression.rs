@@ -343,6 +343,7 @@ fn an_update_keeps_what_it_did_not_write() {
             sources: &sources,
             destination: "",
             mode: UpdateMode::UpdateNewer,
+            filter: None,
         },
         &InputLimits::default(),
         &cancel,
