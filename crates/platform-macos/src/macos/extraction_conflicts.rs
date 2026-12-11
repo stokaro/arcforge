@@ -107,7 +107,7 @@ impl ConflictSheet {
         notice.setMaxSize(NSSize::new(notice_width, 1_000_000.0));
         notice.setTextContainerInset(NSSize::new(0.0, 1.0));
         notice.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        notice_scroll.setDocumentView(Some(&notice));
+        super::show_scrolled_text(&notice_scroll, &notice);
         content.addSubview(&notice_scroll);
 
         // Labels sit 3 points lower than their row's frame so that their

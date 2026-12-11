@@ -169,7 +169,7 @@ impl FilenameReviewSheet {
         detail.setHorizontallyResizable(false);
         detail.setMaxSize(NSSize::new(BODY, 1_000_000.0));
         detail.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-        details.setDocumentView(Some(&detail));
+        super::show_scrolled_text(&details, &detail);
         content.addSubview(&details);
         panel.recalculateKeyViewLoop();
 
