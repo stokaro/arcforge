@@ -142,7 +142,7 @@ impl ArchiveWorkspace {
                     found.menu.clone(),
                     found
                         .shortcut
-                        .map(|shortcut| context.format_shortcut(&shortcut))
+                        .map(|shortcut| crate::keys::shortcut_text(context, &shortcut))
                         .unwrap_or_default(),
                 ],
                 keywords: synonyms(&found.title, &found.menu),

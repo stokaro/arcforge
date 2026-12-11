@@ -452,7 +452,10 @@ impl ArchiveWorkspace {
             ..row(
                 key::WRITE_LIMITS,
                 "ZIP write limits",
-                "New Archive, Add and Save stop when a ZIP would pass the limit.",
+                format!(
+                    "{}, Add and Save stop when a ZIP would pass the limit.",
+                    platform_case("New Archive")
+                ),
                 choice(&ZipWriteProfile::ALL, &self.zip_write_profile, |profile| {
                     preferences::write_profile_summary(*profile)
                 }),
@@ -527,8 +530,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::NOT_ARCHIVES,
                     "Not archives",
-                    "Opens these files as documents, though they are archives inside. \
-                     Open as Archive still shows their contents.",
+                    format!(
+                        "Opens these files as documents, though they are archives inside. \
+                         {} still shows their contents.",
+                        platform_case("Open as Archive")
+                    ),
                     Control::Text {
                         value: self.not_archives.join(", "),
                         hint: "docx, xlsx".into(),
@@ -540,7 +546,10 @@ impl ArchiveWorkspace {
                 ..row(
                     key::EDITORS,
                     "Applications you chose",
-                    "Open uses the application you chose for a type in Open With.",
+                    format!(
+                        "Open uses the application you chose for a type in {}.",
+                        platform_case("Open With")
+                    ),
                     Control::Table(Table {
                         columns: vec![column("Type", 30), column("Application", 70)],
                         buttons: vec![

@@ -140,8 +140,9 @@ pub struct ActivityEntry {
 
 impl ActivityEntry {
     /// The entry as text for a bug report. `when` is the start in words the
-    /// caller chose, because the time zone is the caller's.
-    pub fn text(&self, when: &str) -> String {
+    /// caller chose, because the time zone is the caller's, and `show`
+    /// writes a path.
+    pub fn text(&self, when: &str, show: impl Fn(&Path) -> String) -> String {
         let mut text = format!("{} · {}\n", self.kind.label(), self.outcome.label());
         let mut line = |name: &str, value: &str| {
             text.push_str(name);
@@ -153,7 +154,7 @@ impl ActivityEntry {
         line("Duration", &self.duration());
         for (name, path) in [("Source", &self.source), ("Destination", &self.destination)] {
             if let Some(path) = path {
-                line(name, &shown_path(path));
+                line(name, &show(path));
             }
         }
         line("Result", &self.summary);
@@ -569,10 +570,6 @@ fn cut(text: &mut String, limit: usize) {
     text.push_str("…\n[cut]");
 }
 
-fn shown_path(path: &Path) -> String {
-    crate::archive::escape_display(&path.to_string_lossy())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -833,7 +830,7 @@ mod tests {
         entry.warnings = vec!["One name was changed.".into()];
         entry.report = "Details\n".into();
         assert_eq!(
-            entry.text("2026-12-11 08:00:00"),
+            entry.text("2026-12-11 08:00:00", |path| path.display().to_string()),
             "Extract · Completed with warnings\n\
              Started: 2026-12-11 08:00:00\n\
              Duration: 1.5 s\n\

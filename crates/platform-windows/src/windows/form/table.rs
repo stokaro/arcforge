@@ -367,8 +367,10 @@ impl TableControls {
             .is_some_and(|at| self.items.borrow().get(at).is_some_and(|item| item.enabled))
     }
 
+    /// The first row that can be used.
     pub(super) fn first(&self) -> Option<u32> {
-        self.items.borrow().first().map(|item| item.key)
+        let items = self.items.borrow();
+        items.iter().find(|item| item.enabled).map(|item| item.key)
     }
 
     /// Show the full text of the selected row.

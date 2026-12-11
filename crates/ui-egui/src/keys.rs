@@ -54,6 +54,15 @@ pub(super) fn drop_modified_activation(context: &Context, keep_command_return: b
     });
 }
 
+/// `shortcut` as a menu shows it. egui writes the comma as a word.
+pub fn shortcut_text(context: &egui::Context, shortcut: &egui::KeyboardShortcut) -> String {
+    let text = context.format_shortcut(shortcut);
+    match text.strip_suffix(egui::Key::Comma.name()) {
+        Some(modifiers) if shortcut.logical_key == egui::Key::Comma => format!("{modifiers},"),
+        _ => text,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +78,17 @@ mod tests {
         command: true,
         ..Modifiers::NONE
     };
+
+    #[test]
+    fn a_menu_shows_the_comma_as_a_sign() {
+        let context = egui::Context::default();
+        context.set_os(egui::os::OperatingSystem::Windows);
+        let command = egui::Modifiers::COMMAND;
+        for (key, text) in [(egui::Key::Comma, "Ctrl+,"), (egui::Key::O, "Ctrl+O")] {
+            let shortcut = egui::KeyboardShortcut::new(command, key);
+            assert_eq!(shortcut_text(&context, &shortcut), text);
+        }
+    }
 
     #[test]
     fn an_extra_alt_or_control_is_another_shortcut() {

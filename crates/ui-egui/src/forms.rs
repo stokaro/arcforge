@@ -218,9 +218,12 @@ impl ArchiveWorkspace {
         if self.forms.activity.is_some() {
             self.forms.activate[FormWindow::Activity as usize] = true;
         }
+        // The window opens with the latest operation and its report.
+        let latest = self.activity.entries().last().map(|(key, _)| *key);
+        let opens = self.forms.activity.is_none();
         let state = self.forms.activity.get_or_insert_default();
-        if entry.is_some() {
-            state.show(entry);
+        if entry.is_some() || opens {
+            state.show(entry.or(latest));
         }
     }
 

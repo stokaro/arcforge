@@ -1999,7 +1999,7 @@ impl DrawnLayout {
                     title, shortcut, ..
                 }) => {
                     let shortcut = shortcut.filter(|_| show_shortcuts).map_or(0.0, |shortcut| {
-                        DRAWN_GAP + text_width(&context.format_shortcut(&shortcut))
+                        DRAWN_GAP + text_width(&crate::keys::shortcut_text(context, &shortcut))
                     });
                     Some(text_width(title) + shortcut)
                 }
@@ -2133,7 +2133,7 @@ impl DrawnLayout {
             ui.painter().text(
                 egui::pos2(rect.right() - DRAWN_PADDING, center),
                 egui::Align2::RIGHT_CENTER,
-                ui.ctx().format_shortcut(&shortcut),
+                crate::keys::shortcut_text(ui.ctx(), &shortcut),
                 font,
                 visuals.weak_text_color(),
             );

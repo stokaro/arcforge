@@ -81,6 +81,15 @@ fn can(format: &FormatReport, operation: SupportOperation) -> bool {
             .any(|missing| missing.operation == operation)
 }
 
+/// What opens the files of one extension.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Opener {
+    ArcForge,
+    /// Also while the system has not answered.
+    Another,
+    Nobody,
+}
+
 fn not_changed(reason: &str) -> String {
     format!(
         "The default application was not changed: {}",
@@ -224,24 +233,28 @@ impl ArchiveWorkspace {
         &mut self,
         extension: Option<&&str>,
         context: &egui::Context,
-    ) -> (String, bool) {
+    ) -> (String, Opener) {
         let (Some(extension), Some(open_with)) = (extension, &mut self.open_with) else {
-            return (String::new(), false);
+            return (String::new(), Opener::Nobody);
         };
         let listing =
             open_with.listing_at(&format!("archive.{extension}"), BASE_ICON_PIXELS, context);
         match listing {
-            Listing::Looking => ("…".into(), false),
-            Listing::Unavailable(_) => ("Unknown".into(), false),
+            Listing::Looking => ("…".into(), Opener::Another),
+            Listing::Unavailable(_) => ("Unknown".into(), Opener::Another),
             Listing::Found(applications) => applications
                 .iter()
                 .find(|application| application.default)
                 .map_or_else(
-                    || ("None".into(), false),
+                    || ("None".into(), Opener::Nobody),
                     |application| {
                         (
                             escape_display(&application.name),
-                            open_with.provider.is_arcforge(application),
+                            if open_with.provider.is_arcforge(application) {
+                                Opener::ArcForge
+                            } else {
+                                Opener::Another
+                            },
                         )
                     },
                 ),
@@ -290,13 +303,13 @@ impl ArchiveWorkspace {
             {
                 continue;
             }
-            let (application, arcforge) =
+            let (application, opener) =
                 self.default_application(format.record.extensions.first(), context);
             let passes = match filters[filter] {
                 Filter::All => true,
                 Filter::Creates => can(format, SupportOperation::Create),
                 Filter::Edits => can(format, SupportOperation::Rewrite),
-                Filter::OpenedByArcForge => arcforge,
+                Filter::OpenedByArcForge => opener == Opener::ArcForge,
                 Filter::NeedsHelper => needs_helper(format),
             };
             if !passes {
@@ -333,10 +346,14 @@ impl ArchiveWorkspace {
             DefaultChange::Unavailable => Vec::new(),
             DefaultChange::Direct => {
                 // Nothing to do when every extension opens with ArcForge.
+                // The system may not know one of them, such as .tb2 on
+                // macOS, and then nothing opens it whatever ArcForge asks.
+                let openers: Vec<Opener> = extensions
+                    .iter()
+                    .map(|extension| self.default_application(Some(extension), context).1)
+                    .collect();
                 let others = can_change
-                    && extensions
-                        .iter()
-                        .any(|extension| !self.default_application(Some(extension), context).1);
+                    && (openers.contains(&Opener::Another) || !openers.contains(&Opener::ArcForge));
                 vec![table_button(
                     MAKE_DEFAULT,
                     "Always Open with ArcForge",

@@ -201,7 +201,10 @@ fn the_log_has_no_password_and_no_secret_file_name() {
     finish_job(&mut workspace);
     let entries = logged(&workspace);
     assert_eq!(entries.len(), 2);
-    let mut text: Vec<String> = entries.iter().map(|entry| entry.text("now")).collect();
+    let mut text: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.text("now", native_path::display))
+        .collect();
     // Dropping the workspace waits for the file.
     drop(workspace);
     text.push(fs::read_to_string(settings.with_file_name(activity::FILE_NAME)).unwrap());
@@ -250,7 +253,7 @@ fn the_log_does_not_name_an_archive_from_inside_an_encrypted_one() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].source.as_deref(), Some(fixture.path.as_path()));
     assert_eq!(entries[0].destination, None);
-    let text = entries[0].text("now");
+    let text = entries[0].text("now", native_path::display);
     assert!(!text.contains("inner"), "{text}");
 }
 
@@ -296,7 +299,7 @@ fn a_failed_creation_with_hidden_names_is_logged_without_them() {
         });
         workspace.status = "“secret.txt” is not there.".into();
         workspace.record_activity(finished.unwrap());
-        let text = logged(&workspace)[0].text("now");
+        let text = logged(&workspace)[0].text("now", native_path::display);
         assert_eq!(text.contains("secret.txt"), !encrypt_names, "{text}");
         assert!(text.contains("new.rar"), "{text}");
     }

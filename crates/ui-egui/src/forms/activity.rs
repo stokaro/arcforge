@@ -117,7 +117,10 @@ fn archive_name(entry: &ActivityEntry) -> String {
 }
 
 fn entry_text(entry: &ActivityEntry) -> String {
-    entry.text(&started(entry, &TimeZone::system(), false))
+    entry.text(
+        &started(entry, &TimeZone::system(), false),
+        native_path::display,
+    )
 }
 
 pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {

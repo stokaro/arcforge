@@ -573,6 +573,10 @@ impl Applications for FakeApplications {
         if name.ends_with(".rar") {
             return Err("no list".into());
         }
+        // macOS has no type for it, so nothing opens it by default.
+        if name.ends_with(".tb2") {
+            return Ok(vec![application("Other Unpacker", false)]);
+        }
         Ok(vec![
             application("ArcForge", ours),
             application("Other Unpacker", !ours),
@@ -703,12 +707,38 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     );
     let formats = settled_formats(&mut workspace, &context);
     assert_eq!(*changed.lock().unwrap(), ["archive.zip"]);
+    let key = formats.key;
     let formats = table(&formats);
     assert_eq!(formats.selection().unwrap().cells[3], "ArcForge");
     assert!(
         !formats.buttons[0].enabled,
         "ArcForge already opens every ZIP"
     );
+
+    // An extension the system has no type for does not keep the button on.
+    let tar = report
+        .formats
+        .iter()
+        .find(|format| format.record.extensions.contains(&"tb2"))
+        .expect("a format with the extension");
+    let extensions = tar.record.extensions;
+    let row = formats
+        .rows
+        .iter()
+        .find(|row| row.cells[0] == tar.record.label);
+    let select = FormEvent::Select {
+        row: key,
+        item: Some(row.expect("its row").key),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    for opens in [false, true] {
+        let formats = settled_formats(&mut workspace, &context);
+        assert_eq!(table(&formats).buttons[0].enabled, !opens);
+        let names = extensions.iter().filter(|extension| **extension != "tb2");
+        let names = names.map(|extension| format!("archive.{extension}"));
+        changed.lock().unwrap().extend(names);
+        workspace.open_with.as_mut().unwrap().forget_lists();
+    }
 }
 
 #[test]

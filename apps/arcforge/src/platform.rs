@@ -1794,8 +1794,9 @@ fn windows_menu(
                 shortcut,
             } => MenuItem::Item {
                 title: title.clone(),
-                shortcut: shortcut
-                    .and_then(|key| shortcuts.map(|context| context.format_shortcut(&key))),
+                shortcut: shortcut.and_then(|key| {
+                    shortcuts.map(|context| arcforge_ui_egui::shortcut_text(context, &key))
+                }),
                 enabled: *enabled,
                 checked: checked.unwrap_or(false),
                 radio: *radio,

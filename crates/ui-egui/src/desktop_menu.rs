@@ -980,7 +980,7 @@ impl ArchiveWorkspace {
                 } => {
                     let mut button =
                         egui::Button::new(menu_item_content(title, mark_column, *checked, *radio));
-                    let shortcut = shortcut.map(|key| ui.ctx().format_shortcut(&key));
+                    let shortcut = shortcut.map(|key| crate::keys::shortcut_text(ui.ctx(), &key));
                     if let Some(text) = &shortcut {
                         button = button.shortcut_text(text.as_str());
                     }
