@@ -2312,6 +2312,44 @@ pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String
         .collect())
 }
 
+/// What the two preset menus of the File menu and the toolbar's Extract menu
+/// have from the first preset on, after each of `states` in turn. A separator
+/// has no title and no command.
+pub(crate) fn preset_menu_items(states: &[State]) -> Result<Vec<crate::MenuCommands>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    let _menu_bar = build_menus(&target);
+    // A toolbar of no window, with the items of the default one.
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
+    for state in states {
+        target.ivars().state.replace(state.clone());
+        target.update_preset_menus(&toolbar, state);
+    }
+    let in_file = target.ivars().preset_menus.borrow();
+    let mut menus: Vec<_> = in_file.iter().map(|(_, menu)| menu.clone()).collect();
+    menus.extend(toolbar_menus(&toolbar, Action::ExtractAll));
+    let command = |tag| {
+        let action = Action::from_tag(tag)?;
+        action.tagged_command(tag).or_else(|| action.command())
+    };
+    Ok(menus
+        .iter()
+        .map(|menu| {
+            let items = menu.itemArray();
+            let heading = items
+                .iter()
+                .position(|item| item.title().to_string() == "Extract with Preset");
+            items
+                .iter()
+                .skip(heading.map_or(0, |index| index + 1))
+                .map(|item| (item.title().to_string(), command(item.tag())))
+                .collect()
+        })
+        .collect())
+}
+
 /// A menu item's key as Apple's guides write it, such as Shift-Command-N.
 fn shortcut_text(item: &NSMenuItem) -> String {
     let key = item.keyEquivalent().to_string();
