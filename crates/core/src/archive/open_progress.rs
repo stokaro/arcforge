@@ -20,6 +20,10 @@ pub enum OpenPhase {
     /// scanned of those the search reads. Reported only for a search that
     /// reads more than 1 MiB.
     Detecting,
+    /// Reading the directory of a split ZIP across its volumes, to present
+    /// them as one file: bytes of the directory. The joined file is then
+    /// read as any ZIP.
+    Joining,
     /// Reading the archive's directory or headers from the file.
     Reading,
     /// Reading each entry's own header and comparing it with the directory.

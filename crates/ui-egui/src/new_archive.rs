@@ -879,6 +879,10 @@ impl NewArchive {
         self.alert.is_some()
     }
 
+    pub(super) fn password_prompt_open(&self) -> bool {
+        self.password_prompt.is_some()
+    }
+
     fn offer(&self, appearance: Appearance, scroll: bool) -> Option<(NativeAlert, Vec<Choice>)> {
         if self.step == Step::WriteLimits {
             let (alert, alternatives) = write_limits_alert(self.write_profile, appearance);
@@ -4684,6 +4688,37 @@ mod tests {
             review(&workspace).matches(RAR4_ENCRYPTED_VOLUMES).count(),
             1
         );
+    }
+
+    /// The window holds still under this prompt too (#751).
+    #[test]
+    fn the_new_password_prompt_holds_the_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_native_password_prompt(Box::new(|_, _| Box::pin(std::future::pending())));
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        workspace.new_archive.as_mut().unwrap().step = Step::Password {
+            names: false,
+            retry: None,
+        };
+        let clicks = || egui::RawInput {
+            events: vec![egui::Event::Text("x".into())],
+            ..Default::default()
+        };
+        let mut open = clicks();
+        workspace.hold_input_under_a_dialog(&mut open);
+        assert_eq!(open.events.len(), 1);
+        workspace.service_creation_alert(&NoNativeParent, &context);
+        assert!(workspace.password_on_screen());
+        let mut held = clicks();
+        workspace.hold_input_under_a_dialog(&mut held);
+        assert!(held.events.is_empty());
     }
 
     #[test]

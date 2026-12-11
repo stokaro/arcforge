@@ -4234,6 +4234,36 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
 }
 
 #[test]
+fn a_failed_filename_operation_says_what_is_unchanged_only_where_it_is() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    for (error, status) in [
+        (
+            ArchiveError::InvalidArchive("no such name".into()),
+            "The filename operation did not complete. The archive is unchanged.",
+        ),
+        (
+            ArchiveError::SourceChanged,
+            "The filename operation did not complete.",
+        ),
+    ] {
+        let mut workspace = opened_workspace(&fixture, &context);
+        let ticket = Ticket {
+            generation: workspace.generation,
+            request: workspace.request,
+        };
+        workspace.current = Some(ticket);
+        workspace.filename_review.preparing = true;
+        workspace.apply(Reply {
+            ticket,
+            result: Err(error),
+        });
+        assert_eq!(workspace.status, status);
+        assert!(workspace.error.is_some());
+    }
+}
+
+#[test]
 fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

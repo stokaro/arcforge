@@ -643,6 +643,10 @@ impl ArchiveWorkspace {
     /// The prompt is on the screen, over the window.
     pub(super) fn password_on_screen(&self) -> bool {
         matches!(self.password_prompt, Some(Pending::Asking { .. }))
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(super::new_archive::NewArchive::password_prompt_open)
     }
 
     /// Present the prompt, take its answer, and hand the password to the
