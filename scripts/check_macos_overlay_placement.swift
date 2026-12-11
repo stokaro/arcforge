@@ -382,12 +382,19 @@ func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [Strin
     // without a name, which are only recorded.
     let dividers = descendants(window).filter { text($0, "AXRole") == "AXSplitter" }
     for node in dividers { if let area = bounds(window) { nodes.append((area, "divider", node)) } }
+    // A scroll bar lies over the last rows, and a click there goes to it, so
+    // a row is asked for beside it.
+    let scrollBars = descendants(window).filter { text($0, "AXRole") == "AXScrollBar" }.compactMap(bounds)
     var entries: [[String: Any]] = []
     var wrong: [String] = []
     var seen: Set<String> = []
     for (area, pane, node) in nodes {
         guard let frame = bounds(node) else { continue }
-        let visible = frame.intersection(area)
+        var visible = frame.intersection(area)
+        for bar in scrollBars where !visible.isNull && bar.intersects(visible) {
+            if bar.width > bar.height { visible.size.height = max(0, bar.minY - visible.minY) }
+            else { visible.size.width = max(0, bar.minX - visible.minX) }
+        }
         // A row out of view keeps a line of one point at the edge.
         guard !visible.isNull, visible.width > 2, visible.height > 2 else { continue }
         let point = CGPoint(x: visible.midX, y: visible.midY)
@@ -408,7 +415,7 @@ func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [Strin
     let missing = names.filter { name in !seen.contains { $0.hasPrefix(name) } }
     if !missing.isEmpty { wrong.append("not checked, no such control: \(missing)") }
     if !wrong.isEmpty { failures.append("Element at a control's position, \(state) (#738): \(wrong.joined(separator: "; "))") }
-    return ["containers": containers, "checked": entries, "problems": wrong]
+    return ["containers": containers, "scroll_bars": scrollBars.map { rect($0) }, "checked": entries, "problems": wrong]
 }
 
 /// The window's own title text, which AppKit adds beside the toolbar.

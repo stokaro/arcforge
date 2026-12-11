@@ -191,7 +191,14 @@ func elementsAt(_ point: CGPoint, in app: AXUIElement) -> [String] {
     let result = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
     guard result == .success else { return ["error \(result.rawValue)"] }
     var chain: [String] = []
-    while let node = hit, chain.count < 7 {
+    // What is inside the element, such as the group of a tooltip.
+    for node in hit.map({ tree($0, limit: 12) })?.dropFirst() ?? [] {
+        let subrole = string(node, "AXSubrole") ?? ""
+        let value = string(node, "AXValue") ?? ""
+        chain.append("inside: " + roleAndName(node) + " " + subrole + " " + value + " " + describeFrame(node))
+    }
+    let insideCount = chain.count
+    while let node = hit, chain.count < insideCount + 7 {
         let value = string(node, "AXValue") ?? ""
         chain.append(roleAndName(node) + " " + value + " " + describeFrame(node) + " children \(kids(node).count)")
         hit = attribute(node, "AXParent").flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
@@ -887,8 +894,9 @@ do {
     report["first_entry"] = firstEntry
     // A folder of 200 files, of which the list has only the visible rows:
     // how many does VoiceOver count (#739)?
+    // Nothing is selected: the first Down selects the first row, Big.
     toArchiveList("long folder")
-    press(115, [], "Home (to Big)", phase: "long folder", listening: 1.6)
+    press(125, [], "Down (to Big)", phase: "long folder", listening: 1.6)
     _ = cursorToFocus("long folder")
     press(124, [], "Right (opens Big)", phase: "long folder", listening: 2)
     press(125, [], "Down (into Big)", phase: "long folder", listening: 2)
