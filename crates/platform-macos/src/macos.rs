@@ -47,6 +47,7 @@ mod extraction_progress;
 mod file_icons;
 mod filename_review;
 mod form;
+mod notification;
 pub(crate) mod open_documents;
 mod open_path;
 mod password;
@@ -59,6 +60,7 @@ pub use file_icons::{
     generic_file_icon,
 };
 pub use form::FormWindow;
+pub use notification::{notifications_unavailable, notify};
 pub use password::ask_password;
 pub use save_panel::save_panel;
 

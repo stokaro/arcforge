@@ -47,6 +47,12 @@ in that handle and treats the exact empty identifier `wayland:` as an
 unavailable owner.
 [Wayland surface export protocol](https://wayland.app/protocols/xdg-foreign-unstable-v2)
 
+`notify` shows a notification (#64) through `org.freedesktop.Notifications`, with
+ArcForge's desktop entry for its name and icon. The body is escaped only for a
+service that reads tags in it (`body-markup`), so a file name stays text. Each call
+waits at most ten seconds. `notifications_unavailable` is true without a session
+bus, or when the service neither runs nor can be started by the bus.
+
 The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.

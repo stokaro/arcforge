@@ -5812,6 +5812,18 @@ Source: <https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb
 
 [Full notice](#notice-5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27).
 
+## objc2-user-notifications@0.3.2
+
+Declared license: `Zlib OR Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/madsmtm/objc2>.
+
+### Pinned upstream notice
+
+Source: <https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md>.
+
+[Full notice](#notice-5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27).
+
 ## objc2@0.5.3
 
 Declared license: `MIT`.

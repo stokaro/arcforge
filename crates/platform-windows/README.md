@@ -226,6 +226,16 @@ and COM interfaces on the same thread.
   this app" checkbox (`OAIF_ALLOW_REGISTRATION`, `OAIF_REGISTER_EXT`), as
   Explorer does; a cancelled dialog is not an error.
 
+- Notifications (#64) are an icon in the notification area with its text
+  (`Shell_NotifyIconW`). Each has a thread of its own with a message-only
+  window, which takes a click and brings the archive window to the front. The
+  icon goes away with a click, when ArcForge is in front again after ten
+  seconds, or when it quits (`remove_notifications`): Windows drops the text
+  with the icon. The texts are copied into fixed arrays, cut between
+  characters. A toast needs an application identity, which a portable copy
+  cannot have without a registry key or a shortcut.
+  [Notifications and the notification area](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
+
 - New Archive's save panel (#502) is the common item Save dialog,
   `IFileSaveDialog` from the `windows` crate. Its "Save as type" list is
   the archive type: `SetFileTypes` lists each type with the pattern

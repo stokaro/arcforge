@@ -4,6 +4,8 @@
 //! winit reports no system appearance on X11 or Wayland. GTK 4, libadwaita
 //! and Qt read it from the XDG Settings portal, and so does ArcForge.
 //!
+//! A notification goes to the desktop's own service over D-Bus.
+//!
 //! Open With reads the applications for a type from the freedesktop
 //! databases, starts one through `gio launch`, and shows the desktop's own
 //! chooser through the OpenURI portal.
@@ -18,10 +20,14 @@ mod file_chooser;
 #[cfg(target_os = "linux")]
 mod file_icons;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod notification;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
 mod trash;
 mod window;
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use notification::{notifications_unavailable, notify};
 pub use trash::trash;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::export_window_async;
