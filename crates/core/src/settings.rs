@@ -1138,7 +1138,10 @@ pub fn location(
         }
         return Ok(Some(portable_home.join(SETTINGS_FILE)));
     }
-    Ok(config.map(|path| path.join("ArcForge").join(SETTINGS_FILE)))
+    Ok(config.map(|path| {
+        path.join(crate::BuildVariant::CURRENT.application_name())
+            .join(SETTINGS_FILE)
+    }))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

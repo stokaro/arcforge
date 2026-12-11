@@ -17,13 +17,8 @@ native-capture = []
 serde.workspace = true
 serde_json.workspace = true
 zip = { workspace = true, features = ["deflate-flate2"] }
-sevenz-rust2 = { workspace = true, features = ["compress"] }
 flate2.workspace = true
 crc32fast.workspace = true
-bzip2.workspace = true
-lzma-rust2.workspace = true
-ruzstd.workspace = true
-brotli.workspace = true
 sha2.workspace = true
 same-file.workspace = true
 encoding_rs.workspace = true
@@ -34,8 +29,17 @@ caseless.workspace = true
 unicode-normalization.workspace = true
 regex-automata.workspace = true
 jiff.workspace = true
-rars.workspace = true
 zeroize.workspace = true
+
+# The formats and codecs that ArcForge Unpacker Free leaves out (#643). It
+# reads ZIP and .tar.gz, so it needs only Deflate.
+[target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
+brotli.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+rars.workspace = true
+ruzstd.workspace = true
+sevenz-rust2 = { workspace = true, features = ["compress"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }

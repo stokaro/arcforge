@@ -178,6 +178,9 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
          #[test]\n\
          #[cfg_attr(windows, ignore)]\n\
          fn ignored_on_one_system() {}\n\
+         #[test]\n\
+         #[cfg_attr(windows, allow(unused), ignore)]\n\
+         fn ignored_beside_a_lint() {}\n\
          #[cfg(test)]\n\
          mod tests {\n\
          \x20   // #[cfg(windows)] mod quoted {\n\
@@ -190,7 +193,10 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
          \x20   fn runs() {\n        assert_ne!('}', BRACE);\n    }\n}\n",
     );
     write("src/system.rs", "#[test]\nfn on_one_system() {}\n");
-    write("src/elsewhere.rs", "#[test]\nfn in_a_renamed_file() {}\n");
+    write(
+        "src/elsewhere.rs",
+        "#![cfg_attr(unix, expect(dead_code, reason = \"x\"))]\n#[test]\nfn in_a_renamed_file() {}\n",
+    );
     write("src/one_system.rs", "#[test]\nfn in_a_gated_file() {}\n");
     write("src/orphan.rs", "#[test]\nfn in_no_module() {}\n");
     write(
@@ -207,6 +213,7 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
         ("src/plain.rs::ignored_above_the_test_attribute", "#[ignore"),
         ("src/plain.rs::gated_above_the_test_attribute", "#[cfg(any("),
         ("src/plain.rs::ignored_on_one_system", "#[cfg_attr(windows"),
+        ("src/plain.rs::ignored_beside_a_lint", "#[cfg_attr(windows"),
         ("src/system.rs::on_one_system", "#[cfg(windows)]"),
         ("src/one_system.rs::in_a_gated_file", "#[cfg(unix)]"),
         ("src/orphan.rs::in_no_module", "no module declares"),

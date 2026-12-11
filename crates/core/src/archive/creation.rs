@@ -177,6 +177,7 @@ pub fn check_creation_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_creating()?;
     match &options.format {
         CreateFormat::Zip => super::provider::check_zip_creation(inputs, options, limits, cancel),
         CreateFormat::SevenZip(sevenz) => {
@@ -219,6 +220,7 @@ pub fn check_creation(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_creating()?;
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
@@ -257,6 +259,7 @@ pub fn create_archive_encrypted(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    super::capabilities::require_creating()?;
     if encryption.is_some() && !options.format.encrypts() {
         return Err(ArchiveError::Unsupported(format!(
             "ArcForge writes passwords only into RAR archives, not into .{} (#77)",

@@ -21,6 +21,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::stream::{CompressWriter, DecodeBudget, StreamFormat, StreamWriteOptions, decode};
 use super::{ArchiveError, CancellationToken, DecoderMemory};
+use crate::{BuildVariant, EditionFeature};
 
 /// A codec library and how to tell that it works here.
 #[derive(Clone, Copy, Debug)]
@@ -55,10 +56,14 @@ pub const BACKENDS: &[Backend] = &[
         codecs: &["deflate"],
         check: || {
             known_answer(StreamFormat::Gzip, GZIP)?;
+            if !BuildVariant::CURRENT.has(EditionFeature::Creating) {
+                return Ok(());
+            }
             round_trip(StreamFormat::Gzip)?;
             round_trip(StreamFormat::Zlib)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "bzip2",
         codecs: &["bzip2"],
@@ -67,6 +72,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Bzip2)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "lzma-rust2",
         codecs: &["lzma", "lzma2"],
@@ -78,6 +84,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Lzip)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "ruzstd",
         codecs: &["zstd"],
@@ -86,6 +93,7 @@ pub const BACKENDS: &[Backend] = &[
             round_trip(StreamFormat::Zstd)
         },
     },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Backend {
         id: "brotli",
         codecs: &["brotli"],

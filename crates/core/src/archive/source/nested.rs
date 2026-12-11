@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened, now_nanos};
 use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
-    RegisteredProvider, snapshot_id, unrecognized, validate_entry_ids,
+    RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -1113,6 +1113,7 @@ fn open_interpretation(
         ));
     }
     validate_entry_ids(&opened.contents.entries)?;
+    refuse_encrypted(&opened.contents.entries)?;
     let mut layers = match &parent {
         Some(parent) => parent
             .snapshot

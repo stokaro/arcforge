@@ -28,6 +28,7 @@ use super::ArchiveError;
 
 mod decode;
 mod encode;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod lzw;
 mod provider;
 #[cfg(test)]
@@ -37,7 +38,7 @@ pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{GzipFields, StreamHeader, declared_memory};
 pub(super) use encode::{
     CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
-    gzip_extra_flags, new_stream_destination, write_gzip_header, xz_check_type,
+    gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
@@ -62,6 +63,8 @@ pub enum StreamFormat {
 }
 
 impl StreamFormat {
+    /// The formats this build decodes.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     pub const ALL: [Self; 9] = [
         Self::Gzip,
         Self::Zlib,
@@ -73,6 +76,8 @@ impl StreamFormat {
         Self::Lzip,
         Self::Compress,
     ];
+    #[cfg(arcforge_variant = "unpacker-free")]
+    pub const ALL: [Self; 1] = [Self::Gzip];
 
     pub const fn id(self) -> &'static str {
         match self {
@@ -190,7 +195,7 @@ impl StreamFormat {
     /// The format whose signature starts `prefix`. Brotli, zlib and LZMA have
     /// no reliable signature and are never chosen from content alone.
     pub fn from_signature(prefix: &[u8]) -> Option<Self> {
-        match prefix {
+        let format = match prefix {
             // ID1, ID2 and CM 8: the only method RFC 1952 defines.
             [0x1f, 0x8b, 0x08, ..] => Some(Self::Gzip),
             [b'B', b'Z', b'h', b'1'..=b'9', ..] => Some(Self::Bzip2),
@@ -201,7 +206,8 @@ impl StreamFormat {
             [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => Some(Self::Zstd),
             [0x1f, 0x9d, ..] => Some(Self::Compress),
             _ => None,
-        }
+        };
+        format.filter(|format| Self::ALL.contains(format))
     }
 
     /// A format without a signature, chosen by the file's suffix, when
@@ -210,6 +216,7 @@ impl StreamFormat {
         let suffix = name.rsplit_once('.')?.1.to_ascii_lowercase();
         let format = [Self::Brotli, Self::Zlib, Self::LzmaAlone]
             .into_iter()
+            .filter(|format| Self::ALL.contains(format))
             .find(|format| format.suffixes().contains(&suffix.as_str()))?;
         decode::plausible_start(format, prefix).then_some(format)
     }

@@ -119,6 +119,7 @@ pub fn plan_create_batch(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<CreateBatchPlan, ArchiveError> {
+    super::super::capabilities::require_creating()?;
     let files_only = matches!(output, BatchOutput::Stream(_));
     let plans = plan_archive_roots(sources, filter, files_only, limits, cancel)?;
     let suffix = format!(".{}", output.extension());
@@ -194,6 +195,7 @@ pub fn check_create_batch_options(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::super::capabilities::require_creating()?;
     let output = BatchOutput::of(&options.format)?;
     if output != plan.output {
         return Err(ArchiveError::Unsupported(format!(
@@ -239,6 +241,7 @@ pub fn check_create_batch(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::super::capabilities::require_creating()?;
     check_batch_destination(plan, directory, options, limits, cancel).map(|_| ())
 }
 
@@ -284,6 +287,7 @@ pub fn create_archive_batch(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateBatchProgress),
 ) -> Result<CreatedArchiveBatch, ArchiveError> {
+    super::super::capabilities::require_creating()?;
     let started = Instant::now();
     let target = check_batch_destination(plan, directory, options, limits, cancel)?;
     let total = plan

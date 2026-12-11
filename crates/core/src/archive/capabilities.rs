@@ -2,8 +2,35 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::{MetadataOperation, MetadataPolicy};
+use super::{ArchiveError, MetadataOperation, MetadataPolicy};
 use crate::{BuildVariant, EditionFeature};
+
+/// The error of an operation or a format this build was compiled without.
+pub(super) fn not_in_this_build(what: &str) -> ArchiveError {
+    ArchiveError::Unsupported(format!("this edition of ArcForge has no {what}"))
+}
+
+/// Stop at the entry of an operation that writes an archive, where this
+/// build was compiled without them. The compiler knows the answer, so it
+/// leaves out what follows the call.
+#[inline(always)]
+pub(super) fn require_creating() -> Result<(), ArchiveError> {
+    if BuildVariant::CURRENT.has(EditionFeature::Creating) {
+        Ok(())
+    } else {
+        Err(not_in_this_build("way to write an archive"))
+    }
+}
+
+/// As [`require_creating`], for an operation that changes an open archive.
+#[inline(always)]
+pub(super) fn require_editing() -> Result<(), ArchiveError> {
+    if BuildVariant::CURRENT.has(EditionFeature::Editing) {
+        Ok(())
+    } else {
+        Err(not_in_this_build("way to change an archive"))
+    }
+}
 
 /// Operations a provider can expose for a particular archive variant.
 /// These IDs are shared by discovery, open snapshots and command guards.
@@ -113,6 +140,24 @@ pub struct FormatCapabilities {
 impl FormatCapabilities {
     pub fn supports(&self, capability: ArchiveCapability) -> bool {
         self.operations.contains(&capability)
+    }
+
+    /// Take out what this build was compiled without.
+    pub(super) fn keep_compiled(&mut self) {
+        let creates = BuildVariant::CURRENT.has(EditionFeature::Creating);
+        let edits = BuildVariant::CURRENT.has(EditionFeature::Editing);
+        if creates && edits {
+            return;
+        }
+        self.operations.retain(|operation| match operation {
+            ArchiveCapability::Create | ArchiveCapability::Repair => creates,
+            operation => edits || !operation.changes_archive(),
+        });
+        self.write &= creates;
+        self.write_compression.clear();
+        let operations = &self.operations;
+        self.metadata_policies
+            .retain(|policy| operations.contains(&policy.operation.capability()));
     }
 
     pub fn metadata_policy(&self, operation: MetadataOperation) -> Option<MetadataPolicy> {

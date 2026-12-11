@@ -2,10 +2,13 @@
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
 mod create;
+mod options;
 mod stream;
 
-pub use create::{SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions};
 pub(super) use create::{check_creation, create_archive, new_destination};
+pub use options::{
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+};
 
 use std::fmt::Write as _;
 use std::fs::File;

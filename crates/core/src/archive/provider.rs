@@ -1262,6 +1262,7 @@ impl ArchiveSession for SourceState {
     }
 
     fn check_rename(&self, id: EntryId, name: &str) -> Result<(), ArchiveError> {
+        super::capabilities::require_editing()?;
         representation::serialize(
             self.record(id)?.representation(),
             representation::NameWrite::Utf8(name),
@@ -1272,6 +1273,7 @@ impl ArchiveSession for SourceState {
     }
 
     fn check_archive_comment(&self, comment: &str) -> Result<(), ArchiveError> {
+        super::capabilities::require_editing()?;
         super::editing::check_archive_comment(comment)
     }
 
@@ -1285,6 +1287,7 @@ impl ArchiveSession for SourceState {
         name: &str,
         conversion: Option<&super::Utf8Conversion>,
     ) -> Result<(), ArchiveError> {
+        super::capabilities::require_editing()?;
         let record = self.record(id)?;
         record.check_rewrite_payload(id, false)?;
         record.check_writable_flags(id)?;
@@ -1305,6 +1308,7 @@ impl ArchiveSession for SourceState {
         edits: ArchiveEdits<'_>,
         mode: u32,
     ) -> Result<super::ZipReplacementMetadata, ArchiveError> {
+        super::capabilities::require_editing()?;
         rewrite::replacement_metadata(
             self.record(id)?,
             id,
@@ -1321,6 +1325,7 @@ impl ArchiveSession for SourceState {
         choice: CommentChoice,
         replacing_payload: bool,
     ) -> Result<Utf8EntryMetadata, ArchiveError> {
+        super::capabilities::require_editing()?;
         let record = self.record(id)?;
         record.check_rewrite_payload(id, replacing_payload)?;
         record.check_writable_flags(id)?;
@@ -1334,6 +1339,7 @@ impl ArchiveSession for SourceState {
         deadline: Option<Instant>,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
+        super::capabilities::require_editing()?;
         rewrite::check_conversion_output(self, edits, deadline, cancel)
     }
 
@@ -1346,6 +1352,7 @@ impl ArchiveSession for SourceState {
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<super::RewriteMetadataPreview, ArchiveError> {
+        super::capabilities::require_editing()?;
         rewrite::preview_rewrite(
             self,
             policy,
@@ -1368,6 +1375,7 @@ impl ArchiveSession for SourceState {
         review: Option<&super::ReviewRewrite<'_>>,
         progress: &super::WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
+        super::capabilities::require_editing()?;
         #[cfg(test)]
         let started = Instant::now();
         rewrite::rewrite(

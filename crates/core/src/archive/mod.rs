@@ -44,11 +44,13 @@ pub mod preset;
 mod preview_host;
 mod preview_model;
 mod provider;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "rar/absent.rs")]
 pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;
 mod split_join;
@@ -858,6 +860,9 @@ pub enum UnsupportedLayout {
     /// as an entry of another archive, where its other volumes are not
     /// files beside it.
     EnclosedRarVolume,
+    /// A ZIP with an encrypted entry, in the edition that opens no archive
+    /// with a password.
+    EncryptedZip,
 }
 
 impl UnsupportedLayout {
@@ -867,6 +872,7 @@ impl UnsupportedLayout {
             Self::SplitZip => "a file of a split ZIP archive (name.z01, name.z02, … name.zip)",
             Self::RarRecoveryVolume => "a RAR recovery volume",
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
+            Self::EncryptedZip => "an encrypted ZIP archive",
         }
     }
 }

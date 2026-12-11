@@ -87,6 +87,7 @@ pub fn plan_new_folder(
     name: &str,
     cancel: &CancellationToken,
 ) -> Result<Arc<str>, ArchiveError> {
+    super::capabilities::require_editing()?;
     cancel.check()?;
     snapshot.require(ArchiveCapability::NewFolder)?;
     let parent = parent.strip_suffix('/').unwrap_or(parent);
@@ -227,6 +228,7 @@ pub fn check_new_folders(
     edits: ArchiveEdits<'_>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_editing()?;
     let exists = |path: &str| {
         ArchiveError::Unsupported(format!(
             "an item named {path} already exists in the archive"
@@ -314,6 +316,7 @@ pub fn check_staged_files(
     edits: ArchiveEdits<'_>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
+    super::capabilities::require_editing()?;
     let files = edits.files;
     if files.is_empty() {
         return Ok(());
@@ -592,6 +595,7 @@ pub fn plan_rename_with_edits(
     basename: &str,
     cancel: &CancellationToken,
 ) -> Result<PathPlan, ArchiveError> {
+    super::capabilities::require_editing()?;
     cancel.check()?;
     snapshot.require(ArchiveCapability::Rename)?;
     let removed = edits.removed;
@@ -748,6 +752,7 @@ pub fn plan_move(
     destination: &str,
     cancel: &CancellationToken,
 ) -> Result<PathPlan, ArchiveError> {
+    super::capabilities::require_editing()?;
     cancel.check()?;
     snapshot.require(ArchiveCapability::Rename)?;
     let removed = edits.removed;
@@ -1212,6 +1217,7 @@ pub fn plan_copy(
     destination: &str,
     cancel: &CancellationToken,
 ) -> Result<CopyPlan, ArchiveError> {
+    super::capabilities::require_editing()?;
     cancel.check()?;
     snapshot.require(ArchiveCapability::CopyEntries)?;
     let destination = destination.strip_suffix('/').unwrap_or(destination);

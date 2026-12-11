@@ -73,7 +73,7 @@ pub(super) struct Marker {
     pub user: String,
 }
 
-pub(super) const APPLICATION: &str = "ArcForge";
+pub(super) const APPLICATION: &str = crate::BuildVariant::CURRENT.application_name();
 
 /// The recovery root this user's sessions share: `arcforge-<uid>` on macOS
 /// and Linux, `arcforge-sessions` on Windows, in the system's temporary

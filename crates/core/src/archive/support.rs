@@ -21,9 +21,14 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use super::{ArchiveCapability, FormatCapabilities, ProviderDescriptor};
+use crate::{BuildVariant, EditionFeature};
 
 #[cfg(test)]
 pub(crate) mod inputs;
+#[cfg_attr(
+    arcforge_variant = "unpacker-free",
+    path = "support/unpacker_records.rs"
+)]
 mod records;
 
 pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PREVIEW_HOSTS, PROVIDERS, RECORDS};
@@ -608,6 +613,20 @@ pub fn opens_extension(extension: &str) -> bool {
                 .operation(SupportOperation::List)
                 .is_some_and(|operation| effective_status(operation, availability).0.offered())
     })
+}
+
+/// [`opens_extension`] for a whole file name. A build that opens a gzip
+/// stream only around a TAR offers `notes.tar.gz` and not `notes.gz`.
+pub fn opens_name(name: &str) -> bool {
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    opens_extension(extension)
+        || (!BuildVariant::CURRENT.has(EditionFeature::EveryFormat)
+            && extension.eq_ignore_ascii_case("gz")
+            && stem
+                .rsplit_once('.')
+                .is_some_and(|(_, inner)| inner.eq_ignore_ascii_case("tar")))
 }
 
 /// Whether a provider can run on this machine.

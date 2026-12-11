@@ -309,8 +309,8 @@ pub fn inspect_apple_double(member: &[u8], folder: Option<bool>) -> AppleDoubleI
     if count.min(readable) > MAX_TABLE {
         inspection.problem(format!(
             "Only the first {} of its {} records are shown.",
-            super::rar::grouped(MAX_TABLE as u64),
-            super::rar::grouped(count.min(readable) as u64)
+            super::source::group_digits(MAX_TABLE as u64),
+            super::source::group_digits(count.min(readable) as u64)
         ));
     }
     for index in 0..count.min(readable).min(MAX_TABLE) {

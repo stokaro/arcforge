@@ -382,6 +382,7 @@ impl ArchiveSession for TarSession {
     }
 
     fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        super::super::capabilities::require_editing()?;
         super::rewrite::check_rename(self, entry, name)
     }
 
@@ -500,6 +501,7 @@ impl ArchiveSession for TarSession {
         _limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        super::super::capabilities::require_editing()?;
         super::rewrite::preview(self, policy, edits, destination, publication, cancel)
     }
 
@@ -514,6 +516,7 @@ impl ArchiveSession for TarSession {
         review: Option<&ReviewRewrite<'_>>,
         progress: &WorkProgressSink,
     ) -> Result<WrittenArchive, ArchiveError> {
+        super::super::capabilities::require_editing()?;
         super::rewrite::save(
             self,
             policy,
