@@ -236,10 +236,11 @@ def write(directory: Path) -> list:
 
 def digests(directory: Path) -> dict:
     """Every file below `directory` with its SHA-256: what a preview must
-    leave as it was."""
+    leave as it was. Finder keeps its own view settings in `.DS_Store`."""
     return {
         str(path.relative_to(directory)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(directory.rglob("*")) if path.is_file()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file() and path.name != ".DS_Store"
     }
 
 
