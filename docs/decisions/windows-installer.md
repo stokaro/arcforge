@@ -65,33 +65,41 @@ Contract: [Windows installer](../release.md#windows-installer).
    removes it. The default is off because a PATH entry changes how every
    shell resolves `arcforge-cli`, and most users start the desktop
    application.
-6. **Open with, never the default.** Each readable format gets its own ProgID
-   (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and open
-   command, and each extension lists it under `OpenWithProgids`. ArcForge
-   also registers `App Paths`, a `RegisteredApplications` entry with
-   `Capabilities\FileAssociations`, so Default apps in Settings can offer
-   ArcForge when the user chooses it, and the name, icon and supported types
-   under `Applications\arcforge.exe`. Windows creates that last key itself,
-   with an open command, when the user browses to a portable `arcforge.exe`
-   in Open with, and a default the user chose may name it. The package
-   therefore writes no open command there and removes only its own values,
-   never the key. The
-   package never writes an extension's default value, `UserChoice` or
-   anything under `FileExts`. The formats come from `arcforge-cli formats
-   --json` of the build being packaged, so the list follows the capability
-   report. Uninstallation removes all of these keys and values; another
-   application's default and `OpenWithProgids` entries stay as they were.
-   Where the user never chose a program for a type, Windows decides the
-   next double click: it opens the only program that lists the type, which
-   may then be ArcForge, and otherwise asks which program to use, as after
-   any application that registers for the type. On Windows 11 its own
-   archive support (`ArchiveFolder`) is the class default for `.7z`, `.rar`,
-   `.tar` and others, so those ask once after the installation; the answer
-   is the user's. Where the user chose a program (`UserChoice`), files keep
-   opening with it. After uninstallation every type opens as before. The
-   installer sends no shell change notification, because that takes custom
-   action code; a program that read the Open with lists before the
-   installation may show ArcForge only after it restarts.
+6. **Open with, never the default.** Each readable format gets its own
+   ProgID (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and
+   open command. A `RegisteredApplications` entry with
+   `Capabilities\FileAssociations` names the ProgID of every extension: that
+   puts ArcForge among the recommended programs of Open with and in Default
+   apps of Settings. ArcForge also registers `App Paths` and the name, icon
+   and supported types under `Applications\arcforge.exe`. Windows creates
+   that last key itself, with an open command, when the user browses to a
+   portable `arcforge.exe` in Open with, and a default the user chose may
+   name it. The package therefore writes no open command there and removes
+   only its own values, never the key. The package never writes an
+   extension's default value, `UserChoice` or anything under `FileExts`. The
+   formats come from `arcforge-cli formats --json` of the build being
+   packaged, so the list follows the capability report. Uninstallation
+   removes all of these keys and values; another application's default and
+   `OpenWithProgids` entries stay as they were. An extension lists its
+   ProgID under `OpenWithProgids` only when it has no class default, the
+   user's or the machine's, at the time of the installation. ArcForge then
+   opens the type, such as `.lz`, with its name and icon. Where a default
+   exists and the user never confirmed it, a second ProgID in that list
+   makes Windows drop the default: the type loses its name and icon, and the
+   next double click asks for a program (#748). On Windows 11 and Windows
+   Server 2025 that would happen to `.7z`, `.rar`, `.tar`, `.gz` and the
+   other types Windows opens itself (`ArchiveFolder`). A probe compared the
+   ways to register on both: `SupportedTypes` and `Capabilities` change no
+   default, `OpenWithProgids` does, and neither `NeverDefault` on the class
+   nor listing `ArchiveFolder` again prevents it. A repair and an upgrade
+   look for a default again. Windows Installer cannot list the values of a
+   key, so a type that another program claims only under `OpenWithProgids`,
+   without a class default, still makes Windows ask once. Where the user
+   chose a program (`UserChoice`), files keep opening with it. After
+   uninstallation every type opens as before. The installer sends no shell
+   change notification, because that takes custom action code; a program
+   that read the Open with lists before the installation may show ArcForge
+   only after it restarts.
 7. **Upgrades replace the whole product inside one transaction.**
    `MajorUpgrade` removes the old version after `InstallInitialize`, so a
    failed upgrade rolls back to the old version. Equal versions upgrade each
