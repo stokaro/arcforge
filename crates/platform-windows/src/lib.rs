@@ -4,6 +4,8 @@
 //! crate README for the audited Win32 boundary.
 
 #[cfg(any(windows, test))]
+mod form_sync;
+#[cfg(any(windows, test))]
 mod password_dialog;
 #[cfg(any(windows, test))]
 mod save_name;
@@ -17,7 +19,7 @@ pub use windows::{
     ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
     ExtractionConflictUpdate, ExtractionForm, ExtractionFormChange, ExtractionFormEvent,
     ExtractionFormExit, ExtractionPolicyControl, ExtractionProgressEvent, ExtractionProgressForm,
-    SessionEnd, SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange,
+    FormWindow, SessionEnd, SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange,
     SettingsToolbarItem, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
     open_path, reduce_motion, show_command_catalog, show_extraction_conflicts,
     show_extraction_form, show_extraction_progress, show_settings, system_contrast_colors,
