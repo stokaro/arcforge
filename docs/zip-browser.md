@@ -616,7 +616,60 @@ Open **Help** from the application menu. On macOS, AppKit adds a search field.
 - **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
 - **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
 
-Help offers no log folder while the activity log is pending (#147).
+What ArcForge did with your archives is in the [Activity window](#activity), not in a log folder.
+
+### Settings
+
+Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with **File > Settings…** (Ctrl+,) on Windows and Linux. It is one window with a page per task. On macOS and Linux it stays open beside the archive window. On Windows it is a dialog of the archive window, which waits until you close it. A change works at once and is saved; there is no OK button.
+
+| Page | What it has |
+| --- | --- |
+| General | Appearance, how sizes are written (KB of 1,000 bytes or KiB of 1,024), relative dates, hidden items in Files, every volume of a set |
+| Toolbar (Windows and Linux) | Whether the toolbar is shown, its labels, and which buttons it has in which order. macOS has its own Customize Toolbar |
+| Extracting | Leave out the download mark, what Extract does with macOS metadata |
+| Creating and Saving | The ZIP write limit |
+| Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
+| Formats | What ArcForge can do with each format, what does it, and which application opens it |
+| Places | The folders you added to Files: add, remove, reorder and rename |
+| Passwords | Forget every remembered password, where the system has a password store |
+| Advanced | How long the activity log is kept, Show Activity, Reset Settings |
+
+The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
+
+**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
+
+#### Formats
+
+The page has a row per format with its extensions, what this build can do with it on this computer, and the application the system opens it with. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
+
+- On macOS **Always Open with ArcForge** makes ArcForge the default application for the types of the selected format. macOS may ask you to confirm each one, and ArcForge must be in an application bundle. It needs macOS 12 or later.
+- On Linux the same button sets the default with `gio mime`, or with `xdg-mime` when `gio` is missing. It needs the installed desktop entry.
+- Windows does not let an application change this. The button opens ArcForge's page in the Default apps settings of Windows, where you choose.
+
+#### Types that are not archives
+
+A DOCX, XLSX, ODT, EPUB or Pages file is a ZIP inside, but you normally want the document. **Opening Files > Not archives** lists such types; by default they are `docx`, `docm`, `xlsx`, `xlsm`, `pptx`, `pptm`, `odt`, `ods`, `odp`, `pages`, `numbers`, `key` and `epub`. For a type on the list:
+
+- A file that the system hands to ArcForge, a file named at the start and a file dropped on the window ask before they open as an archive. **Open as Archive** shows the contents.
+- Files does not list it as an archive.
+- Opening such a file inside an archive uses its application. **Open as Archive** in the context menu still shows the contents.
+- Dropped into an archive that can be edited, it is added like any other file.
+
+File > Open does not ask, because you chose the file there. Separate the extensions with commas or spaces. An empty list turns the question off.
+
+### Activity
+
+The Activity window lists what ArcForge did with your archives: extract, test, create, save, export a listing, repair and rebuild volumes. Open it with **Window > Activity** (Option-Command-0) on macOS and **View > Activity** (Ctrl+J) on Windows and Linux, or click the result in the status bar, which selects that operation.
+
+A row has the start time, the operation, the archive and the result. A canceled or failed operation has a row too. The text under the list is the full report: source and destination, duration, the counts, the warnings and, up to 500 of each kind, the files that were skipped, replaced or kept twice. Search and the filters narrow the list. **Copy** copies the report of the selected row and **Copy All** the whole log, for a bug report for example. Read it first: a report has paths. **Show in Finder** (**Open file location**, **Show in Folder**) shows the output, or the archive when there is none.
+
+The log never has a password. For an archive that keeps its file names secret it has the counts only, without the names of its files or the texts of its warnings.
+
+**Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes only the log, never archives or output.
+
+### Find a command
+
+Every command is in a menu with its shortcut; [commands.md](commands.md) lists them for each system. **Help > Find a Command…** (Ctrl+Shift+P) on Windows and Linux searches them by name, menu or synonym. Enter runs the selected command. A command that cannot run now is listed but unavailable. On macOS the search field in the Help menu does this.
 
 ### Linux application menu keyboard shortcuts
 
@@ -2138,7 +2191,9 @@ output. Both ordinary ZIPs and recovered listings use this check. [#253](https:/
 
 A destination that cannot store the mark (FAT or exFAT, or a share without extended attributes or streams) does not stop the extraction. The report then has `download_mark: "not_stored"` and a warning, the CLI prints it on a `Warning:` line, and the desktop shows it in the extraction report and the status bar. Otherwise `download_mark` is `kept` for a marked source and `absent` for an unmarked one. On macOS any other failure to set the attribute fails the extraction, with the output written so far retained as for other failures.
 
-Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. BetterZip offers an Advanced setting to skip the mark for extracted apps; ArcForge has no opt-out until its Settings window exists (#142).
+Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead.
+
+**Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `arcforge-cli extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
 
 ### Outcomes and cancellation
 

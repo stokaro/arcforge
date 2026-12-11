@@ -84,22 +84,22 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Portable cleanup | Finder pairs dot-underscore metadata with a matching file when the filesystem cannot carry the original attributes. [Apple's Finder documentation](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPFileSystem/Articles/FilesAndFinder.html) | The native review labels each removal and the metadata it contains. Unverified candidates appear as kept. One undo step owns all accepted removals. The archive table stays visible under the review, and Save uses the same publication transaction as other edits. | #44 |
 | Extraction metadata | BetterZip exposes metadata in extraction presets. [BetterZip extraction reference](https://macitbetter.com/library/betterzip/docs/extract/) | ArcForge offers metadata review for a single extraction. The archive list remains visible beneath the system dialog. The review summarizes the shared ZIP policy and lists changes and unavailable values once conflicts are resolved. The AppKit sheet shows a scrolling list. The Windows and Linux dialogs page through the same entries. | #44 |
 | New Folder | Toolbar and menu item described as "Create a new folder in the selected place inside the archive"; default name "untitled folder" (strings in the 6.1 resources) | Implemented: inside the selected folder, otherwise the open folder; the platform file manager's default name, numbered when taken; the row is selected with its name editor open, as in Finder, Explorer and GNOME Files; saved as an explicit directory record. [Native capture](../../screenshots/zip-new-folder/README.md) | #32, #153 |
-| Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Task-based pages, search, one-line explanations, only implemented options | #142 |
+| Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Implemented: [task-based pages with search and one-line explanations](#settings-activity-and-find-a-command), only for what exists | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
 | Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | Presets with a plain summary and a path preview for the current archive | #48, #38, #64 |
-| Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | One Formats page driven by the provider registry, with default-app status and the "not an archive" list | #144, #42, #56 |
+| Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. An external helper appears there when ArcForge gets one | #144, #42, #56 |
 | Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Shared filters with an exact affected-entry preview | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
 | Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | Implemented for Favorites: native folder selection, ordered custom places, display-only labels, missing/removable status and bounded nonrecursive refresh. Reuse for destination menus remains part of presets and placement work. | #67 |
 | Extensions | Quick Look defaults (hidden files, columns, tar size limit); Finder toolbar button, context actions, submenu, folder limits, external drives | Same choices on each platform's preview and file-manager integration. The Quick Look extension reads its columns, Show Hidden Items and expanded folders from its own defaults until a team-signed App Group lets Settings write them ([keys](../../crates/quicklook-macos/README.md#settings)) | #96, #56 |
 | Advanced | Concurrency, threads, low priority, learned progress weights, notifications, save-name trimming, binary units, relative dates, ZIP fallback encoding with a confidence threshold, "Do not quarantine extracted apps" | Queue limits and honest progress; clean default save names; display preferences; encoding threshold; download mark carried to extracted files by default | #46, #64, #35, #142, #7, #143 |
-| Menus | File, Edit, View, Go, Window and Help cover every command with shortcuts: Enclosing Folder (Cmd-Up), Folder (Cmd-Down), view modes Cmd-1 to 4, pane focus, Find in sidebar, delete variants, document Rename, Move To, Duplicate and Revert To | Every command in a menu with platform shortcuts; command search on Windows and Linux; keep Save As instead of Duplicate because staged edits are not autosaved | #146, #141, #51, #44, #47, #50 |
+| Menus | File, Edit, View, Go, Window and Help cover every command with shortcuts: Enclosing Folder (Cmd-Up), Folder (Cmd-Down), view modes Cmd-1 to 4, pane focus, Find in sidebar, delete variants, document Rename, Move To, Duplicate and Revert To | Implemented: [every command in a menu](../commands.md), checked by a test, and Find a Command on Windows and Linux. Keep Save As instead of Duplicate because staged edits are not autosaved | #146, #141, #51, #44, #47, #50 |
 | Toolbar | Labels under icons; split buttons for Extract, Save, Move, View and Delete; » overflow; search collapses to a button; Icon and Text, Icon Only, Text Only and Customize Toolbar with the AppKit sheet | macOS has the AppKit customization sheet, the toolbar's own context menu with Text Only, and View > Hide Toolbar and Customize Toolbar…, all kept by AppKit's autosave (#211). Find brings back a hidden toolbar or a removed search field, because macOS has no other search field. Windows and Linux provide View > Hide toolbar and toolbar customization in Settings | #149 |
 | Toolbar menus | Extract: places, Other Folder… (Cmd-R), extract presets, Edit Presets…. Save: Save, save presets named by outcome (Clean and Zip, Save for PC, Save as Encrypted 7z, Compress and Split for DVD, Zip Contents Individually), Edit Presets…. Delete: Delete Selected, Delete Mac Files, Delete Empty Folders, saved filters, Other…, Edit Filters… | Enable quick places once the destination policy exists; presets and filters appear only for capabilities the build has | #38, #48, #47, #44 |
-| Favorites sidebar | Search with "Hide follow-up parts of multi-volume archives" and "Show only archives" toggles; lists files of any kind | Same toggles, with archives identified by content signature | #67, #150 |
+| Favorites sidebar | Search with "Hide follow-up parts of multi-volume archives" and "Show only archives" toggles; lists files of any kind | Implemented: "List every volume of a set" in Settings; archives are identified by content signature | #67, #150 |
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
-| Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | An Activity window with copyable reports; Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
+| Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | Implemented: an Activity window with copyable reports. Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
 | Installation | Delivered as a ZIP of the app, macOS 13.5 or later. BetterZip menu → Install Command-Line Tool… links a script that hands jobs to the running app into `/usr/local/bin`, asking for an administrator password when needed ([documentation](https://macitbetter.com/library/betterzip/docs/command-line-helper/)) | A disk image per architecture with the drag-to-install window, macOS 11 or later, declared archive types at rank `Alternate` so no default changes, and a standalone CLI inside the app that users link themselves. An in-app Install Command-Line Tool item is an open gap. [Decision](../decisions/macos-dmg.md) · [install evidence](../../screenshots/macos-dmg/README.md) | #58, #61 |
 | Open failure | "An error occurred opening (null)" with Cancel Opening, Open Anyway, Test Archive for a non-archive the sidebar listed | Implemented: the native alert names the case found from the file's content (empty, not an archive with its kind, incomplete, unsupported format, damaged) and offers only Scan for Entries, Open in Default App and Show in Finder where they can work; no "Open Anyway", whose effect would be unclear. Scan for Entries is read-only and marks every entry as recovered, and its listing can be tested (#190). Captures: [why a file did not open](../../screenshots/zip-open-failure/README.md). A file with an archive inside other content, such as an image with a ZIP appended, opens only after the user chooses how to read it: [Open As captures](../../screenshots/open-as/README.md). The Favorites content filter waits for #67 | #150, #53 |
 | Nested archives | Double-click, Command-Return or View opens any entry, an archive included, from a temporary folder in the app macOS associates with its type; the documentation and version histories say nothing about browsing an archive inside another, and it was not exercised | Implemented read-only (#54): the child opens in the same window as one more navigation level, with the chain in the path bar, the title and the macOS subtitle; Enclosing Folder at its root, Back and the path bar return to the entry, selected; Forward opens it again. 7-Zip File Manager browses nested archives in place the same way; Ark and File Roller open a new window. Saving a child back is still open in #54. [Decision and measurements](../decisions/nested-archives.md) · [Archives inside the archive](../zip-browser.md#archives-inside-the-archive) · Captures: [archives inside an archive](../../screenshots/nested-archives/README.md) | #331, #54 |
@@ -286,31 +286,57 @@ When vertical space is short, the startup workspace reduces the decorative
 drop outline and keeps the hint and both archive actions inside the center
 pane. [Native startup captures and compact layout measurements](../../screenshots/compact-startup-workspace/README.md)
 
-### macOS Settings — 2026-12-01
+### Settings, Activity and Find a Command
 
-**ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
-filename fallback menu and recovery checkbox form a draft for the current
-archive. **Review…** opens the normal document review before any change is
-applied. Switching documents clears the draft. The command catalog and
-settings reset use sheets owned by the Settings panel. Cancel dismisses the
-reset sheet and returns to Settings. The archive window keeps its own toolbar
-and document commands.
+BetterZip 6 has ten Settings tabs, named after parts of the program: Helpers
+and Archive Types both deal with formats, and Advanced collects unrelated
+switches. Its Transcript window is a text log. ArcForge takes the subjects and
+orders them by task (#142, #144, #146, #147).
 
-### Windows Settings
+- **Pages by task.** General, Toolbar, Extracting, Creating and Saving,
+  Opening Files, Formats, Places, Passwords and Advanced. Each setting has one
+  line that says what it does, so a page needs no manual. Settings for
+  features that do not exist yet are not shown.
+- **Search finds the setting, not only the page.** It knows synonyms, such as
+  "quarantine" and "mark of the web" for the download mark. Nine pages are
+  too many to look through.
+- **One Formats page.** A row answers what ArcForge can do with a format,
+  what does it, and which application opens the file. The abilities come from
+  the support records and a check of this computer, not from a text.
+- **A change works at once.** macOS settings windows have no OK button, and
+  GNOME's do not either. Windows 11 Settings works the same way, though older
+  Win32 property sheets have OK and Apply.
+- **Activity is a list, not a text.** The reports are long, so a list with
+  filters and the full report of one row below it is easier to read. It has
+  no passwords, and no names from an archive that hides them.
 
-**Settings…** and **Ctrl+,** open a resizable Win32 dialog owned by the
-archive window. The General page uses a native encoding dropdown and a
-recovery checkbox. **Review…** closes Settings and opens the ordinary
-filename review for the current archive. The command catalog and workspace
-reset use their existing dialogs after Settings closes.
+The hosts differ where the systems do. macOS has a settings window with a
+sidebar, like System Settings, because nine toolbar tabs do not fit a window
+that also has a search field. It is modeless: macOS applications let you
+change a setting and look at the document. Windows has a Win32 dialog with the
+same page list at the left, owned by the archive window, as a dialog of a
+desktop program is. Linux draws a separate modeless window, because the winit
+window has no toolkit; its layout follows the settings of GNOME and KDE, with
+the list of pages at the left.
 
-**Customize Toolbar…** opens the same window on its Toolbar tab. Choose a
-label mode, select a command, and use **Show**, **Move up**, or **Move
-down**. **Restore defaults** restores the original order, visibility, and
-label mode. The toolbar updates and settings are saved as each change is
-made. Escape or Close returns to the archive. The platform supplies the
-tab, list, buttons, and keyboard focus.
-[Windows tab controls](https://learn.microsoft.com/en-us/windows/win32/controls/tab-controls)
+The macOS toolbar keeps AppKit's own Customize Toolbar, so macOS has no
+Toolbar page.
+
+**Shortcuts that are not Finder's or File Explorer's.** [All
+commands](../commands.md) have their shortcut in the menus.
+
+| Command | Shortcut | Reason |
+| --- | --- | --- |
+| Activity | Option-Command-0, Ctrl+J | Mail's Activity window has Option-Command-0. Ctrl+J opens the list of past downloads in Edge and Chrome, the closest thing people know on Windows and Linux. |
+| Find a Command | Ctrl+Shift+P | The command palette of Visual Studio Code and Windows Terminal. macOS has the search field of its Help menu instead. |
+| Test Archive | Command-T, Ctrl+T | BetterZip has Command-T. File Explorer and Nautilus open a tab with Ctrl+T; ArcForge has no tabs. |
+| Outline, Full Paths, Flat List, Columns, Icons | Command or Ctrl with 1 to 5 | Finder and Nautilus use a digit for a view. File Explorer has Ctrl+Shift with a digit. The order is ArcForge's, with the plain list first. |
+| Focus Next and Previous Pane | Option-Command-Arrow, F6 | [Below](#move-focus-between-workspace-panes). |
+| Extract All, Extract Selected | Command-R, Shift-Command-R | Finder has no Extract. Windows and Linux have no shortcut for them, because Ctrl+R means Refresh there. |
+| Refresh Files Pane | F5 | File Explorer and Nautilus use F5. macOS has no key for it; Finder has no Refresh either. |
+| Quit | Ctrl+Q on Linux | GNOME's and KDE's standard. Windows shows Exit without a key, because Alt+F4 belongs to the system. |
+
+[Captures on macOS, Windows and Linux](../../screenshots/settings-and-activity/README.md)
 
 ### Inspector filename encoding
 
@@ -320,18 +346,6 @@ entry-scoped review before it affects the document. Escape returns focus to
 the trigger. Linux uses the workspace dropdown because its winit window has
 no shared toolkit menu host.
 [Native popup captures and verification scope](../../screenshots/inspector-filename-encoding/README.md)
-
-### Command availability
-
-The Windows Help menu and Settings both open a Win32 dialog owned by the
-archive window. The catalog is a read-only multiline edit control so the
-same text is selectable and can be scrolled with standard keyboard
-commands. Tab moves between the list and Close. Escape dismisses the
-dialog. macOS keeps the AppKit Settings sheet. Linux retains the workspace
-catalog because it has no shared desktop dialog for arbitrary read-only
-content. Both native presenters use the shared command catalog.
-[Windows edit control styles](https://learn.microsoft.com/en-us/windows/win32/controls/edit-control-styles)
-[Windows capture and input replay](../../screenshots/command-availability/README.md)
 
 ### Open by Path
 
@@ -817,12 +831,10 @@ would split one file's facts across two tabs. The macOS and Linux layouts at
 removal, the display mode, and the default set. The
 [original customization and relaunch replay](../../screenshots/toolbar-settings/README.md#macos)
 shows Search removed and Text Only retained, then Search and Icons Only
-restored and retained after a second relaunch. Windows and Linux use a
-Toolbar page in the
-separate Settings window. View > Customize Toolbar opens that page directly.
-Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
-hide it, or restore the default set and automatic label mode. The command list
-scrolls between the label choices and the fixed reorder and reset controls.
+restored and retained after a second relaunch. Windows and Linux have a
+Toolbar page in [Settings](#settings-activity-and-find-a-command), and View >
+Customize Toolbar opens it directly. A button has a check mark that shows or
+hides it, and Move Up, Move Down and Restore Defaults change the list.
 Changes update an open workspace immediately through the settings worker.
 Newly added commands follow the saved order and use their defaults.
 The toolbar skips unknown command IDs when loading a layout. Saving a toolbar
@@ -843,16 +855,9 @@ hidden. Ctrl+F or Edit > Search archive opens an independent search row. Its
 Close search button clears the active filter and hides the row. Hiding or
 showing the command strip preserves the open search and its query.
 [Close search captures](../../screenshots/close-archive-search/README.md)
-Windows Settings uses an owned Win32 dialog with General and Toolbar tabs.
-The Windows x64 replay shows reorder, visibility, labels, and reset on the
-compact dialog. The managed UI Automation observer reports generic panes.
-A direct MSAA query exposes both tabs, the command list with all nine names,
-and the check box and push buttons. [Native Settings captures](../../screenshots/windows-native-settings/README.md)
-
-Linux uses the workspace renderer inside its separate Settings window.
-AppKit owns macOS toolbar customization. Earlier replays record customization,
-restart, and reset on both Windows architectures, Openbox X11, Mutter
-Wayland, and Plasma Wayland. [Toolbar settings captures](../../screenshots/toolbar-settings/README.md)
+Earlier replays record customization, restart, and reset on both Windows
+architectures, Openbox X11, Mutter Wayland, and Plasma Wayland, in the
+Settings window before #142. [Toolbar settings captures](../../screenshots/toolbar-settings/README.md)
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
 and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse
@@ -1184,9 +1189,8 @@ default and offers **System**, **Light** and **Dark** in **View > Appearance**,
 where Xcode, Mail and Safari's Reader keep the choice on macOS. The System item
 uses each platform's words: "System" on macOS, "Use system setting" on
 Windows, as Windows Terminal and Edge say, and "Follow System Style" on Linux,
-as GNOME applications say. The drawn **Theme** pop-up in the drawn Settings
-window is gone (#166); the native Settings window (#142) can add the same
-choice later. The choice is saved in the settings file and applied to the
+as GNOME applications say. Settings > General has the same choice (#142).
+The choice is saved in the settings file and applied to the
 native window, so the macOS title bar, toolbar, menus and sheets and the
 Windows title bar and Win32 context menus match the content. On macOS,
 Settings uses the workspace as its AppKit appearance source. Its review
