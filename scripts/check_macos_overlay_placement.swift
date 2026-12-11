@@ -143,6 +143,8 @@ var report: [String: Any] = [
 ]
 var states: [[String: Any]] = []
 var failures: [String] = []
+/// Results that are recorded and do not fail the check.
+var notes: [String] = []
 var frames: [String] = []
 
 func python(_ source: String, _ arguments: [String]) throws {
@@ -327,6 +329,13 @@ func isSameOrAncestor(_ ancestor: AXUIElement, of node: AXUIElement?) -> Bool {
     return false
 }
 
+func hitElement(_ control: AXUIElement) -> AXUIElement? {
+    guard let frame = bounds(control) else { return nil }
+    var hit: AXUIElement?
+    AXUIElementCopyElementAtPosition(appElement, Float(frame.midX), Float(frame.midY), &hit)
+    return hit
+}
+
 /// What AX reports at the control's center.
 func hitTest(_ control: AXUIElement) -> [String: Any] {
     guard let frame = bounds(control) else { return ["ok": false, "reason": "no frame"] }
@@ -345,6 +354,12 @@ func hitTest(_ control: AXUIElement) -> [String: Any] {
             "point": [Int(frame.midX), Int(frame.midY)]]
 }
 
+/// The window's own title text, which AppKit adds beside the toolbar.
+func titleText(_ window: AXUIElement) -> [String: Any] {
+    let title = children(window).first { text($0, "AXRole") == "AXStaticText" && bounds($0) != nil }
+    return ["window": rect(bounds(window)), "title": title.map { describe($0) } ?? [:], "frame": rect(title.flatMap(bounds))]
+}
+
 func toolbarFrame() -> CGRect? {
     guard let window = mainWindow() else { return nil }
     return children(window).first { text($0, "AXRole") == "AXToolbar" }.flatMap(bounds)
@@ -360,6 +375,7 @@ func layout(_ name: String) -> [String: Any] {
     }
     entry["window"] = rect(windowFrame)
     entry["full_screen"] = text(window, "AXFullScreen") ?? "unknown"
+    entry["title_text"] = titleText(window)
     let toolbar = toolbarFrame()
     entry["toolbar"] = rect(toolbar)
     guard let list = found.list.flatMap(bounds) else {
@@ -381,7 +397,14 @@ func layout(_ name: String) -> [String: Any] {
         var item = describe(node)
         item["frame"] = rect(frame)
         item["hit_test"] = hitTest(node)
-        if (item["hit_test"] as? [String: Any])?["ok"] as? Bool != true { problems.append("\(key) hit test") }
+        if (item["hit_test"] as? [String: Any])?["ok"] as? Bool != true {
+            // In full screen AppKit on macOS 26 reports its title text at the
+            // bottom of the window. The click in `operate` decides there.
+            let hitsTitle = key == "path_bar" && text(window, "AXFullScreen") == "true"
+                && hitElement(node).map { hit in text(hit, "AXRole") == "AXStaticText" && element(hit, "AXParent").map { CFEqual($0, window) } == true } == true
+            if hitsTitle { notes.append("\(name): the hit test at the path bar returns the window's title text") }
+            else { problems.append("\(key) hit test") }
+        }
         var inside = false
         switch key {
         case "search_files", "refresh":
@@ -785,6 +808,91 @@ func collapseOverSelection() throws -> [String: Any] {
     return ["steps": steps]
 }
 
+/// The pixels of the last capture of the main window, addressed in points.
+struct Pixels {
+    let image: NSBitmapImageRep
+    let origin: CGPoint
+    let scale: CGFloat
+    init?(_ file: String) {
+        guard let frame = mainWindow().flatMap(bounds)?.integral.intersection(display),
+              let data = try? Data(contentsOf: output.appendingPathComponent(file + ".png")),
+              let image = NSBitmapImageRep(data: data) else { return nil }
+        self.image = image
+        origin = frame.origin
+        scale = CGFloat(image.pixelsWide) / frame.width
+    }
+    func color(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+        guard let color = image.colorAt(x: Int((x - origin.x) * scale), y: Int((y - origin.y) * scale))?.usingColorSpace(.sRGB) else { return [] }
+        return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+    }
+    static func distance(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+    /// How much of the area differs from its background, in units of the
+    /// strongest difference: more for a bolder text of any color.
+    func ink(_ area: CGRect) -> Double {
+        let background = color(area.minX, area.minY + 3)
+        var differences: [Int] = []
+        for y in stride(from: area.minY + 2, to: area.maxY - 2, by: 1 / scale) {
+            for x in stride(from: area.minX, to: area.maxX, by: 1 / scale) { differences.append(Pixels.distance(color(x, y), background)) }
+        }
+        guard let most = differences.max(), most > 20 else { return 0 }
+        return Double(differences.reduce(0, +)) / Double(most)
+    }
+}
+
+/// Files shows one highlighted row, with the keyboard on an archive and
+/// after the archive is opened; the open archive has a bolder name (#727).
+func filesHighlight() throws -> [String: Any] {
+    func filesRows() -> [(String, AXUIElement)] {
+        guard let window = mainWindow(), let list = descendants(window).first(where: { text($0, "AXRole") == "AXOutline" && label($0) == "Files" }) else { return [] }
+        return descendants(list).filter { text($0, "AXRole") == "AXRow" }.compactMap { row in label(row).map { ($0, row) } }
+    }
+    func named(_ name: String) -> AXUIElement? { filesRows().first { $0.0.hasPrefix(name) }?.1 }
+    var steps: [String: Any] = [:]
+    var problems: [String] = []
+    var ink: [String: Double] = [:]
+    func look(_ step: String, frame: String, highlighted: String?) {
+        pause(0.8)
+        capture(frame)
+        guard let pixels = Pixels(frame), let last = filesRows().last.flatMap({ bounds($0.1) }) else { problems.append("\(step): no capture"); return }
+        let empty = pixels.color(last.minX + 4, last.maxY + 60)
+        var rows: [[String: Any]] = []
+        for (name, row) in filesRows() {
+            guard let box = bounds(row) else { continue }
+            let left = pixels.color(box.minX + 4, box.midY)
+            rows.append(["name": name, "color": left, "highlighted": Pixels.distance(left, empty) > 6,
+                         "AXSelected": text(row, "AXSelected") ?? "missing", "AXValue": text(row, "AXValue") ?? "",
+                         "description": text(row, "AXDescription") ?? "", "help": text(row, "AXHelp") ?? ""])
+            if name.hasPrefix("Files sample.zip") {
+                ink[step] = pixels.ink(CGRect(x: box.minX + 52, y: box.minY, width: min(140, box.width - 56), height: box.height))
+            }
+        }
+        let shown = rows.filter { $0["highlighted"] as? Bool == true }.compactMap { $0["name"] as? String }
+        steps[step] = ["rows": rows, "sidebar_color": empty, "highlighted": shown, "focus": describe(element(appElement, "AXFocusedUIElement"))]
+        if shown.count != 1 || (highlighted.map { !shown[0].hasPrefix($0) } ?? false) {
+            problems.append("\(step): \(shown) are highlighted, not only \(highlighted ?? "one row")")
+        }
+    }
+    for _ in 0..<8 where element(appElement, "AXFocusedUIElement").map({ focus in filesRows().contains { CFEqual($0.1, focus) } }) != true { try key(48) }
+    guard let downloads = named("Downloads") else { throw Failure("Files has no Downloads row") }
+    if named("Files sample.zip") == nil {
+        AXUIElementSetAttributeValue(downloads, "AXDisclosing" as CFString, kCFBooleanTrue)
+        _ = try awaitState("Downloads did not open", timeout: 6) { named("Files sample.zip") }
+    }
+    for _ in 0..<6 where element(appElement, "AXFocusedUIElement").flatMap(label)?.hasPrefix("Downloads") != true { try key(125) }
+    look("the keyboard on Downloads", frame: "15-files-folder", highlighted: "Downloads")
+    try key(125)
+    look("the keyboard on the archive", frame: "16-files-archive", highlighted: "Files sample.zip")
+    try key(36)
+    _ = try awaitState("Return did not open Files sample.zip", timeout: 10) { mainWindow().flatMap { text($0, "AXTitle") }?.contains("Files sample.zip") == true ? true : nil }
+    look("the archive is open", frame: "17-files-opened", highlighted: nil)
+    let before = ink["the keyboard on Downloads"] ?? 0, after = ink["the archive is open"] ?? 0
+    steps["name_ink"] = ink
+    if before <= 0 || after < before * 1.05 { problems.append("the open archive's name is not bolder: ink \(before) before, \(after) after") }
+    report["files_highlight"] = steps
+    try require(problems.isEmpty, "The highlight in Files (#727): \(problems.joined(separator: "; "))")
+    return steps
+}
+
 func command(_ path: String, _ arguments: [String]) -> (Int32, String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
@@ -804,7 +912,7 @@ func finderCollapse() throws -> [String: Any] {
     let folder = output.appendingPathComponent("finder-collapse", isDirectory: true)
     try? FileManager.default.removeItem(at: folder)
     try FileManager.default.createDirectory(at: folder.appendingPathComponent("Folder"), withIntermediateDirectories: true)
-    for file in ["Folder/Inside.txt", "Other.txt"] { try Data("x\n".utf8).write(to: folder.appendingPathComponent(file)) }
+    for file in ["Alpha.txt", "Beta.txt", "Folder/Inside.txt", "Other.txt"] { try Data("x\n".utf8).write(to: folder.appendingPathComponent(file)) }
     let viewStyle = command("/usr/bin/defaults", ["read", "com.apple.finder", "FXPreferredViewStyle"])
     _ = command("/usr/bin/open", ["-a", "Finder", folder.path])
     guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
@@ -850,6 +958,13 @@ func finderCollapse() throws -> [String: Any] {
                       "selected": finderRows().filter { text($0.1, "AXSelected") == "true" }.map { $0.0 }])
     }
     note("list view")
+    var rowAttributes: [String: Any] = [:]
+    for name in ["Folder", "Other.txt"] {
+        guard let node = row(name) else { continue }
+        rowAttributes[name] = ["AXDisclosing": text(node, "AXDisclosing") ?? "missing", "settable": settable(node, "AXDisclosing"),
+                               "AXFocused_settable": settable(node, "AXFocused")]
+        if name == "Other.txt" { leafSettable["Finder"] = settable(node, "AXDisclosing") }
+    }
     click(try triangle())
     _ = try awaitState("The triangle did not open the folder", timeout: 5) { row("Inside.txt") }
     note("triangle opens Folder")
@@ -863,8 +978,16 @@ func finderCollapse() throws -> [String: Any] {
     note("Down")
     click(try triangle())
     note("triangle opens Folder again")
+    guard let again = row("Inside.txt").flatMap(bounds) else { throw Failure("Inside.txt is not back") }
+    click(CGPoint(x: again.minX + min(90, again.width / 3), y: again.midY))
+    note("second click on Inside.txt")
+    click(try triangle())
+    _ = try awaitState("The triangle did not close the folder again", timeout: 5) { row("Inside.txt") == nil ? true : nil }
+    note("triangle closes Folder a second time")
+    tap(126)
+    note("Up")
     capture("12-finder-collapse")
-    return ["steps": steps, "default_view_before": viewStyle.1]
+    return ["steps": steps, "default_view_before": viewStyle.1, "rows": rowAttributes]
 }
 
 /// Enter or leave full screen: Control-Command-F, else the window's own
@@ -903,17 +1026,42 @@ func rowFocusRequest() throws -> [String: Any] {
     entry["selected_after"] = selection()
     entry["focus_after"] = describe(element(appElement, "AXFocusedUIElement"))
     capture("08-row-focus-request")
-    // From another pane: the request must bring the keyboard to the list.
-    if let search = findControls().search, let frame = bounds(search), let first = rows().first {
-        click(CGPoint(x: frame.midX, y: frame.midY))
-        entry["focus_in_search_files"] = describe(element(appElement, "AXFocusedUIElement"))
-        AXUIElementSetAttributeValue(first.1, "AXFocused" as CFString, kCFBooleanTrue)
-        pause(0.6)
-        entry["focus_from_search_files"] = describe(element(appElement, "AXFocusedUIElement"))
-        entry["selected_from_search_files"] = selection()
-        try require(selection() == [first.0] && label(element(appElement, "AXFocusedUIElement") ?? first.1) == first.0,
-                    "A focus request on \(first.0) from Search Files did not select and focus it: \(entry)")
+    // From another pane the request must bring the keyboard to the list. A
+    // row outside the selection replaces it; a row of a multiple selection
+    // leaves it as it is.
+    var problems: [String] = []
+    for (several, case_) in [(false, "one other row selected"), (true, "every row selected")] {
+        guard let search = findControls().search, let field = bounds(search), let first = rows().first,
+              let other = rows().first(where: { $0.0.hasPrefix("Guide.txt") }), let frame = bounds(other.1) else {
+            throw Failure("No Search Files field or rows for \(case_)")
+        }
+        click(CGPoint(x: frame.minX + min(80, frame.width / 2), y: frame.midY))
+        pause(0.4)
+        if several { try key(0, .maskCommand); pause(0.4) }
+        let before = selection()
+        click(CGPoint(x: field.midX, y: field.midY))
+        pause(0.3)
+        var part: [String: Any] = ["row": first.0, "selected_before": before,
+                                   "focus_before": describe(element(appElement, "AXFocusedUIElement"))]
+        part["result"] = AXUIElementSetAttributeValue(first.1, "AXFocused" as CFString, kCFBooleanTrue).rawValue
+        pause(0.8)
+        let focus = element(appElement, "AXFocusedUIElement")
+        part["focus_after"] = describe(focus)
+        part["selected_after"] = selection()
+        if focus.flatMap(label) != first.0 {
+            problems.append("\(case_): the keyboard stayed at \(describe(focus)) (#733)")
+        }
+        if selection() != (several ? before : [first.0]) {
+            problems.append("\(case_): \(selection()) is selected after the request, \(before) before it")
+        }
+        // Where does a key go? Down moves the selection if the list has it.
+        try key(125)
+        pause(0.3)
+        part["selected_after_down"] = selection()
+        entry["from_search_files, \(case_)"] = part
     }
+    report["row_focus_request"] = entry
+    try require(problems.isEmpty, "A focus request on a row from Search Files: \(problems.joined(separator: "; "))")
     try require(settable.boolValue && (entry["selected_after"] as? [String])?.contains(name) == true,
                 "A focus request on \(name) did not select it: \(entry)")
     return entry
@@ -938,6 +1086,15 @@ func tabAfterClick() throws -> [String: Any] {
                 "One Shift-Tab after a click on a row did not reach the archive name: \(entry)")
     try require(forward.flatMap(label) == name, "One Tab did not return to the clicked row: \(entry)")
     return entry
+}
+
+/// Whether AXDisclosing is settable on a row that cannot open: in ArcForge
+/// by list, and in Finder as the native answer (#715).
+var leafSettable: [String: Bool] = [:]
+
+func settable(_ node: AXUIElement, _ name: String) -> Bool {
+    var value = DarwinBoolean(false)
+    return AXUIElementIsAttributeSettable(node, name as CFString, &value) == .success && value.boolValue
 }
 
 /// The rows of an outline as an accessibility client reads them.
@@ -988,7 +1145,7 @@ func disclosureCheck(_ title: String, folder: String, child: String, frame: Stri
                     "\(title): \(folder) is not a settable folder of level 0: \(plain(state))")
         if open {
             try require(named(child)?["level"] as? Int == 1, "\(title): \(child) is not of level 1: \(plain(state))")
-            try require(named(child)?["settable"] as? Bool == false, "\(title): \(child) offers to open: \(plain(state))")
+            leafSettable[title] = named(child)?["settable"] as? Bool
             capture(frame)
         }
         return "ok"
@@ -1021,8 +1178,8 @@ func disclosureDuringSearch() throws -> [String: Any] {
     try key(53)
     let folder = seen.first { ($0["name"] as? String)?.hasPrefix("Docs") == true }
     try require(state != nil, "The search did not filter the outline to Docs/Readme.txt: \(seen)")
-    try require(folder?["open"] as? Bool == true && folder?["settable"] as? Bool == false,
-                "Docs does not report an open folder that cannot be closed during a search: \(seen)")
+    leafSettable["Docs during a search"] = folder?["settable"] as? Bool
+    try require(folder?["open"] as? Bool == true, "Docs does not report an open folder during a search: \(seen)")
     return ["rows": seen]
 }
 
@@ -1041,7 +1198,7 @@ do {
     try python("""
     import sys, zipfile
     with zipfile.ZipFile(sys.argv[1], "w") as archive:
-        for name in ("Guide.txt", "Notes.txt", "Plan.txt", "Docs/Readme.txt", "Zeta/Inner.txt"):
+        for name in ("Guide.txt", "Notes.txt", "Plan.txt", "Docs/Readme.txt", "Zeta/Inner.txt", "Zoom.txt"):
             archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for the placement check.\\n")
     """, [fixture.path])
     // An archive in Downloads gives the Files tree a row of level 1.
@@ -1069,6 +1226,8 @@ do {
         report["full_screen"] = ["entered_by": entered, "left_by": left]
         capture("03-after-full-screen")
         _ = record("after full screen", baseline: ordinary)
+        try require(entered == "Control-Command-F" && left == "Control-Command-F",
+                    "Control-Command-F did not enter and leave full screen (#732): \(report["full_screen"] ?? "")")
     } catch {
         // The other window states can still be checked.
         failures.append(String(describing: error))
@@ -1172,9 +1331,28 @@ if application.isRunning {
     application.terminate()
     application.waitUntilExit()
 }
+do {
+    let sample = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Files sample.zip")
+    try? FileManager.default.removeItem(at: sample)
+    try FileManager.default.copyItem(at: fixture, to: sample)
+    defer { try? FileManager.default.removeItem(at: sample) }
+    application = try launch()
+    report["files_highlight"] = try filesHighlight()
+} catch { failures.append(String(describing: error)) }
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
 do { report["finder_collapse"] = try finderCollapse() } catch { report["finder_collapse"] = "not measured: \(error)" }
+report["disclosing_settable_on_rows_that_cannot_open"] = leafSettable
+if let native = leafSettable["Finder"] {
+    for (place, value) in leafSettable.sorted(by: { $0.key < $1.key }) where value != native {
+        failures.append("AXDisclosing is \(value ? "" : "not ")settable on a row that cannot open (\(place)), in Finder it is \(native ? "" : "not ")settable (#715)")
+    }
+}
 do { report["shortcuts: TextEdit"] = try textEditCheck() } catch { report["shortcuts: TextEdit"] = String(describing: error) }
 report["states"] = states
+report["notes"] = notes
 report["frames"] = frames
 report["failures"] = failures
 report["status"] = failures.isEmpty ? "passed" : "failed"
