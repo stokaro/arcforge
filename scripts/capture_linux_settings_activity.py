@@ -1,0 +1,256 @@
+"""Capture Settings, Activity, Find a Command and the menus on Linux.
+
+Run it through run_linux_desktop_replay.sh, which starts an Openbox X11,
+GNOME Shell Wayland or Plasma Wayland session:
+
+    ARCFORGE_CAPTURE_APPEARANCE=dark scripts/run_linux_desktop_replay.sh \
+        plasma target/debug/arcforge OUTPUT COMMIT capture_linux_settings_activity.py
+
+The replay uses keys only. Every entry of the activity log comes from a real
+operation in this session: two tests and, after a restart, one that fails.
+Beside each frame, replay.json has what AT-SPI says about the window: its
+controls with their roles, names and descriptions, and the focused element.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import time
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_go import keys, walk
+from check_wayland_window_captions import capture, window_state
+from check_x11_archive_open_scroll import xdotool
+
+ARCHIVE = "Field notes.zip"
+DAMAGED = "Damaged notes.zip"
+SETTINGS, ACTIVITY, COMMANDS = "ArcForge Settings", "Activity", "Find a Command"
+PAGES = ["General", "Toolbar", "Extracting", "Creating and Saving", "Opening Files", "Formats",
+         "Places", "Passwords", "Advanced"]
+MENUS = [("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"), ("h", "Help")]
+
+
+def make_archive(path, damaged=False):
+    with zipfile.ZipFile(path, "x") as archive:
+        for number in range(1, 4):
+            entry = zipfile.ZipInfo(f"Notes/Day {number}.txt", (2026, 1, 15, 10, 30, 0))
+            archive.writestr(entry, f"Field notes, day {number}.\n" * 40)
+    if damaged:
+        data = bytearray(path.read_bytes())
+        at = data.index(b"Field notes, day 2.")
+        data[at] ^= 0xFF
+        path.write_bytes(data)
+
+
+def run(application, output, source):
+    session = os.environ["ARCFORGE_REPLAY_SESSION"]
+    appearance = os.environ.get("ARCFORGE_CAPTURE_APPEARANCE", "light")
+    wayland = session != "x11"
+    output.mkdir()
+    portable, home = output / "settings", output / "home"
+    portable.mkdir()
+    (home / "Trip archives").mkdir(parents=True)
+    (portable / "settings.json").write_text(json.dumps(
+        {"appearance": appearance, "window": {"width": 1180, "height": 740}}) + "\n")
+    make_archive(output / ARCHIVE)
+    make_archive(output / DAMAGED, damaged=True)
+    digests = {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in (ARCHIVE, DAMAGED)}
+    trace = output / "client.log"
+    env = {**os.environ, "ARCFORGE_PORTABLE_HOME": str(portable), "HOME": str(home)}
+    if wayland:
+        env["WAYLAND_DEBUG"] = "client"
+        env.pop("DISPLAY", None)
+    report = {
+        "source": source, "session": session, "appearance": appearance, "architecture": platform.machine(),
+        "application_sha256": hashlib.sha256(application.read_bytes()).hexdigest(),
+        "frames": {}, "findings": [], "status": "failed",
+    }
+    findings = report["findings"]
+    desktop = pyatspi.Registry.getDesktop(0)
+    process = None
+
+    def workspace():
+        return next((app for app in desktop if app and app.name == "arcforge"), None)
+
+    def titles():
+        if wayland:
+            return {title: state["keyboard_focus"] for title, state in window_state(trace).items()}
+        try:
+            active = xdotool("getactivewindow")
+            return {xdotool("getwindowname", active): xdotool("getwindowpid", active) == str(process.pid)}
+        except subprocess.CalledProcessError:
+            return {}
+
+    def expect(step, predicate, timeout=12):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            try:
+                if result := predicate():
+                    return result
+            except (LookupError, RuntimeError):
+                pass
+            time.sleep(0.1)
+        findings.append(f"{step}: not reached; windows: {titles()}")
+        return None
+
+    def focused(title):
+        return expect(f"{title} has the keyboard", lambda: titles().get(title))
+
+    def window(title):
+        app = workspace()
+        if app is None:
+            return None
+        return next((child for child in app if child and child.name == title), None)
+
+    def describe(node):
+        state = node.getState()
+        seen = {"role": node.getRoleName(), "name": node.name}
+        if node.description:
+            seen["description"] = node.description
+        for name in ("CHECKED", "SELECTED", "FOCUSED", "EXPANDED"):
+            if state.contains(getattr(pyatspi, f"STATE_{name}")):
+                seen[name.lower()] = True
+        if not state.contains(pyatspi.STATE_SENSITIVE):
+            seen["disabled"] = True
+        return seen
+
+    def controls(title):
+        root = window(title)
+        if root is None:
+            return []
+        plain = ("panel", "filler", "unknown", "label", "static", "scroll pane", "section")
+        found = []
+        for node in walk(root):
+            try:
+                if node.getRoleName() not in plain or node.getState().contains(pyatspi.STATE_FOCUSED):
+                    found.append(describe(node))
+            except (LookupError, RuntimeError):
+                continue
+        return found
+
+    def frame(name, title=None):
+        time.sleep(0.8)
+        try:
+            capture(output, name)
+        except AssertionError:
+            # The caret of a search field blinks, so two frames can differ.
+            # The last one is kept.
+            report.setdefault("unsettled_frames", []).append(name)
+        report["frames"][name] = {"window": title, "windows": titles()}
+        if title:
+            seen = report["frames"][name]["controls"] = controls(title)
+            unnamed = [node for node in seen if not node["name"]
+                       and node["role"] in ("push button", "button", "check box", "toggle button", "entry",
+                                            "text", "combo box", "table", "list box", "tree table")]
+            if unnamed:
+                findings.append(f"{name}: controls without a name: {unnamed}")
+
+    def start(archive, log):
+        nonlocal process
+        process = subprocess.Popen([str(application), str(output / archive)], env=env, stdout=log, stderr=log)
+        focused(f"{archive} — ArcForge")
+        time.sleep(1.5)
+
+    def stop():
+        keys("ctrl+q")
+        try:
+            report.setdefault("exits", []).append(process.wait(timeout=15))
+        except subprocess.TimeoutExpired:
+            findings.append("Ctrl+Q did not quit ArcForge")
+            process.terminate()
+            process.wait(timeout=10)
+
+    def log_length():
+        log = portable / "activity.jsonl"
+        return len(log.read_text().splitlines()) if log.exists() else 0
+
+    def test_archive(entries):
+        keys("ctrl+t")
+        expect(f"{entries} operations in the log", lambda: log_length() >= entries)
+        time.sleep(1.0)
+
+    try:
+        with trace.open("xb") as log:
+            start(ARCHIVE, log)
+            test_archive(1)
+            frame("01-archive-tested")
+            for access_key, name in MENUS:
+                keys(f"alt+{access_key}")
+                frame(f"02-menu-{name.lower()}")
+                keys("Escape")
+                time.sleep(0.3)
+
+            keys("ctrl+comma")
+            focused(SETTINGS)
+            # The search field has the keyboard, and Down goes to the pages.
+            frame("03-settings-0-opened", SETTINGS)
+            keys("Down")
+            for number, page in enumerate(PAGES):
+                if number:
+                    keys("Down")
+                frame(f"03-settings-{number + 1}-{page.lower().replace(' ', '-')}", SETTINGS)
+                seen = report["frames"][f"03-settings-{number + 1}-{page.lower().replace(' ', '-')}"]["controls"]
+                if not any(node["name"] == page and node.get("selected") for node in seen):
+                    findings.append(f"the page {page} is not the selected one")
+            keys("ctrl+f")
+            xdotool("type", "--delay", "40", "quarantine")
+            frame("04-settings-search", SETTINGS)
+            keys("Escape")
+            time.sleep(0.4)
+            if SETTINGS in titles():
+                keys("Escape")
+            expect("Settings closed", lambda: SETTINGS not in titles())
+
+            keys("ctrl+shift+p")
+            focused(COMMANDS)
+            xdotool("type", "--delay", "40", "unzip")
+            frame("05-find-a-command", COMMANDS)
+            keys("Escape")
+            time.sleep(0.4)
+            if COMMANDS in titles():
+                keys("Escape")
+            expect("Find a Command closed", lambda: COMMANDS not in titles())
+            stop()
+
+            start(DAMAGED, log)
+            test_archive(2)
+            frame("06-test-failed")
+            keys("Escape")
+            focused(f"{DAMAGED} — ArcForge")
+            # The compositor gives the keyboard back before the alert's
+            # process has ended and its answer arrives.
+            time.sleep(1.0)
+            keys("ctrl+j")
+            focused(ACTIVITY)
+            frame("07-activity", ACTIVITY)
+            keys("Down")
+            keys("Home")
+            frame("08-activity-report", ACTIVITY)
+            keys("Escape")
+            time.sleep(0.4)
+            if ACTIVITY in titles():
+                keys("Escape")
+            expect("Activity closed", lambda: ACTIVITY not in titles())
+            stop()
+        for name, digest in digests.items():
+            assert hashlib.sha256((output / name).read_bytes()).hexdigest() == digest, f"{name} changed"
+        entries = [json.loads(line) for line in (portable / "activity.jsonl").read_text().splitlines()]
+        report["activity"] = [{key: entry.get(key) for key in ("kind", "outcome", "summary")} for entry in entries]
+        report["status"] = "failed" if findings else "passed"
+    finally:
+        if process and process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        (output / "replay.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps({"status": report["status"], "findings": findings}, indent=2, ensure_ascii=False))
+    return 0 if not findings else 1
+
+
+if __name__ == "__main__":
+    sys.exit(run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3]))

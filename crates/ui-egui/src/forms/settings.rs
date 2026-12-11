@@ -284,7 +284,7 @@ impl ArchiveWorkspace {
                 ..row(
                     key::APPEARANCE,
                     "Appearance",
-                    "System follows the system’s setting.",
+                    "ArcForge can stay light or dark, whatever the system shows.",
                     choice(&Appearance::ALL, &self.appearance, |choice| {
                         appearance::label(*choice).into()
                     }),
@@ -570,11 +570,11 @@ impl ArchiveWorkspace {
             .filter(|place| *place < places.len());
         vec![
             Row {
-                keywords: &["favorites", "sidebar", "pin"],
+                keywords: &["favorites", "sidebar", "pin", "move"],
                 ..row(
                     key::PLACES,
                     "Folders in Files",
-                    "The folders you added to the Files pane, under the system’s own.",
+                    "The folders you added to the Files pane and the Move menu, after the system’s own.",
                     Control::Table(Table {
                         columns: vec![column("Name", 35), column("Folder", 65)],
                         rows: places
@@ -617,7 +617,7 @@ impl ArchiveWorkspace {
                 ..row(
                     key::PLACE_NAME,
                     "Name in Files",
-                    "Names the selected folder in the Files pane only.",
+                    "Names the selected folder in ArcForge only.",
                     Control::Text {
                         value: selected
                             .map(|index| places[index].label.clone())

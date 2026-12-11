@@ -34,6 +34,7 @@ commands! {
     C::OpenAsInterpretation(_) => C::OpenAsInterpretation(String::new()), Some("Open As… asks for it");
     C::OpenSettings => C::OpenSettings, IN_A_MENU;
     C::OpenToolbarSettings => C::OpenToolbarSettings, IN_A_MENU;
+    C::OpenPlacesSettings => C::OpenPlacesSettings, IN_A_MENU;
     C::ShowActivity => C::ShowActivity, IN_A_MENU;
     C::FindCommand => C::FindCommand, IN_A_MENU;
     C::ReviewSettingsFilenameFallback { .. } => C::ReviewSettingsFilenameFallback {
@@ -148,6 +149,7 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
         C::SelectInspectorTab(2),
         C::Help(HelpItem::RevealSettings),
         C::MoveArchive(MoveTarget::ChooseFolder),
+        C::MoveArchive(MoveTarget::Trash),
     ] {
         assert!(found.contains(&command), "{command:?}");
     }
@@ -191,6 +193,11 @@ fn the_menus_follow_the_toolbar_state() {
                 (C::OpenPreviewWindow, state.can_open_preview_window),
                 (C::ClearSelection, state.can_clear_selection),
                 (C::RefreshSelectedPlace, state.can_refresh_files),
+                (
+                    C::MoveArchive(MoveTarget::ChooseFolder),
+                    state.can_move_archive,
+                ),
+                (C::MoveArchive(MoveTarget::Trash), state.can_trash_archive),
             ] {
                 assert_eq!(enabled(workspace, &command), expected, "{command:?}");
             }
@@ -198,6 +205,7 @@ fn the_menus_follow_the_toolbar_state() {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
     let modifiers = egui::ModifierNames::NAMES.format(&shortcut.modifiers, false);
     let key = shortcut.logical_key;
@@ -222,6 +230,13 @@ fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
 fn commands_document_lists_the_menus_of_this_system() {
     let rows: String = find_commands(&ArchiveWorkspace::default().desktop_menus())
         .iter()
+        // These depend on the folders of the computer.
+        .filter(|found| {
+            !matches!(
+                found.command,
+                MenuCommand::Workspace(C::MoveArchive(MoveTarget::Place(_)))
+            )
+        })
         .map(|found| {
             format!(
                 "| {} | {} | {} |\n",

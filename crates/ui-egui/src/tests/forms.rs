@@ -622,7 +622,12 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     );
     let formats = settled_formats(&mut workspace, &context);
     assert_eq!(*changed.lock().unwrap(), ["archive.zip"]);
-    assert_eq!(table(&formats).selection().unwrap().cells[3], "ArcForge");
+    let formats = table(&formats);
+    assert_eq!(formats.selection().unwrap().cells[3], "ArcForge");
+    assert!(
+        !formats.buttons[0].enabled,
+        "ArcForge already opens every ZIP"
+    );
 }
 
 #[test]
