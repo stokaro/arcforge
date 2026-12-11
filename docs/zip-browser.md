@@ -27,9 +27,10 @@ over the item. After a folder closes, the arrow keys go on from its row, and a
 screen reader follows them there. The folder is not selected, because Delete
 would then stage everything in it, and opening it again does not bring the old
 selection back. An AppKit outline view (measured on macOS 27.2) also drops the
-hidden item, selects nothing in its place and restores nothing. ArcForge
-differs in one point: Down in the AppKit view then starts at the first row of
-the outline. File Explorer's tree selects the folder instead.
+hidden item, selects nothing in its place and restores nothing. Finder's list
+view does the same on macOS 15.8 and 26.7. ArcForge differs from the AppKit
+view in one point: Down there starts at the first row of the outline. File
+Explorer's tree selects the folder instead.
 
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
