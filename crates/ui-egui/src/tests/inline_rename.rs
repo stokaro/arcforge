@@ -79,31 +79,50 @@ fn a_click_on_another_row_stages_the_name_on_macos_and_windows_and_drops_it_on_l
     assert_eq!(workspace.selection_count(), 1);
 }
 
+/// Where the list paints `name`. The path bar below it names the selected
+/// item too, and which one a frame holds first depends on the platform.
+fn name_in_the_list(output: &egui::FullOutput, name: &str) -> egui::Rect {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == name => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .min_by(|first, second| first.top().total_cmp(&second.top()))
+        .expect("the name in the list")
+}
+
 /// The next row is painted over what reaches below the edited one (#740).
 #[test]
 fn the_editor_fits_its_row_and_keeps_the_name_in_place() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
-    let (mut workspace, docs) = editing(&fixture, &context, "notes.txt");
+    let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
     // The Inspector names the selected item too. It closes over a few frames.
     workspace.show_inspector = false;
     for frame in 3..9 {
         native_workspace_frame(&context, &mut workspace, SIZE, frame, vec![]);
     }
     let output = native_workspace_frame(&context, &mut workspace, SIZE, 9, vec![]);
-    let (edited, _) = painted_text_rect(&output, "notes.txt").expect("the edited name");
+    let edited = name_in_the_list(&output, "notes.txt");
     let field = context
         .read_response(crate::rename::editor_id())
         .unwrap()
         .rect;
     workspace.finish_inline_rename(&context, false);
     let output = native_workspace_frame(&context, &mut workspace, SIZE, 10, vec![]);
-    let (name, _) = painted_text_rect(&output, "notes.txt").expect("the name in its row");
-    let row = (name.center().y - docs.center().y).abs();
+    let name = name_in_the_list(&output, "notes.txt");
+    let docs = name_in_the_list(&output, "Docs");
+    let row = METRICS.list_row;
+    let rows = (name.center().y - docs.center().y).abs() / row;
     assert!(
-        row > 0.0 && field.height() <= row,
-        "{field:?} in a row of {row}"
+        (rows - 1.0).abs() < 0.1,
+        "{name:?} is not the row next to {docs:?}"
     );
+    assert!(field.height() <= row, "{field:?} in a row of {row}");
     assert!(
         (field.center().y - name.center().y).abs() <= 1.0,
         "{field:?} {name:?}"
