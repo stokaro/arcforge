@@ -411,8 +411,8 @@ fn rules_made_in_the_window_show_what_they_take_after_every_step() {
     );
     let after = row(&mut workspace, FILTER, "Rules", &context);
     assert_eq!(first_cells(&after), first_cells(&before));
-    let again = row(&mut workspace, FILTER, "Start again", &context);
-    workspace.apply_form_event(FILTER, FormEvent::Press { row: again.key }, &context);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    press(&mut workspace, FILTER, &rules, "Start Over", &context);
     let fresh = row(&mut workspace, FILTER, "Rules", &context);
     assert_eq!(first_cells(&fresh).len(), 3);
 }
@@ -871,16 +871,17 @@ fn rules_that_are_not_saved_come_back_with_their_filter() {
         Control::Text { value, .. } => value,
         control => panic!("{control:?}"),
     };
-    let start_again = |workspace: &mut ArchiveWorkspace| {
-        let row = row(workspace, FILTER, "Start again", &context);
-        assert!(row.enabled);
-        workspace.apply_form_event(FILTER, FormEvent::Press { row: row.key }, &context);
+    let start_over = |workspace: &mut ArchiveWorkspace| {
+        let row = row(workspace, FILTER, "Rules", &context);
+        press(workspace, FILTER, &row, "Start Over", &context);
     };
     workspace.dispatch_command(WorkspaceCommand::SelectByFilter(FilterStart::New), &context);
-    assert!(!row(&mut workspace, FILTER, "Start again", &context).enabled);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(!button_enabled(&rules, "Start Over"));
     edit(&mut workspace, FILTER, "Value", "raw", &context);
     edit(&mut workspace, FILTER, "Save as", "Raw photos", &context);
-    assert!(!row(&mut workspace, FILTER, "Start again", &context).enabled);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(!button_enabled(&rules, "Start Over"));
     edit(&mut workspace, FILTER, "Value", "jpg", &context);
 
     // New rules, also unfinished ones, stay while another filter is open.
@@ -902,7 +903,7 @@ fn rules_that_are_not_saved_come_back_with_their_filter() {
         &context,
     );
     assert_eq!(value(&mut workspace), "docs");
-    start_again(&mut workspace);
+    start_over(&mut workspace);
     assert_eq!(value(&mut workspace), "");
 
     // The window closed with them, and Settings opens another filter.
@@ -917,7 +918,7 @@ fn rules_that_are_not_saved_come_back_with_their_filter() {
     workspace.apply_form_event(FILTER, FormEvent::Closed, &context);
     workspace.dispatch_command(open(FilterStart::Saved(id.clone())), &context);
     assert_eq!(value(&mut workspace), "jpg");
-    start_again(&mut workspace);
+    start_over(&mut workspace);
     assert_eq!(value(&mut workspace), "raw");
     workspace.dispatch_command(open(FilterStart::New), &context);
     assert_eq!(value(&mut workspace), "notes");
