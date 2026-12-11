@@ -880,6 +880,23 @@ fn a_file_gives_back_its_presets() {
     }
 }
 
+/// People copy the example.
+#[test]
+fn the_example_in_the_docs_is_a_preset_file_that_works() {
+    let docs = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/presets.md"
+    ));
+    let (_, example) = docs.split_once("```json").unwrap();
+    let (example, _) = example.split_once("```").unwrap();
+    let file = PresetFile::from_json(example.as_bytes()).unwrap();
+    let Preset::Create(values) = &file.presets[0].preset else {
+        panic!("the example creates");
+    };
+    let resolved = resolve_create(&create(values, &[]), &Settings::default());
+    assert_eq!(resolved.static_problems, []);
+}
+
 #[test]
 fn a_file_that_is_no_preset_file_is_refused_whole() {
     let good = json!({"name": "Good", "preset": {"version": 1, "kind": "create"}});
