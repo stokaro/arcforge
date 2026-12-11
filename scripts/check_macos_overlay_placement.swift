@@ -257,8 +257,8 @@ func mainWindow() -> AXUIElement? {
     }
 }
 
-func capture(_ name: String) {
-    let area = (mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
+func capture(_ name: String, area: CGRect? = nil) {
+    let area = (area ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
     guard !area.isNull, area.width > 0 else { return }
     let region = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
     let command = Process()
@@ -352,6 +352,58 @@ func hitTest(_ control: AXUIElement) -> [String: Any] {
     }
     return ["ok": result == .success && ok, "element": describe(hit), "chain": chain,
             "point": [Int(frame.midX), Int(frame.midY)]]
+}
+
+/// The element at the center of every control in the three panes is that
+/// control or a part of it, not the group, the tree or the list (#738).
+func elementsAtTheirPositions(_ state: String, expect names: [String]) -> [String: Any] {
+    guard let window = mainWindow() else { return ["problem": "no window"] }
+    let roles: Set<String> = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField",
+                              "AXSearchField", "AXDisclosureTriangle", "AXRow", "AXLink"]
+    var nodes: [(area: CGRect, pane: String, node: AXUIElement)] = []
+    var containers: [String: Any] = [:]
+    for group in children(window).flatMap({ descendants($0) }) where text(group, "AXRole") == "AXGroup" {
+        guard let pane = label(group), ["Files sidebar", "Archive", "Inspector"].contains(pane), let area = bounds(group) else { continue }
+        containers[pane] = rect(area)
+        for node in descendants(group).dropFirst() {
+            let role = text(node, "AXRole") ?? ""
+            if role == "AXOutline" || role == "AXTable" || role == "AXList" { containers["\(role) \(label(node) ?? "")"] = rect(bounds(node)) }
+            if roles.contains(role) { nodes.append((area, pane, node)) }
+        }
+    }
+    // The AppKit controls are beside the groups, over the same panes.
+    let found = findControls()
+    let preview = descendants(window).first { text($0, "AXRole") == "AXButton" && label($0) == "Open Preview Window" }
+    for node in [found.search, found.refresh, preview].compactMap({ $0 }) + (found.page.map { children($0) } ?? [])
+    where !nodes.contains(where: { CFEqual($0.node, node) }) {
+        if let area = bounds(window) { nodes.append((area, "AppKit", node)) }
+    }
+    var entries: [[String: Any]] = []
+    var wrong: [String] = []
+    var seen: Set<String> = []
+    for (area, pane, node) in nodes {
+        guard let frame = bounds(node) else { continue }
+        let visible = frame.intersection(area)
+        guard !visible.isNull, visible.width >= 4, visible.height >= 4 else { continue }
+        let point = CGPoint(x: visible.midX, y: visible.midY)
+        var hit: AXUIElement?
+        let result = AXUIElementCopyElementAtPosition(appElement, Float(point.x), Float(point.y), &hit)
+        let inside = hit.map { target in
+            isSameOrAncestor(node, of: target) || descendants(node, limit: 200).contains { CFEqual($0, target) }
+        } ?? false
+        let name = label(node) ?? ""
+        seen.insert(name)
+        entries.append(["pane": pane, "control": describe(node), "frame": rect(frame), "point": [Int(point.x), Int(point.y)],
+                        "result": result.rawValue, "returned": describe(hit), "returned_frame": rect(hit.flatMap(bounds)), "ok": inside])
+        if !inside {
+            let target = describe(hit)
+            wrong.append("\(name) \(rect(frame)) returns \(target["role"] ?? "nothing") \(target["label"] ?? "") \(rect(hit.flatMap(bounds)))")
+        }
+    }
+    let missing = names.filter { name in !seen.contains { $0.hasPrefix(name) } }
+    if !missing.isEmpty { wrong.append("not checked, no such control: \(missing)") }
+    if !wrong.isEmpty { failures.append("Element at a control's position, \(state) (#738): \(wrong.joined(separator: "; "))") }
+    return ["containers": containers, "checked": entries, "problems": wrong]
 }
 
 /// The window's own title text, which AppKit adds beside the toolbar.
@@ -589,17 +641,45 @@ func shortcut(of title: String, in app: AXUIElement) -> [String: Any] {
     return entry
 }
 
+func viewHeading(_ app: AXUIElement) -> AXUIElement? {
+    element(app, "AXMenuBar").flatMap { bar in children(bar).first { text($0, "AXTitle") == "View" } }
+}
+
+/// Every full-screen item of the View menu: there must be one (#732).
+func fullScreenItems(_ app: AXUIElement) -> [[String: Any]] {
+    guard let view = viewHeading(app) else { return [] }
+    var found: [[String: Any]] = []
+    for item in children(view).flatMap({ children($0) }) where (text(item, "AXTitle") ?? "").contains("Full Screen") {
+        var entry: [String: Any] = [:]
+        for name in ["AXTitle", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXMenuItemCmdVirtualKey", "AXEnabled"] {
+            entry[name] = text(item, name) ?? "none"
+        }
+        found.append(entry)
+    }
+    return found
+}
+
+/// The same items before View opens and while it is open. AppKit validates
+/// a menu when it opens, so a closed menu can still have an old title.
+func openedFullScreenItems(_ app: AXUIElement, frame name: String) -> [String: Any] {
+    var entry: [String: Any] = ["before_opening": fullScreenItems(app)]
+    guard let view = viewHeading(app) else { return entry }
+    // AXPress can return only after the menu closes, so it gets a timeout.
+    AXUIElementSetMessagingTimeout(view, 1.5)
+    entry["press"] = AXUIElementPerformAction(view, "AXPress" as CFString).rawValue
+    pause(1)
+    entry["menu_open"] = text(view, "AXSelected") ?? "unknown"
+    entry["open"] = fullScreenItems(app)
+    capture(name, area: display)
+    tap(53)
+    pause(0.8)
+    entry["menu_after_escape"] = text(view, "AXSelected") ?? "unknown"
+    return entry
+}
+
 /// The two shortcuts ArcForge did not answer to, in an application:
 /// Control-Command-F for full screen and Control-F2 for the menu bar.
-/// Every full-screen item of the View menu: there must be one (#732).
-func fullScreenItems() -> [[String: Any]] {
-    guard let bar = element(appElement, "AXMenuBar"), let view = children(bar).first(where: { text($0, "AXTitle") == "View" }) else { return [] }
-    return children(view).flatMap(children).filter { (text($0, "AXTitle") ?? "").contains("Full Screen") }.map { item in
-        ["AXTitle", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXMenuItemCmdVirtualKey", "AXEnabled"]
-            .reduce(into: [String: Any]()) { $0[$1] = text(item, $1) ?? "none" }
-    }
-}
-func shortcutCheck(_ pid: pid_t) -> [String: Any] {
+func shortcutCheck(_ pid: pid_t, frame: String) -> [String: Any] {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.8)
     func fullScreen() -> Bool {
@@ -623,6 +703,7 @@ func shortcutCheck(_ pid: pid_t) -> [String: Any] {
         entry[name] = entered ? "entered full screen" : "no effect"
         if entered {
             pause(1.5)
+            if name == "control_command_f" { entry["view_in_full_screen"] = openedFullScreenItems(app, frame: frame) }
             for window in attribute(app, "AXWindows") as? [AXUIElement] ?? [] {
                 AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
             }
@@ -647,7 +728,7 @@ func textEditCheck() throws -> [String: Any] {
     }
     pause(2)
     defer { textEdit.terminate() }
-    return shortcutCheck(textEdit.processIdentifier)
+    return shortcutCheck(textEdit.processIdentifier, frame: "19-textedit-view-in-full-screen")
 }
 
 /// The stop that has the keyboard, in the terms of the Tab cycle.
@@ -778,7 +859,8 @@ func collapseOverSelection() throws -> [String: Any] {
         let now = selection()
         steps.append(["after": name, "selected": now, "focus": describe(focus), "focus_selected": focus.flatMap { text($0, "AXSelected") } ?? "none",
                       "delete_enabled": deleteEnabled(), "rows": rows().map { $0.0 }])
-        if now.count != selected.count || !zip(now, selected).allSatisfy({ $0.hasPrefix($1) }) {
+        // The list names the selected rows from top to bottom.
+        if now.count != selected.count || !zip(now.sorted(), selected.sorted()).allSatisfy({ $0.hasPrefix($1) }) {
             problems.append("after \(name) \(now) is selected, not \(selected)")
         }
     }
@@ -1076,7 +1158,7 @@ func rowFocusRequest() throws -> [String: Any] {
         part["focus_after"] = describe(focus)
         part["selected_after"] = selection()
         if focus.flatMap(label) != first.0 {
-            problems.append("\(case_): the keyboard stayed at \(describe(focus)) (#733)")
+            problems.append("\(case_): the request was for \(first.0), the focused element is \(describe(focus)) (#733)")
         }
         if selection() != (several ? before : [first.0]) {
             problems.append("\(case_): \(selection()) is selected after the request, \(before) before it")
@@ -1260,22 +1342,34 @@ do {
 
     let ordinary = record("ordinary")
     capture("01-ordinary")
+    let besideLists = ["Back", "Forward", fixture.lastPathComponent, "Pin Folder to Sidebar", "Unpin Folder", "Rename Pinned Folder",
+                       "Move Location Up", "Move Location Down", "Search Files", "Refresh Folder", "Guide.txt", "Documents"] + pageNames
+    var positions: [String: Any] = ["Overview": elementsAtTheirPositions("Overview page", expect: besideLists + ["Open Preview Window"])]
+    for page in ["Information", "Overview"] {
+        guard let item = findControls().page.flatMap({ segment($0, page) }), let frame = bounds(item) else { continue }
+        click(CGPoint(x: frame.midX, y: frame.midY))
+        pause(1)
+        if page == "Information" { positions[page] = elementsAtTheirPositions("Information page", expect: ["Checksum algorithm"]) }
+    }
+    report["elements_at_positions"] = positions
 
     // Full screen with Control-Command-F, then back.
     report["view_menu"] = menuTitles("View")
     do {
         let entered = try setFullScreen(true)
         capture("02-full-screen")
-        let itemsInside = fullScreenItems()
+        let inside = openedFullScreenItems(appElement, frame: "02-view-in-full-screen")
         _ = record("full screen", baseline: ordinary)
         let left = try setFullScreen(false)
-        let itemsOutside = fullScreenItems()
-        report["full_screen"] = ["entered_by": entered, "left_by": left, "menu_in_full_screen": itemsInside, "menu_in_a_window": itemsOutside]
-        for (items, title) in [(itemsInside, "Exit Full Screen"), (itemsOutside, "Enter Full Screen")]
-        where items.count != 1 || items[0]["AXTitle"] as? String != title {
-            failures.append("View does not show one \(title) item (#732): \(items)")
-        }
         capture("03-after-full-screen")
+        let outside = openedFullScreenItems(appElement, frame: "03-view-in-a-window")
+        report["full_screen"] = ["entered_by": entered, "left_by": left, "menu_in_full_screen": inside, "menu_in_a_window": outside]
+        for (menu, title) in [(inside, "Exit Full Screen"), (outside, "Enter Full Screen")] {
+            let items = menu["open"] as? [[String: Any]] ?? []
+            if items.count != 1 || items[0]["AXTitle"] as? String != title {
+                failures.append("The open View menu does not show one \(title) item (#732): \(items)")
+            }
+        }
         _ = record("after full screen", baseline: ordinary)
         try require(entered == "Control-Command-F" && left == "Control-Command-F",
                     "Control-Command-F did not enter and leave full screen (#732): \(report["full_screen"] ?? "")")
@@ -1349,7 +1443,7 @@ do {
     failures.append(String(describing: error))
 }
 if application.isRunning {
-    let shortcuts = shortcutCheck(application.processIdentifier)
+    let shortcuts = shortcutCheck(application.processIdentifier, frame: "18-view-in-full-screen")
     report["shortcuts: ArcForge"] = shortcuts
     for key in ["control_command_f", "globe_f"] where shortcuts[key] as? String != "entered full screen" {
         failures.append("\(key) does not enter full screen (#732): \(shortcuts[key] ?? "not tried")")

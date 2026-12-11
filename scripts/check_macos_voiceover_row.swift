@@ -178,9 +178,18 @@ func frame(_ node: AXUIElement) -> CGRect? {
 }
 
 func name(_ node: AXUIElement) -> String? { string(node, "AXTitle") ?? string(node, "AXDescription") }
+func describeFrame(_ node: AXUIElement) -> String {
+    guard let box = frame(node) else { return "none" }
+    return "\(box)"
+}
+func roleAndName(_ node: AXUIElement) -> String { (string(node, "AXRole") ?? "?") + ": " + (name(node) ?? "") }
 
-/// The controls #705 moved over the workspace, plus the checksum pop-up,
-/// found by walking AXChildren from the main window.
+/// The buttons that #738 found covered by the list or the tree on Windows.
+let besideLists = [("back", "Back"), ("forward", "Forward"), ("archive_name", "VoiceOver rows.zip"),
+                   ("pin_folder", "Pin Folder to Sidebar"), ("move_location_down", "Move Location Down")]
+
+/// The controls #705 moved over the workspace, the checksum pop-up and the
+/// controls of #738, found by walking AXChildren from the main window.
 func targets(_ app: AXUIElement) -> [String: AXUIElement] {
     guard let window = attribute(app, "AXMainWindow"), CFGetTypeID(window) == AXUIElementGetTypeID() else { return [:] }
     var nodes = [window as! AXUIElement]
@@ -200,6 +209,14 @@ func targets(_ app: AXUIElement) -> [String: AXUIElement] {
     found["path_bar"] = kids((window as! AXUIElement)).first { string($0, "AXRole") == "AXList" }
     found["checksum_pop_up"] = nodes.first {
         string($0, "AXRole") == "AXPopUpButton" && (name($0) ?? "").hasPrefix("Checksum algorithm")
+    }
+    // Buttons beside the two lists, and one row of each (#738).
+    for (key, title) in besideLists {
+        found[key] = nodes.first { string($0, "AXRole") == "AXButton" && name($0) == title }
+    }
+    for (key, list, title) in [("archive_row", "Archive contents", "Notes.txt"), ("files_row", "Files", "Documents")] {
+        let area = nodes.first { string($0, "AXRole") == "AXOutline" && name($0) == list }
+        found[key] = area.flatMap { tree($0).first { string($0, "AXRole") == "AXRow" && name($0) == title } }
     }
     return found
 }
@@ -562,7 +579,8 @@ do {
     var reach: [String: Any] = [:]
     let found = targets(app)
     reach["found_in_tree"] = found.keys.sorted()
-    for key in ["page_control", "search_files", "refresh", "path_bar", "checksum_pop_up"] {
+    let pointed = besideLists.map { $0.0 } + ["archive_row", "files_row", "page_control", "search_files", "refresh", "path_bar", "checksum_pop_up"]
+    for key in pointed {
         guard let node = found[key], let box = frame(node) else {
             reach[key] = ["found": false]
             continue
@@ -654,6 +672,19 @@ do {
     }
     note("menu", menu)
 
+    /// Enter the list under the VoiceOver cursor, try the arrows, leave it.
+    func insideList(_ phase: String) -> [String: Any] {
+        var entry: [String: Any] = ["entering": press(125, vo.union(.maskShift), "VO-Shift-Down (enter the list)", phase: phase, listening: 1.4)]
+        var keys: [[String: Any]] = []
+        for (code, key) in [(125, "VO-Down"), (125, "VO-Down"), (124, "VO-Right"), (124, "VO-Right"), (125, "VO-Down")] as [(CGKeyCode, String)] {
+            let heard = press(code, vo, key, phase: phase, listening: 1.2)
+            keys.append(["key": key, "heard": heard, "vo_cursor": log.last?["vo_cursor"] ?? ""])
+        }
+        entry["keys"] = keys
+        entry["leaving"] = press(126, vo.union(.maskShift), "VO-Shift-Up (leave the list)", phase: phase, listening: 1.2)
+        return entry
+    }
+
     /// VO-Right from the top of the window. The first sweep only presses
     /// VO-Right; the second also enters each group with VO-Shift-Down, so the
     /// two show whether a user has to do that (#717).
@@ -671,16 +702,16 @@ do {
             let first = heard.first ?? ""
             // The arrows move a splitter once VoiceOver interacts with it.
             if first.hasPrefix("In ") && first.contains("splitter") { break }
-            let isGroup = first.split(whereSeparator: { " ,".contains($0) }).contains("group")
+            // A hint can also say "group", after the first sentence.
+            let isGroup = first.components(separatedBy: ". ")[0].hasSuffix("group") && !first.hasPrefix("Out of ")
             if first.trimmingCharacters(in: .whitespaces) == "group" { unnamedGroups += 1 }
             // A list has to be entered too before its rows are read.
-            let isList = first.contains("table") && !first.contains("outline row") && !first.hasPrefix("In ")
+            let isList = ["Files table", "Archive contents table"].contains { first.hasPrefix($0) }
             if entering && isList && !lists.contains(String(first.prefix(12))) {
                 lists.insert(String(first.prefix(12)))
-                var inside = press(125, vo.union(.maskShift), "VO-Shift-Down (enter the list)", phase: phase, listening: 1.4)
-                for _ in 0..<2 { inside += press(125, vo, "VO-Down", phase: phase, listening: 1.2) }
-                let out = press(126, vo.union(.maskShift), "VO-Shift-Up (leave the list)", phase: phase, listening: 1.2)
-                entered.append(["list": first, "entering": inside, "leaving": out])
+                var entry = insideList(phase)
+                entry["list"] = first
+                entered.append(entry)
                 silent = 0
             } else if entering && isGroup && depth < 4 && groups.filter({ $0 == first }).count < 2 {
                 groups.append(first)
@@ -711,31 +742,30 @@ do {
     }
     let plainSweep = sweep(entering: false, phase: "sweep", limit: 60)
     let groupSweep = sweep(entering: true, phase: "sweep into groups", limit: 90)
-    report["pane_groups"] = mainWindow(app).map { window in
-        tree(window).filter { ["AXGroup", "AXUnknown"].contains(string($0, "AXRole") ?? "") }
-            .map { node in
-                let box = attribute(node, "AXSize").flatMap { value -> CGSize? in
-                    var size = CGSize.zero
-                    return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
-                }
-                return ["role": string(node, "AXRole") ?? "", "name": name(node) ?? "", "children": "\(kids(node).count)",
-                        "frame": frame(node).map { "\($0)" } ?? "none", "size": box.map { "\($0)" } ?? "none"]
-            }
-    } ?? []
+    var paneGroups: [[String: String]] = []
+    for node in mainWindow(app).map({ tree($0) }) ?? [] {
+        let role: String = string(node, "AXRole") ?? ""
+        guard role == "AXGroup" || role == "AXUnknown" else { continue }
+        var entry: [String: String] = ["role": role, "name": name(node) ?? "", "children": "\(kids(node).count)"]
+        entry["frame"] = describeFrame(node)
+        var size = CGSize.zero
+        if let value = attribute(node, "AXSize"), CFGetTypeID(value) == AXValueGetTypeID(),
+           AXValueGetValue(value as! AXValue, .cgSize, &size) { entry["size"] = "\(size)" }
+        paneGroups.append(entry)
+    }
+    report["pane_groups"] = paneGroups
     // An AXUnknown with contents hides them from VoiceOver. An empty one is
     // only recorded, with its frame and its neighbors.
-    let unknown: [[String: Any]] = mainWindow(app).map { window in
-        tree(window).flatMap { parent -> [[String: Any]] in
-            let siblings = kids(parent)
-            return siblings.enumerated().filter { string($0.element, "AXRole") == "AXUnknown" }.map { index, node in
-                let beside = [index - 1, index + 1].filter(siblings.indices.contains).map {
-                    "\(string(siblings[$0], "AXRole") ?? "?"): \(name(siblings[$0]) ?? "")"
-                }
-                return ["children": kids(node).count, "name": name(node) ?? "", "frame": frame(node).map { "\($0)" } ?? "none",
-                        "parent": "\(string(parent, "AXRole") ?? "?"): \(name(parent) ?? "")", "neighbors": beside]
-            }
+    var unknown: [[String: Any]] = []
+    for parent in mainWindow(app).map({ tree($0) }) ?? [] {
+        let siblings = kids(parent)
+        for (index, node) in siblings.enumerated() where string(node, "AXRole") == "AXUnknown" {
+            var beside: [String] = []
+            for other in [index - 1, index + 1] where siblings.indices.contains(other) { beside.append(roleAndName(siblings[other])) }
+            unknown.append(["children": kids(node).count, "name": name(node) ?? "", "frame": describeFrame(node),
+                            "parent": roleAndName(parent), "neighbors": beside])
         }
-    } ?? []
+    }
     report["unknown_elements"] = unknown
     report["sweep"] = plainSweep
     report["sweep_into_groups"] = groupSweep
@@ -772,6 +802,10 @@ do {
                             ("path_bar", "path"), ("checksum_pop_up", "Checksum algorithm")]
         where !heard(on: key).contains(where: { $0.contains(word) }) {
             problems.append("VO-Shift-F5 did not reach \(key) (#705, #717): \(heard(on: key))")
+        }
+        for (key, word) in besideLists + [("archive_row", "Notes.txt"), ("files_row", "Documents")]
+        where !heard(on: key).contains(where: { $0.contains(word) }) {
+            problems.append("VO-Shift-F5 on \(word) did not say its name (#738): \(heard(on: key))")
         }
         for key in ["archive_rows", "files_rows", "checksum_pop_up", "search_files", "refresh", "page_control", "path_bar"]
         where plainSweep[key] as? Bool != true && groupSweep[key] as? Bool != true {
@@ -820,6 +854,26 @@ do {
     // The same sweep as in ArcForge, entering each group on the way.
     press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: "native sweep", listening: 1.5, extra: .maskSecondaryFn)
     for _ in 0..<12 { press(124, vo, "VO-Right", phase: "native sweep", listening: 1.2) }
+    // Files reports no selected row on macOS. What do the same keys do in a
+    // native outline with nothing selected?
+    if let box = outline(target, "Archive contents").flatMap(frame) {
+        let blank = CGPoint(x: box.midX, y: box.maxY - 12)
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: blank, mouseButton: .left)?.post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+        pause(0.5)
+        let phase = "native list without a selection"
+        var entry: [String: Any] = ["selected": selection(target)]
+        press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: phase, listening: 1.5, extra: .maskSecondaryFn)
+        for _ in 0..<8 where entry["list"] == nil {
+            let heard = press(124, vo, "VO-Right", phase: phase, listening: 1.2)
+            guard let first = heard.first, first.hasPrefix("Archive contents") else { continue }
+            entry["list"] = first
+            entry.merge(insideList(phase)) { _, new in new }
+        }
+        report["native_list_without_a_selection"] = entry
+    }
     var containers: [String: Any] = [:]
     for title in ["Inside group", "Inside unknown"] {
         guard let node = mainWindow(target).flatMap({ tree($0).first { name($0) == title } }), let box = frame(node) else {
