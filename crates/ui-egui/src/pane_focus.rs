@@ -197,13 +197,40 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// AppKit must return first responder to the renderer when leaving one
-    /// of its text fields for an egui pane.
-    pub fn native_pane_focus_needs_render_view(&self) -> bool {
-        matches!(
-            self.pane_focus_requested,
-            Some(Pane::Archive | Pane::Inspector)
-        )
+    /// Whether AppKit must make the renderer its first responder, because the
+    /// keyboard goes from one of its controls to an egui pane.
+    pub fn take_render_view_request(&mut self) -> bool {
+        std::mem::take(&mut self.render_view_requested)
+            || matches!(
+                self.pane_focus_requested,
+                Some(Pane::Archive | Pane::Inspector)
+            )
+    }
+
+    /// Give the pane the keyboard because a screen reader or a click chose one
+    /// of its rows (#712, #733).
+    pub(super) fn focus_pane_from_row(&mut self, pane: Pane, context: &Context) {
+        context.memory_mut(|memory| memory.request_focus(pane.id()));
+        self.render_view_requested = true;
+    }
+
+    /// Escape took the focus from a drawn search field. The list or tree that
+    /// the field filters gets it; without this no widget has it (#728).
+    pub(super) fn leave_search_with_escape(&mut self, context: &Context) {
+        // A search field that still has the focus sets this again.
+        let Some(pane) = self.focused_search.take() else {
+            return;
+        };
+        let escaped = context.input(|input| input.key_pressed(egui::Key::Escape))
+            && context.memory(|memory| memory.focused()).is_none();
+        if !escaped {
+            return;
+        }
+        if pane == Pane::Files && self.favorites_rows.iter().any(|row| row.is_item()) {
+            context.memory_mut(|memory| memory.request_focus(Pane::Files.id()));
+        } else {
+            self.leave_search(context);
+        }
     }
 
     pub(super) fn register_workspace_pane(&self, ui: &mut Ui, pane: Pane) {
@@ -219,8 +246,30 @@ impl ArchiveWorkspace {
         if cfg!(target_os = "macos")
             && let Some(panel) = ui.stack().iter().find(|frame| frame.is_panel_ui())
         {
+            // egui gives a container no bounds, and the frame of an element
+            // without them is empty.
+            let area = panel.max_rect.intersect(ui.ctx().content_rect());
+            ui.ctx().accesskit_node_builder(panel.unique_id, |node| {
+                node.set_label(pane.group());
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: area.min.x.into(),
+                    y0: area.min.y.into(),
+                    x1: area.max.x.into(),
+                    y1: area.max.y.into(),
+                });
+            });
+        }
+        // While no widget has the focus the keyboard is on the list, as after
+        // an archive opens or a row is clicked. Readers then name the list and
+        // not the window (#728). The keyboard's row replaces it when it draws.
+        if pane == Pane::Archive
+            && self.document.is_some()
+            && self.archive_focus_holder(ui.ctx()) == Some(egui::accesskit_root_id())
+        {
             ui.ctx()
-                .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+                .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                    node.set_active_descendant(pane.id().accesskit_id());
+                });
         }
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
         // The archive list and the Files tree are Tab stops of their own, as

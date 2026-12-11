@@ -10,7 +10,6 @@
 //! stopped early, use a native alert on every desktop and can select the
 //! entries concerned.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
@@ -23,11 +22,11 @@ use arcforge_core::archive::{
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use super::jobs::Task;
+use super::jobs::{PreparedDocument, Task, ViewMode};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
 };
-use super::{ArchiveWorkspace, PickerRepaint, archive_label, native_path};
+use super::{ArchiveWorkspace, PickerRepaint, RowKey, archive_label, native_path, row_key};
 
 /// The most entries the alert's details name; the rest are counted.
 const DETAIL_LINES: usize = 50;
@@ -620,6 +619,51 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Change the list until it shows the selected entries: end a search and
+    /// the staged-changes list, open their folders in the outline, and in a
+    /// view of one folder go to the folder of the first one.
+    fn show_selected_entries(&mut self, document: &PreparedDocument, context: &egui::Context) {
+        let shown = self.rows.iter().filter(|row| {
+            let key = row_key(document, **row);
+            matches!(key, RowKey::Entry(_)) && self.row_selected(&key)
+        });
+        if shown.count() == self.selected_entries.len() {
+            return;
+        }
+        let mut parents = Vec::new();
+        for &id in &self.selected_entries {
+            if let Some(entry) = document.entry(id) {
+                let name = &entry.name.display;
+                let end = name.trim_end_matches('/').rfind('/');
+                parents.push(end.map_or("", |end| &name[..=end]));
+            }
+        }
+        self.query.clear();
+        self.show_changes = false;
+        let folder = self.folder.clone().unwrap_or_default();
+        let target = match self.view_mode {
+            ViewMode::Outline | ViewMode::List | ViewMode::FlatList => {
+                if self.view_mode == ViewMode::Outline {
+                    // The outline opens a folder by its path with the slash.
+                    self.expanded_folders
+                        .extend(parents.iter().flat_map(|parent| {
+                            let ends = parent.match_indices('/');
+                            ends.map(|(end, _)| parent[..=end].to_owned())
+                        }));
+                }
+                let inside = parents.iter().all(|parent| parent.starts_with(&folder));
+                inside.then_some(folder)
+            }
+            ViewMode::Columns | ViewMode::Icons => parents.first().map(|&parent| parent.to_owned()),
+        };
+        let target = target.filter(|folder| !folder.is_empty());
+        if target == self.folder {
+            self.filter(context);
+        } else {
+            self.navigate(target, context);
+        }
+    }
+
     /// Select the entries the alert named, opening their folders in the
     /// outline so they show.
     pub(super) fn select_tested(&mut self, finding: &Finding, context: &egui::Context) {
@@ -635,30 +679,14 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        let mut folders = BTreeSet::new();
-        for &id in &finding.select {
-            let Some(entry) = document.entry(id) else {
-                continue;
-            };
-            // The outline opens a folder by its path with the slash.
-            let name = &entry.name.display;
-            for (offset, character) in name.char_indices() {
-                if character == '/' && offset + 1 < name.len() {
-                    folders.insert(name[..=offset].to_owned());
-                }
-            }
-        }
         self.selected_entries = finding.select.iter().copied().collect();
         self.selected_folders.clear();
         self.selected_staged.clear();
-        self.selected = finding.select.first().copied();
-        self.selection_anchor = self.selected.map(super::RowKey::Entry);
         self.show_inspector = true;
-        let expanded = folders.difference(&self.expanded_folders).count() > 0;
-        self.expanded_folders.extend(folders);
-        if expanded && self.view_mode == super::jobs::ViewMode::Outline {
-            self.filter(context);
-        }
+        self.show_selected_entries(&document, context);
+        // A changed search or folder cleared the inspected entry.
+        self.selected = finding.select.first().copied();
+        self.selection_anchor = self.selected.map(RowKey::Entry);
         let count = finding.select.len();
         self.status = if count == 1 {
             "Selected 1 entry from the test.".into()

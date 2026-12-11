@@ -1,0 +1,5 @@
+# egui ignores an extra Alt or Shift in both. Alt+Delete deleted (#729).
+disallowed-methods = [
+    { path = "egui::InputState::consume_key", reason = "use keys::consume" },
+    { path = "egui::InputState::consume_shortcut", reason = "use keys::consume" },
+]

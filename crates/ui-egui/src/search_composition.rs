@@ -11,6 +11,8 @@
 use egui::text::{CCursor, CCursorRange};
 use egui::{Context, Event, Id, ImeEvent, Key, Modifiers};
 
+use super::keys;
+
 /// The committed query and its selection, without a candidate.
 #[derive(Clone, Debug)]
 struct Draft {
@@ -182,7 +184,7 @@ impl SearchComposition {
     pub(super) fn consume_return(&self, context: &Context, frame: &Frame) -> bool {
         !frame.ime
             && !self.composing()
-            && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
+            && context.input_mut(|input| keys::consume(input, Modifiers::NONE, Key::Enter))
     }
 
     /// The query to filter by: without an uncommitted candidate.

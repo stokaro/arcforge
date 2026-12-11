@@ -126,6 +126,10 @@ fn exercise_filename_capture_sequence(native_review: bool) {
                 .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
             if let Some(ReadyScene::FilenameWorkflow(ready)) = ready {
                 assert!(!ready.paths.is_empty());
+                if scene == Scene::FilenameConversionStaged {
+                    assert_eq!(ready.selected_folders, ["Group/"]);
+                    assert!(ready.selected_ids.is_empty());
+                }
                 if native_review {
                     let form = workspace.native_filename_review();
                     assert_eq!(form.is_some(), ready.review_open);
@@ -363,18 +367,78 @@ fn filename_review_preserves_active_policy_selection_and_edits_until_apply() {
         document.entry(2).unwrap().name.state,
         NameState::Provisional
     );
-    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["Group/".into()])
+    );
+    assert!(workspace.selected_entries.is_empty());
     assert_eq!(document.edits.removed, BTreeSet::from([3]));
     assert!(workspace.toolbar_state().dirty);
     workspace.preview_filename_choice(ReviewScope::Archive, FilenameChoice::default(), &context);
     accept_filename_review(&mut workspace, &context);
     assert_eq!(workspace.policy, FilenamePolicy::default());
-    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(workspace.selected_folder.as_deref(), Some("Group/"));
     assert_eq!(
         workspace.document.as_ref().unwrap().edits.removed,
         BTreeSet::from([3])
     );
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+/// Another encoding can rename a folder. Its row stays selected and open
+/// under the new name, and the files in a closed folder are never selected in
+/// its place (#726).
+#[test]
+fn folders_stay_selected_open_and_shown_when_an_encoding_renames_them() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"unused");
+    let bytes = stored_zip_entries(&[
+        (b"S\x9br/a.txt", b"a"),
+        (b"S\x9br/In\x9b/b.txt", b"b"),
+        (b"plain/c.txt", b"c"),
+    ]);
+    fs::write(&fixture.path, bytes).unwrap();
+    let context = egui::Context::default();
+    let choice = |encoding| FilenameChoice {
+        encoding: Some(encoding),
+        ..FilenameChoice::default()
+    };
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let apply = |workspace: &mut ArchiveWorkspace, encoding| {
+        workspace.preview_filename_choice(ReviewScope::Archive, choice(encoding), &context);
+        accept_filename_review(workspace, &context);
+    };
+    let folder = |path: &str| BTreeSet::from([path.to_owned()]);
+    apply(&mut workspace, FilenameEncoding::Cp437);
+
+    // A closed folder and another row.
+    workspace.selected_folders = BTreeSet::from(["S¢r/".into(), "plain/".into()]);
+    apply(&mut workspace, FilenameEncoding::Cp850);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["Sør/".into(), "plain/".into()])
+    );
+    assert!(workspace.selected_entries.is_empty());
+
+    // An open folder and a file in it.
+    workspace.toggle_folder("Sør/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.selected_folders.clear();
+    workspace.selected_entries = BTreeSet::from([0]);
+    apply(&mut workspace, FilenameEncoding::Cp437);
+    assert_eq!(workspace.expanded_folders, folder("S¢r/"));
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert!(workspace.selected_folders.is_empty());
+
+    // The folder the list shows.
+    workspace.selected_entries.clear();
+    workspace.navigate(Some("S¢r/In¢/".into()), &context);
+    finish_job(&mut workspace);
+    apply(&mut workspace, FilenameEncoding::Cp850);
+    assert_eq!(workspace.folder.as_deref(), Some("Sør/Inø/"));
+    assert_eq!(workspace.applied_folder, workspace.folder);
 }
 
 #[test]
@@ -7121,6 +7185,127 @@ fn tab_passes_over_the_drawn_menu_bar_and_a_focus_request_reaches_it() {
     }
 }
 
+/// A menu gives the keyboard back as soon as an item is chosen. The key that
+/// chose the item must not also reach the control that had the keyboard (#724).
+#[test]
+fn the_key_that_chooses_a_menu_item_does_nothing_else() {
+    use egui::{Event, Key, Modifiers};
+
+    for (key, text_field) in [
+        (Key::Enter, false),
+        (Key::Space, false),
+        (Key::Enter, true),
+        (Key::Space, true),
+    ] {
+        let context = egui::Context::default();
+        context.set_os(egui::os::OperatingSystem::Nix);
+        configure_style(&context);
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::new(None);
+        let mut presses = 0;
+        let mut text = "draft".to_owned();
+        let mut controls = [egui::Id::NULL; 2];
+        let mut render = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                let button = ui.button("After the menu bar");
+                presses += usize::from(button.clicked());
+                let field = ui.text_edit_singleline(&mut text);
+                controls = [button.id, field.id];
+            });
+            output.textures_delta.clear();
+            let update = output.platform_output.accesskit_update.unwrap();
+            let focused = update.nodes.iter().find(|(id, _)| *id == update.focus);
+            let name = focused.and_then(|(_, node)| node.label().map(str::to_owned));
+            (name.unwrap_or_default(), controls)
+        };
+        let (_, controls) = render(vec![]);
+        let control = controls[usize::from(text_field)];
+        context.memory_mut(|memory| memory.request_focus(control));
+        render(vec![]);
+        render(archive_key(Key::V, Modifiers::ALT));
+        let toolbar = crate::new_archive::platform_case("Hide Toolbar");
+        for step in 0.. {
+            assert!(step < 60, "the arrow keys reach {toolbar}");
+            render(vec![]);
+            if render(vec![]).0 == toolbar {
+                break;
+            }
+            render(archive_key(Key::ArrowDown, Modifiers::NONE));
+        }
+        let mut events = archive_key(key, Modifiers::NONE);
+        if key == Key::Space {
+            events.insert(1, Event::Text(" ".into()));
+        }
+        render(events);
+        render(vec![]);
+        assert!(!egui::Popup::is_any_open(&context));
+        assert_eq!(context.memory(|memory| memory.focused()), Some(control));
+        assert_eq!(presses, 0, "{key:?}");
+        assert_eq!(text, "draft", "{key:?}");
+        assert!(!workspace.show_desktop_toolbar);
+        context.memory_mut(|memory| memory.stop_text_input());
+    }
+}
+
+/// Down opens the menu of a focused heading, as in a native menu bar, and the
+/// keyboard does not also move to the control below the bar.
+#[test]
+fn down_on_a_menu_heading_opens_its_menu() {
+    use egui::{Key, Modifiers};
+
+    for caption in [true, false] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.set_native_context_menus(caption);
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                if caption {
+                    workspace.show_windows_title_bar(ui, 32.0, 144.0);
+                } else {
+                    workspace.show_desktop_menu_bar(ui);
+                }
+                let _ = ui.button("After the menu bar");
+            });
+            output.textures_delta.clear();
+        };
+        render(&mut workspace, vec![]);
+        let view = workspace.menu_headings[2];
+        context.memory_mut(|memory| memory.request_focus(view));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, archive_key(Key::ArrowDown, Modifiers::NONE));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![]);
+        assert_eq!(
+            context.memory(|memory| memory.focused()),
+            Some(view),
+            "caption: {caption}"
+        );
+        if caption {
+            assert!(workspace.take_context_menu().is_some());
+        } else {
+            assert!(egui::Popup::is_any_open(&context));
+        }
+    }
+}
+
 #[test]
 fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
     use egui::{Event, Key, Modifiers};
@@ -8125,8 +8310,14 @@ fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.add_space(150.0);
-                    let response =
-                        files_footer_button(ui, LineIcon::NewFolder, TOOLTIP, true, Some(search));
+                    let response = files_footer_button(
+                        ui,
+                        LineIcon::NewFolder,
+                        TOOLTIP,
+                        true,
+                        None,
+                        Some(search),
+                    );
                     button = response.rect.center();
                 });
             },
@@ -8732,7 +8923,7 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
         if from_files {
             workspace.leave_native_control(NativeControl::FilesSearch, true, &context);
         } else {
-            workspace.leave_native_search(&context);
+            workspace.leave_search(&context);
         }
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
@@ -11047,6 +11238,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod help;
 mod inline_rename;
+mod keyboard;
 mod large_open;
 mod layout;
 mod native_paths;
@@ -11362,19 +11554,24 @@ fn custom_favorites_add_rename_reorder_remove_and_restore_without_parsing_labels
     let base = std::env::current_dir().unwrap();
     let first = base.join("favorite-fixture-one");
     let second = base.join("favorite-fixture-two");
-    let mut workspace = ArchiveWorkspace::default();
+    let mut workspace = ArchiveWorkspace {
+        filesystem: Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap()),
+        ..Default::default()
+    };
     workspace.load_settings(settings_path.clone(), &context);
     workspace.add_favorite(first.clone(), &context);
     workspace.add_favorite(second.clone(), &context);
-    workspace.selected_place = Some(second.clone());
+    let selected = workspace.files_selected_index().unwrap();
+    assert_eq!(workspace.favorites_rows[selected].path, second);
     workspace.begin_favorite_label_edit();
     workspace.favorite_label_edit.as_mut().unwrap().1 = "Renamed / display only".into();
     workspace.apply_favorite_label(&context);
     workspace.move_selected_favorite(-1, &context);
     assert_eq!(workspace.favorite_places[0].path, second);
     assert_eq!(workspace.favorite_places[0].label, "Renamed / display only");
-    workspace.selected_place = Some(first.clone());
+    workspace.select_files_folder(first.clone());
     workspace.remove_selected_favorite(&context);
+    assert_eq!(workspace.files_selected_index(), None);
     drop(workspace);
 
     assert_eq!(
@@ -11878,6 +12075,7 @@ fn files_sidebar_fades_only_overflowing_glyphs_in_place() {
                 ui,
                 rect,
                 "A long synthetic filename.zip",
+                typography::regular(METRICS.body),
                 egui::Color32::WHITE,
             );
         });
@@ -13365,8 +13563,9 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
     if !cfg!(target_os = "macos") {
         assert_eq!(downloads.is_selected(), Some(true));
         assert_eq!(item("Desktop").is_selected(), Some(false));
-        assert_eq!(archive.is_selected(), Some(true), "the open archive");
+        assert_eq!(archive.is_selected(), Some(false), "one selected item");
     }
+    assert_eq!(archive.description(), Some("Open in this window"));
     // AppKit reads a label's text as its value.
     let notice = update
         .nodes
@@ -13510,11 +13709,26 @@ fn a_click_in_the_files_tree_gives_it_the_keyboard() {
     click_workspace(&context, &mut workspace, size, desktop, primary, 3);
     let files = super::pane_focus::Pane::Files.id();
     assert_eq!(context.memory(|memory| memory.focused()), Some(files));
+    let ring = |output: &egui::FullOutput, name: &str| {
+        let row = painted_text_rect(output, name).unwrap().0.center();
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => {
+                shape.stroke.width > 0.0 && shape.rect.contains(row) && shape.rect.height() < 40.0
+            }
+            _ => false,
+        })
+    };
+    let clicked = native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+    assert!(!ring(&clicked, "Desktop"));
     let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
     native_workspace_frame(&context, &mut workspace, size, 10, down);
     let cursor = workspace.files_cursor.clone();
     assert!(cursor == Some(FilesCursor::of(&workspace.favorites_rows[1])));
     assert_eq!(workspace.selection_count(), 0);
+    // The first key after the click brings the focus ring back (#725).
+    let moved = native_workspace_frame(&context, &mut workspace, size, 11, vec![]);
+    let name = workspace.favorites_rows[1].label.clone();
+    assert!(ring(&moved, &name));
 }
 
 #[test]
@@ -13682,9 +13896,60 @@ fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
     });
     assert_eq!(settle(&mut workspace), Ok(FilesSearch));
 
+    // The same backward, when Shift is up before the control is asked.
+    context.memory_mut(|memory| memory.request_focus(Pane::Files.id()));
+    frame(&mut workspace, vec![]);
+    let back = archive_key(egui::Key::Tab, egui::Modifiers::SHIFT);
+    for _ in 0..2 {
+        frame(&mut workspace, back.clone());
+        frame(&mut workspace, vec![]);
+    }
+    workspace.enter_native_control(&context, |control| {
+        assert_eq!(control, FilesRefresh);
+        false
+    });
+    assert_eq!(settle(&mut workspace), Ok(FilesSearch));
+
     // From a control that is no longer in the window, Tab goes to the list.
     workspace.leave_native_control(NativeControl::OpenArchive, true, &context);
     assert_eq!(settle(&mut workspace), drawn("Archive list"));
+}
+
+/// The window can lose the keyboard just after Tab. No control takes it then,
+/// and the workspace must not ask them in turn until the window has it again.
+#[cfg(target_os = "macos")]
+#[test]
+fn tab_asks_each_appkit_control_only_once() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: false,
+        show_inspector: false,
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1100.0, 700.0);
+    for _ in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    }
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        let mut asked = Vec::new();
+        let mut events = archive_key(egui::Key::Tab, modifiers);
+        for _ in 0..20 {
+            let events = std::mem::take(&mut events);
+            native_workspace_frame(&context, &mut workspace, size, 1, events);
+            workspace.enter_native_control(&context, |control| {
+                asked.push(control);
+                false
+            });
+        }
+        assert!(!asked.is_empty());
+        let once = asked.iter().map(|control| *control as u8);
+        assert_eq!(
+            asked.len(),
+            once.collect::<BTreeSet<_>>().len(),
+            "{asked:?}"
+        );
+    }
 }
 
 /// The VoiceOver cursor goes into named groups only, so each row and control
@@ -13746,6 +14011,28 @@ fn the_three_panes_are_named_groups_around_their_contents() {
     assert_eq!(group_of("second.txt"), Some("Archive"));
     assert_eq!(group_of("fixture.zip"), Some("Archive"));
     assert_eq!(group_of("Filename and archive metadata"), Some("Inspector"));
+    // The adapter reports an empty frame for an element without bounds, and
+    // each group has to lie around its contents.
+    let bounds = |name: &str| {
+        let mut named = nodes.values().filter(|node| node.label() == Some(name));
+        let node = named.next().unwrap_or_else(|| panic!("{name}"));
+        node.bounds()
+            .unwrap_or_else(|| panic!("{name} has no bounds"))
+    };
+    for (group, inside) in [
+        ("Files sidebar", "Desktop"),
+        ("Files sidebar", "Pin Folder to Sidebar"),
+        ("Archive", "second.txt"),
+        ("Inspector", "Filename and archive metadata"),
+    ] {
+        let (group, inside) = (bounds(group), bounds(inside));
+        // A row can be wider than the pane, which scrolls.
+        let (x, y) = (inside.x0 + 1.0, (inside.y0 + inside.y1) / 2.0);
+        assert!(
+            (group.x0..group.x1).contains(&x) && (group.y0..group.y1).contains(&y),
+            "{inside:?} starts outside {group:?}"
+        );
+    }
 }
 
 #[test]

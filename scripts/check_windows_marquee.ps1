@@ -308,8 +308,10 @@ public sealed class ArcForgeMarquee
     DragEvidence Drag(Outline initial, int visible, bool down)
     {
         int last = initial.Rows.Count - 1;
-        // The virtual table can register a clipped last row for layout.
-        Point start = initial.Rows[down ? 0 : last - 3].Midpoint;
+        // The list also lays out rows below its viewport, and the horizontal
+        // scroll bar covers the last visible one. How many rows that is
+        // depends on where the scrolling stopped, so start well above them.
+        Point start = initial.Rows[down ? 0 : last - 5].Midpoint;
         Point inside = initial.Rows[last / 2].Midpoint;
         inside.X -= 20;
         if (!GetWindowRect(window, out NativeRect outer))

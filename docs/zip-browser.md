@@ -122,16 +122,36 @@ closes a folder. Moving onto a folder only selects it: ArcForge reads a
 folder when it is opened, so passing over Desktop or Documents on macOS asks
 for no permission. Notices such as "No archives" are text.
 
+One item in Files is selected at a time, the one with the keyboard, as in File
+Explorer's navigation pane and the Finder sidebar (#727). The archive that is
+open in the window has a bolder name, also while another item is selected. A
+screen reader reads "Open in this window" for it. **Unpin Folder**, **Rename
+Pinned Folder** and the two Move commands under the tree change the selected
+pinned folder. With an archive selected they are off, because its folder is not
+the selected item. **Refresh Folder** then refreshes the folder that holds the
+archive.
+
 For assistive technology, the element that takes the keyboard is also the one
 that holds the rows, in the archive list and in Files. It is named "Archive
 contents" or "Files", and no second pane or list has that name. On macOS the
 rows and controls are in three groups, "Files sidebar", "Archive" and
-"Inspector", which the VoiceOver cursor enters and leaves (#717).
+"Inspector". The VoiceOver cursor stops at each group and goes into it and out
+of it as in any other group (#717). While nothing is selected, as after an
+archive opens, a screen reader is on the list and not on the window (#728).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
 heading has the keyboard, Left and Right move between the headings, not in the
-archive list (#721).
+archive list, and Down opens the menu (#721).
+
+A key acts only with the modifiers it is meant for: Alt+F2 belongs to the
+desktop on Linux and does not rename, Alt+Delete does not delete, and
+Ctrl+Alt+S, which types a letter on some keyboard layouts, does not save (#729).
+An extra Shift is ignored, because some layouts need it for a digit or a comma.
+
+Escape and Return in **Search archive** on Windows and Linux move the keyboard
+to the archive list, and Escape in **Search Files** moves it to the Files tree
+(#728). The search text stays.
 
 On macOS, Escape in the toolbar's search field clears the search and returns
 the keyboard to the archive list. Tab reaches **Search Files** before the
