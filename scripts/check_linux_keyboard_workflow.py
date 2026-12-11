@@ -316,6 +316,54 @@ def run(application, output, source):
         if not all({"focusable", "focused"} & set(row["states"]) for row in rows):
             findings.append(f"an archive row cannot take the focus: {rows}")
 
+    def check_hit_test():
+        """The element at the center of a control is that control or a part of it (#738).
+
+        A screen reader that follows the pointer asks for it this way. Window
+        coordinates work on every desktop: a Wayland client does not know its
+        place on the screen, and the AT-SPI bridge then counts from the window.
+        """
+        window = next(node for node in workspace() if node.getRoleName() in ("frame", "window"))
+
+        def extents(node):
+            box = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            return [box.x, box.y, box.width, box.height]
+
+        def is_part_of(node, control):
+            for _ in range(20):
+                if node is None or node.isEqual(control):
+                    return node is not None
+                node = node.parent
+            return False
+
+        record = report["hit_test"] = {"coordinates": "window", "controls": [], "lists": {
+            name: [extents(node) for node in named(name, roles)]
+            for name, roles in (("Files", ("tree",)), ("Archive contents", ("tree table",)))}}
+        for name, roles in (
+            ("Search Files", ("entry",)),
+            *((title, BUTTONS) for title in ("Refresh folder", "Pin Folder to Sidebar", *FOOTER)),
+            *((title, BUTTONS) for title in ("Back", "Forward", ARCHIVE)),
+            ("Info", ("page tab",)),
+            (FOLDER, ("tree item",)),
+            (GUIDE, ("table row",)),
+        ):
+            controls = named(name, roles)
+            if not controls:
+                findings.append(f"the hit test found no {roles[0]} named {name}")
+            for control in controls:
+                x, y, width, height = extents(control)
+                point = x + width // 2, y + height // 2
+                found = window.queryComponent().getAccessibleAtPoint(*point, pyatspi.WINDOW_COORDS)
+                result = {
+                    "control": [control.getRoleName(), name], "extents": [x, y, width, height], "point": point,
+                    "found": found and {
+                        "role": found.getRoleName(), "name": found.name, "extents": extents(found)},
+                    "is_control": is_part_of(found, control),
+                }
+                record["controls"].append(result)
+                if not result["is_control"]:
+                    findings.append(f"another element is at the center of {name}: {result}")
+
     def check_empty_selection(step):
         """The list has the focus while nothing in it is selected (#728)."""
         def list_focused():
@@ -981,6 +1029,7 @@ def run(application, output, source):
             mark("02-keyboard-browse")
             record_tree("main window with the Inspector", workspace())
             guarded(check_list_names)
+            guarded(check_hit_test)
             tab_trail()
             guarded(check_row_focus)
             guarded(check_menu_bar)

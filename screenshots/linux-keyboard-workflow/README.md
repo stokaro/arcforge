@@ -209,6 +209,13 @@ the folders and archives in a `tree` named Files, the only tree, list or panel w
 - Closing a folder of the archive over its selected item
   ([#701](https://github.com/stokaro/arcforge/issues/701)).
 - Super on GNOME and Plasma, and other plain keys with Alt, Ctrl or Super.
+- The element at a point
+  ([#738](https://github.com/stokaro/arcforge/issues/738)). The script now asks
+  AT-SPI for the element at the center of the Files and location bar controls,
+  an Inspector tab and one row of each list, but the runs on this page are
+  older than that check. It uses window coordinates on every desktop. A Wayland
+  client does not know its place on the screen, so the screen coordinates of
+  the AT-SPI bridge start at the window there.
 
 ### Earlier product states
 
