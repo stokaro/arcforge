@@ -17,12 +17,12 @@ const CASE: &str = "ARCFORGE_FILE_GRANTS_CASE";
 const PLACE: &str = "ARCFORGE_FILE_GRANTS_PLACE";
 
 /// Run `case` of [`helper_with_file_grants`] with only `granted` of the
-/// folder of archives.
+/// folder of archives: files, and folders with all in them.
 fn in_sandbox(place: &Place, granted: &[&Path], case: &str) -> Output {
     let quoted = |path: &Path| format!("{:?}", path.to_str().unwrap());
     let files: String = granted
         .iter()
-        .map(|path| format!("(literal {})", quoted(path)))
+        .map(|path| format!("(subpath {})", quoted(path)))
         .collect();
     let profile = format!(
         "(version 1)(allow default)\
@@ -93,10 +93,13 @@ fn helper_with_file_grants() {
         "steps" => stop_at_each_step(&place),
         "list" => export_and_rename(&place),
         "retain" => keep_what_could_not_be_published(&place),
+        "extract" => extract_into_the_folder(&place),
         other => panic!("{other}"),
     }
     let made = folder::MADE.take();
-    assert!(!made.is_empty(), "the saves staged elsewhere");
+    if case != "extract" {
+        assert!(!made.is_empty(), "the saves staged elsewhere");
+    }
     let left: Vec<_> = made.iter().filter(|path| path.exists()).collect();
     assert!(left.is_empty(), "{left:?}");
     println!("CASE DONE");
@@ -299,6 +302,50 @@ fn keep_what_could_not_be_published(place: &Place) {
     assert!(!Path::new(&kept).exists());
 }
 
+/// Extract into a folder the user chose, over what is there and into a new
+/// folder in it. The folder around it is not granted.
+fn extract_into_the_folder(place: &Place) {
+    let chosen = place.archives().join("chosen");
+    for (path, _) in archives(place) {
+        let case = path.display().to_string();
+        let snapshot = open_path(&path);
+        let extract = |folder: &Path, placement, files| {
+            let report = crate::archive::extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::All,
+                folder,
+                &crate::archive::ExtractionOptions {
+                    placement,
+                    files,
+                    preserve_metadata: true,
+                    ..Default::default()
+                },
+                &crate::archive::ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+            assert_eq!(
+                report.status,
+                crate::archive::ExtractionStatus::Completed,
+                "{case}: {report:?}"
+            );
+        };
+        extract(
+            &chosen,
+            Placement::ExistingDirectory,
+            ConflictChoice::Replace,
+        );
+        let new = chosen.join(path.extension().unwrap());
+        extract(&new, Placement::NewDirectory, ConflictChoice::Stop);
+        for folder in [&chosen, &new] {
+            for name in entry_names(&snapshot) {
+                assert!(folder.join(&name).exists(), "{case}: {name}");
+            }
+        }
+    }
+}
+
 fn place_with(setup: impl FnOnce(&Place)) -> Place {
     let place = Place::new();
     place.inputs();
@@ -368,4 +415,31 @@ fn a_save_without_its_folder_keeps_an_archive_it_could_not_publish() {
     });
     let source = place.archives().join("report.zip");
     passes(&in_sandbox(&place, &[&source], "retain"));
+}
+
+#[test]
+fn an_extraction_needs_only_the_folder_it_writes_to() {
+    let place = place_with(|place| {
+        for (path, format) in archives(place) {
+            create(&place.inputs(), &path, format).unwrap();
+        }
+        fs::create_dir(place.archives().join("chosen")).unwrap();
+    });
+    let before = listed(&place.archives());
+    let files: Vec<PathBuf> = archives(&place)
+        .into_iter()
+        .map(|(path, _)| path)
+        .chain([place.archives().join("chosen")])
+        .collect();
+    let files: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    passes(&in_sandbox(&place, &files, "extract"));
+    assert_eq!(listed(&place.archives()), before);
+    // Nothing of the work stays in the folder either.
+    let left = fs::read_dir(place.archives().join("chosen")).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(
+        left.iter()
+            .all(|name| !name.to_string_lossy().starts_with(".arcforge")),
+        "{left:?}"
+    );
 }
