@@ -877,27 +877,24 @@ func useMoveMenu() throws {
     AXUIElementSetAttributeValue(narrow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
     pause(2)
     report["narrow_window_points"] = bounds(narrow).map { [$0.width, $0.height] }
+    if toolbarItem(isMove) != nil {
+        // The icons of macOS 15 leave room for Move in the narrowest window.
+        // Their names need more. This comes before the overflow menu opens,
+        // because macOS 15 keeps the items it had the first time.
+        let view = try openMenu("View")
+        try highlight("Toolbar Icons and Text", in: view.menu)
+        try press(Key.enter)
+        pause(2)
+        record("chose Toolbar Icons and Text", keys: view.how + ", Down, Return")
+    }
     report["narrow_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     func isOverflow(_ node: AXUIElement) -> Bool {
         let name = (label(node) ?? "").lowercased()
         return name.contains("overflow") || name.hasPrefix("more") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
             || (["AXMenuButton", "AXPopUpButton"].contains(role(node)) && (name.isEmpty || name == "more"))
     }
-    var (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
+    let (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
     record("opened the overflow menu", keys: way, ["items": lines(overflow)])
-    if Set(lines(overflow)).isDisjoint(with: ["Archive", "Move"]) {
-        // The icons of macOS 15 leave room for Archive in the narrowest
-        // window. Their names need more.
-        for _ in 0..<4 where popUp() != nil { try press(Key.escape) }
-        let view = try openMenu("View")
-        try highlight("Toolbar Icons and Text", in: view.menu)
-        try press(Key.enter)
-        pause(2)
-        record("chose Toolbar Icons and Text", keys: view.how + ", Down, Return")
-        report["narrow_toolbar_with_text"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
-        (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
-        record("opened the overflow menu again", keys: way, ["items": lines(overflow)])
-    }
     control = focused()
     // The overflow menu has a submenu for each group of the toolbar.
     var open = [overflow]
