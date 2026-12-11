@@ -122,6 +122,15 @@ closes a folder. Moving onto a folder only selects it: ArcForge reads a
 folder when it is opened, so passing over Desktop or Documents on macOS asks
 for no permission. Notices such as "No archives" are text.
 
+One item in Files is selected at a time, the one with the keyboard, as in File
+Explorer's navigation pane and the Finder sidebar (#727). The archive that is
+open in the window has a bolder name, also while another item is selected. A
+screen reader reads "Open in this window" for it. **Unpin Folder**, **Rename
+Pinned Folder** and the two Move commands under the tree change the selected
+pinned folder. With an archive selected they are off, because its folder is not
+the selected item. **Refresh Folder** then refreshes the folder that holds the
+archive.
+
 For assistive technology, the element that takes the keyboard is also the one
 that holds the rows, in the archive list and in Files. It is named "Archive
 contents" or "Files", and no second pane or list has that name. On macOS the

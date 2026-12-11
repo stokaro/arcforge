@@ -1094,11 +1094,12 @@ impl ArchiveWorkspace {
             FilesAction::RefreshFolder(path) => self.refresh_place(path),
             FilesAction::AddLocation(path) => self.add_favorite(path, context),
             FilesAction::RemoveLocation(path) => {
-                self.selected_place = Some(path);
-                self.remove_selected_favorite(context);
+                if let Some(index) = self.favorite_index(&path) {
+                    self.remove_favorite(index, context);
+                }
             }
             FilesAction::RenameLocation(path) => {
-                self.selected_place = Some(path);
+                self.select_files_folder(path);
                 self.begin_favorite_label_edit();
             }
             FilesAction::PinFolder => self.request_add_favorite(),
