@@ -1,5 +1,5 @@
 {
-  "source_commit": "e6def0354aa8f7a1f976aefd09173207fef1c800",
+  "source_commit": "3cce5ec64780263dcc739cb9ed52d5bce158a18c",
   "session": "x11",
   "findings": 0,
   "scopes": [
@@ -788,24 +788,6 @@
           ]
         },
         {
-          "role": "scroll bar",
-          "name": "Horizontal scroll bar",
-          "description": "",
-          "actions": [
-            "click"
-          ],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "frame",
-            "panel",
-            "tree table:Archive contents"
-          ]
-        },
-        {
           "role": "table row",
           "name": "Guide.txt",
           "description": "Guide.txt",
@@ -854,6 +836,24 @@
             "posinset": "2",
             "setsize": "2"
           }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
         }
       ]
     },
@@ -2269,24 +2269,6 @@
           ]
         },
         {
-          "role": "scroll bar",
-          "name": "Horizontal scroll bar",
-          "description": "",
-          "actions": [
-            "click"
-          ],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "frame",
-            "panel",
-            "tree table:Archive contents"
-          ]
-        },
-        {
           "role": "table row",
           "name": "Guide.txt",
           "description": "Guide.txt",
@@ -2333,6 +2315,24 @@
             "posinset": "2",
             "setsize": "2"
           }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
         }
       ]
     },
@@ -3104,24 +3104,6 @@
           ]
         },
         {
-          "role": "scroll bar",
-          "name": "Horizontal scroll bar",
-          "description": "",
-          "actions": [
-            "click"
-          ],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "frame",
-            "panel",
-            "tree table:Archive contents"
-          ]
-        },
-        {
           "role": "table row",
           "name": "Guide.txt",
           "description": "Guide.txt",
@@ -3168,6 +3150,24 @@
             "posinset": "2",
             "setsize": "2"
           }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
         },
         {
           "role": "push button",
@@ -4339,24 +4339,6 @@
           ]
         },
         {
-          "role": "scroll bar",
-          "name": "Horizontal scroll bar",
-          "description": "",
-          "actions": [
-            "click"
-          ],
-          "states": [
-            "enabled",
-            "sensitive",
-            "showing"
-          ],
-          "ancestors": [
-            "frame",
-            "panel",
-            "tree table:Archive contents"
-          ]
-        },
-        {
           "role": "table row",
           "name": "Guide.txt",
           "description": "Guide.txt",
@@ -4403,6 +4385,24 @@
             "posinset": "2",
             "setsize": "2"
           }
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar",
+          "description": "",
+          "actions": [
+            "click"
+          ],
+          "states": [
+            "enabled",
+            "sensitive",
+            "showing"
+          ],
+          "ancestors": [
+            "frame",
+            "panel",
+            "tree table:Archive contents"
+          ]
         }
       ]
     },
