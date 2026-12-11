@@ -3,6 +3,8 @@
 //! format's header checks would catch first can be followed by `reseal`,
 //! which recomputes those checks and leaves only the intended damage.
 
+use std::io::Read as _;
+
 use serde::Deserialize;
 
 use super::manifest::decode_hex;
@@ -12,6 +14,10 @@ use super::manifest::decode_hex;
 pub(in crate::archive) enum Mutation {
     /// Keep this many bytes; a negative number drops that many from the end.
     Truncate(i64),
+    /// Drop this many bytes from the start, as in a later part of a split.
+    DropFirst(usize),
+    /// Unpack the raw DEFLATE that `split-zip-sets.hex` keeps its files in.
+    Inflate,
     /// Cut the file where the first, or with `last` the last, occurrence of
     /// these bytes starts.
     CutAt {
@@ -44,6 +50,17 @@ pub(super) fn apply(what: &str, mut bytes: Vec<u8>, mutations: &[Mutation]) -> V
             Mutation::Truncate(keep) => {
                 let keep = position(what, bytes.len(), *keep);
                 bytes.truncate(keep);
+            }
+            Mutation::DropFirst(count) => {
+                assert!(*count < bytes.len(), "{what}: nothing is left");
+                bytes.drain(..count);
+            }
+            Mutation::Inflate => {
+                let mut unpacked = Vec::new();
+                flate2::read::DeflateDecoder::new(bytes.as_slice())
+                    .read_to_end(&mut unpacked)
+                    .unwrap_or_else(|error| panic!("{what}: inflate: {error}"));
+                bytes = unpacked;
             }
             Mutation::CutAt { hex, last } => {
                 let needle = decode_hex(what, hex);

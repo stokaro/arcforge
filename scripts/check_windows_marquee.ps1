@@ -59,7 +59,7 @@ public sealed class ArcForgeMarquee
     const uint RootWindow = 2;
     const uint GetClientAreaAnimation = 0x1042, SetClientAreaAnimation = 0x1043;
     const uint SendSettingChange = 0x0002;
-    const int MotionSampleHeight = 15;
+    const int MotionSampleHeight = 24;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -308,16 +308,16 @@ public sealed class ArcForgeMarquee
     DragEvidence Drag(Outline initial, int visible, bool down)
     {
         int last = initial.Rows.Count - 1;
-        // The list also lays out rows below its viewport, and the horizontal
-        // scroll bar covers the last visible one. How many rows that is
-        // depends on where the scrolling stopped, so start well above them.
-        Point start = initial.Rows[down ? 0 : last - 5].Midpoint;
+        // The virtual table can register a clipped last row for layout.
+        Point start = initial.Rows[down ? 0 : last - 3].Midpoint;
         Point inside = initial.Rows[last / 2].Midpoint;
         inside.X -= 20;
         if (!GetWindowRect(window, out NativeRect outer))
             throw new InvalidOperationException("Could not read the full ArcForge window bounds.");
         Point outside = new Point(inside.X, down ? outer.Bottom + 12 : outer.Top - 12);
         string name = down ? "down" : "up";
+        // Press at once, as UI automation tools do. The second drag starts with
+        // the pointer outside the window, where the first one ended (#731).
         Move(start, true);
         if ((GetAsyncKeyState(1) & 0x8000) != 0 || !Hit(start))
             throw new InvalidOperationException("The mouse is already pressed or does not hit ArcForge.");
@@ -407,8 +407,8 @@ public sealed class ArcForgeMarquee
         return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
     }
 
-    // Sample two rows below the inspector card. The same one-pixel divider
-    // runs through both rows, while scrollbar handles and text do not.
+    // Sample one list row's height below the inspector card. Only a divider has
+    // its color in every pixel of a column: an icon, text or scroll bar ends.
     int MotionSampleRow => frame.Height * 4 / 5;
 
     int[] PaneWidths(Bitmap strip, Graphics graphics)
@@ -425,9 +425,9 @@ public sealed class ArcForgeMarquee
         int[] widths = new int[2];
         for (int x = 1; x < bitmap.Width - 1; x++)
         {
-            if (bitmap.GetPixel(x, row).ToArgb() != Divider ||
-                bitmap.GetPixel(x, row + MotionSampleHeight - 1).ToArgb() != Divider)
-                continue;
+            int y = 0;
+            while (y < MotionSampleHeight && bitmap.GetPixel(x, row + y).ToArgb() == Divider) y++;
+            if (y < MotionSampleHeight) continue;
             if (x < bitmap.Width / 3) widths[0] = x;
             if (x > bitmap.Width / 2 && widths[1] == 0) widths[1] = bitmap.Width - x - 1;
         }

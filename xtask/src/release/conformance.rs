@@ -5,7 +5,7 @@
 //! `--conformance-evidence`, independent readers read the created archives
 //! too. The cases go into the native evidence `verify-release` checks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -92,16 +92,6 @@ pub(crate) struct Reference {
     pub sizes_listed: bool,
 }
 
-/// Whether a written format must be read by an independent reader on
-/// every target, or only where one is installed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Reader {
-    /// Python's standard library reads it on every runner.
-    Required,
-    /// A reader may be missing on a runner; the evidence then says so.
-    WhereInstalled,
-}
-
 /// A format the packaged CLI writes.
 #[derive(Debug)]
 pub(crate) struct Write {
@@ -117,111 +107,37 @@ pub(crate) struct Write {
     /// The stream layer, for streams and compressed TARs.
     pub compression: Option<&'static str>,
     pub check: Check,
-    pub reader: Reader,
 }
 
 /// Every TAR wrapper, stream and RAR version 5 the CLI writes. The earlier
 /// #43 branch (`fix/archive-keyboard-row-focus-41`, a5cbdc1f) checked all
 /// eight TAR wrappers; this table keeps that breadth.
 pub(crate) const WRITES: [Write; 16] = [
-    tar_write(
-        "tar",
-        "packaged.tar",
-        None,
-        Check::Unverified,
-        Reader::Required,
-    ),
-    tar_write(
-        "tar.gz",
-        "packaged.tar.gz",
-        Some("gzip"),
-        Check::Verified,
-        Reader::Required,
-    ),
-    tar_write(
-        "tar.zz",
-        "packaged.tar.zz",
-        Some("zlib"),
-        Check::Verified,
-        Reader::Required,
-    ),
+    tar_write("tar", "packaged.tar", None, Check::Unverified),
+    tar_write("tar.gz", "packaged.tar.gz", Some("gzip"), Check::Verified),
+    tar_write("tar.zz", "packaged.tar.zz", Some("zlib"), Check::Verified),
     tar_write(
         "tar.bz2",
         "packaged.tar.bz2",
         Some("bzip2"),
         Check::Verified,
-        Reader::Required,
     ),
-    tar_write(
-        "tar.xz",
-        "packaged.tar.xz",
-        Some("xz"),
-        Check::Verified,
-        Reader::Required,
-    ),
-    tar_write(
-        "tar.lz",
-        "packaged.tar.lz",
-        Some("lzip"),
-        Check::Verified,
-        Reader::Required,
-    ),
-    tar_write(
-        "tar.zst",
-        "packaged.tar.zst",
-        Some("zstd"),
-        Check::Verified,
-        Reader::WhereInstalled,
-    ),
+    tar_write("tar.xz", "packaged.tar.xz", Some("xz"), Check::Verified),
+    tar_write("tar.lz", "packaged.tar.lz", Some("lzip"), Check::Verified),
+    tar_write("tar.zst", "packaged.tar.zst", Some("zstd"), Check::Verified),
     tar_write(
         "tar.br",
         "packaged.tar.br",
         Some("brotli"),
         Check::Unverified,
-        Reader::WhereInstalled,
     ),
-    stream_write(
-        "gzip",
-        "packaged-stream.txt.gz",
-        Check::Verified,
-        Reader::Required,
-    ),
-    stream_write(
-        "zlib",
-        "packaged-stream.txt.zz",
-        Check::Verified,
-        Reader::Required,
-    ),
-    stream_write(
-        "bzip2",
-        "packaged-stream.txt.bz2",
-        Check::Verified,
-        Reader::Required,
-    ),
-    stream_write(
-        "xz",
-        "packaged-stream.txt.xz",
-        Check::Verified,
-        Reader::Required,
-    ),
-    stream_write(
-        "lzip",
-        "packaged-stream.txt.lz",
-        Check::Verified,
-        Reader::Required,
-    ),
-    stream_write(
-        "zstd",
-        "packaged-stream.txt.zst",
-        Check::Verified,
-        Reader::WhereInstalled,
-    ),
-    stream_write(
-        "brotli",
-        "packaged-stream.txt.br",
-        Check::Unverified,
-        Reader::WhereInstalled,
-    ),
+    stream_write("gzip", "packaged-stream.txt.gz", Check::Verified),
+    stream_write("zlib", "packaged-stream.txt.zz", Check::Verified),
+    stream_write("bzip2", "packaged-stream.txt.bz2", Check::Verified),
+    stream_write("xz", "packaged-stream.txt.xz", Check::Verified),
+    stream_write("lzip", "packaged-stream.txt.lz", Check::Verified),
+    stream_write("zstd", "packaged-stream.txt.zst", Check::Verified),
+    stream_write("brotli", "packaged-stream.txt.br", Check::Unverified),
     Write {
         format: "rar",
         provider: "rars",
@@ -231,7 +147,6 @@ pub(crate) const WRITES: [Write; 16] = [
         container: "rar",
         compression: None,
         check: Check::Verified,
-        reader: Reader::WhereInstalled,
     },
 ];
 
@@ -240,7 +155,6 @@ const fn tar_write(
     output: &'static str,
     compression: Option<&'static str>,
     check: Check,
-    reader: Reader,
 ) -> Write {
     Write {
         format: "tar-pax",
@@ -251,16 +165,10 @@ const fn tar_write(
         container: "tar",
         compression,
         check,
-        reader,
     }
 }
 
-const fn stream_write(
-    format: &'static str,
-    output: &'static str,
-    check: Check,
-    reader: Reader,
-) -> Write {
+const fn stream_write(format: &'static str, output: &'static str, check: Check) -> Write {
     Write {
         format,
         provider: "stream-rs",
@@ -270,7 +178,6 @@ const fn stream_write(
         container: "stream",
         compression: Some(format),
         check,
-        reader,
     }
 }
 
@@ -1096,7 +1003,9 @@ pub(crate) fn read_independently(
     run: &mut Run,
     output: &Path,
     package: &Value,
+    target: &str,
 ) -> Result<()> {
+    let exceptions = ReaderExceptions::parse(&serde_json::from_str(MANIFEST)?)?;
     fs::create_dir(output)?;
     let archives: Vec<Value> = run
         .created
@@ -1139,6 +1048,9 @@ pub(crate) fn read_independently(
     }
     for (created, result) in run.created.iter().zip(results) {
         let record = independent_result(created.write, result)?;
+        if let Some(problem) = exceptions.problem(&record, created.write.format, target) {
+            return Err(format!("{}: {problem}", created.write.output).into());
+        }
         run.cases[created.case]["independent_reader"] = record;
         // A reader must not change what it read.
         if super::read_small(
@@ -1164,6 +1076,55 @@ pub(crate) fn read_independently(
         }),
     )?;
     Ok(())
+}
+
+/// The targets that have no independent reader for a written format, from
+/// the manifest's `reader_exceptions`. Core and packaged evidence share it.
+pub(crate) struct ReaderExceptions(BTreeSet<(String, String)>);
+
+impl ReaderExceptions {
+    fn parse(manifest: &Value) -> Result<Self> {
+        let mut pairs = BTreeSet::new();
+        for item in manifest["reader_exceptions"]
+            .as_array()
+            .ok_or("the conformance manifest has no reader_exceptions")?
+        {
+            let field = |name: &str| {
+                item[name]
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("a reader exception without its {name}"))
+            };
+            field("reason")?;
+            pairs.insert((field("format")?, field("target")?));
+        }
+        Ok(Self(pairs))
+    }
+
+    /// Why `reader`, the independent reader of a write of `format`, does
+    /// not count on `target`. It must have passed, unless the manifest says
+    /// the target has none; then it must be missing, so that the exception
+    /// goes when a reader comes.
+    fn problem(&self, reader: &Value, format: &str, target: &str) -> Option<String> {
+        let excepted = self.0.contains(&(format.to_owned(), target.to_owned()));
+        let text = |name: &str| reader[name].as_str().unwrap_or("");
+        match text("outcome") {
+            "passed" if excepted => Some(format!(
+                "an independent reader passed for {format} on {target}: remove the exception from {MANIFEST_PATH}"
+            )),
+            "passed" if text("name").is_empty() || text("version").is_empty() => {
+                Some("the independent reader that passed has no name or version".into())
+            }
+            "passed" => None,
+            "unavailable" if excepted && !text("reason").is_empty() => None,
+            "" => Some("no independent reader read it".into()),
+            outcome => Some(format!(
+                "its independent reader is {outcome}: {}",
+                text("reason")
+            )),
+        }
+    }
 }
 
 /// Compare one reader result with what the CLI was asked to write.
@@ -1210,16 +1171,10 @@ pub(crate) fn independent_result(write: &Write, result: &Value) -> Result<Value>
             }
             Ok(json!({"name": reader, "version": version, "outcome": "passed"}))
         }
-        Some("unavailable") if write.reader == Reader::WhereInstalled => Ok(json!({
+        Some("unavailable") => Ok(json!({
             "outcome": "unavailable",
             "reason": result["reason"].as_str().unwrap_or("no reader on this machine"),
         })),
-        Some("unavailable") => Err(format!(
-            "no independent reader for {} on this machine: {}",
-            write.output,
-            result["reason"].as_str().unwrap_or("")
-        )
-        .into()),
         _ => Err(format!(
             "{reader} {version} could not read {} that the packaged CLI wrote: {}",
             write.output,
@@ -1236,8 +1191,9 @@ pub(crate) fn section(cases: Vec<Value>) -> Value {
 
 /// Check the conformance section of a target's evidence against the plan:
 /// every case present, in order, passed, for the committed fixture bytes,
-/// and every write read independently or recorded as unreadable here.
-pub(crate) fn validate(section: &Value) -> Result<()> {
+/// and every write read independently, unless the manifest says that
+/// `target` has no reader for it.
+pub(crate) fn validate(section: &Value, target: &str) -> Result<()> {
     if section["schema"] != SCHEMA || section["version"] != SCHEMA_VERSION {
         return Err(
             "native evidence lacks packaged conformance; run verify-package from this revision"
@@ -1248,6 +1204,7 @@ pub(crate) fn validate(section: &Value) -> Result<()> {
         .as_array()
         .ok_or("packaged conformance has no cases")?;
     let planned = plan()?;
+    let exceptions = ReaderExceptions::parse(&serde_json::from_str(MANIFEST)?)?;
     if cases.len() != planned.len() {
         return Err(format!(
             "packaged conformance has {} cases; this revision plans {}",
@@ -1273,25 +1230,18 @@ pub(crate) fn validate(section: &Value) -> Result<()> {
         {
             return Err(format!("invalid packaged conformance case {}", plan.id).into());
         }
-        if let Some(write) = plan.write {
-            let reader = &case["independent_reader"];
-            let reason = reader["reason"]
-                .as_str()
-                .is_some_and(|reason| !reason.is_empty());
-            let accepted = match reader["outcome"].as_str() {
-                Some("passed") => reader["name"].as_str().is_some_and(|name| !name.is_empty()),
-                Some("unavailable") => write.reader == Reader::WhereInstalled && reason,
-                // Part of the RAR read-back is on another branch; its reason
-                // names it. No other format may defer its reader.
-                Some("deferred") => write.format == "rar" && reason,
-                _ => false,
-            };
-            if !accepted || case["round_trip"] != json!(READ_OPERATIONS) {
+        if plan.write.is_some() {
+            if let Some(problem) =
+                exceptions.problem(&case["independent_reader"], &plan.format, target)
+            {
                 return Err(format!(
-                    "packaged write {} lacks its independent read; run verify-package with --conformance-evidence",
+                    "packaged write {}: {problem}; run verify-package with --conformance-evidence",
                     plan.id
                 )
                 .into());
+            }
+            if case["round_trip"] != json!(READ_OPERATIONS) {
+                return Err(format!("packaged write {} was not read back", plan.id).into());
             }
         }
     }
@@ -1300,7 +1250,8 @@ pub(crate) fn validate(section: &Value) -> Result<()> {
 
 /// A conformance section that passes [`validate`], for release tests.
 #[cfg(test)]
-pub(crate) fn passing_section() -> Result<Value> {
+pub(crate) fn passing_section(target: &str) -> Result<Value> {
+    let exceptions = ReaderExceptions::parse(&serde_json::from_str(MANIFEST)?)?;
     let cases = plan()?
         .iter()
         .map(|case| {
@@ -1319,7 +1270,7 @@ pub(crate) fn passing_section() -> Result<Value> {
             });
             if case.write.is_some() {
                 record["round_trip"] = json!(READ_OPERATIONS);
-                record["independent_reader"] = json!({"name": "reference", "outcome": "passed"});
+                record["independent_reader"] = exceptions.passing_reader(&case.format, target);
             }
             record
         })
@@ -1331,22 +1282,183 @@ pub(crate) fn passing_section() -> Result<Value> {
 /// (`ARCFORGE_CONFORMANCE_REPORT`, docs/conformance.md).
 const CORE_REPORT: &str = "arcforge.conformance-report";
 
-/// The digest the harness records for the manifest: SHA-256 of its text
-/// with LF line ends.
-pub(crate) fn manifest_sha256(root: &Path) -> Result<String> {
-    let text = fs::read_to_string(root.join(MANIFEST_PATH))?;
-    Ok(sha256(text.replace("\r\n", "\n").as_bytes()))
+/// A case the harness must report, as the manifest alone says.
+struct CoreCase {
+    provider: String,
+    format: String,
+    operation: String,
+    category: Option<String>,
+    assertion: Option<&'static str>,
+    /// What the report names as its input; `None` for a write from the
+    /// manifest's own inputs.
+    fixture: Option<String>,
+    /// The input's digest where the manifest has it: not for the changed
+    /// bytes of a negative case.
+    input_sha256: Option<String>,
+    case_sha256: String,
+}
+
+impl CoreCase {
+    fn is_write(&self) -> bool {
+        ["create", "rewrite"].contains(&self.operation.as_str())
+    }
+}
+
+/// What the harness of this checkout must report for every target. It is
+/// derived from the manifest here, without the harness's own code, so a
+/// report cannot leave a case out unnoticed.
+pub(crate) struct CoreManifest {
+    /// The digest the harness records for the manifest: SHA-256 of its text
+    /// with LF line ends.
+    sha256: String,
+    cases: BTreeMap<String, CoreCase>,
+    exceptions: ReaderExceptions,
+}
+
+impl CoreManifest {
+    pub(crate) fn read(root: &Path) -> Result<Self> {
+        Self::parse(&fs::read_to_string(root.join(MANIFEST_PATH))?)
+    }
+
+    fn parse(text: &str) -> Result<Self> {
+        let manifest: Value = serde_json::from_str(text)?;
+        let field = |entry: &Value, name: &str| -> Result<String> {
+            entry[name]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{MANIFEST_PATH}: {} has no {name}", entry["id"]).into())
+        };
+        let section = |name: &str| -> Result<&Vec<Value>> {
+            manifest[name]
+                .as_array()
+                .ok_or_else(|| format!("{MANIFEST_PATH} has no {name}").into())
+        };
+        let fixtures: BTreeMap<&str, &Value> = section("fixtures")?
+            .iter()
+            .map(|fixture| (fixture["id"].as_str().unwrap_or(""), fixture))
+            .collect();
+        let fixture_of = |entry: &Value, name: &str| -> Result<&Value> {
+            let id = field(entry, name)?;
+            let fixture = fixtures.get(id.as_str()).copied();
+            fixture.ok_or_else(|| format!("{MANIFEST_PATH} has no fixture {id}").into())
+        };
+        // `case_definition` in crates/core/src/archive/support/inputs.rs: a
+        // write that creates an archive is also its shared inputs.
+        let digest = |entry: &Value| {
+            let mut definition = entry.to_string();
+            if entry["operation"] == "create" {
+                definition.push('\n');
+                definition += &manifest["inputs"].to_string();
+            }
+            sha256(definition.as_bytes())
+        };
+        let mut cases = BTreeMap::new();
+        let mut add = |id: String, case: CoreCase| -> Result<()> {
+            match cases.insert(id.clone(), case) {
+                None => Ok(()),
+                Some(_) => Err(format!("{MANIFEST_PATH}: {id} twice").into()),
+            }
+        };
+        for fixture in section("fixtures")? {
+            let id = field(fixture, "id")?;
+            // A fixture that only Scan for Entries reads is not detected.
+            let detected = fixture["entry_point"].is_null() || fixture["entry_point"] == "open";
+            let operations = [
+                ("detect", None, detected),
+                ("list", None, true),
+                ("metadata", None, true),
+                ("read_stream", None, true),
+                ("raw_extract", Some("raw"), true),
+                (
+                    "raw_extract",
+                    Some("transformed"),
+                    !fixture["transformed"].is_null(),
+                ),
+                ("test", None, true),
+            ];
+            for (operation, assertion, runs) in operations {
+                if !runs {
+                    continue;
+                }
+                let suffix = match assertion {
+                    Some("transformed") => "/transformed",
+                    _ => "",
+                };
+                add(
+                    format!("{id}/{operation}{suffix}"),
+                    CoreCase {
+                        provider: field(fixture, "provider")?,
+                        format: field(fixture, "format")?,
+                        operation: operation.to_owned(),
+                        category: None,
+                        assertion,
+                        fixture: Some(field(fixture, "source")?),
+                        input_sha256: Some(field(fixture, "input_sha256")?),
+                        case_sha256: digest(fixture),
+                    },
+                )?;
+            }
+        }
+        for case in section("negative")? {
+            let fixture = fixture_of(case, "from")?;
+            let source = if case["source"].is_null() {
+                fixture
+            } else {
+                case
+            };
+            add(
+                field(case, "id")?,
+                CoreCase {
+                    provider: field(fixture, "provider")?,
+                    format: field(fixture, "format")?,
+                    operation: field(&case["expect"], "operation")?,
+                    category: Some(field(case, "category")?),
+                    assertion: None,
+                    fixture: Some(field(source, "source")?),
+                    input_sha256: None,
+                    case_sha256: digest(case),
+                },
+            )?;
+        }
+        for write in section("writes")? {
+            let fixture = if write["fixture"].is_null() {
+                None
+            } else {
+                Some(fixture_of(write, "fixture")?)
+            };
+            let of_fixture = |name| fixture.map(|fixture| field(fixture, name)).transpose();
+            add(
+                field(write, "id")?,
+                CoreCase {
+                    provider: field(write, "provider")?,
+                    format: field(write, "format")?,
+                    operation: field(write, "operation")?,
+                    category: None,
+                    assertion: None,
+                    fixture: of_fixture("source")?,
+                    input_sha256: of_fixture("input_sha256")?,
+                    case_sha256: digest(write),
+                },
+            )?;
+        }
+        Ok(Self {
+            sha256: sha256(text.replace("\r\n", "\n").as_bytes()),
+            cases,
+            exceptions: ReaderExceptions::parse(&manifest)?,
+        })
+    }
 }
 
 /// Check one target's harness report: this revision from a clean
-/// checkout, this manifest, built for `target`, and every case passed.
-/// A write's reader may be unavailable or, for RAR only, deferred, each
-/// with a reason. Returns the number of cases.
+/// checkout, this manifest, built for `target`, and exactly the manifest's
+/// cases, each passed and each write read by an independent reader that
+/// passed, except where the manifest's `reader_exceptions` says the target
+/// has none. Returns the number of cases.
 pub(crate) fn validate_core_report(
     report: &Value,
     target: &str,
     commit: &str,
-    manifest: &str,
+    manifest: &CoreManifest,
 ) -> Result<usize> {
     let rerun = format!(
         "rerun `cargo test -p arcforge-core --lib conformance` with ARCFORGE_CONFORMANCE_REPORT on {target} at {commit}"
@@ -1361,6 +1473,15 @@ pub(crate) fn validate_core_report(
         )
         .into());
     }
+    let rosetta =
+        target == "x86_64-apple-darwin" && report["translation"] == crate::package::ROSETTA;
+    if !report["translation"].is_null() && !rosetta {
+        return Err(format!(
+            "{target}: the conformance report ran under {}; {rerun}",
+            report["translation"]
+        )
+        .into());
+    }
     if report["source"]["revision"] != commit || report["source"]["dirty"] != false {
         return Err(format!(
             "{target}: the conformance report comes from {} (modified: {}); {rerun}",
@@ -1368,7 +1489,7 @@ pub(crate) fn validate_core_report(
         )
         .into());
     }
-    if report["manifest_sha256"] != manifest {
+    if report["manifest_sha256"] != manifest.sha256.as_str() {
         return Err(format!(
             "{target}: the conformance report ran another {MANIFEST_PATH}; {rerun}"
         )
@@ -1376,45 +1497,139 @@ pub(crate) fn validate_core_report(
     }
     let cases = report["cases"]
         .as_array()
-        .filter(|cases| !cases.is_empty())
         .ok_or_else(|| format!("{target}: the conformance report has no cases"))?;
-    if report["failed"] != 0 || report["passed"] != cases.len() {
+    let mut missing: BTreeSet<&str> = manifest.cases.keys().map(String::as_str).collect();
+    for case in cases {
+        let id = case["id"].as_str().unwrap_or("");
+        let Some(expected) = manifest.cases.get(id).filter(|_| missing.remove(id)) else {
+            return Err(format!(
+                "{target}: the conformance report has the case {id:?} twice, or the manifest does not have it; {rerun}"
+            )
+            .into());
+        };
+        core_case_problem(case, expected)
+            .or_else(|| {
+                expected
+                    .is_write()
+                    .then(|| {
+                        let reader = &case["independent_reader"];
+                        manifest
+                            .exceptions
+                            .problem(reader, &expected.format, target)
+                    })
+                    .flatten()
+            })
+            .map_or(Ok(()), |problem| {
+                Err(format!("{target}: conformance case {id}: {problem}"))
+            })?;
+    }
+    if !missing.is_empty() {
         return Err(format!(
-            "{target}: the conformance report has {} failed cases",
-            report["failed"]
+            "{target}: the conformance report lacks {} of the manifest's {} cases: {}; {rerun}",
+            missing.len(),
+            manifest.cases.len(),
+            missing.into_iter().collect::<Vec<_>>().join(", ")
         )
         .into());
     }
-    let mut ids = std::collections::BTreeSet::new();
-    for case in cases {
-        let id = case["id"].as_str().unwrap_or("");
-        let hash = case["case_sha256"].as_str().unwrap_or("");
-        if id.is_empty()
-            || !ids.insert(id)
-            || case["outcome"] != "passed"
-            || hash.len() != 64
-            || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-        {
-            return Err(format!("{target}: invalid conformance case {id:?}").into());
-        }
-        if let Some(reader) = case.get("independent_reader") {
-            let reason = reader["reason"]
-                .as_str()
-                .is_some_and(|reason| !reason.is_empty());
-            let accepted = match reader["outcome"].as_str() {
-                Some("passed") => true,
-                Some("unavailable") => reason,
-                Some("deferred") => reason && case["format"] == "rar",
-                _ => false,
-            };
-            if !accepted {
-                return Err(format!(
-                    "{target}: {id}: independent reader outcome {} is not accepted",
-                    reader["outcome"]
-                )
-                .into());
-            }
-        }
+    if report["failed"] != 0 || report["passed"] != cases.len() {
+        return Err(format!(
+            "{target}: the conformance report counts {} passed and {} failed cases, for {}",
+            report["passed"],
+            report["failed"],
+            cases.len()
+        )
+        .into());
     }
     Ok(cases.len())
+}
+
+/// Why a reported case is not the passed case the manifest describes.
+fn core_case_problem(case: &Value, expected: &CoreCase) -> Option<String> {
+    if case["outcome"] != "passed" {
+        return Some(format!("its outcome is {}", case["outcome"]));
+    }
+    let input = case["input_sha256"].as_str();
+    let inputs_match = match (&expected.input_sha256, &expected.fixture) {
+        (Some(digest), _) => input == Some(digest),
+        // A negative case's bytes are the fixture's after a change.
+        (None, Some(_)) => input.is_some_and(|digest| {
+            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }),
+        (None, None) => input.is_none(),
+    };
+    if !inputs_match {
+        return Some(format!("it ran on other input, {}", case["input_sha256"]));
+    }
+    [
+        ("provider", json!(expected.provider)),
+        ("format", json!(expected.format)),
+        ("operation", json!(expected.operation)),
+        ("category", json!(expected.category)),
+        ("assertion", json!(expected.assertion)),
+        ("fixture", json!(expected.fixture)),
+        ("case_sha256", json!(expected.case_sha256)),
+    ]
+    .into_iter()
+    .find(|(name, value)| case[*name] != *value)
+    .map(|(name, value)| format!("its {name} is {}, not {value}", case[name]))
+}
+
+#[cfg(test)]
+impl ReaderExceptions {
+    /// The reader record of a write that counts on `target`.
+    fn passing_reader(&self, format: &str, target: &str) -> Value {
+        if self.0.contains(&(format.to_owned(), target.to_owned())) {
+            json!({"name": "", "version": "", "outcome": "unavailable", "reason": "no reader for this target"})
+        } else {
+            json!({"name": "reference", "version": "1.0", "outcome": "passed"})
+        }
+    }
+}
+
+/// A report of every case of the committed manifest that passes
+/// [`validate_core_report`], for release tests.
+#[cfg(test)]
+pub(crate) fn passing_core_report(target: &str, commit: &str) -> Result<(Value, CoreManifest)> {
+    let manifest = CoreManifest::parse(MANIFEST)?;
+    let cases: Vec<Value> = manifest
+        .cases
+        .iter()
+        .map(|(id, case)| {
+            let mut record = json!({
+                "id": id,
+                "provider": case.provider,
+                "format": case.format,
+                "operation": case.operation,
+                "fixture": case.fixture,
+                "input_sha256": case.input_sha256,
+                "case_sha256": case.case_sha256,
+                "outcome": "passed",
+            });
+            if let Some(category) = &case.category {
+                record["category"] = json!(category);
+                record["input_sha256"] = json!("0".repeat(64));
+            }
+            if let Some(assertion) = case.assertion {
+                record["assertion"] = json!(assertion);
+            }
+            if case.is_write() {
+                record["independent_reader"] =
+                    manifest.exceptions.passing_reader(&case.format, target);
+            }
+            record
+        })
+        .collect();
+    let report = json!({
+        "schema": CORE_REPORT,
+        "version": 1,
+        "manifest": MANIFEST_PATH,
+        "manifest_sha256": manifest.sha256,
+        "source": {"revision": commit, "dirty": false},
+        "target": target,
+        "passed": cases.len(),
+        "failed": 0,
+        "cases": cases,
+    });
+    Ok((report, manifest))
 }
