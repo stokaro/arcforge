@@ -58,7 +58,7 @@ public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint 
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 struct LogFont {
     public int Height, Width, Escapement, Orientation, Weight;
-    public byte Italic, Underline, StrikeOut, CharSet, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
+    public byte Italic, Underline, StrikeOut, Script, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName;
 }
 [StructLayout(LayoutKind.Sequential)]

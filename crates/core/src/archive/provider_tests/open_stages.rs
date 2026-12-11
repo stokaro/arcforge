@@ -94,10 +94,13 @@ fn a_zip_reports_the_second_hash_of_its_directory_as_verifying_bytes() {
             .all(|sample| sample.total_entries == Some(u64::from(count))),
         "the entries follow the bytes"
     );
-    // Every name is read before the collision pass, which reports nothing:
-    // that is shown at once, and again when the listing is done.
-    let done = OpenProgress::entries(OpenPhase::Listing, u64::from(count), Some(u64::from(count)));
-    assert_eq!(&seen[seen.len() - 2..], [done, done]);
+    // Names are compared as they are listed, so all of them are counted
+    // only when that is done too.
+    let listed = |entries| OpenProgress::entries(OpenPhase::Listing, entries, Some(count.into()));
+    assert_eq!(
+        &seen[seen.len() - 2..],
+        [listed(u64::from(count) - 1), listed(count.into())]
+    );
     // The fingerprint taken while the directory was copied is the one a
     // later read takes from the file.
     let preview = preview_entry(

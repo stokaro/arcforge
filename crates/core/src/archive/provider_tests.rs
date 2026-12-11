@@ -646,6 +646,48 @@ fn duplicate_central_names_preserve_both_ordinals_and_payloads() {
     assert_eq!(preview(&snapshot, 1).bytes, b"second");
 }
 
+/// The repeats are found while the entries are listed, so a list of a
+/// million names has no silent pass after its last report. The first entry
+/// says once that a name repeats, every later one names the first.
+#[test]
+fn every_repeat_of_a_name_names_the_first_entry_with_it() {
+    let mut unicode = EntryFixture::stored(b"legacy", b"3");
+    unicode.extra = unicode_path(&unicode.name, "same.txt");
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"same.txt", b"0"),
+            EntryFixture::stored(b"other.txt", b"1"),
+            EntryFixture::stored(b"same.txt", b"2"),
+            unicode,
+            EntryFixture::stored(b"same.txt", b"4"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let repeats = |id: usize| -> Vec<&str> {
+        snapshot.entries[id]
+            .warnings
+            .iter()
+            .map(String::as_str)
+            .filter(|warning| warning.contains("records remain distinct"))
+            .collect()
+    };
+    let raw = "Original filename bytes also occurs at entry 0; records remain distinct.";
+    let shown = "Interpreted filename also occurs at entry 0; records remain distinct.";
+    assert_eq!(
+        repeats(0),
+        [
+            "Original filename bytes repeats; records remain distinct by entry ID.",
+            "Interpreted filename repeats; records remain distinct by entry ID.",
+        ]
+    );
+    assert!(repeats(1).is_empty());
+    assert_eq!(repeats(2), [raw, shown]);
+    assert_eq!(repeats(3), [shown]);
+    assert_eq!(repeats(4), [raw, shown]);
+}
+
 #[test]
 fn invalid_declared_utf8_remains_inspectable_as_original_bytes() {
     let mut entry = EntryFixture::stored(b"\xff.txt", b"payload");
