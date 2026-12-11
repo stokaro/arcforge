@@ -168,11 +168,11 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("109-editor-handoff", Some("Documents/Guide.txt")),
     ("110-editor-update", None),
     ("111-editor-saved-copy", Some("Documents/Guide.txt")),
-    // Scenes 112 to 114 open the nested archive fixture in place of scene
+    // Scenes 115 to 117 open the nested archive fixture in place of scene
     // 111's saved copy, open the ZIP inside it and return.
-    ("112-nested-open-progress", None),
-    ("113-nested-archive", None),
-    ("114-nested-archive-return", None),
+    ("115-nested-open-progress", None),
+    ("116-nested-archive", None),
+    ("117-nested-archive-return", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -1116,6 +1116,9 @@ fn capture(
                         )?;
                     }
                 }
+                if cfg!(target_os = "macos") && *scene == "35-extract-options" {
+                    validate_macos_extraction_form(&observed)?;
+                }
                 if cfg!(target_os = "macos") && *scene == "36-extract-conflicts" {
                     let options = read_json(&clients.join("35-extract-options.json"))?;
                     validate_macos_extraction_replay(&options, &observed)?;
@@ -1677,14 +1680,14 @@ fn capture(
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
             }
-            if *scene == "112-nested-open-progress" {
+            if *scene == "115-nested-open-progress" {
                 // The copy's length is the entry's.
                 let record = &evidence["nested_archive_fixture"];
                 nested::validate_state(&observed, scene, record["entry_bytes"].as_u64())?;
                 nested::verify_fixture(directory, record)?;
             }
-            if matches!(*scene, "113-nested-archive" | "114-nested-archive-return") {
-                let progress = read_json(&clients.join("112-nested-open-progress.json"))?;
+            if matches!(*scene, "116-nested-archive" | "117-nested-archive-return") {
+                let progress = read_json(&clients.join("115-nested-open-progress.json"))?;
                 nested::validate_sequence(scene, &observed, &progress)?;
                 nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
             }
@@ -2166,6 +2169,20 @@ fn validate_extraction_progress_transition(before: &Value, after: &Value) -> Res
         return Err("the canceled destination check was not the captured extraction stage".into());
     }
     Ok(())
+}
+
+/// The sheet's folder name field shows the name the workspace would use.
+fn validate_macos_extraction_form(options: &Value) -> Result<()> {
+    let shown = options["native_extraction_form"]["folder_name"].as_str();
+    let expected = options["extraction_folder_name"].as_str();
+    if expected.is_some_and(|name| !name.is_empty()) && shown == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "the AppKit Extract sheet shows the folder name {shown:?}, the workspace has {expected:?}"
+        )
+        .into())
+    }
 }
 
 fn validate_macos_extraction_replay(options: &Value, conflicts: &Value) -> Result<()> {
@@ -9676,6 +9693,20 @@ mod tests {
         let mut clipped = report;
         clipped["pixel_dimensions"] = json!([516, 382]);
         assert!(validate_macos_extraction_capture(&clipped, Some(9), Some(10)).is_err());
+    }
+
+    #[test]
+    fn the_macos_extract_sheet_has_to_show_the_workspace_folder_name() {
+        let mut options = json!({
+            "native_extraction_form": { "folder_name": "workspace-demo" },
+            "extraction_folder_name": "workspace-demo",
+        });
+        assert!(validate_macos_extraction_form(&options).is_ok());
+        options["native_extraction_form"]["folder_name"] = json!("workspace-demo-extracted");
+        assert!(validate_macos_extraction_form(&options).is_err());
+        options["native_extraction_form"] = json!({ "window_id": 10 });
+        options["extraction_folder_name"] = json!(null);
+        assert!(validate_macos_extraction_form(&options).is_err());
     }
 
     #[test]

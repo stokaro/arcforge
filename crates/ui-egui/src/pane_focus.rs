@@ -1,6 +1,6 @@
 //! Keyboard navigation between the three areas of the main workspace.
 
-use egui::{Context, Id, Rect, Sense, Ui};
+use egui::{Context, Id, Rect, Sense, Ui, WidgetRect};
 
 use super::{ArchiveWorkspace, WorkspaceCommand, workspace_selection_color};
 
@@ -26,8 +26,17 @@ impl Pane {
         }
     }
 
+    /// The name of the group around the pane's contents for VoiceOver.
+    fn group(self) -> &'static str {
+        match self {
+            Self::Files => "Files sidebar",
+            Self::Archive => "Archive",
+            Self::Inspector => "Inspector",
+        }
+    }
+
     fn bounds(self, context: &Context) -> Option<Rect> {
-        context.read_response(self.id()).map(|r| r.interact_rect)
+        widget(context, self.id()).map(|widget| widget.interact_rect)
     }
 
     fn at(context: &Context, position: egui::Pos2) -> Option<Self> {
@@ -36,6 +45,20 @@ impl Pane {
                 .is_some_and(|rect| rect.contains(position))
         })
     }
+}
+
+/// A widget of this pass or the last one. `Context::read_response` takes the
+/// focus from a focused widget when the pointer was released over another, so
+/// a pane that a click had just focused would lose it again (#719).
+fn widget(context: &Context, id: Id) -> Option<WidgetRect> {
+    context.viewport(|viewport| {
+        viewport
+            .this_pass
+            .widgets
+            .get(id)
+            .or_else(|| viewport.prev_pass.widgets.get(id))
+            .copied()
+    })
 }
 
 impl ArchiveWorkspace {
@@ -105,11 +128,11 @@ impl ArchiveWorkspace {
         if id == Id::unique("archive_search") {
             return Some(Pane::Archive);
         }
-        let response = context.read_response(id)?;
+        let widget = widget(context, id)?;
         // A View menu may take focus while overlapping a pane. Relative
         // commands start from the last workspace destination in that case.
-        (response.layer_id.order < egui::Order::Foreground)
-            .then(|| Pane::at(context, response.interact_rect.center()))
+        (widget.layer_id.order < egui::Order::Foreground)
+            .then(|| Pane::at(context, widget.interact_rect.center()))
             .flatten()
     }
 
@@ -122,7 +145,15 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn archive_receives_navigation(&self, context: &Context) -> bool {
-        self.focused_pane(context) == Pane::Archive
+        self.focused_pane(context) == Pane::Archive && !self.menu_heading_focused(context)
+    }
+
+    /// Whether the keyboard is on the drawn menu bar, where the arrow keys
+    /// move between the menus (#721).
+    fn menu_heading_focused(&self, context: &Context) -> bool {
+        context
+            .memory(|memory| memory.focused())
+            .is_some_and(|id| self.menu_headings.contains(&id))
     }
 
     /// The accessibility node that holds the archive's keyboard focus: the
@@ -183,6 +214,14 @@ impl ArchiveWorkspace {
     /// Registers a pane over `rect`. Its place in the Tab order is where
     /// this is called.
     pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
+        // VoiceOver goes into the panes one by one, and reaches only those that
+        // have a name (#717). On other systems the list or tree inside has it.
+        if cfg!(target_os = "macos")
+            && let Some(panel) = ui.stack().iter().find(|frame| frame.is_panel_ui())
+        {
+            ui.ctx()
+                .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+        }
         let request = self.pane_focus_requested == Some(pane) && pane != Pane::Files;
         // The archive list and the Files tree are Tab stops of their own, as
         // native list, outline and tree views are; their rows are not (#703,
@@ -226,11 +265,17 @@ impl ArchiveWorkspace {
         }) {
             self.pane_focus_requested = None;
         }
-        if !self.files_search_focus_pending
-            && self.pane_focus_requested.is_none()
-            && let Some(pane) = self.focused_workspace_widget(ui.ctx())
-        {
-            self.last_workspace_pane = Some(pane);
+        // A press in another pane names that pane at once, but egui moves the
+        // focus only when the button is released. Until then the focused widget
+        // says nothing new (#720).
+        if !self.files_search_focus_pending && self.pane_focus_requested.is_none() {
+            let focused = ui.memory(|memory| memory.focused());
+            let moved = std::mem::replace(&mut self.workspace_focus, focused) != focused;
+            if (moved || self.native_text_editing)
+                && let Some(pane) = self.focused_workspace_widget(ui.ctx())
+            {
+                self.last_workspace_pane = Some(pane);
+            }
         }
         for pane in [Pane::Archive, Pane::Inspector] {
             if !self.files_search_focus_pending

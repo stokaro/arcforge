@@ -8,18 +8,37 @@
 //! composes, and a canceled composition restores the query it replaced, as
 //! inline rename does.
 
-use egui::text::CCursorRange;
+use egui::text::{CCursor, CCursorRange};
 use egui::{Context, Event, Id, ImeEvent, Key, Modifiers};
 
-/// The query and its selection from before a composition.
+/// The committed query and its selection, without a candidate.
 #[derive(Clone, Debug)]
 struct Draft {
     text: String,
     cursor: Option<CCursorRange>,
 }
 
+impl Draft {
+    /// Type `inserted` as the field does: over the selection, or at the end
+    /// of a field that has no cursor yet.
+    fn insert(&mut self, inserted: &str) {
+        let length = self.text.chars().count();
+        let (start, end) = self.cursor.map_or((length, length), |range| {
+            let [start, end] = range.sorted_cursors();
+            (start.index.into(), end.index.into())
+        });
+        let mut text: String = self.text.chars().take(start).collect();
+        text.push_str(inserted);
+        let cursor = text.chars().count();
+        text.extend(self.text.chars().skip(end));
+        self.text = text;
+        self.cursor = Some(CCursorRange::one(CCursor::new(cursor)));
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct SearchComposition {
+    /// The query a composition in progress leaves when it is canceled.
     draft: Option<Draft>,
     /// The field's text when it last drew. Another value means the query
     /// was replaced from elsewhere, and a draft no longer applies.
@@ -32,7 +51,9 @@ pub(super) struct Frame {
     /// The input method composed or committed this frame, so a Return in
     /// the same frame confirmed a candidate.
     ime: bool,
-    committed: bool,
+    /// Text was typed, pasted or committed.
+    typed: bool,
+    /// A composition was canceled and nothing was typed after it.
     canceled: bool,
 }
 
@@ -41,7 +62,10 @@ impl SearchComposition {
         self.draft.is_some()
     }
 
-    /// Read this frame's input method events before the field draws.
+    /// Follow this frame's text and input method events, in their order,
+    /// before the field draws. One frame can bring a cancel and the next
+    /// typed character, or a character and the candidate after it. Keys
+    /// such as Backspace in such a frame are not followed.
     pub(super) fn before_edit(&mut self, context: &Context, id: Id, query: &str) -> Frame {
         let mut frame = Frame::default();
         if query != self.shown {
@@ -52,51 +76,61 @@ impl SearchComposition {
             frame.canceled = self.draft.is_some();
             return frame;
         }
-        let mut composing = self.draft.is_some();
         // Copy the events out: reading the field's state inside the input
         // closure would lock the context twice.
-        let events: Vec<ImeEvent> = context.input(|input| {
+        let events: Vec<Event> = context.input(|input| {
             input
                 .events
                 .iter()
-                .filter_map(|event| match event {
-                    Event::Ime(event) => Some(event.clone()),
-                    _ => None,
-                })
+                .filter(|event| matches!(event, Event::Ime(_) | Event::Text(_) | Event::Paste(_)))
+                .cloned()
                 .collect()
         });
+        if events.is_empty() {
+            return frame;
+        }
+        let mut composing = self.draft.is_some();
+        let mut committed = self.draft.take().unwrap_or_else(|| Draft {
+            text: query.to_owned(),
+            cursor: egui::TextEdit::load_state(context, id)
+                .and_then(|state| state.cursor.char_range()),
+        });
+        // egui ignores a lone line end in typed and composed text.
+        let line_end = |text: &str| matches!(text, "\r" | "\n");
         for event in events {
-            match event {
-                ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text) if text.is_empty() => {
+            let inserted = match event {
+                Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text))
+                    if text.is_empty() =>
+                {
                     if composing {
                         frame.ime = true;
                         frame.canceled = true;
                         composing = false;
                     }
+                    continue;
                 }
-                ImeEvent::Preedit { text, .. } if !matches!(text.as_str(), "\r" | "\n") => {
+                Event::Ime(ImeEvent::Preedit { text, .. }) if !line_end(&text) => {
                     frame.ime = true;
-                    if !composing && self.draft.is_none() {
-                        self.draft = Some(Draft {
-                            text: query.to_owned(),
-                            cursor: egui::TextEdit::load_state(context, id)
-                                .and_then(|state| state.cursor.char_range()),
-                        });
-                    }
                     frame.canceled = false;
                     composing = true;
+                    continue;
                 }
-                ImeEvent::Commit(text) if !matches!(text.as_str(), "\r" | "\n") => {
+                Event::Ime(ImeEvent::Commit(text)) if !line_end(&text) => {
                     frame.ime = true;
-                    frame.committed = true;
-                    frame.canceled = false;
-                    composing = false;
+                    text
                 }
-                _ => {}
-            }
+                Event::Text(text) if !text.is_empty() && !line_end(&text) => text,
+                Event::Paste(text) if !text.is_empty() => text.replace(['\r', '\n'], " "),
+                _ => continue,
+            };
+            // The field puts it in place of the candidate.
+            committed.insert(&inserted);
+            frame.typed = true;
+            frame.canceled = false;
+            composing = false;
         }
-        if !composing && frame.committed {
-            self.draft = None;
+        if composing || frame.canceled {
+            self.draft = Some(committed);
         }
         frame
     }
@@ -127,32 +161,20 @@ impl SearchComposition {
         if frame.canceled
             && let Some(draft) = self.draft.take()
         {
-            // egui drops the candidate but not the selection it replaced.
+            // egui drops the candidate but does not bring back the selection
+            // it replaced.
             if *query != draft.text {
                 query.clone_from(&draft.text);
                 let mut state = egui::TextEdit::load_state(context, id).unwrap_or_default();
                 state.cursor.set_char_range(draft.cursor);
                 egui::TextEdit::store_state(context, id, state);
             }
-            return false;
+            return frame.typed;
         }
-        if self.draft.is_some() {
-            if frame.committed {
-                // A commit followed by a new candidate in one frame: the
-                // committed part is the text without the candidate range.
-                let committed = egui::TextEdit::load_state(context, id)
-                    .and_then(|state| state.cursor.char_range())
-                    .map(|range| without(query, range));
-                if let (Some(committed), Some(draft)) = (committed, self.draft.as_mut()) {
-                    let changed = committed != draft.text;
-                    draft.text = committed;
-                    draft.cursor = None;
-                    return changed;
-                }
-            }
-            return false;
+        if self.composing() {
+            return frame.typed;
         }
-        changed || frame.committed
+        changed || frame.typed
     }
 
     /// Whether a Return in this frame ends the search: not while it
@@ -172,21 +194,9 @@ impl SearchComposition {
     }
 }
 
-/// `text` without the characters in `range`.
-fn without(text: &str, range: CCursorRange) -> String {
-    let [start, end] = range.sorted_cursors();
-    let (start, end): (usize, usize) = (start.index.into(), end.index.into());
-    text.chars()
-        .enumerate()
-        .filter(|(index, _)| *index < start || *index >= end)
-        .map(|(_, character)| character)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::text::CCursor;
 
     /// A focused search field fed one frame of events at a time.
     struct Field {
@@ -323,6 +333,40 @@ mod tests {
         assert_eq!(field.filtered, ["日本"]);
         field.frame(vec![commit("語")]);
         assert_eq!(field.filtered, ["日本", "日本語"]);
+    }
+
+    #[test]
+    fn text_typed_in_the_frame_of_a_cancel_is_kept() {
+        let mut field = Field::new("a");
+        field.frame(vec![preedit("に")]);
+        field.frame(vec![preedit(""), Event::Text("s".into())]);
+        assert_eq!(field.query, "as");
+        assert_eq!(field.filtered, ["as"]);
+        field.frame(vec![Event::Text("t".into())]);
+        assert_eq!(field.query, "ast", "typing goes on after the new text");
+    }
+
+    #[test]
+    fn text_typed_before_a_candidate_in_one_frame_outlives_its_cancel() {
+        let mut field = Field::new("a");
+        field.frame(vec![Event::Text("s".into()), preedit("に")]);
+        assert_eq!(field.query, "asに");
+        assert_eq!(field.filtered, ["as"]);
+        field.frame(vec![preedit("")]);
+        assert_eq!(field.query, "as");
+        field.frame(vec![Event::Text("t".into())]);
+        assert_eq!(field.query, "ast");
+        assert_eq!(field.filtered, ["as", "ast"]);
+    }
+
+    #[test]
+    fn text_typed_over_a_selection_restored_by_a_cancel_replaces_it() {
+        let mut field = Field::new("guide");
+        field.select_all();
+        field.frame(vec![preedit("に")]);
+        field.frame(vec![preedit(""), Event::Text("s".into())]);
+        assert_eq!(field.query, "s", "the cancel gave the selection back first");
+        assert_eq!(field.filtered, ["s"]);
     }
 
     #[test]

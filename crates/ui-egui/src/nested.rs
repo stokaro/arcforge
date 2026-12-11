@@ -456,6 +456,7 @@ impl ArchiveWorkspace {
         self.contents_view_generation = self.generation;
         self.visible_rows = 0..0;
         self.reveal_keyboard_row = None;
+        self.keyboard_row = None;
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();

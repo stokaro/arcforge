@@ -51,12 +51,16 @@ The [detached Preview replays](../../screenshots/wayland-detached-preview/README
 verify that AT-SPI can activate its Text and Hex toggle buttons on GNOME and
 Plasma Wayland, with keyboard focus returning to the archive after Escape.
 
-## Outline rows on macOS
+## Outline rows and panes on macOS
 
 A row of an `NSOutlineView` reports whether it is open, its level and its
 index. VoiceOver speaks them. accesskit_macos 0.27.2 passes none of the three
 on, and neither does 0.27.3, the newest release on 2026-12-11, whose source
 files are the same ([#715](https://github.com/stokaro/arcforge/issues/715)).
+
+It also gives a pane the role `AXUnknown`. The VoiceOver cursor passes over
+such an element and everything inside, so it reached neither the archive list
+nor Files ([#717](https://github.com/stokaro/arcforge/issues/717)).
 
 The local copy under [vendor/accesskit_macos](../../vendor/accesskit_macos)
 comes from the [accesskit_macos 0.27.2 package](https://crates.io/crates/accesskit_macos/0.27.2)
@@ -77,20 +81,25 @@ The local changes:
   `accessibilityDisclosureLevel` and `accessibilityIndex`. Level and index
   count from zero, as AppKit counts them, and are offered only when the
   application sets them. Opening or closing sends the Expand or Collapse
-  action.
+  action. A pane is an `AXGroup`.
+- [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
+  without a name is left out and its contents take its place, because a group
+  without a name is an empty stop for VoiceOver.
 - [`src/event.rs`](../../vendor/accesskit_macos/src/event.rs): a tree item
   posts `NSAccessibilityRowExpandedNotification` or
   `NSAccessibilityRowCollapsedNotification` when its state changes.
 - [`tests/integration/outline_rows.rs`](../../vendor/accesskit_macos/tests/integration/outline_rows.rs):
   tests of the row's answers and actions. They do not cover the two
-  notifications. Run them with `cargo test` in a copy of the directory
-  outside the workspace.
+  notifications.
+- [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
+  a test of both kinds of pane. Run the tests with `cargo test` in a copy of
+  the directory outside the workspace.
 
 A native row also reports the rows it discloses and the row that discloses
 it. ArcForge leaves both out: a virtualized list has no elements for the rows
 outside its viewport, so the answers would be incomplete. A native row has no
 `AXExpanded` attribute, so ArcForge adds none. Remove the copy when a release
-of accesskit_macos reports the same state.
+of accesskit_macos reports the same state and the same groups.
 
 ## Wayland immediate viewport redraws
 

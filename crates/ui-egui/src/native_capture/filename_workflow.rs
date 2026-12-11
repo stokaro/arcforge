@@ -29,20 +29,18 @@ impl ArchiveWorkspace {
             return Some(action);
         }
         // A native Windows menu runs its own modal loop, which the scene
-        // cannot click into; the scene sends the menu's CP850 command as the
-        // shell reports a choice. A drawn menu is opened with a click on the
-        // pop-up button, then answered the same way.
+        // cannot click into; once the window shows the pop-up button, the
+        // scene sends the menu's CP850 command as the shell reports a choice.
+        // A drawn menu is opened with a click on the button, then answered
+        // the same way.
+        let button = *self.filename_review.controls.get("encoding")?;
         let cp850 = crate::MenuCommand::ChooseEncoding {
             menu: crate::row_menu::EncodingMenu::ReviewFilename,
             previous: self.filename_review.choice,
             encoding: Some(FilenameEncoding::Cp850),
         };
         if !self.native_context_menus && self.drawn_menu.is_none() {
-            return self
-                .filename_review
-                .controls
-                .get("encoding")
-                .map(|rect| FilenameInteraction::Click(rect.center()));
+            return Some(FilenameInteraction::Click(button.center()));
         }
         let listed = self.drawn_menu.as_ref().is_none_or(|pending| {
             pending.menu.entries.iter().any(|entry| {

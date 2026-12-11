@@ -869,6 +869,9 @@ impl ArchiveWorkspace {
         } else {
             "Filename encoding"
         };
+        // A control counts only while the window shows it.
+        #[cfg(feature = "native-capture")]
+        self.filename_review.controls.clear();
         ui.heading(title);
         ui.label(if self.filename_review.purpose == ReviewPurpose::Conversion {
             "Review filename, comment and metadata changes. Apply stages one undoable change; Save As writes the copy."

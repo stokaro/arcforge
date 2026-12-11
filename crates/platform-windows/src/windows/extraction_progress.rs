@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Controls::{
     ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx, PBM_SETMARQUEE, PBM_SETPOS,
     PBM_SETRANGE32, PBS_MARQUEE,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, DialogBoxIndirectParamW, EndDialog, GWL_STYLE, GetDlgItem, GetWindowLongPtrW,
     IDCANCEL, IsWindow, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowTextW, WM_CLOSE,
@@ -26,7 +26,7 @@ const DWLP_USER: i32 = (2 * size_of::<isize>()) as i32;
 const UPDATE_TIMER: usize = 1;
 const HEADING: u16 = 100;
 const DESTINATION: u16 = 101;
-const PHASE: u16 = 102;
+pub(super) const PHASE: u16 = 102;
 const PROGRESS: u16 = 103;
 const COUNTS: u16 = 104;
 const ITEM: u16 = 105;
@@ -128,9 +128,12 @@ unsafe extern "system" fn dialog_proc(
                 let progress = control(dialog, PROGRESS);
                 SendMessageW(progress, PBM_SETRANGE32, 0, 1000);
                 render(dialog, state, &state.initial);
-                if state.initial.can_cancel {
-                    SetFocus(control(dialog, IDCANCEL as u16));
-                }
+                let first = if state.initial.can_cancel {
+                    IDCANCEL as u16
+                } else {
+                    PHASE
+                };
+                SetFocus(control(dialog, first));
                 if SetTimer(dialog, UPDATE_TIMER, 30, None) == 0 {
                     EndDialog(dialog, -2);
                     return 0;
@@ -184,7 +187,7 @@ unsafe fn request_cancel(dialog: HWND, state: &Session<'_>) {
     // SAFETY: Cancel is an owned button in the current dialog. The callback
     // only posts the request, while the loop continues to pump updates.
     unsafe {
-        EnableWindow(control(dialog, IDCANCEL as u16), 0);
+        allow_cancel(dialog, false);
         if !(state.notify)(ExtractionProgressEvent::Cancel) {
             EndDialog(dialog, 0);
         }
@@ -224,10 +227,22 @@ unsafe fn render(dialog: HWND, state: &Session<'_>, view: &ExtractionProgressFor
         if let Some(value) = view.fraction {
             SendMessageW(bar, PBM_SETPOS, WPARAM::from(value), 0);
         }
-        EnableWindow(
-            control(dialog, IDCANCEL as u16),
-            i32::from(view.can_cancel && !state.cancel_sent.get()),
-        );
+        allow_cancel(dialog, view.can_cancel && !state.cancel_sent.get());
+    }
+}
+
+/// Cancel is the only control a user can reach with the keyboard. While it is
+/// off, the line that names the current step holds the focus for it, so the
+/// keyboard stays in the dialog and a screen reader reads that line.
+unsafe fn allow_cancel(dialog: HWND, allow: bool) {
+    let cancel = control(dialog, IDCANCEL as u16);
+    let phase = control(dialog, PHASE);
+    // SAFETY: The controls belong to this dialog, and this is its thread.
+    unsafe {
+        super::dialog_focus::enable(dialog, cancel, allow, phase);
+        if allow && GetFocus() == phase {
+            SetFocus(cancel);
+        }
     }
 }
 

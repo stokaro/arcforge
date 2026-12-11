@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `94e21f06521732a94ce444f953e91e655894d316` |
+| Pinned commit | `ea7c387139b2d9a6b753da22bafdba6077b313ff` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -23,21 +23,25 @@ The root `Cargo.toml` replaces the crates.io release through
    change proposed upstream in
    [rust-windowing/winit#4887](https://github.com/rust-windowing/winit/pull/4887).
 2. `src/platform_impl/linux/x11/event_processor.rs`: a key press that the
-   input method passes on during a composition commits no control
-   character. `Xutf8LookupString` returns U+001B for Escape, which winit
-   committed into the text
+   input method passes on during a composition commits no text that starts
+   with a control character. `Xutf8LookupString` returns U+001B for Escape,
+   which winit committed into the text
    ([#694](https://github.com/stokaro/arcforge/issues/694)). GTK's XIM
-   module does not commit control characters either. A unit test covers
-   `committed_text`.
+   module has the same rule. A line break inside a longer commit stays. A
+   unit test covers `committed_text`.
 3. `src/platform_impl/linux/x11/event_processor.rs` and
    `src/platform_impl/linux/x11/util/input.rs`: an Escape that the input
    method returns unhandled during a composition resets the input context
    with `Xutf8ResetIC`, drops the returned text and ends the preedit. IBus
    over XIM leaves this cancel to the client, as GTK's text widgets reset
    the context on Escape; without it the reading stayed in the field (#694).
+   Items 2 and 3 are proposed upstream in
+   [rust-windowing/winit#4900](https://github.com/rust-windowing/winit/pull/4900),
+   for the bug report
+   [rust-windowing/winit#4899](https://github.com/rust-windowing/winit/issues/4899).
 4. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
-release. Drop the patch when a winit release contains the fix.
+release. Drop the patch when a winit release contains both upstream changes.

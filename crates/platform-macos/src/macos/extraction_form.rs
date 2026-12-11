@@ -265,6 +265,11 @@ impl ExtractionSheet {
         self.accept.setTitle(&NSString::from_str(form.action));
         self.accept.setEnabled(form.can_continue);
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
+            // AppKit applies the initial first responder only the first time a
+            // window appears. Start from it on every later use too.
+            if self.scope.canBecomeKeyView() {
+                self.panel.makeFirstResponder(Some(&self.scope));
+            }
             parent.beginSheet_completionHandler(&self.panel, None);
         }
     }
@@ -272,6 +277,9 @@ impl ExtractionSheet {
     pub(super) fn dismiss(&self) {
         self.serial.set(None);
         if let Some(parent) = self.panel.sheetParent() {
+            // The panel is used again. A field editor that stayed open would
+            // keep the old folder name in the next form.
+            self.panel.makeFirstResponder(None);
             parent.endSheet(&self.panel);
             self.panel.orderOut(None);
         }
@@ -297,6 +305,15 @@ impl ExtractionSheet {
         }
         let parent = self.panel.sheetParent()?;
         Some((self.panel.windowNumber(), parent.windowNumber()))
+    }
+
+    /// The text in the folder name field, or in its editor while it has one.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn shown_folder_name(&self) -> String {
+        self.folder_name
+            .currentEditor()
+            .map_or_else(|| self.folder_name.stringValue(), |editor| editor.string())
+            .to_string()
     }
 
     #[cfg(feature = "native-capture")]

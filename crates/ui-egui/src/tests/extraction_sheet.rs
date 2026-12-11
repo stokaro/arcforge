@@ -2076,3 +2076,74 @@ fn captured_destination_check_waits_for_the_workspaces_cancel() {
     );
     assert!(!destination.exists());
 }
+
+/// The vertical centers of the labels in `rows`, next to the center of the
+/// text in the control of the same row.
+fn row_centers(workspace: &mut ArchiveWorkspace, rows: &[(&str, &str)]) -> Vec<(String, f32, f32)> {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = None;
+    for pass in 0..3 {
+        let mut frame = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 800.0),
+                )),
+                time: Some(f64::from(pass) * 0.1),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        frame.textures_delta.clear();
+        output = Some(frame);
+    }
+    let mut output = output.unwrap();
+    // Look in the sheet first, which is painted last: the Windows and Linux
+    // menu bar has a File of its own.
+    output.shapes.reverse();
+    let center = |text: &str| {
+        painted_text_rect(&output, text)
+            .unwrap_or_else(|| panic!("{text} is not drawn"))
+            .0
+            .center()
+            .y
+    };
+    rows.iter()
+        .map(|(label, control)| ((*label).to_owned(), center(label), center(control)))
+        .collect()
+}
+
+#[test]
+fn drawn_extraction_labels_share_the_center_line_of_their_controls() {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    fs::write(out.join("Project/a.txt"), b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, out, false);
+    let mut centers = row_centers(
+        &mut workspace,
+        &[
+            ("Where", "Choose…"),
+            ("If a file exists", "Ask"),
+            ("If a folder exists", "Merge"),
+        ],
+    );
+    extract(&mut workspace, &context);
+    centers.extend(row_centers(
+        &mut workspace,
+        &[
+            ("Apply to all:", "Replace"),
+            ("Project/a.txt", "Choose…"),
+            ("File", "Choose…"),
+        ],
+    ));
+    for (label, text, control) in centers {
+        assert!(
+            (text - control).abs() <= 1.0,
+            "{label}: label center {text}, control center {control}"
+        );
+    }
+}
