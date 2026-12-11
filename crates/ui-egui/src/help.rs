@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::settings::Appearance;
 
 use super::ArchiveWorkspace;
@@ -148,7 +149,8 @@ impl ArchiveWorkspace {
             HelpItem::ReleaseNotes => self.open_location(bundled_or_online(RELEASE_NOTES)),
             HelpItem::Notices => self.open_location(bundled_or_online(NOTICES)),
             HelpItem::ReportIssue => {
-                self.open_location(Location::Url(issue_url(&self.system_name())));
+                let url = issue_url(&self.system_name(), BuildVariant::CURRENT);
+                self.open_location(Location::Url(url));
             }
             HelpItem::CopyDiagnostics => {
                 context.copy_text(self.diagnostics(context));
@@ -267,6 +269,9 @@ impl ArchiveWorkspace {
                 }
             ),
         ];
+        if let Some(name) = variant_name(BuildVariant::CURRENT) {
+            lines.push(format!("Variant: {name}"));
+        }
         if let Some(reason) = self.native_shell_failure() {
             lines.push(format!("Native shell: unavailable ({reason})"));
         }
@@ -361,16 +366,26 @@ fn commit_from_build_info(text: &str) -> Option<String> {
 
 /// The project's new-issue form with the version, the system and the
 /// architecture filled in, and headings for the user to complete.
-fn issue_url(system: &str) -> String {
+fn issue_url(system: &str, variant: BuildVariant) -> String {
     let info = arcforge_core::application_info();
     let body = format!(
-        "**What happened**\n\n\n**What you expected**\n\n\n**Steps to reproduce**\n\n\n---\n{} {}\n{} ({})\n",
+        "**What happened**\n\n\n**What you expected**\n\n\n**Steps to reproduce**\n\n\n---\n{} {}{}\n{} ({})\n",
         info.name,
         info.version,
+        variant_name(variant).map_or(String::new(), |name| format!(", {name}")),
         system,
         std::env::consts::ARCH
     );
     format!("{REPOSITORY}/issues/new?body={}", percent_encode(&body))
+}
+
+/// The name a report gives a variant that can do less than the full build,
+/// so what it leaves out is not taken for a bug.
+fn variant_name(variant: BuildVariant) -> Option<&'static str> {
+    match variant {
+        BuildVariant::Full => None,
+        BuildVariant::AppStore => Some("Mac App Store"),
+    }
 }
 
 /// Percent-encode everything but RFC 3986's unreserved characters.
@@ -410,11 +425,15 @@ mod tests {
 
     #[test]
     fn the_issue_form_carries_only_the_version_and_the_system() {
-        let url = issue_url("macOS 26.1");
+        let url = issue_url("macOS 26.1", BuildVariant::Full);
         assert!(url.starts_with(&format!("{REPOSITORY}/issues/new?body=")));
         assert!(url.contains("macOS%2026.1"));
         assert!(url.contains(arcforge_core::application_info().version));
         assert!(!url.contains(' ') && !url.contains('\n'));
+        assert!(!url.contains("App%20Store"));
+        assert!(
+            issue_url("macOS 26.1", BuildVariant::AppStore).contains("%2C%20Mac%20App%20Store%0A")
+        );
         assert_eq!(percent_encode("a b/ü?"), "a%20b%2F%C3%BC%3F");
     }
 }
