@@ -7,7 +7,8 @@ GNOME Shell Wayland or Plasma Wayland session:
         plasma target/debug/arcforge OUTPUT COMMIT capture_linux_settings_activity.py
 
 The replay uses keys only. Every entry of the activity log comes from a real
-operation in this session: two tests and, after a restart, one that fails.
+operation in this session: a test and, after a restart, one that fails. The
+last step of the first start moves the archive with File > Move Archive To.
 Beside each frame, replay.json has what AT-SPI says about the window: its
 controls with their roles, names and descriptions, and the focused element.
 """
@@ -30,6 +31,7 @@ from check_x11_archive_open_scroll import xdotool
 
 ARCHIVE = "Field notes.zip"
 DAMAGED = "Damaged notes.zip"
+SHELF = "Trip archives"
 SETTINGS, ACTIVITY, COMMANDS = "ArcForge Settings", "Activity", "Find a Command"
 PAGES = ["General", "Toolbar", "Extracting", "Creating and Saving", "Opening Files", "Formats",
          "Places", "Passwords", "Advanced"]
@@ -55,9 +57,12 @@ def run(application, output, source):
     output.mkdir()
     portable, home = output / "settings", output / "home"
     portable.mkdir()
-    (home / "Trip archives").mkdir(parents=True)
+    (home / SHELF).mkdir(parents=True)
     (portable / "settings.json").write_text(json.dumps(
-        {"appearance": appearance, "window": {"width": 1180, "height": 740}}) + "\n")
+        {"appearance": appearance, "window": {"width": 1180, "height": 740},
+         # The second folder is not there, as on a drive that is not connected.
+         "favorite_places": [{"label": place.name, "path": {"encoding": "unix-bytes-hex", "value": os.fsencode(place).hex()}}
+                             for place in (home / SHELF, home / "Backup drive")]}) + "\n")
     make_archive(output / ARCHIVE)
     make_archive(output / DAMAGED, damaged=True)
     digests = {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in (ARCHIVE, DAMAGED)}
@@ -151,6 +156,21 @@ def run(application, output, source):
             if unnamed:
                 findings.append(f"{name}: controls without a name: {unnamed}")
 
+    def menu_item(name):
+        """Press Down in an open menu until the item has the keyboard."""
+        for _ in range(40):
+            app = workspace()
+            for node in walk(app) if app else ():
+                try:
+                    if node.name.startswith(name) and node.getState().contains(pyatspi.STATE_FOCUSED):
+                        return True
+                except (LookupError, RuntimeError):
+                    continue
+            keys("Down")
+            time.sleep(0.2)
+        findings.append(f"the menu item {name} is not reached")
+        return False
+
     def start(archive, log):
         nonlocal process
         process = subprocess.Popen([str(application), str(output / archive)], env=env, stdout=log, stderr=log)
@@ -216,6 +236,18 @@ def run(application, output, source):
             if COMMANDS in titles():
                 keys("Escape")
             expect("Find a Command closed", lambda: COMMANDS not in titles())
+
+            keys("alt+f")
+            time.sleep(0.5)
+            if menu_item("Move Archive To"):
+                keys("Right")
+                time.sleep(0.5)
+                if menu_item(SHELF):
+                    frame("09-move-archive-to")
+                    keys("Return")
+                    expect("the archive moved", (home / SHELF / ARCHIVE).is_file)
+                    time.sleep(1.0)
+                    frame("10-archive-moved")
             stop()
 
             start(DAMAGED, log)
@@ -238,8 +270,10 @@ def run(application, output, source):
                 keys("Escape")
             expect("Activity closed", lambda: ACTIVITY not in titles())
             stop()
+        places = {ARCHIVE: home / SHELF / ARCHIVE, DAMAGED: output / DAMAGED}
         for name, digest in digests.items():
-            assert hashlib.sha256((output / name).read_bytes()).hexdigest() == digest, f"{name} changed"
+            assert hashlib.sha256(places[name].read_bytes()).hexdigest() == digest, f"{name} changed"
+        assert not (output / ARCHIVE).exists(), "the moved archive is still in its old folder"
         entries = [json.loads(line) for line in (portable / "activity.jsonl").read_text().splitlines()]
         report["activity"] = [{key: entry.get(key) for key in ("kind", "outcome", "summary")} for entry in entries]
         report["status"] = "failed" if findings else "passed"
