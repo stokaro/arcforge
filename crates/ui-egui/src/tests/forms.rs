@@ -475,6 +475,37 @@ fn places_are_renamed_moved_and_removed() {
     assert_eq!(names(&workspace), ["one"]);
 }
 
+/// The folder panel belongs to Settings where it stays open beside the
+/// archive window. Elsewhere Settings closes and returns after the panel.
+#[test]
+fn adding_a_folder_asks_over_the_window_that_stays() {
+    let context = egui::Context::default();
+    for (host, asking) in [
+        (FormHost::Modeless, Some(SETTINGS)),
+        (FormHost::Modal, None),
+        (FormHost::Drawn, None),
+    ] {
+        let mut workspace = hosted(host);
+        workspace.filesystem = Some(crate::FilesystemBrowser::new(context.clone()).unwrap());
+        workspace.open_settings(Some(crate::SettingsPage::Places));
+        let places = row(&mut workspace, "Folders in Files", &context);
+        press_button(&mut workspace, SETTINGS, &places, "Add…", &context);
+        assert_eq!(
+            workspace.native_picker_request,
+            Some(crate::NativePickerPurpose::Favorite)
+        );
+        assert_eq!(workspace.question_window(), asking, "{host:?}");
+        assert_eq!(
+            workspace.form_window_open(SETTINGS),
+            host != FormHost::Modal,
+            "{host:?}"
+        );
+        workspace.native_picker_request = None;
+        workspace.take_form_updates(&context);
+        assert!(workspace.form_window_open(SETTINGS), "{host:?}");
+    }
+}
+
 /// An application list with a fixed default for each type.
 struct FakeApplications {
     changed: Arc<Mutex<Vec<String>>>,
@@ -715,6 +746,9 @@ fn a_default_application_changed_for_some_types_names_the_others() {
 #[test]
 fn the_command_list_has_every_command_of_the_menus_and_runs_one() {
     let context = egui::Context::default();
+    // The list is for Windows and Linux. With macOS's names for the keys
+    // egui looks for symbols in the fonts, which need a frame.
+    context.set_os(egui::os::OperatingSystem::Nix);
     let mut workspace = hosted(FormHost::Modal);
     let menus = workspace.desktop_menus();
     let listed = crate::forms::find_commands(&menus);

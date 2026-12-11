@@ -917,11 +917,13 @@ impl ArchiveWorkspace {
                 }
             }
             (key::PLACES, button::ADD) => {
-                // The folder panel belongs to the archive window.
+                // The folder panel belongs to Settings where that window
+                // stays open, and to the archive window otherwise.
                 if self.forms.is_modal(FormWindow::Settings) {
                     self.forms.return_to = self.forms.settings.take();
                 }
                 self.request_add_favorite();
+                self.forms.asked_from_settings = self.forms.host == crate::FormHost::Modeless;
             }
             (key::PLACES, button::REMOVE) => {
                 if let Some(index) = index.filter(|index| *index < self.favorite_places.len()) {

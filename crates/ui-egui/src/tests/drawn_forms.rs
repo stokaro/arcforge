@@ -80,13 +80,19 @@ impl Drawn {
 
 #[test]
 fn the_arrow_keys_change_the_page_of_settings() {
+    // AppKit has its own sheet for the toolbar.
+    let second = if cfg!(target_os = "macos") {
+        "Extracting"
+    } else {
+        "Toolbar"
+    };
     let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
     assert_eq!(drawn.focus(), "Search");
     drawn.press(Key::ArrowDown, Modifiers::NONE);
     assert_eq!(drawn.focus(), "General", "Down leaves the search field");
     drawn.press(Key::ArrowDown, Modifiers::NONE);
-    assert_eq!(drawn.page(), "Toolbar");
-    assert_eq!(drawn.focus(), "Toolbar");
+    assert_eq!(drawn.page(), second);
+    assert_eq!(drawn.focus(), second);
     drawn.press(Key::End, Modifiers::NONE);
     assert_eq!(drawn.page(), "Advanced");
     drawn.press(Key::ArrowDown, Modifiers::NONE);
