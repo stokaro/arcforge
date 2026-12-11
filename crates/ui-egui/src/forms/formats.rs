@@ -179,16 +179,14 @@ fn details(format: &FormatReport, report: &SupportReport) -> String {
 }
 
 impl ArchiveWorkspace {
-    /// The default application for files with this format's first extension,
-    /// and whether it is ArcForge.
+    /// The default application for files with this extension, and whether it
+    /// is ArcForge.
     fn default_application(
         &mut self,
-        format: &FormatReport,
+        extension: Option<&&str>,
         context: &egui::Context,
     ) -> (String, bool) {
-        let (Some(extension), Some(open_with)) =
-            (format.record.extensions.first(), &mut self.open_with)
-        else {
+        let (Some(extension), Some(open_with)) = (extension, &mut self.open_with) else {
             return (String::new(), false);
         };
         let listing =
@@ -253,7 +251,8 @@ impl ArchiveWorkspace {
             {
                 continue;
             }
-            let (application, arcforge) = self.default_application(format, context);
+            let (application, arcforge) =
+                self.default_application(format.record.extensions.first(), context);
             let passes = match filters[filter] {
                 Filter::All => true,
                 Filter::Creates => can(format, SupportOperation::Create),
@@ -286,18 +285,23 @@ impl ArchiveWorkspace {
         let selected = state
             .selected
             .and_then(|selected| rows.iter().position(|row| row.key == selected));
-        let can_change = state.change.is_none()
-            && state
-                .selected
-                .and_then(|selected| report.formats.get(selected as usize))
-                .is_some_and(|format| !format.record.extensions.is_empty());
+        let extensions = state
+            .selected
+            .and_then(|selected| report.formats.get(selected as usize))
+            .map_or(&[][..], |format| format.record.extensions);
+        let can_change = state.change.is_none() && !extensions.is_empty();
         let buttons = match change {
             DefaultChange::Unavailable => Vec::new(),
             DefaultChange::Direct => {
+                // Nothing to do when every extension opens with ArcForge.
+                let others = can_change
+                    && extensions
+                        .iter()
+                        .any(|extension| !self.default_application(Some(extension), context).1);
                 vec![table_button(
                     MAKE_DEFAULT,
                     "Always Open with ArcForge",
-                    can_change,
+                    others,
                 )]
             }
             DefaultChange::SystemSettings(title) => {
@@ -323,10 +327,10 @@ impl ArchiveWorkspace {
             enabled: true,
             control: Control::Table(Table {
                 columns: vec![
-                    column("Format", 24),
-                    column("Extensions", 22),
-                    column("ArcForge Can", 32),
-                    column("Opens With", 22),
+                    column("Format", 25),
+                    column("Extensions", 15),
+                    column("ArcForge Can", 40),
+                    column("Opens With", 20),
                 ],
                 rows,
                 selected,

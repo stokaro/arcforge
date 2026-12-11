@@ -1,6 +1,7 @@
-//! Moving, renaming and trashing the opened archive file (#141), from the
-//! toolbar's Move menu and File > Rename… and Move To…. Entries inside the
-//! archive move with drag and drop instead.
+//! Moving, renaming and trashing the opened archive file (#141): the Move
+//! menu of the macOS toolbar, and File > Rename Archive… and Move Archive To
+//! on Windows and Linux. Entries inside the archive move with drag and drop
+//! instead.
 //!
 //! Staged edits are asked about first through the document lifecycle. The
 //! file moves on a thread of its own; the window then shows the archive at
@@ -82,18 +83,12 @@ pub struct MovePlace {
     pub available: bool,
 }
 
-/// The archive menu's items for the file itself, beside Close.
-pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = if cfg!(windows) {
-    [
-        ("Rename archive…", MoveTarget::Rename),
-        ("Move archive to…", MoveTarget::ChooseFolder),
-    ]
-} else {
-    [
-        ("Rename Archive…", MoveTarget::Rename),
-        ("Move Archive To…", MoveTarget::ChooseFolder),
-    ]
-};
+/// The items for the file itself in the archive menu of the drawn toolbar,
+/// which macOS has when the AppKit shell could not attach.
+pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = [
+    ("Rename Archive…", MoveTarget::Rename),
+    ("Move Archive To…", MoveTarget::ChooseFolder),
+];
 
 pub(super) const TRASH_NAME: &str = if cfg!(windows) {
     "the Recycle Bin"
@@ -157,9 +152,9 @@ impl ArchiveWorkspace {
             .collect()
     }
 
-    /// The toolbar's Move menu on Windows and Linux, as macOS builds it
-    /// natively: the Trash, the usual folders that exist here, the folders
-    /// the user added to Files, and a folder from the panel.
+    /// File > Move Archive To on Windows and Linux, as the toolbar's Move
+    /// menu on macOS: the Trash, the usual folders that exist here, the
+    /// folders the user added to Files, and a folder from the panel.
     pub(super) fn move_menu(&self) -> Vec<MenuEntry> {
         let movable = self.can_move_archive();
         let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {

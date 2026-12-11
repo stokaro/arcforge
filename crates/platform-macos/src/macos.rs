@@ -3560,8 +3560,6 @@ impl NativeShell {
                 Action::AutoSizeColumns => state.auto_size_columns,
                 Action::InspectorPage => inspector_page(item.tag()) == Some(state.inspector_tab),
                 Action::StagedChanges => state.showing_changes,
-                Action::Favorites => state.favorites_visible,
-                Action::Inspector => state.inspector_visible,
                 Action::IconsOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::IconOnly,
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel

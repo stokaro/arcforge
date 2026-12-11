@@ -87,19 +87,20 @@ impl State {
     }
 }
 
-/// When `entry` started, as the archive list writes a time.
-fn started(entry: &ActivityEntry, zone: &TimeZone, words: bool) -> String {
-    let seconds = i64::try_from(entry.started / 1000).unwrap_or(i64::MAX);
-    words
-        .then(|| crate::display::relative_time(seconds, zone))
+/// When `entry` started, with the seconds in its report. `list` writes it as
+/// the archive list does, with Today and Yesterday where the user wants them.
+fn started(entry: &ActivityEntry, zone: &TimeZone, list: bool) -> String {
+    let moment = i64::try_from(entry.started / 1000).unwrap_or(i64::MAX);
+    let format = if list {
+        "%Y-%m-%d %H:%M"
+    } else {
+        "%Y-%m-%d %H:%M:%S"
+    };
+    list.then(|| crate::display::relative_time(moment, zone))
         .flatten()
         .or_else(|| {
-            let moment = jiff::Timestamp::from_second(seconds).ok()?;
-            Some(
-                zone.to_datetime(moment)
-                    .strftime("%Y-%m-%d %H:%M:%S")
-                    .to_string(),
-            )
+            let moment = jiff::Timestamp::from_second(moment).ok()?;
+            Some(zone.to_datetime(moment).strftime(format).to_string())
         })
         .unwrap_or_else(|| "Unknown".into())
 }
@@ -209,8 +210,8 @@ impl ArchiveWorkspace {
                     enabled: true,
                     control: Control::Table(Table {
                         columns: vec![
-                            column("Started", 20),
-                            column("Operation", 16),
+                            column("Started", 21),
+                            column("Operation", 15),
                             column("Archive", 24),
                             column("Result", 40),
                         ],

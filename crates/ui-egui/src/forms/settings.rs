@@ -284,7 +284,7 @@ impl ArchiveWorkspace {
                 ..row(
                     key::APPEARANCE,
                     "Appearance",
-                    "System follows the system’s setting.",
+                    "ArcForge can stay light or dark, whatever the system shows.",
                     choice(&Appearance::ALL, &self.appearance, |choice| {
                         appearance::label(*choice).into()
                     }),
