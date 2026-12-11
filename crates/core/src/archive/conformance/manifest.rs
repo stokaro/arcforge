@@ -2,7 +2,7 @@
 //! result must be. Parsing is strict, so a misspelled field fails instead
 //! of being ignored.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -16,13 +16,15 @@ pub(super) const VERSION: u32 = 1;
 
 /// The negative cases every provider answers: with a case, or with a
 /// reason why the case cannot happen in its formats.
-pub(super) const REQUIRED_CATEGORIES: [&str; 6] = [
+pub(super) const REQUIRED_CATEGORIES: [&str; 8] = [
     "truncated",
     "corrupt_header",
     "wrong_password",
     "path_traversal",
     "oversized_entry",
     "unsupported_method",
+    "duplicate_name",
+    "missing_volume",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -187,8 +189,15 @@ pub(super) struct Negative {
     /// must refuse, such as one in a method it does not decode.
     #[serde(default)]
     pub source: Option<String>,
+    /// SHA-256 of what `source` names, before the mutation. The fixture's
+    /// bytes have their own in `input_sha256`.
+    #[serde(default)]
+    pub source_sha256: Option<String>,
     #[serde(default)]
     pub mutation: Vec<Mutation>,
+    /// Overrides the fixture's file name, such as for one volume of a set.
+    #[serde(default)]
+    pub name: Option<String>,
     /// Overrides the fixture's password.
     #[serde(default)]
     pub password: Option<String>,
@@ -221,10 +230,18 @@ pub(super) struct Expect {
     /// reads past.
     #[serde(default)]
     pub contained: bool,
-    /// With `contained` at `list`: how many entries the damaged archive
-    /// still lists.
+    /// How many entries the archive lists, when it opens.
     #[serde(default)]
     pub listed: Option<usize>,
+    /// For `read_stream` and `test`: the files that must fail. Every other
+    /// file must still read as the fixture's bytes, or not be damaged. A
+    /// `test` that names none expects damage after the last entry.
+    #[serde(default)]
+    pub fails: Vec<String>,
+    /// For a `contained` extraction: every file it writes, and the fixture's
+    /// file whose bytes it has.
+    #[serde(default)]
+    pub written: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

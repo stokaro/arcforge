@@ -147,6 +147,41 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             case.id
         );
     }
+    for case in &manifest.negative {
+        assert_eq!(
+            case.source
+                .as_deref()
+                .map(|source| sha256(&source_bytes(source))),
+            case.source_sha256,
+            "{}: the source's bytes changed; run scripts/update_conformance_manifest.py",
+            case.id
+        );
+        let expect = &case.expect;
+        match expect.operation.as_str() {
+            // Which files must fail says that the others must not.
+            "read_stream" => assert!(
+                expect.error.is_some() && !expect.fails.is_empty(),
+                "{}: a read names the files that fail and their error",
+                case.id
+            ),
+            "test" => assert!(
+                expect.test.is_some(),
+                "{}: a test names its outcome",
+                case.id
+            ),
+            _ => assert!(
+                expect.fails.is_empty(),
+                "{}: only read_stream and test fail by file",
+                case.id
+            ),
+        }
+        assert_eq!(
+            expect.contained && expect.operation == "raw_extract",
+            !expect.written.is_empty(),
+            "{}: an extraction that succeeds names what it writes",
+            case.id
+        );
+    }
     for write in &manifest.writes {
         assert!(ids.insert(write.id.as_str()), "{} twice", write.id);
         // A rewrite is named for its fixture, so a set that names the
@@ -446,7 +481,8 @@ fn reseal_leaves_a_sealed_fixture_as_it_was() {
 #[test]
 fn mutations_change_only_what_they_name() {
     let bytes = b"abcdefabc".to_vec();
-    let cases: [(Mutation, &[u8]); 7] = [
+    let cases: [(Mutation, &[u8]); 8] = [
+        (Mutation::DropFirst(7), b"bc"),
         (Mutation::Truncate(-2), b"abcdefa"),
         (Mutation::Truncate(3), b"abc"),
         (
@@ -583,6 +619,34 @@ fn a_create_case_is_defined_by_the_inputs_it_archives() {
             "{id}"
         );
     }
+}
+
+/// A read that must fail for one entry fails the case when it fails for
+/// the others too: here every entry claims the method that only one does.
+#[test]
+fn a_read_that_refuses_every_entry_fails_its_case() {
+    let manifest = load();
+    let mut case = manifest
+        .negative
+        .iter()
+        .find(|case| case.id == "zip/cpython-zipfile/unsupported_method")
+        .unwrap()
+        .clone();
+    let bytes = manifest.bytes(manifest.fixture(&case.from));
+    let directory = bytes.windows(4).position(|at| at == b"PK\x01\x02").unwrap();
+    // The first entry, hello.txt, at offset 8 of its local header and 10
+    // of its central record.
+    for offset in [8, directory + 10] {
+        case.mutation.push(Mutation::Set {
+            offset: i64::try_from(offset).unwrap(),
+            hex: "1200".into(),
+        });
+    }
+    let mut run = Run::new(&manifest);
+    run.negative(&case);
+    assert_eq!(run.cases[0].outcome, Outcome::Failed);
+    let problems = run.cases[0].problems.join("\n");
+    assert!(problems.contains("hello.txt"), "{problems}");
 }
 
 #[test]

@@ -30,13 +30,25 @@ allow: `verified`, or `unverified` where the format records no data check
 (raw TAR, `.lzma`, Brotli, `.Z`, a scanned ZIP). `unwritten` lists members an
 extraction never writes under their own name, with the documented rule.
 
-`negative` cases change a fixture's bytes, or read another reference file,
-and name the operation that must refuse the result and how: the `kind` of the
-typed error, the open diagnosis the user sees, a test outcome, or `contained`
-for damage that must stay inside the destination. Every provider answers six
-categories: `truncated`, `corrupt_header`, `wrong_password`,
-`path_traversal`, `oversized_entry` and `unsupported_method`. A category that
-cannot arise for a provider is listed in `not_applicable` with the reason.
+`negative` cases change a fixture's bytes, or read another reference file
+(`source`, pinned by `source_sha256`), and name the operation that must refuse
+the result and how: the `kind` of the typed error, the open diagnosis the user
+sees, a test outcome, or `contained` for damage that must stay inside the
+destination. `name` gives the file another name than the fixture's, as for
+one volume of a set. Every provider answers eight categories: `truncated`,
+`corrupt_header`, `wrong_password`, `path_traversal`, `oversized_entry`,
+`unsupported_method`, `duplicate_name` (two entries with one path) and
+`missing_volume` (one file of a set, alone). A category that cannot arise for
+a provider is listed in `not_applicable` with the reason.
+
+A negative case also says what must still work:
+
+- `fails` names the files that a `read_stream` or `test` case must fail.
+  Every other file must still read as the fixture's bytes, or not be damaged.
+  A `test` case that names none expects damage after the last entry.
+- `written` names every file that a `contained` extraction writes, and the
+  fixture's file whose bytes it has.
+- `listed` is the number of entries the archive lists.
 
 `writes` create an archive from the manifest's `inputs`, or rename and delete
 in a fixture and save it as a new file. Each names its independent readers in
@@ -50,16 +62,19 @@ are deferred until that branch merges.
 `exemptions` list operations a record offers that the manifest cannot run,
 with the reason and where the evidence is instead.
 
-Mutations: `truncate` (keep N bytes, or drop -N), `cut_at` (cut where some
-bytes first or last occur), `flip`, `set`, `insert`, `replace` (a name of the
-same length, UTF-8 or UTF-16LE, with the number of occurrences), and `reseal`
-(`tar`, `7z` or `rar5`), which recomputes the header checks after a change so
-that only the intended damage is left.
+Mutations: `truncate` (keep N bytes, or drop -N), `drop_first` (drop N bytes
+from the start), `cut_at` (cut where some bytes first or last occur), `flip`,
+`set`, `insert`, `replace` (a name of the same length, UTF-8 or UTF-16LE, with
+the number of occurrences), `inflate` (unpack the raw DEFLATE that
+`split-zip-sets.hex` keeps its files in), and `reseal` (`tar`, `7z` or
+`rar5`), which recomputes the header checks after a change so that only the
+intended damage is left.
 
 ### Where the expectations come from
 
 Never from ArcForge. `scripts/update_conformance_manifest.py` fills in each
-fixture's `input_sha256`, `expected_by` and `entries`:
+fixture's `input_sha256`, `expected_by` and `entries`, and the
+`source_sha256` of a negative case with its own reference file:
 
 | Format | Reader |
 | --- | --- |
@@ -136,7 +151,7 @@ With `ARCFORGE_CONFORMANCE_REPORT=<file>`, the run writes one JSON document
   "target": "aarch64-apple-darwin",
   "os": "macos",
   "arch": "aarch64",
-  "passed": 194,
+  "passed": 211,
   "failed": 0,
   "recording": false,
   "evidence": [{"id": "zip", "inputs_sha256": "…"}],
