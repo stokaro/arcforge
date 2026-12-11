@@ -393,6 +393,102 @@ fn the_filter_window_fits_and_its_buttons_work() {
     assert_eq!(drawn.workspace.selected_entries, BTreeSet::from([0]));
 }
 
+/// A value counts while it is typed, and typing goes on undisturbed (#788).
+#[test]
+fn a_filter_value_counts_while_the_field_has_the_keyboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/guide.txt", b"guide"), (b"readme.txt", b"readme")]),
+    )
+    .unwrap();
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::New),
+        &drawn.context,
+    );
+    drawn.frame(Vec::new());
+    // The text of the field, and what the workspace was told.
+    let value = |drawn: &mut Drawn| {
+        let context = drawn.context.clone();
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let rows = &form.pages[0].rows;
+        let row = rows.iter().find(|row| row.label == "Value").unwrap();
+        let arcforge_form::Control::Text { value, .. } = &row.control else {
+            panic!("the value is a text")
+        };
+        (value.clone(), form.edits)
+    };
+    let shown = |drawn: &mut Drawn| {
+        let tree = drawn.frame(Vec::new());
+        let mut nodes = tree.nodes.iter();
+        let (_, field) = nodes
+            .find(|(_, node)| node.label() == Some("Value"))
+            .expect("the field");
+        field.value().unwrap_or_default().to_owned()
+    };
+
+    drawn.focus_on("Value");
+    for (letter, text) in [("g", "g"), ("u", "gu"), ("d", "gud"), ("e", "gude")] {
+        drawn.frame(vec![Event::Text(letter.into())]);
+        assert_eq!(value(&mut drawn).0, text);
+    }
+    // The caret stays where the user puts it, also between frames.
+    drawn.press(Key::ArrowLeft, Modifiers::NONE);
+    drawn.press(Key::ArrowLeft, Modifiers::NONE);
+    drawn.frame(vec![Event::Text("i".into())]);
+    drawn.frame(Vec::new());
+    assert_eq!(value(&mut drawn), ("guide".into(), 5));
+    assert_eq!(shown(&mut drawn), "guide");
+
+    // The list is there while the field still has the keyboard.
+    drawn.workspace.finish_filter(&drawn.context.clone());
+    let tree = drawn.frame(Vec::new());
+    let says = |tree: &egui::accesskit::TreeUpdate, text: &str| {
+        let mut nodes = tree.nodes.iter();
+        nodes.any(|(_, node)| node.label() == Some(text) || node.value() == Some(text))
+    };
+    assert!(says(&tree, "Affected entries: 1 file, 5 B"));
+    assert_eq!(drawn.focus(), "Value");
+
+    // An input method changes its text in place until the user confirms it.
+    drawn.press(Key::End, Modifiers::NONE);
+    let compose = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })
+    };
+    for text in ["ｇ", "が", "がい"] {
+        drawn.frame(vec![compose(text)]);
+        drawn.frame(Vec::new());
+        assert_eq!(shown(&mut drawn), format!("guide{text}"));
+    }
+    drawn.frame(vec![Event::Ime(egui::ImeEvent::Commit("ガイ".into()))]);
+    assert_eq!(shown(&mut drawn), "guideガイ");
+    assert_eq!(value(&mut drawn).0, "guideガイ");
+
+    // Return and leaving the field report nothing that is known already.
+    let (_, edits) = value(&mut drawn);
+    drawn.press(Key::Enter, Modifiers::NONE);
+    drawn.focus_on("Value");
+    drawn.press(Key::Tab, Modifiers::NONE);
+    assert_eq!(value(&mut drawn), ("guideガイ".into(), edits));
+
+    // A name for a saved filter counts when it is complete.
+    drawn.focus_on("Save as");
+    drawn.frame(vec![Event::Text("Gu".into())]);
+    drawn.frame(vec![Event::Text("ides".into())]);
+    assert_eq!(value(&mut drawn).1, edits);
+    assert!(drawn.workspace.saved_filters.named("Gu").is_none());
+    drawn.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(value(&mut drawn).1, edits + 1);
+    assert!(drawn.workspace.saved_filters.named("Guides").is_some());
+}
+
 /// The filter window opens as high as its page, which then has no scroll bar.
 #[test]
 fn the_page_of_the_filter_window_does_not_scroll() {

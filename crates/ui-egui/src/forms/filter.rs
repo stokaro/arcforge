@@ -2,10 +2,10 @@
 //! entries they take from the open archive.
 //!
 //! The list is found again after every change of the rules or of the
-//! document. Until it is there, and while a rule has no usable value, the
-//! buttons that act on it are off. The search field of the archive window
-//! plays no part here, and nothing here changes a saved filter except the
-//! rows that say so.
+//! document, and after a pause when the user types a value. Until it is
+//! there, and while a rule has no usable value, the buttons that act on it
+//! are off. The search field of the archive window plays no part here, and
+//! nothing here changes a saved filter except the rows that say so.
 
 use std::sync::Arc;
 
@@ -55,6 +55,9 @@ mod button {
 const PART: usize = 1000;
 /// Most parts the window offers; their size grows from there.
 const PARTS: usize = 500;
+/// How long the list waits for the next letter of a value, in seconds. A run
+/// over a large archive starts once the user stops typing, not at each letter.
+const PAUSE: f64 = 0.25;
 
 /// The rules the window opens with.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,6 +101,8 @@ pub(super) struct State {
     finding: Option<Finding>,
     /// Whether `finding` is for these rules and this state.
     current: bool,
+    /// When the next run may start, on egui's clock, after a typed letter.
+    due: Option<f64>,
     part: usize,
     /// The selected line of the list.
     line: Option<u32>,
@@ -114,6 +119,7 @@ impl State {
             job: None,
             finding: None,
             current: false,
+            due: None,
             part: 0,
             line: None,
         }
@@ -125,6 +131,7 @@ impl State {
 
     fn rules_changed(&mut self) {
         self.current = false;
+        self.due = None;
         self.job = None;
         self.refused = None;
     }
@@ -154,6 +161,12 @@ impl State {
             self.take(finding);
         }
         if !self.current && self.job.is_none() {
+            let now = context.input(|input| input.time);
+            let left = self.due.map_or(0.0, |due| due - now);
+            if left > 0.0 {
+                context.request_repaint_after_secs(left as f32);
+                return;
+            }
             let document = self
                 .document
                 .clone()
@@ -461,14 +474,21 @@ impl ArchiveWorkspace {
                 selected: from.map_or(0, |at| at + 1),
             },
         )];
-        let unsaved = self.unsaved(&state.rules);
-        if let Some(at) = from.filter(|_| unsaved) {
+        // Always there for a saved filter: a row that came with the first
+        // letter of a value would push the field away from the user.
+        if let Some(at) = from {
+            let unsaved = self.unsaved(&state.rules);
+            let name = &saved[at].1;
             rows.push(Row {
-                enabled: state.problem().is_none(),
+                enabled: unsaved && state.problem().is_none(),
                 ..row(
                     key::SAVE_CHANGES,
-                    "Changed rules",
-                    format!("“{}” still has the old rules.", saved[at].1),
+                    "Changes",
+                    if unsaved {
+                        format!("“{name}” still has the old rules.")
+                    } else {
+                        format!("“{name}” has the rules below.")
+                    },
                     press("Save Changes"),
                 )
             });
@@ -575,7 +595,10 @@ impl ArchiveWorkspace {
             FormEvent::Edit {
                 row: key::VALUE,
                 text,
-            } => state.change(|leaf| leaf.text = text),
+            } => {
+                state.change(|leaf| leaf.text = text);
+                state.due = Some(context.input(|input| input.time) + PAUSE);
+            }
             FormEvent::Edit {
                 row: key::SAVE_AS,
                 text,
@@ -886,7 +909,7 @@ fn selected_rows(state: &State) -> Vec<Row> {
             Control::Text {
                 value: leaf.text.clone(),
                 hint: leaf.condition.hint().into(),
-                live: false,
+                live: true,
             },
         ));
     }
@@ -904,9 +927,20 @@ fn selected_rows(state: &State) -> Vec<Row> {
 /// Wait for the list, in a test that steps the workspace.
 #[cfg(test)]
 impl ArchiveWorkspace {
+    /// Whether a run over the archive is on its way.
+    pub(crate) fn filter_runs(&self) -> bool {
+        self.forms
+            .filter
+            .as_ref()
+            .is_some_and(|state| state.job.is_some())
+    }
+
     pub(crate) fn finish_filter(&mut self, context: &egui::Context) {
         while self.filter_form(context).is_some() {
             let state = self.forms.filter.as_mut().expect("the window is open");
+            if !state.current && state.due.take().is_some() && state.job.is_none() {
+                continue;
+            }
             let Some(job) = &state.job else {
                 return;
             };
