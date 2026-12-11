@@ -201,6 +201,56 @@ compares each entry's path, kind, mode, size, SHA-256 and link target with
 the corpus, and the [conformance harness](conformance.md) extracts eleven of
 them and compares the files on disk.
 
+## Comparison with the tools
+
+`scripts/verify_package_interop.py` extracts every fixture with the CLI and
+with the format's own tool, each into a new folder, and compares the trees:
+every regular file byte for byte and by its permission bits, every symbolic
+link by its target. A file only one side writes fails the run, unless it is
+one of the differences this page describes, which the report names: a
+device or FIFO, which ArcForge does not create; the RPM headers, which
+ArcForge shows as files; an RPM script, which must equal what
+`rpm -qp --qf '%{POSTIN}'` and its siblings print; a DEB member beside
+control and data, which must equal what `bsdtar -xOf` or GNU `ar p`
+prints; BSD's symbol table,
+which Apple's `ar` extracts and GNU `ar` does not. A file whose archive
+records no mode is compared by its bytes, as each side gives it its own
+default mode.
+
+Build the CLI for the system that runs the tools, then run the script there
+as root, in a throwaway container for Linux:
+
+```sh
+cargo build -p arcforge-cli
+docker --context vcluster-mac cp target/debug/arcforge-cli b6pkg-debian:/interop/bin/
+docker --context vcluster-mac cp scripts/verify_package_interop.py b6pkg-debian:/interop/scripts/
+docker --context vcluster-mac cp tests/fixtures/package-corpus.txt b6pkg-debian:/interop/corpus.txt
+docker --context vcluster-mac exec b6pkg-debian python3 -I /interop/scripts/verify_package_interop.py \
+    --cli /interop/bin/arcforge-cli --corpus /interop/corpus.txt --directory /interop/out
+```
+
+The Linux CLI was built for arm64 in a `debian:trixie` container and run in
+the two containers that made the corpus; the macOS CLI was built on the Mac.
+On 2026-12-11 every fixture that a tool there reads matched, so each of the
+41 that open but one matched on at least one system:
+
+| System | Tools | Matched | Not compared there |
+| --- | --- | --- | --- |
+| Debian 13 container | GNU ar 2.44, GNU cpio 2.15, dpkg-deb 1.22.22, rpm2cpio 4.20.1, bsdtar 3.7.4 | 35: 4 AR, 11 CPIO, 7 DEB, 9 RPM, 4 XAR | the SHA-256 and SHA-512 XARs, which libarchive does not read; the PKGs |
+| Fedora 43 container | GNU ar 2.45.1, GNU cpio 2.15, rpm2cpio 6.0.2, bsdtar 3.8.4, xar 1.8dev | 28: 4 AR, 11 CPIO, 9 RPM, 4 XAR | the DEBs (no dpkg-deb); the SHA-256 and SHA-512 XARs, which xar 1.8 does not read as it writes them; the PKGs |
+| macOS 27.2.1 | Apple ar and xar, bsdcpio and bsdtar 3.5.3, pkgutil, and dpkg-deb 1.23.12 and rpm2cpio 6.1.0 from Homebrew | 39: 3 AR, 11 CPIO, 7 DEB, 9 RPM, 6 XAR, 3 PKG | `gnu-long.a`: Apple's ar reads no GNU names, and bsdtar 3.5 fails on its name table |
+
+The one is `gnu-symbols-duplicate.a`, which holds two members named
+`short.txt`: ArcForge refuses the extraction as a collision, as documented
+above, where `ar x` writes the second over the first, and the run checks
+that refusal. A GNU-format AR is read by GNU `ar`, or by bsdtar where
+the system's `ar` is Apple's. PKG payloads are compared with `pkgutil`
+only: `pkgbuild` gives several members
+one inode, each with its own data, and GNU cpio and libarchive take them for
+hard links and write other bytes (an AppleDouble file's bytes in
+`README-hard.txt`). libarchive 3.7 also lists a product package's component
+members under joined names such as `component.pkg/Bomcomponent.pkg/Bom`.
+
 ## Sources
 
 The readers follow these public descriptions; no source code of the tools
