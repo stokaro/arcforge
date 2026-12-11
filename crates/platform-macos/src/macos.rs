@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -29,7 +30,7 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
+    MainThreadMarker, NSArray, NSDate, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
     NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -2246,8 +2247,10 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
 }
 
 /// Whether the shell finds an overflow button in the default toolbar, for each
-/// width of a window that is never shown.
-pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
+/// width of a window that is never shown. AppKit takes the button away in a
+/// later turn of the run loop, so each width has some time to give the answer
+/// that `expected` has for it.
+pub(crate) fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
     let mtm = MainThreadMarker::new().ok_or("windows are built on the main thread")?;
     let target = ShellTarget::new(mtm, || {});
     // SAFETY: The caller is on the main thread, and the window is not released
@@ -2268,13 +2271,21 @@ pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String>
     toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
     window.setToolbar(Some(&toolbar));
     let content = window.contentView().ok_or("the window has no content")?;
-    Ok(widths
+    Ok(expected
         .iter()
-        .map(|width| {
+        .map(|(width, expected)| {
             window.setContentSize(NSSize::new(*width, 500.0));
             window.layoutIfNeeded();
             window.displayIfNeeded();
-            overflow_button(&toolbar, &content).is_some()
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let found = overflow_button(&toolbar, &content).is_some();
+                if found == *expected || Instant::now() >= deadline {
+                    break found;
+                }
+                NSRunLoop::currentRunLoop()
+                    .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+            }
         })
         .collect())
 }
