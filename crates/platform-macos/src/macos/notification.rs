@@ -183,3 +183,17 @@ fn ask(center: &UNUserNotificationCenter, stopped: &dyn Fn() -> bool) -> Result<
         ),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `currentNotificationCenter` raises an exception there, which would end
+    /// the process. A test binary is never in a bundle.
+    #[test]
+    fn outside_of_a_bundle_there_is_a_reason_and_no_exception() {
+        assert!(crate::own_bundle().is_none());
+        assert_eq!(notifications_unavailable().as_deref(), Some(NO_BUNDLE));
+        assert_eq!(notify("Title", "Body", &|| false).unwrap_err(), NO_BUNDLE);
+    }
+}
