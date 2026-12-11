@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use arcforge_platform_macos::{State, menu_bar_items, move_menu_items, overflow_items};
+use arcforge_platform_macos::{
+    State, menu_bar_items, move_menu_items, overflow_button_found, overflow_items,
+};
 use objc2::MainThreadMarker;
 
 use super::Test;
@@ -13,6 +15,10 @@ pub(crate) const TESTS: &[Test] = &[
     ("commands_document_lists_the_menu_bar", document),
     ("the_move_menu_lists_the_folders_the_user_added", places),
     ("the_overflow_menu_enables_what_the_toolbar_does", overflow),
+    (
+        "the_overflow_button_is_told_from_the_menus_of_items",
+        overflow_button,
+    ),
 ];
 
 /// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
@@ -82,6 +88,13 @@ fn overflow(_: MainThreadMarker) {
     }
     assert!(items.contains(&("Test".into(), true, true)), "{items:?}");
     assert!(items.contains(&("Save".into(), false, false)), "{items:?}");
+}
+
+/// Extract and Move are pop-up buttons too, also in the wide toolbar, and must
+/// not be taken for the overflow button (#781).
+fn overflow_button(_: MainThreadMarker) {
+    let found = overflow_button_found(&[1600.0, 700.0, 1600.0]).unwrap();
+    assert_eq!(found, [false, true, false]);
 }
 
 fn document(_: MainThreadMarker) {

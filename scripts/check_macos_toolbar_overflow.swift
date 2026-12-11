@@ -1,5 +1,6 @@
 // Compare the toolbar's overflow menu with the buttons that are not in the
-// toolbar, in the packaged macOS application (#777).
+// toolbar, in the packaged macOS application (#777), and follow the Tab key
+// between the search field, the overflow button and the archive list (#781).
 //
 // The toolbar shows icons and text here, so one group of buttons leaves it at
 // 1050 points and two at 900. At each width the check opens the menu with a
@@ -7,9 +8,12 @@
 // enabled when its button is. The state of the buttons comes from the window
 // at a width where the toolbar has all of them.
 //
+// "Keyboard navigation" in System Settings is on for this. An application reads
+// it when it starts, so ArcForge starts again for the Tab key with it off.
+//
 // Usage: check_macos_toolbar_overflow ARCFORGE_APP NEW_DIRECTORY
 // Run it only on a disposable hosted runner: it clicks on the real desktop
-// and changes ArcForge's saved toolbar.
+// and changes ArcForge's saved toolbar and a setting of the keyboard.
 
 import AppKit
 import ApplicationServices
@@ -87,7 +91,8 @@ let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 let home = output.appendingPathComponent("home", isDirectory: true)
 let archive = output.appendingPathComponent("Overflow.zip")
-let process = Process()
+var process = Process()
+var arcforge = AXUIElementCreateSystemWide()
 var steps: [[String: Any]] = []
 var failures: [String] = []
 
@@ -104,14 +109,6 @@ zip.waitUntilExit()
 try require(zip.terminationStatus == 0, "zip did not make the archive")
 
 try makeRoom()
-process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
-process.arguments = [archive.path]
-process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
-process.standardOutput = FileHandle.nullDevice
-process.standardError = FileHandle.nullDevice
-try process.run()
-let arcforge = AXUIElementCreateApplication(process.processIdentifier)
-AXUIElementSetMessagingTimeout(arcforge, 5)
 
 func window() -> AXUIElement? {
     (attribute(arcforge, "AXWindows") as? [AXUIElement] ?? []).first { name($0) == archive.lastPathComponent }
@@ -177,17 +174,98 @@ func click(_ node: AXUIElement) throws {
     }
 }
 
-func closeMenu() throws {
-    for _ in 0..<4 where overflowMenu() != nil {
-        for down in [true, false] {
-            CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
-        }
-        pause(0.3)
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
     }
+    pause(0.3)
+}
+
+func closeMenu() throws {
+    for _ in 0..<4 where overflowMenu() != nil { key(53) }
     try require(overflowMenu() == nil, "the overflow menu stays open")
 }
 
-func check() throws {
+/// The element that has the keyboard.
+func focusPlace() -> String {
+    guard let focused = attribute(arcforge, "AXFocusedUIElement") else { return "nothing" }
+    let node = focused as! AXUIElement
+    var above = [node]
+    while let parent = attribute(above[above.count - 1], "AXParent"), above.count < 20 { above.append(parent as! AXUIElement) }
+    if above.contains(where: { name($0) == "Archive contents" }) { return "archive list" }
+    let place = "\(role(node)) \(name(node))"
+    guard above.contains(where: { role($0) == "AXToolbar" }) else { return place }
+    if role(node) == "AXTextField" { return "toolbar search" }
+    return role(node) == "AXPopUpButton" && name(node).lowercased().hasPrefix("more") ? "overflow button" : "toolbar \(place)"
+}
+
+/// Press the keys one after the other. Each must bring the keyboard to its
+/// place, or to a stop of the workspace other than the list where it has none.
+func follow(_ width: CGFloat, navigation: Bool, _ moves: [(String, CGKeyCode, CGEventFlags, String?)]) throws {
+    try resize(width)
+    try require((overflowButton() != nil) == (width < 1180), "the overflow button at \(width) points: \(overflowButton() != nil)")
+    var places: [[String: String]] = []
+    for (title, code, flags, wanted) in moves {
+        key(code, flags)
+        let reached = try? awaitState(title, timeout: 4) { () -> String? in
+            let place = focusPlace()
+            let other = ["archive list", "toolbar", "overflow", "nothing"].contains { place.hasPrefix($0) }
+            return (wanted.map { $0 == place } ?? !other) ? place : nil
+        }
+        let place = reached ?? focusPlace()
+        places.append(["key": title, "to": place])
+        if reached == nil {
+            let setting = "Keyboard navigation \(navigation ? "on" : "off")"
+            failures.append("at \(width) points with \(setting), \(title) went to \(place), not to \(wanted ?? "another stop")")
+            break
+        }
+    }
+    steps.append(["width": width, "keyboard navigation": navigation, "keys": places])
+}
+
+func checkTab(navigation: Bool) throws {
+    let find = ("Command-F", CGKeyCode(3), CGEventFlags.maskCommand, Optional("toolbar search"))
+    func tab(_ place: String?) -> (String, CGKeyCode, CGEventFlags, String?) { ("Tab", 48, [], place) }
+    func back(_ place: String?) -> (String, CGKeyCode, CGEventFlags, String?) { ("Shift-Tab", 48, .maskShift, place) }
+    let down = ("Down", CGKeyCode(125), CGEventFlags(), Optional("archive list"))
+    let past = [find, tab("archive list"), back(nil), find, back("archive list"), back(nil)]
+    if navigation {
+        for width in [1050.0, 900.0] {
+            try follow(width, navigation: true, [
+                find, tab("overflow button"), tab("archive list"), down, back("overflow button"), back("toolbar search"),
+                // The keyboard leaves the list, so the way back is not the toolbar.
+                tab("overflow button"), tab("archive list"), tab(nil), back("archive list"), back(nil),
+            ])
+        }
+        try follow(1180, navigation: true, past)
+    } else {
+        for width in [1180.0, 1050.0] { try follow(width, navigation: false, past) }
+    }
+}
+
+/// Set "Keyboard navigation", which an application reads when it starts.
+func setKeyboardNavigation(_ on: Bool) throws {
+    let defaults = Process()
+    defaults.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    defaults.arguments = ["write", "-g", "AppleKeyboardUIMode", "-int", on ? "2" : "0"]
+    try defaults.run()
+    defaults.waitUntilExit()
+    try require(defaults.terminationStatus == 0, "defaults did not set Keyboard navigation")
+}
+
+/// Start ArcForge with the archive, in front and with text under the icons.
+func start() throws {
+    process = Process()
+    process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
+    process.arguments = [archive.path]
+    process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    arcforge = AXUIElementCreateApplication(process.processIdentifier)
+    AXUIElementSetMessagingTimeout(arcforge, 5)
     _ = try awaitState("the archive's window did not open") { window() }
     _ = try awaitState("ArcForge is not in front") {
         NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
@@ -202,6 +280,19 @@ func check() throws {
     if let current = window(), let value = AXValueCreate(.cgPoint, &corner) {
         AXUIElementSetAttributeValue(current, "AXPosition" as CFString, value)
     }
+}
+
+func quit() {
+    guard process.isRunning else { return }
+    NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
+    _ = try? awaitState("ArcForge does not quit", timeout: 8) { process.isRunning ? nil : true }
+    if process.isRunning {
+        process.terminate()
+        failures.append("ArcForge did not quit")
+    }
+}
+
+func checkMenu() throws {
     try resize(1180)
     let all = try awaitState("the toolbar does not have every button at 1180 points") { () -> [String: Bool]? in
         let now = buttons()
@@ -231,15 +322,17 @@ func check() throws {
     }
 }
 
-do { try check() } catch { failures.append("\(error)") }
-NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
-_ = try? awaitState("ArcForge does not quit", timeout: 8) { process.isRunning ? nil : true }
-if process.isRunning {
-    process.terminate()
-    failures.append("ArcForge did not quit")
+for navigation in [true, false] {
+    do {
+        try setKeyboardNavigation(navigation)
+        try start()
+        if navigation { try checkMenu() }
+        try checkTab(navigation: navigation)
+    } catch { failures.append("\(error)") }
+    quit()
 }
 let report: [String: Any] = [
-    "check": "The toolbar's overflow menu and the buttons that are not in the toolbar",
+    "check": "The toolbar's overflow menu, the buttons that are not in the toolbar, and Tab through the toolbar's end",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,
     "failures": failures,

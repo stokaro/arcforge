@@ -2057,6 +2057,7 @@ fn workspace_control(
         Shell::InspectorPreview => Workspace::InspectorPreview,
         Shell::OpenArchive => Workspace::OpenArchive,
         Shell::NewArchive => Workspace::NewArchive,
+        Shell::ToolbarOverflow => Workspace::ToolbarOverflow,
     }
 }
 
@@ -2075,6 +2076,7 @@ fn shell_control(
         Workspace::InspectorPreview => Shell::InspectorPreview,
         Workspace::OpenArchive => Shell::OpenArchive,
         Workspace::NewArchive => Shell::NewArchive,
+        Workspace::ToolbarOverflow => Shell::ToolbarOverflow,
     }
 }
 
