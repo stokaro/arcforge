@@ -58,10 +58,12 @@ fn fixture_root(path: &Path) -> Result<()> {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
     }
     for target in ["apple", "linux", "windows"] {
-        for (source, _) in crate::package::application_icon_files(target) {
-            let icon = path.join(source);
-            fs::create_dir_all(icon.parent().unwrap())?;
-            fs::write(icon, format!("fixture {source}\n"))?;
+        for variant in [Variant::Full, Variant::UnpackerFree] {
+            for (source, _) in crate::package::application_icon_files(target, variant) {
+                let icon = path.join(source);
+                fs::create_dir_all(icon.parent().unwrap())?;
+                fs::write(icon, format!("fixture {source}\n"))?;
+            }
         }
     }
     Ok(())
@@ -138,8 +140,10 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::copy(root.join(filename), destination)?;
     }
-    for relative in [&target.cli, &target.gui]
-        .into_iter()
+    for relative in target
+        .cli
+        .iter()
+        .chain([&target.gui])
         .map(String::as_str)
         .chain(target.helpers().iter().copied())
     {
@@ -163,13 +167,16 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     )?;
     fs::write(staging.0.join("DEPENDENCIES.json"), b"{}")?;
     fs::write(staging.0.join("DEVELOPMENT-BUNDLE.txt"), b"fixture")?;
-    for (source, destination) in crate::package::application_icon_files(&target.target) {
+    for (source, destination) in
+        crate::package::application_icon_files(&target.target, target.variant)
+    {
         let destination = staging.0.join(destination);
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::copy(root.join(source), destination)?;
     }
     if target.target.contains("apple") {
-        let resources = staging.0.join("ArcForge.app/Contents/Resources");
+        let application = target.variant.application();
+        let resources = staging.0.join(application.contents("Resources"));
         fs::create_dir_all(resources.join("licenses"))?;
         for filename in [
             "LICENSE",
@@ -182,19 +189,23 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         ] {
             fs::copy(staging.0.join(filename), resources.join(filename))?;
         }
-        let bundled_cli = "ArcForge.app/Contents/MacOS/arcforge-cli";
-        if target.cli != bundled_cli {
-            fs::copy(staging.0.join(&target.cli), staging.0.join(bundled_cli))?;
+        if let Some(cli) = &target.cli {
+            let bundled_cli = application.contents("MacOS/arcforge-cli");
+            if *cli != bundled_cli {
+                fs::copy(staging.0.join(cli), staging.0.join(bundled_cli))?;
+            }
         }
         fs::write(
-            staging.0.join("ArcForge.app/Contents/Info.plist"),
-            crate::package::macos_bundle_info_plist(target.minimum_macos()?),
+            staging.0.join(application.contents("Info.plist")),
+            crate::package::macos_bundle_info_plist(target.variant, target.minimum_macos()?),
         )?;
-        for relative in crate::package::quicklook::bundle_files() {
+        for relative in crate::package::quicklook::bundle_files(target.variant) {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
             fs::write(&destination, b"fixture signature")?;
         }
+    }
+    if target.target.contains("apple") && target.variant.has_cli_and_extension() {
         let extension = staging.0.join(crate::package::quicklook::APPEX);
         fs::write(
             extension.join("Contents/Info.plist"),
@@ -752,6 +763,82 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     Ok(())
 }
 
+/// ArcForge Unpacker Free's package is its application alone, under its own
+/// name, and an App Store bundle does not pass for it (#643).
+#[test]
+fn the_unpacker_package_is_its_application_alone() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    fixture_root(&root)?;
+    let full = manifest.target("aarch64-apple-darwin")?;
+    let unpacker = &full.for_variant(Variant::UnpackerFree)?;
+    let store = &full.for_variant(Variant::AppStore)?;
+    assert_eq!(unpacker.cli, None);
+    assert!(unpacker.cli().is_err());
+    assert_eq!(
+        unpacker.gui,
+        "ArcForge Unpacker Free.app/Contents/MacOS/arcforge"
+    );
+    assert_eq!(backends::components(unpacker), [unpacker.gui.clone()]);
+    assert!(smoke_commands(unpacker).is_empty());
+    assert_eq!(unpacker.disk_image_filename(), None);
+    assert!(unpacker.filename().ends_with("-unpacker-free.zip"));
+    let build = build_info(&manifest, unpacker, Some(COMMIT), false);
+    assert_eq!(build["variant"], "unpacker-free");
+    assert_eq!(build["product"], "ArcForge Unpacker Free");
+
+    let dist = directory.0.join("dist-unpacker-free");
+    bundle_fixture(&root, &dist, unpacker, &build)?;
+    let (unpacked, _) = inspect_package(&root, &dist, unpacker, &build)?;
+    let app = unpacked.0.join("ArcForge Unpacker Free.app/Contents");
+    assert!(app.join("Resources/ArcForgeUnpackerFree.icns").is_file());
+    for absent in [
+        "ArcForge.app",
+        "arcforge-cli",
+        "ArcForge Unpacker Free.app/Contents/MacOS/arcforge-cli",
+        "ArcForge Unpacker Free.app/Contents/PlugIns",
+    ] {
+        assert!(!unpacked.0.join(absent).exists(), "{absent}");
+    }
+    // The other application's Info.plist under the unpacker's name.
+    let plist = app.join("Info.plist");
+    fs::write(
+        &plist,
+        crate::package::macos_bundle_info_plist(Variant::AppStore, full.minimum_macos()?),
+    )?;
+    let staging = Directory::new()?;
+    crate::package::copy_directory(&unpacked.0, &staging.0)?;
+    let dist = directory.0.join("changed");
+    fs::create_dir_all(&dist)?;
+    crate::package::write_zip(
+        &staging.0,
+        &unpacker.stem(),
+        &dist.join(unpacker.filename()),
+    )?;
+    let digest = crate::package::hash_file(&dist.join(unpacker.filename()))?;
+    fs::write(
+        dist.join(format!("{}.sha256", unpacker.filename())),
+        format!("{digest}  {}\n", unpacker.filename()),
+    )?;
+    let error = inspect_package(&root, &dist, unpacker, &build)
+        .err()
+        .ok_or("accepted another Info.plist")?
+        .to_string();
+    assert!(error.contains("Info.plist differs"), "{error}");
+    // An App Store bundle under the unpacker's file name.
+    let dist = directory.0.join("renamed");
+    let store_build = build_info(&manifest, store, Some(COMMIT), false);
+    let digest = bundle_fixture(&root, &dist, store, &store_build)?;
+    fs::rename(dist.join(store.filename()), dist.join(unpacker.filename()))?;
+    fs::write(
+        dist.join(format!("{}.sha256", unpacker.filename())),
+        format!("{digest}  {}\n", unpacker.filename()),
+    )?;
+    assert!(inspect_package(&root, &dist, unpacker, &build).is_err());
+    Ok(())
+}
+
 #[test]
 fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
@@ -764,11 +851,11 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         &commands[20..],
         &[
             (
-                target.cli.as_str(),
+                target.cli()?,
                 vec!["list", "arcforge-smoke-reference.7z", "--json"]
             ),
             (
-                target.cli.as_str(),
+                target.cli()?,
                 vec![
                     "preview",
                     "arcforge-smoke-reference.7z",
@@ -778,11 +865,11 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
                 ],
             ),
             (
-                target.cli.as_str(),
+                target.cli()?,
                 vec!["test", "arcforge-smoke-reference.7z", "--json"]
             ),
             (
-                target.cli.as_str(),
+                target.cli()?,
                 vec![
                     "extract",
                     "arcforge-smoke-reference.7z",

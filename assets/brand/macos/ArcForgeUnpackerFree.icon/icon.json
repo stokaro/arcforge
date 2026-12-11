@@ -1,0 +1,27 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.70,0.90,0.86,1.0"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "ArcForge-Unpacker.png",
+          "name": "Unpacker Artwork",
+          "position": {
+            "scale": 1.235,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -73,10 +73,11 @@ Other commands take no options.
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
 VARIANT is full (the default), free (the macOS build on GitHub), app-store (the
-sandboxed Mac App Store application) or unpacker-free, which is not built yet;
-see docs/decisions/build-variants.md. All but full are for macOS only. It is
+sandboxed Mac App Store application) or unpacker-free (ArcForge Unpacker Free,
+sandboxed too, which only opens and extracts ZIP and TAR in gzip); see
+docs/decisions/build-variants.md. All but full are for macOS only. It is
 never inferred, and the Cargo output and packages of each variant stay apart:
-dist for full, dist-free, dist-app-store.
+dist for full, dist-free, dist-app-store, dist-unpacker-free.
 Development bundles are portable archives, not signed production installers. An
 unsigned macOS package also writes an unsigned development disk image, and a
 Windows package an unsigned MSI installer.";
@@ -137,17 +138,21 @@ fn execute() -> Result<()> {
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
-            let mut clippy = cargo(&root);
-            clippy.args([
-                "clippy",
-                "--locked",
-                "--workspace",
-                "--all-targets",
-                "--all-features",
-            ]);
-            add_options(&root, &mut clippy, &options)?;
-            clippy.args(["--", "-D", "warnings"]);
-            run(&mut clippy)?;
+            if options.variant().operations("clippy").is_some() {
+                cargo_operation(&root, "clippy", &options)?;
+            } else {
+                let mut clippy = cargo(&root);
+                clippy.args([
+                    "clippy",
+                    "--locked",
+                    "--workspace",
+                    "--all-targets",
+                    "--all-features",
+                ]);
+                add_options(&root, &mut clippy, &options)?;
+                clippy.args(["--", "-D", "warnings"]);
+                run(&mut clippy)?;
+            }
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
         }
@@ -372,7 +377,6 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
     let variant = options.variant();
-    variant.require_limits()?;
     if options.sign_macos && variant != variant::Variant::Full {
         return Err(format!(
             "only the full variant is signed with a Developer ID, not {}",
@@ -461,10 +465,24 @@ fn add_options(root: &Path, command: &mut Command, options: &Options) -> Result<
 }
 
 fn cargo_operation(root: &Path, operation: &str, options: &Options) -> Result<()> {
-    let mut command = cargo(root);
-    command.args([operation, "--locked", "--workspace", "--all-features"]);
-    add_options(root, &mut command, options)?;
-    run(&mut command)
+    let Some(operations) = options.variant().operations(operation) else {
+        let mut command = cargo(root);
+        command.args([operation, "--locked", "--workspace", "--all-features"]);
+        add_options(root, &mut command, options)?;
+        return run(&mut command);
+    };
+    for operation in operations {
+        let mut command = cargo(root);
+        command
+            .args(&operation.arguments)
+            .args(["--locked", "--all-features"]);
+        add_options(root, &mut command, options)?;
+        if !operation.after.is_empty() {
+            command.arg("--").args(&operation.after);
+        }
+        run(&mut command)?;
+    }
+    Ok(())
 }
 
 fn run(command: &mut Command) -> Result<()> {
@@ -556,11 +574,15 @@ mod tests {
         ] {
             validate_options(command, &free)?;
         }
-        // It has a name, but a build would be the full application.
-        let planned = parse(&["--variant", "unpacker-free"])?;
+        let unpacker = parse(&["--variant", "unpacker-free"])?;
         for command in ["check", "build", "test", "package", "verify-package"] {
-            let error = validate_options(command, &planned).unwrap_err().to_string();
-            assert!(error.contains("cannot be built before"), "{error}");
+            validate_options(command, &unpacker)?;
+        }
+        for command in ["verify-dmg", "bench-package"] {
+            let error = validate_options(command, &unpacker)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("is sandboxed"), "{error}");
         }
         // The release gate knows the variant of each target.
         for command in ["verify-release", "notices"] {

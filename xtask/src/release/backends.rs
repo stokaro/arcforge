@@ -189,8 +189,9 @@ pub(crate) fn probe(root: &Path, bundle: &Path, target: &Target) -> Result<(Valu
     // The output goes beside, not into, the bundle: the packager probes
     // its staging folder before archiving it.
     let scratch = Directory::new()?;
+    let program = std::path::absolute(bundle.join(target.cli()?))?;
     let report = |command: &str| -> Result<Value> {
-        let mut cli = Command::new(std::path::absolute(bundle.join(&target.cli))?);
+        let mut cli = Command::new(&program);
         cli.env("PATH", "").args([command, "--json"]);
         let (status, stdout, stderr) =
             super::run_bounded(&scratch.0, &format!("backends-{command}"), &mut cli)?;
@@ -237,7 +238,8 @@ fn purpose(relative: &str) -> &'static str {
 
 /// The executables and libraries a bundle loads, relative to its root.
 pub(crate) fn components(target: &Target) -> Vec<String> {
-    let mut components = vec![target.cli.clone(), target.gui.clone()];
+    let mut components: Vec<String> = target.cli.iter().cloned().collect();
+    components.push(target.gui.clone());
     components.extend(target.helpers().iter().map(|helper| (*helper).to_owned()));
     components.extend(
         target
@@ -245,7 +247,7 @@ pub(crate) fn components(target: &Target) -> Vec<String> {
             .iter()
             .map(|library| library.file.to_owned()),
     );
-    if target.target.contains("apple") {
+    if target.target.contains("apple") && target.variant.has_cli_and_extension() {
         components.push(format!(
             "{}/Contents/MacOS/{}",
             crate::package::quicklook::APPEX,
@@ -409,7 +411,7 @@ pub(crate) fn inject_faults(
     // helper, the Windows preview DLL or the Quick Look extension.
     let extra = components
         .iter()
-        .find(|relative| **relative != target.cli && **relative != target.gui)
+        .find(|relative| target.cli.as_ref() != Some(*relative) && **relative != target.gui)
         .ok_or("this target ships no component beside its executables")?;
     let copy =
         |relative: &str, damage: &dyn Fn(&mut Vec<u8>) -> Result<()>| -> Result<Result<()>> {
@@ -432,11 +434,11 @@ pub(crate) fn inject_faults(
         bytes.truncate(bytes.len() / 2);
         Ok(())
     })?;
-    let foreign = copy(&target.cli, &|bytes| {
+    let foreign = copy(target.cli()?, &|bytes| {
         swap_architecture(bytes, &target.target)
     })?;
     let (library, expected_gap) = dependency_gap(&target.target);
-    let gap = copy(&target.cli, &|bytes| {
+    let gap = copy(target.cli()?, &|bytes| {
         let (from, to) = library;
         let mut found = false;
         for from in from {

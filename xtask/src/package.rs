@@ -36,18 +36,13 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if let Some(evidence) = delivery.installer_evidence_filename() {
         crate::release::remove_if_present(&dist.join(evidence))?;
     }
+    let application = delivery.variant.application();
     let mut build = crate::cargo(root);
-    build.args([
-        "build",
-        "--locked",
-        "--release",
-        "--target",
-        &target,
-        "-p",
-        "arcforge",
-        "-p",
-        "arcforge-cli",
-    ]);
+    build.args(["build", "--locked", "--release", "--target", &target]);
+    build.args(["-p", "arcforge"]);
+    if delivery.cli.is_some() {
+        build.args(["-p", "arcforge-cli"]);
+    }
     for helper in delivery.helpers() {
         build.args(["-p", helper]);
     }
@@ -55,7 +50,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         build.args(["-p", library.package]);
     }
     if target.contains("apple") {
-        build.args(["-p", quicklook::PACKAGE]);
+        if delivery.variant.has_cli_and_extension() {
+            build.args(["-p", quicklook::PACKAGE]);
+        }
         // The published minimum is the one the linker records, so the
         // check below can hold every executable to it.
         build.env("MACOSX_DEPLOYMENT_TARGET", delivery.minimum_macos()?);
@@ -88,16 +85,16 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     } else {
         ""
     };
-    for name in ["arcforge", "arcforge-cli"] {
-        let filename = format!("{name}{suffix}");
-        let source = binary_dir.join(&filename);
-        verify_packaged_binary(&source, delivery)?;
-        let destination = if name == "arcforge" {
-            staging.join(&delivery.gui)
-        } else {
-            staging.join(&delivery.cli)
+    for (name, destination) in [
+        ("arcforge", Some(&delivery.gui)),
+        ("arcforge-cli", delivery.cli.as_ref()),
+    ] {
+        let Some(destination) = destination else {
+            continue;
         };
-        copy_file(&source, &destination)?;
+        let source = binary_dir.join(format!("{name}{suffix}"));
+        verify_packaged_binary(&source, delivery)?;
+        copy_file(&source, &staging.join(destination))?;
     }
     for helper in delivery.helpers() {
         let source = binary_dir.join(format!("{helper}{suffix}"));
@@ -109,21 +106,25 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         verify_library(&source, &target, library.exports)?;
         copy_file(&source, &staging.join(library.file))?;
     }
-    for (source, destination) in application_icon_files(&target) {
+    for (source, destination) in application_icon_files(&target, delivery.variant) {
         copy_file(&root.join(source), &staging.join(destination))?;
     }
     if target.contains("apple") {
-        let app = staging.join("ArcForge.app/Contents");
+        let app = staging.join(application.bundle).join("Contents");
         fs::create_dir_all(app.join("Resources"))?;
-        let bundled_cli = app.join("MacOS/arcforge-cli");
-        if staging.join(&delivery.cli) != bundled_cli {
-            copy_file(&staging.join(&delivery.cli), &bundled_cli)?;
+        if let Some(cli) = &delivery.cli {
+            let bundled_cli = app.join("MacOS/arcforge-cli");
+            if staging.join(cli) != bundled_cli {
+                copy_file(&staging.join(cli), &bundled_cli)?;
+            }
         }
         fs::write(
             app.join("Info.plist"),
-            macos_bundle_info_plist(delivery.minimum_macos()?),
+            macos_bundle_info_plist(delivery.variant, delivery.minimum_macos()?),
         )?;
-        quicklook::stage(&binary_dir, &staging, delivery)?;
+        if delivery.variant.has_cli_and_extension() {
+            quicklook::stage(&binary_dir, &staging, delivery)?;
+        }
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         copy_file(&root.join(filename), &staging.join(filename))?;
@@ -146,7 +147,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
         if delivery.variant.sandboxed() {
-            app_store_bundle_text(version, &target)
+            app_store_bundle_text(version, delivery)
         } else {
             development_bundle_text(version, delivery)
         },
@@ -164,7 +165,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
 
     // Preserve notices when a macOS user moves only the application bundle.
     if target.contains("apple") {
-        let resources = staging.join("ArcForge.app/Contents/Resources");
+        let resources = staging.join(application.contents("Resources"));
         for filename in [
             "LICENSE",
             "NOTICE",
@@ -183,7 +184,8 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     let check = || -> Result<()> {
         crate::variant::verify_bundle(&staging, delivery)?;
         crate::release::backends::check_components(&staging, delivery)?;
-        if execution(&host_target(root)?, &target).is_some() {
+        crate::release::exclusions::check(root, &staging, delivery)?;
+        if delivery.cli.is_some() && execution(&host_target(root)?, &target).is_some() {
             crate::release::backends::probe(root, &staging, delivery)?;
         }
         Ok(())
@@ -226,7 +228,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             root,
             &target,
             &staging,
-            &staging.join(&delivery.cli),
+            &staging.join(delivery.cli()?),
             msi::Variant::default(),
             &msi::product_version(version)?,
             &output,
@@ -299,28 +301,55 @@ pub(crate) fn development_bundle_text(version: &str, delivery: &crate::release::
     text
 }
 
-fn app_store_bundle_text(version: &str, target: &str) -> String {
+fn app_store_bundle_text(version: &str, delivery: &crate::release::Target) -> String {
+    let target = &delivery.target;
+    if delivery.variant == Variant::UnpackerFree {
+        return format!(
+            "ArcForge Unpacker Free {version}\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nIt opens ZIP archives and TAR archives in gzip, previews their files and extracts them. It creates and changes no archive and opens no encrypted one; docs/unpacker-free.md lists what it leaves out.\nOpened on a Mac, ArcForge Unpacker Free.app creates a sandbox container of its own in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\n"
+        );
+    }
     format!(
         "ArcForge {version}, App Store variant\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nOpened on a Mac, ArcForge.app creates a sandbox container in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\nThe command-line tool in the application starts only from the application, not from a terminal.\n"
     )
 }
 
 /// The app's Info.plist. `minimum` is the target's minimum macOS.
-pub(crate) fn macos_bundle_info_plist(minimum: &str) -> String {
+pub(crate) fn macos_bundle_info_plist(variant: Variant, minimum: &str) -> String {
+    let crate::variant::Application {
+        identifier,
+        name,
+        icon,
+        ..
+    } = variant.application();
     let version = crate::release::VERSION;
     let numeric_version = version
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>\n<key>CFBundleName</key><string>ArcForge</string>\n<key>CFBundleDisplayName</key><string>ArcForge</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>ArcForge.icns</string>\n<key>CFBundleIconName</key><string>ArcForge</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}</dict></plist>\n",
-        quicklook::document_types_plist(),
-        quicklook::imported_types_plist()
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>{identifier}</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>{icon}.icns</string>\n<key>CFBundleIconName</key><string>{icon}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}</dict></plist>\n",
+        quicklook::document_types_plist(variant),
+        quicklook::imported_types_plist(variant)
     )
 }
 
 /// Files installed beside the executable or in its native application bundle.
-pub(crate) fn application_icon_files(target: &str) -> &'static [(&'static str, &'static str)] {
-    if target.contains("apple") {
+pub(crate) fn application_icon_files(
+    target: &str,
+    variant: Variant,
+) -> &'static [(&'static str, &'static str)] {
+    if target.contains("apple") && variant == Variant::UnpackerFree {
+        // The Dock shows the bundle's icon while it runs.
+        &[
+            (
+                "assets/brand/unpacker/ArcForgeUnpackerFree.icns",
+                "ArcForge Unpacker Free.app/Contents/Resources/ArcForgeUnpackerFree.icns",
+            ),
+            (
+                "assets/brand/unpacker/Assets.car",
+                "ArcForge Unpacker Free.app/Contents/Resources/Assets.car",
+            ),
+        ]
+    } else if target.contains("apple") {
         &[
             (
                 "assets/brand/ArcForge.icns",

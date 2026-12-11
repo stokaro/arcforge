@@ -430,7 +430,7 @@ struct Measured {
 }
 
 fn run(bundle: &Path, target: &Target) -> Result<Measured> {
-    let cli = bundle.join(&target.cli);
+    let cli = bundle.join(target.cli()?);
     let work = bundle.join("bench");
     fs::create_dir(&work)?;
     let corpus = corpus();
@@ -723,7 +723,7 @@ mod tests {
         let manifest = Manifest::load(&root)?;
         let target = manifest.target(&crate::package::host_target(&root)?)?;
         let bundle = super::super::unpack::Directory::new()?;
-        fs::copy(cli, bundle.0.join(&target.cli))?;
+        fs::copy(cli, bundle.0.join(target.cli()?))?;
         let measured = run(&bundle.0, target)?;
         println!(
             "{}",
