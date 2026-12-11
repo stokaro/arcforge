@@ -96,6 +96,7 @@ pub(super) fn check_whole(
     let name = shown(std::path::Path::new(&first.name.display));
     Err(match missing.count() {
         0 => format!("“{name}” {why}"),
+        1 => format!("“{name}” {why}, and 1 more item is not extracted"),
         more => format!("“{name}” {why}, and {more} more items are not extracted"),
     })
 }
