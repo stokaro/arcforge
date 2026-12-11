@@ -2,15 +2,45 @@
 
 ArcForge runs on macOS 11 Big Sur and later, on Apple silicon and Intel
 Macs. Each architecture has its own disk image:
-`arcforge-{version}-aarch64-apple-darwin-unsigned.dmg` for Apple silicon and
-`arcforge-{version}-x86_64-apple-darwin-unsigned.dmg` for Intel. The
-development images come from CI (the `arcforge-{target}` artifacts).
+`arcforge-{version}-aarch64-apple-darwin-free-unsigned.dmg` for Apple silicon
+and `arcforge-{version}-x86_64-apple-darwin-free-unsigned.dmg` for Intel. They
+come from CI (the `arcforge-{target}` artifacts) and contain the free edition.
 
-The free download of ArcForge is signed ad hoc, like these images, and is
-never notarized by Apple. Only the paid editions are: the Mac App Store
-edition and the paid direct download, which is signed with a Developer ID
+The free edition is signed ad hoc and is never notarized by Apple. Only the paid
+editions are: the Mac App Store edition and the paid direct download, which is
+signed with a Developer ID
 ([#61](https://github.com/stokaro/arcforge/issues/61)). What follows about
-Gatekeeper applies to the free download and the development images.
+Gatekeeper applies to the free edition. ArcForge > About ArcForge names the
+edition of a copy.
+
+## What the free edition leaves out
+
+The free edition opens, previews, searches, tests and extracts every format that
+ArcForge reads, encrypted and multi-volume archives included. It creates ZIP and
+TAR archives and adds and deletes files in them. Compared with the full edition
+it does not have:
+
+- **RAR and 7z for writing.** A new archive is a ZIP, a TAR with or without
+  compression, or one file compressed on its own, such as a `.gz`. A RAR or 7z
+  that you open is read-only, and Info says so.
+- **Protection of new archives.** No password, no split volumes and no recovery
+  data.
+- **Automation.** No presets, no filters and no actions after an archive is
+  created or extracted.
+- **Changes to files that are in an archive.** No Rename and no moving of
+  entries, no saving of what you changed in another application back into the
+  archive, and no Update from Disk (Update, Freshen and Synchronize). You can
+  still open a file of the archive in another application, copy entries, and
+  name a new folder when you create it.
+
+These commands are not in the menus, and Settings has no pages for them. If you
+used the full edition before, its presets and filters stay in the settings file
+for when you go back to it. The command-line tool in the application is complete,
+with every format and operation, and so is ArcForge for Windows and Linux.
+
+Why these parts are left out, and what follows for each part of the window, is in
+the decisions on [editions](decisions/macos-distribution.md) and
+[build variants](decisions/build-variants.md#what-the-free-edition-has).
 
 ## Install
 
@@ -127,9 +157,9 @@ again the first time you open it. Choose Done, then go through
 [Open Anyway](#open-arcforge-the-first-time) as on the first install:
 Privacy & Security, Open Anyway, Open Anyway again in the alert, and an
 administrator's password. This repeats after every update of the free
-download.
+edition.
 
-The free download and the development builds are signed ad hoc, so each
+The free edition and other development builds are signed ad hoc, so each
 build is a different app to macOS: after an upgrade, macOS asks once before
 ArcForge can read an archive password it saved (choose Always Allow), and
 it may ask again for access to folders you allowed before. Every version

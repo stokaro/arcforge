@@ -7,13 +7,13 @@ ArcForge builds portable development archives for six primary native targets. Or
 The [owner's distribution decision](decisions/macos-distribution.md) has four
 macOS products: ArcForge and ArcForge Unpacker Free in the Mac App Store, the
 paid direct download from the owner's site and the free GitHub build. The free
-build is the ad hoc signed artifact of the CI run; it is still the full build
-until #784 takes out what the free edition does not have. The release workflow
-signs both macOS targets with Developer ID, keeps them as Actions artifacts for
-the direct download and attaches Windows and Linux files only to the public
-GitHub release; splitting that by edition and building the site's delivery is
-#641. All six targets still build and pass the complete
-verification gate.
+build is the ad hoc signed artifact of the CI run, packaged as the
+[free variant](#free-variant). The release workflow signs both macOS targets of
+the full variant with Developer ID, keeps them as Actions artifacts for the
+direct download and attaches Windows and Linux files only to the public GitHub
+release. Whether a release also gets the free build, and the site's delivery, is
+#641. All six targets build and pass the complete verification gate in both
+cases.
 
 The Mac App Store products are separate, explicitly selected build variants under
 [#571](https://github.com/stokaro/arcforge/issues/571). App Sandbox, store-only
@@ -50,6 +50,28 @@ probe uses the separate `com.stokaro.arcforge.signing-probe` identifier.
 Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
+
+### Free variant
+
+`cargo xtask package --target {aarch64,x86_64}-apple-darwin --variant free` builds
+the free edition of the macOS application
+([decision](decisions/build-variants.md#what-the-free-edition-has)). Its ZIP and
+its disk image go to `dist-free/` with `-free` after the target in their names,
+and `BUILD-INFO.json` records `"variant": "free"`. The files in the bundle, the
+signature and the checks are those of the full bundle: `verify-package`,
+`verify-dmg` and `bench-package` take `--variant free`. `--sign-macos` is refused
+with it, and so is every target but the two of macOS.
+
+The native macOS legs of CI build and test the full variant like the other
+targets, and package the free one, so the `arcforge-*-apple-darwin` artifacts are
+the free edition. The job **Full edition macOS ARM64** (`macos-full`) packages the
+full variant with its ad hoc signature and disk image and runs `verify-package`
+and `verify-dmg` on them. It also runs Clippy and the tests of the code that asks
+for the variant with the cfg of the free one. It compiles all dependencies again,
+so it runs on main only, and it uploads the evidence but not the packages.
+
+In a run with `sign_macos`, as for a version tag, the native legs package the
+full variant and sign it. The free edition is not part of that run.
 
 ### App Store variant
 
@@ -611,7 +633,9 @@ bundle. The full report, logs, registry states and screenshots go to
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin` without
 `--sign-macos` also writes `dist/arcforge-{version}-{target}-unsigned.dmg`
-and its `.sha256` sidecar. The image holds the ad hoc signed `ArcForge.app`
+and its `.sha256` sidecar; with `--variant free` it is
+`dist-free/arcforge-{version}-{target}-free-unsigned.dmg`, the image that CI
+publishes and checks. The image holds the ad hoc signed `ArcForge.app`
 from the ZIP, a link to `/Applications`, the window background in a hidden
 `.background` folder, the volume icon, an empty `.fseventsd/no_log` that
 keeps fseventsd from writing its event log into the image while it is
@@ -627,8 +651,8 @@ on a desktop Mac may also carry `com.apple.provenance`; see below). Before
 compressing, `package` attaches the finished image read-only and checks its
 root entries, since fseventsd writes only when a volume is detached. A `--sign-macos` build writes no
 image: the paid direct download's notarized image is part of
-[#61](https://github.com/stokaro/arcforge/issues/61). The free direct
-download is an ad hoc image like this one and is never notarized. The
+[#61](https://github.com/stokaro/arcforge/issues/61). The free edition has an ad
+hoc image and is never notarized. The
 [decision record](decisions/macos-dmg.md) explains the layout, the format,
 the per-architecture images, the minimum macOS, the file types and the CLI
 route, and compares them with BetterZip 6. User instructions are in
@@ -923,6 +947,11 @@ An unsigned build also adds, for each macOS target:
 4. `arcforge-{version}-{target}-unsigned.dmg`.
 5. The image's exact filename followed by `.sha256`.
 6. The image's exact filename followed by `.evidence.json`.
+
+In an unsigned build the macOS files are the free edition, so `{target}` in their
+names is followed by `-free`. With `--sign-macos` they are the full edition, under
+the names above. `verify-release` refuses either edition in the place of the
+other.
 
 The six targets therefore require **30 files** in an unsigned build and **24 files** with `--sign-macos`, which refuses any unsigned image. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command or disk image evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems and without attaching the images.
 

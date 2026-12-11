@@ -40,7 +40,11 @@ the desktop application: the `arcforge-cli` beside it is complete.
 It opens, previews, tests and extracts every format, encrypted and multi-volume
 archives included, and it adds and deletes entries. What is left out has no
 command, button or shortcut, and nothing is shown disabled to advertise the paid
-edition ([#784](https://github.com/stokaro/arcforge/issues/784)).
+edition ([#784](https://github.com/stokaro/arcforge/issues/784)). A RAR or 7z
+opens read-only. The settings of the full edition stay in the file for the parts
+that are left out, unchanged. The
+[build variants](build-variants.md#what-the-free-edition-has) have the details,
+with the cases that this list leaves open.
 
 ## What the store edition leaves out
 
@@ -85,8 +89,9 @@ of the public repository.
 
 GitHub gets the ad hoc signed macOS build only. A Developer ID signed file and
 a store package never go there, so nobody takes the paid edition from the wrong
-place. Today the free build is an artifact of the CI run. Whether it also becomes
-an asset of the public GitHub release is open in
+place. The free build is an artifact of the CI run. CI also packages and checks
+the full edition on main, and keeps only the record of that check. Whether the
+free build also becomes an asset of the public GitHub release is open in
 [#641](https://github.com/stokaro/arcforge/issues/641); until then the release
 workflow attaches Windows and Linux files only, and keeps the signed macOS files
 as a separate Actions artifact for the site.
@@ -108,9 +113,9 @@ full ArcForge in one quiet link.
 
 ## Delivery order
 
-1. Establish the variants (#633), the free GitHub edition (#784) and Unpacker
-   Free (#643), and apply security-scoped access through the document lifecycle
-   (#634).
+1. Establish the variants (#633) and the free GitHub edition (#784), both done,
+   and Unpacker Free (#643), and apply security-scoped access through the
+   document lifecycle (#634).
 2. Verify previews, storage, Keychain and helpers (#635); reuse the universal
    bundle (#570).
 3. Package and upload the signed store candidates (#636), finish their
