@@ -17,10 +17,12 @@ Readers, in order of preference:
 - Zstandard: CPython 3.14's compression.zstd, Node.js zlib, or the zstd
   program.
 - Brotli: Node.js zlib, or the brotli program.
-- RAR: the official UnRAR named by ARCFORGE_UNRAR, or unrar on PATH.
+- RAR: the official UnRAR named by ARCFORGE_UNRAR, or unrar on PATH when
+  the variable is not set.
 
 A reader that is not installed is reported as unavailable with the reason;
-xtask decides whether the format may lack one.
+xtask refuses that unless the conformance manifest's reader_exceptions says
+that the target has no reader for the format.
 """
 
 import argparse
@@ -183,7 +185,10 @@ def tar_members(data):
 
 def unrar_program():
     named = os.environ.get("ARCFORGE_UNRAR")
-    if named and os.path.isfile(named):
+    if named:
+        # A wrong path is a mistake: another program on PATH must not hide it.
+        if not os.path.isfile(named):
+            raise ValueError("ARCFORGE_UNRAR names no file")
         return named
     for name in ("unrar", "UnRAR"):
         found = shutil.which(name)

@@ -2217,12 +2217,10 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         .iter()
         .find(|(_, node)| node.role() == table_role && node.label() == Some("Archive contents"))
         .expect("a named archive list");
-    let (row_container, _) = expanded
-        .nodes
-        .iter()
-        .find(|(_, node)| node.children().contains(&documents))
-        .expect("the folder has a parent");
-    assert!(table.children().contains(row_container));
+    assert_eq!(
+        hit_test::parent_for_readers(&expanded, "Documents").as_deref(),
+        Some("Archive contents")
+    );
     assert_eq!(
         table.size_of_set(),
         Some(3),
@@ -3105,6 +3103,7 @@ fn total_size_counts_the_conventional_metadata_companion() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     };
     assert_eq!(columns::cell(&document, row, Column::Size), "5 B");
     assert_eq!(columns::cell(&document, row, Column::TotalSize), "13 B");
@@ -4928,6 +4927,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
             entry: Some(0),
             folder: None,
             depth: 0,
+            enclosed: 0,
         }],
         selected: Some(0),
         selected_entries: BTreeSet::from([0]),
@@ -6416,6 +6416,45 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
             previous_bottom = rect.bottom();
             assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
         }
+    }
+}
+
+#[test]
+fn the_implementation_row_is_never_cut() {
+    let value = provider_implementation("zip-rs").expect("the ZIP provider has a record");
+    let rows = [("Implementation", value.clone())];
+    let context = egui::Context::default();
+    configure_style(&context);
+    for width in (180..=320).step_by(4) {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width as f32, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                macos_inspector_card(ui, &rows);
+            },
+        );
+        output.textures_delta.clear();
+        let (text, clip) = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == value => {
+                    Some((text, shape.clip_rect))
+                }
+                _ => None,
+            })
+            .expect("the value is painted");
+        assert!(!text.galley.elided, "cut at {width} points");
+        let rect = text.galley.rect.translate(text.pos.to_vec2());
+        assert!(
+            clip.expand(1.0).contains_rect(rect),
+            "clipped at {width} points: {rect:?}, {clip:?}"
+        );
     }
 }
 
@@ -9767,6 +9806,7 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     }];
     workspace.selected = Some(0);
     let text = frame(&mut workspace);
@@ -11237,6 +11277,7 @@ mod disk_drop;
 mod drag_targets;
 mod extraction_sheet;
 mod help;
+mod hit_test;
 mod inline_rename;
 mod keyboard;
 mod large_open;

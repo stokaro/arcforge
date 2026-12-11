@@ -1,5 +1,6 @@
 //! Desktop presentation over shared archive operations.
 
+mod accessible_bounds;
 mod add_inputs;
 mod alert_process;
 mod appearance;
@@ -616,8 +617,9 @@ pub struct ArchiveWorkspace {
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
-    /// Where the arrow keys go on from after a folder closed over the row
-    /// they were on. This row is not selected.
+    /// Where the arrow keys go on from if that is not the row selected last:
+    /// the folder that closed over the row they were on, which is not
+    /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
     inline_rename_ime_discard: bool,
@@ -3054,6 +3056,7 @@ impl ArchiveWorkspace {
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
+                ui.ctx().add_plugin(accessible_bounds::VisibleBounds);
                 configure_style(ui.ctx());
                 appearance::apply(ui.ctx(), self.appearance);
             }
@@ -7651,6 +7654,12 @@ impl ArchiveWorkspace {
                             // in the archive's outline (#698).
                             node.set_size_of_set(item_count);
                         });
+                    // Not over the controls below the rows (#738).
+                    accessible_bounds::set(
+                        &tree,
+                        pane_focus::Pane::Files.id(),
+                        tree.max_rect().intersect(tree.clip_rect()),
+                    );
                 }
                 side_pane::show_files_rows(
                     scroll,
@@ -8051,6 +8060,18 @@ impl ArchiveWorkspace {
                                             "Collapsed"
                                         });
                                         node.set_expanded(expanded);
+                                        // As in the archive's outline (#739).
+                                        #[cfg(target_os = "macos")]
+                                        if expanded {
+                                            let enclosed = self.favorites_rows[index + 1..]
+                                                .iter()
+                                                .take_while(|child| child.depth > row.depth)
+                                                .filter(|child| {
+                                                    child.depth == row.depth + 1 && child.is_item()
+                                                })
+                                                .count();
+                                            node.set_size_of_set(enclosed);
+                                        }
                                         node.add_action(if expanded {
                                             Action::Collapse
                                         } else {
@@ -8672,6 +8693,13 @@ impl ArchiveWorkspace {
                         .id_salt("archive contents")
                         .accessibility_parent(pane_focus::Pane::Archive.id()),
                 );
+                // The pane also holds the location bar, whose buttons readers
+                // would not find under the list (#738).
+                accessible_bounds::set(
+                    &contents,
+                    pane_focus::Pane::Archive.id(),
+                    contents.max_rect().intersect(contents.clip_rect()),
+                );
                 let ui = &mut contents;
                 if self.applied_view_mode == ViewMode::Icons
                     || (self.applied_view_mode == ViewMode::Columns
@@ -8909,11 +8937,6 @@ impl ArchiveWorkspace {
                                         ui.ctx().request_repaint();
                                     }
                                 }
-                                // Group the rows with their column headers for assistive
-                                // technology across the virtualized viewport's scroll pane.
-                                let row_widgets = ui.new_child(
-                                    egui::UiBuilder::new().accessibility_parent(table_id),
-                                );
                                 // Screen readers follow the keyboard-selected row
                                 // through the focused node's active descendant (#681).
                                 let active_row = self
@@ -8935,7 +8958,7 @@ impl ArchiveWorkspace {
                                         // The row keeps its ID while the document
                                         // generation changes under a pressed button.
                                         let id = row_scope.with(&key);
-                                        (rect, row_widgets.interact(rect, id, ARCHIVE_ITEM_SENSE))
+                                        (rect, ui.interact(rect, id, ARCHIVE_ITEM_SENSE))
                                     };
                                     response.widget_info(|| {
                                         let label = mark.as_ref().map_or_else(
@@ -8954,14 +8977,11 @@ impl ArchiveWorkspace {
                                     });
                                     // The list takes the focus and the row becomes
                                     // the one it follows (#712).
-                                    if ui.is_enabled() && focus_requested(ui, response.id) {
-                                        self.focus_pane_from_row(
-                                            pane_focus::Pane::Archive,
-                                            ui.ctx(),
-                                        );
-                                        if !selected {
-                                            clicked = Some((index, egui::Modifiers::NONE));
-                                        }
+                                    if ui.is_enabled()
+                                        && focus_requested(ui, response.id)
+                                        && !self.focus_selected_row(&key, ui.ctx())
+                                    {
+                                        clicked = Some((index, egui::Modifiers::NONE));
                                     }
                                     if let Some((holder, active)) = &active_row
                                         && *active == key
@@ -9052,6 +9072,13 @@ impl ArchiveWorkspace {
                                             });
                                             // A search holds every folder open.
                                             node.set_expanded(expanded);
+                                            // VoiceOver says how many items an open folder
+                                            // has. Most of them can be outside the list's
+                                            // viewport and have no element (#739).
+                                            #[cfg(target_os = "macos")]
+                                            if expanded {
+                                                node.set_size_of_set(row.enclosed);
+                                            }
                                             if can_disclose {
                                                 node.add_action(action);
                                             }
@@ -13061,8 +13088,12 @@ impl InspectorCardLayout {
                             list_heights,
                         };
                     }
-                    // Exact sizes wrap. Other metadata can elide on one line.
-                    if matches!(name.as_ref(), "Size" | "Compressed" | "Size of all volumes") {
+                    // Exact sizes and the provider's short description wrap.
+                    // Other metadata, such as a path, can elide on one line.
+                    if matches!(
+                        name.as_ref(),
+                        "Size" | "Compressed" | "Size of all volumes" | "Implementation"
+                    ) {
                         let wrapped = wrap(value, value_width);
                         if wrapped.rows.len() > 1 {
                             return InspectorInlineRow {

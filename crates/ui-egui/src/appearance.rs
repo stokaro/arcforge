@@ -66,7 +66,24 @@ pub(super) fn editor_color(ui: &Ui) -> Option<Color32> {
     system_contrast(ui.ctx()).map(|colors| colors.window_text)
 }
 
+/// Draw the border that shows the keyboard focus in an editor. egui's own one
+/// has the color of selected text, which is white on a white field (#740).
 pub(super) fn editor_outline(ui: &Ui, response: &egui::Response) {
+    if system_contrast(ui.ctx()).is_some() {
+        contrast_outline(ui, response);
+    } else if response.enabled() && response.has_focus() {
+        let focused = &ui.visuals().widgets.active;
+        ui.painter().rect_stroke(
+            response.rect.expand(focused.expansion),
+            focused.corner_radius,
+            Stroke::new(2.0, super::selection_color()),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// The border of an editor in a Windows contrast theme.
+pub(super) fn contrast_outline(ui: &Ui, response: &egui::Response) {
     if let Some(colors) = system_contrast(ui.ctx())
         && response.enabled()
         && (response.has_focus() || response.hovered())

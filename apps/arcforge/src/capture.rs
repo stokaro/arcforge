@@ -655,9 +655,9 @@ impl Session {
                             pressed: false,
                             modifiers: egui::Modifiers::NONE,
                         });
-                        // Leave the rows so no hover tooltip covers the result.
-                        self.pending_input
-                            .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
+                        // Leave the window so no hover tooltip covers the
+                        // result and no control looks pointed at.
+                        self.pending_input.push_back(egui::Event::PointerGone);
                     }
                     let current = Scene::ALL[self.scene_index];
                     if current == Scene::ExtractProgress {
@@ -689,16 +689,15 @@ impl Session {
                         // A native menu closes through the shell's dismiss
                         // check once the scene is acknowledged. A drawn
                         // menu the next scene continues stays open, and
-                        // the pointer leaves it so only the keyboard moves
-                        // its highlight.
+                        // the pointer leaves the window so only the keyboard
+                        // moves its highlight.
                         if !Scene::ALL
                             .get(self.scene_index + 1)
                             .is_some_and(|next| next.continues_menu())
                         {
                             workspace.capture_close_context_menu();
                         }
-                        self.pending_input
-                            .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
+                        self.pending_input.push_back(egui::Event::PointerGone);
                     }
                     self.scene_index += 1;
                     self.scene_started = Instant::now();

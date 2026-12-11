@@ -399,6 +399,22 @@
       "test": "verified"
     },
     {
+      "id": "rar/rar50-multifile",
+      "provider": "rars",
+      "format": "rar",
+      "source": "tests/fixtures/rars/rar50/multifile.rar",
+      "name": "multifile.rar",
+      "creator": {"name": "RAR", "version": "5, from the rars fixtures"},
+      "input_sha256": "21cc49678dc2133f61e98acb3f2aa4f92bd7373a8f5e9a3d0087062e40ea5936",
+      "expected_by": {"name": "UnRAR", "version": "7.23"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 30, "sha256": "a291257d14e55204e3d38ee1bf4a3256a32a2630a76e3bf28953ed6fae2c7e8b"},
+        {"id": 1, "path": "tiny.txt", "kind": "file", "size": 9, "sha256": "62de6306211cb0e6bd25c6fa452659e65f759b01fce630d027f5b781b14bd858"},
+        {"id": 2, "path": "random_4k.bin", "kind": "file", "size": 4096, "sha256": "281f76cd0a35f6393d2b43d4151362b0ad4e83503a760aa6b0961e2ee294df14"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "rar/rar50-password-aes",
       "provider": "rars",
       "format": "rar",
@@ -450,15 +466,36 @@
       "category": "unsupported_method",
       "from": "zip/cpython-zipfile",
       "mutation": [{"set": {"offset": 68, "hex": "1200"}}, {"set": {"offset": 203, "hex": "1200"}}],
-      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["folder/Привет.txt"]},
       "note": "The Deflate entry claims method 18, IBM TERSE, in both headers."
+    },
+    {
+      "id": "zip/cpython-zipfile/duplicate_name",
+      "category": "duplicate_name",
+      "from": "zip/cpython-zipfile",
+      "source": "tests/fixtures/ditto-macos-appledouble-beside.zip.hex",
+      "source_sha256": "c0e92d40fca047179165f7b679c4c3eb61f97592f0c7a9a414eaaefe28c322da",
+      "mutation": [{"replace": {"from": "Notes/b.txt", "to": "Notes/a.txt", "count": 2}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 10},
+      "note": "In a ZIP that macOS ditto wrote, Notes/b.txt becomes a second Notes/a.txt in both headers. Both are listed, and an extraction is refused before it writes."
+    },
+    {
+      "id": "zip/cpython-zipfile/missing_volume",
+      "category": "missing_volume",
+      "from": "zip/cpython-zipfile",
+      "source": "tests/fixtures/split-zip-sets.hex#Field.zip",
+      "source_sha256": "2da5f83d14ee2e9b47fd15a7b4778117612a8e29b3bb4bde99dda8b81bd09e08",
+      "mutation": ["inflate"],
+      "name": "Field.zip",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The last file of a split ZIP that Info-ZIP wrote, without Field.z01 and Field.z02 beside it."
     },
     {
       "id": "zip-recovered/cpython-zipfile-no-directory/truncated",
       "category": "truncated",
       "from": "zip-recovered/cpython-zipfile-no-directory",
       "mutation": [{"truncate": 130}],
-      "expect": {"operation": "test", "test": "damaged"},
+      "expect": {"operation": "test", "test": "damaged", "fails": ["folder/Привет.txt"]},
       "note": "The second entry's data is cut short."
     },
     {
@@ -490,15 +527,25 @@
       "category": "unsupported_method",
       "from": "zip-recovered/cpython-zipfile-no-directory",
       "mutation": [{"set": {"offset": 68, "hex": "1200"}}],
-      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["folder/Привет.txt"]},
       "note": "The Deflate entry claims method 18, IBM TERSE."
+    },
+    {
+      "id": "zip-recovered/cpython-zipfile-no-directory/duplicate_name",
+      "category": "duplicate_name",
+      "from": "zip-recovered/cpython-zipfile-no-directory",
+      "source": "tests/fixtures/ditto-macos-appledouble-beside.zip.hex",
+      "source_sha256": "c0e92d40fca047179165f7b679c4c3eb61f97592f0c7a9a414eaaefe28c322da",
+      "mutation": [{"cut_at": {"hex": "504b0102"}}, {"replace": {"from": "Notes/b.txt", "to": "Notes/a.txt", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 10},
+      "note": "The same ZIP without its directory: Notes/b.txt becomes a second Notes/a.txt in the local header."
     },
     {
       "id": "gzip/no-name.gz/truncated",
       "category": "truncated",
       "from": "gzip/no-name.gz",
       "mutation": [{"truncate": -8}],
-      "expect": {"operation": "read_stream", "error": "invalid_archive"},
+      "expect": {"operation": "read_stream", "error": "invalid_archive", "fails": ["no-name"]},
       "note": "The trailer's CRC32 and size are cut off."
     },
     {
@@ -514,8 +561,8 @@
       "category": "path_traversal",
       "from": "gzip/no-name.gz",
       "mutation": [{"flip": {"offset": 3, "xor": 8}}, {"insert": {"offset": 10, "hex": "2e2e2f2e2e2f6573636170652e74787400"}}],
-      "expect": {"operation": "raw_extract", "contained": true},
-      "note": "A stored name ../../escape.txt is added; the file must still land inside the destination."
+      "expect": {"operation": "raw_extract", "contained": true, "written": {"no-name": "no-name"}},
+      "note": "A stored name ../../escape.txt is added; the file is named after the archive instead and lands inside the destination."
     },
     {
       "id": "gzip/no-name.gz/oversized_entry",
@@ -534,11 +581,20 @@
       "note": "The header names compression method 7; RFC 1952 defines only Deflate, so no reader takes it."
     },
     {
+      "id": "gzip/no-name.gz/missing_volume",
+      "category": "missing_volume",
+      "from": "gzip/no-name.gz",
+      "mutation": [{"drop_first": 20}],
+      "name": "no-name.gz.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The end of the file, named as part 2 of a numbered split, without part 1 beside it."
+    },
+    {
       "id": "tar-pax/pax.tar/truncated",
       "category": "truncated",
       "from": "tar-pax/pax.tar",
       "mutation": [{"truncate": 1536}],
-      "expect": {"operation": "test", "test": "damaged"},
+      "expect": {"operation": "test", "test": "damaged", "listed": 2},
       "note": "Cut inside the third member's header."
     },
     {
@@ -564,6 +620,32 @@
       "max_entry_bytes": 10,
       "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
       "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "tar-pax/pax.tar/duplicate_name",
+      "category": "duplicate_name",
+      "from": "tar-pax/pax.tar",
+      "mutation": [{"replace": {"from": "ArcForge TAR/README.txt", "to": "ArcForge TAR/Empty.txt\u0000", "count": 1}}, {"reseal": "tar"}],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "listed": 7,
+        "written": {
+          "ArcForge TAR/Empty.txt": "ArcForge TAR/README.txt",
+          "ArcForge TAR/Привет.txt": "ArcForge TAR/Привет.txt",
+          "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt": "ArcForge TAR/deep/a-folder-name-that-makes-this-path-longer-than-one-hundred-bytes/file-in-a-long-path.txt"
+        }
+      },
+      "note": "README.txt becomes a second Empty.txt, with valid checksums, as tar -r appends a newer version. Both are listed and the later one is extracted."
+    },
+    {
+      "id": "tar-pax/pax.tar/missing_volume",
+      "category": "missing_volume",
+      "from": "tar-pax/pax.tar",
+      "mutation": [{"drop_first": 3000}],
+      "name": "pax.tar.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The archive from byte 3000 on, named as part 2 of a numbered split, without part 1 beside it."
     },
     {
       "id": "7z/7zip-26.06-stored/truncated",
@@ -602,8 +684,26 @@
       "category": "unsupported_method",
       "from": "7z/7zip-26.06-bcj-x86",
       "source": "tests/fixtures/7zip-26.06-bcj2.hex",
-      "expect": {"operation": "read_stream", "error": "unsupported"},
+      "source_sha256": "2823f941ad35ff56c5583c94ffc91bce785cd771758b58b35ef944323efd820a",
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
       "note": "7-Zip 26.06's BCJ2 filter, which ArcForge does not decode."
+    },
+    {
+      "id": "7z/7zip-26.06-bcj-x86/duplicate_name",
+      "category": "duplicate_name",
+      "from": "7z/7zip-26.06-bcj-x86",
+      "mutation": [{"replace": {"from": "02.dat", "to": "01.dat", "utf16": true, "count": 1}}, {"reseal": "7z"}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 2},
+      "note": "02.dat becomes a second 01.dat in the uncompressed header, with valid CRCs."
+    },
+    {
+      "id": "7z/7zip-26.06-stored/missing_volume",
+      "category": "missing_volume",
+      "from": "7z/7zip-26.06-stored",
+      "mutation": [{"drop_first": 40}],
+      "name": "stored.7z.002",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The end of the archive, named as volume 2 of a set that 7-Zip numbers from .001, without volume 1 beside it."
     },
     {
       "id": "rar/rar-6.24-field-notes/truncated",
@@ -642,8 +742,12 @@
       "category": "unsupported_method",
       "from": "rar/rar-6.24-field-notes",
       "mutation": [{"set": {"offset": 138, "hex": "85"}}, {"reseal": "rar5"}],
-      "expect": {"operation": "read_stream", "error": "unsupported"},
-      "note": "readings.csv claims compression format version 5, which no RAR writes, with a valid header CRC32."
+      "expect": {
+        "operation": "read_stream",
+        "error": "unsupported",
+        "fails": ["Field Notes/Data/readings.csv", "Field Notes/Journal/2026-11-28.txt", "Field Notes/Journal/2026-11-29.txt", "Field Notes/README.txt"]
+      },
+      "note": "readings.csv claims compression format version 5, which no RAR writes, with a valid header CRC32. The archive is solid, so no file after it can be read either."
     },
     {
       "id": "rar/rar50-password-aes/wrong_password",
@@ -652,6 +756,32 @@
       "password": "wrong",
       "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
       "note": "The session's password is not the archive's."
+    },
+    {
+      "id": "rar/rar-7.23-solid/duplicate_name",
+      "category": "duplicate_name",
+      "from": "rar/rar-7.23-solid",
+      "mutation": [{"replace": {"from": "b.txt", "to": "a.txt", "count": 1}}, {"reseal": "rar5"}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "b.txt becomes a second a.txt, with a valid header CRC32."
+    },
+    {
+      "id": "rar/rar-6.24-field-notes/missing_volume",
+      "category": "missing_volume",
+      "from": "rar/rar-6.24-field-notes",
+      "source": "tests/fixtures/rars/rar50/multivol.part1.rar",
+      "source_sha256": "daf44e40f3e69f8b6d9f47c690075090defdc32ab5c55cc8c98b013f422cd35a",
+      "name": "multivol.part1.rar",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The first volume of a set that the official RAR wrote, without multivol.part2.rar beside it."
+    },
+    {
+      "id": "rar/rar50-multifile/unsupported_method",
+      "category": "unsupported_method",
+      "from": "rar/rar50-multifile",
+      "mutation": [{"set": {"offset": 141, "hex": "8501"}}, {"reseal": "rar5"}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["tiny.txt"]},
+      "note": "tiny.txt claims a compressed method of format version 5, which no RAR writes. The archive is not solid, so the files around it still read."
     }
   ],
   "not_applicable": [
@@ -668,22 +798,21 @@
       "category": "unsupported_method",
       "reason": "TAR has no compression method; a compressed TAR is decoded by the stream codecs, whose unsupported cases the stream-rs cases cover."
     },
-    {"provider": "sevenz-rust2", "category": "wrong_password", "reason": "7z decryption is planned (#78): an encrypted payload or header is refused with or without a password."}
+    {"provider": "sevenz-rust2", "category": "wrong_password", "reason": "7z decryption is planned (#78): an encrypted payload or header is refused with or without a password."},
+    {
+      "provider": "zip-scan",
+      "category": "missing_volume",
+      "reason": "Scan for Entries reads the local headers of the one file it is given and never looks for another, so it can be used when a volume is missing."
+    },
+    {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
     {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
-    {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["deferred:feat/rar-wave3"]},
-    {
-      "id": "rar/rar-6.24-field-notes/rewrite",
-      "provider": "rars",
-      "format": "rar",
-      "operation": "rewrite",
-      "fixture": "rar/rar-6.24-field-notes",
-      "readers": ["deferred:feat/rar-wave3"]
-    },
+    {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},
+    {"id": "rar/rar-6.24-field-notes/rewrite", "provider": "rars", "format": "rar", "operation": "rewrite", "fixture": "rar/rar-6.24-field-notes", "readers": ["tool:unrar"]},
     {
       "id": "tar-ustar/manifest-inputs/create",
       "provider": "tar-rs",
@@ -826,7 +955,8 @@
     {
       "format": "rar",
       "operation": "repair",
-      "reason": "Repair needs a damaged archive with a recovery record; crates/core/src/archive/rar/recovery_tests.rs repairs damaged copies and repairs the result again, which must find nothing left. The UnRAR read-back of repaired archives is on feat/rar-wave3."
+      "reason": "Repair needs a damaged archive with a recovery record; crates/core/src/archive/rar/recovery_tests.rs repairs damaged copies and repairs the result again, which must find nothing left."
     }
-  ]
+  ],
+  "reader_exceptions": [{"format": "rar", "target": "aarch64-unknown-linux-gnu", "reason": "RARLAB publishes no UnRAR program for Linux on ARM64, and ArcForge builds none."}]
 }

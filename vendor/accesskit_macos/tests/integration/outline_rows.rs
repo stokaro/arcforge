@@ -1,4 +1,4 @@
-// ArcForge addition: the state, level and index of outline rows.
+// ArcForge addition: the state, level, index and contents of outline rows.
 
 use std::{cell::RefCell, ffi::c_void, rc::Rc};
 
@@ -11,7 +11,7 @@ use objc2::rc::Id;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{msg_send, msg_send_id, sel};
 use objc2_app_kit::NSView;
-use objc2_foundation::NSArray;
+use objc2_foundation::{NSArray, ns_string};
 
 use crate::harness::{Test, tests};
 use crate::util::new_view;
@@ -19,6 +19,7 @@ use crate::util::new_view;
 pub const TESTS: &[Test] = tests![
     rows_report_their_state_level_and_index,
     a_row_is_disclosed_only_when_that_changes_it,
+    an_open_row_reports_the_items_directly_in_it,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -68,6 +69,49 @@ impl ActivationHandler for Outline {
     }
 }
 
+/// An open folder of 40 items, of which a virtualized list has two: an open
+/// folder with a file in it, and a file. Then a folder that is closed, an open
+/// folder without a number, and a file.
+struct PartOfAFolder;
+
+impl ActivationHandler for PartOfAFolder {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        let folder = |level, index, open, items: Option<usize>| {
+            let mut node = row(level, index);
+            node.set_expanded(open);
+            if let Some(items) = items {
+                node.set_size_of_set(items);
+            }
+            node
+        };
+        let mut rows = vec![
+            folder(0, 0, true, Some(40)),
+            folder(1, 1, true, Some(1)),
+            row(2, 2),
+            row(1, 3),
+            folder(0, 41, false, Some(3)),
+            folder(0, 42, true, None),
+            row(0, 43),
+        ];
+        for (index, row) in rows.iter_mut().enumerate() {
+            row.set_label(format!("row {index}"));
+        }
+        let mut root = Node::new(Role::Window);
+        root.set_children([OUTLINE]);
+        let mut outline = Node::new(Role::Tree);
+        let id = |index: usize| NodeId(index as u64 + 2);
+        outline.set_children((0..rows.len()).map(id).collect::<Vec<_>>());
+        let mut nodes = vec![(ROOT, root), (OUTLINE, outline)];
+        nodes.extend(rows.into_iter().enumerate().map(|(i, row)| (id(i), row)));
+        Some(TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        })
+    }
+}
+
 #[derive(Clone, Default)]
 struct Requests(Rc<RefCell<Vec<(Action, NodeId)>>>);
 
@@ -79,12 +123,15 @@ impl ActionHandler for Requests {
     }
 }
 
-fn outline(view: &NSView) -> (SubclassingAdapter, Requests, Vec<Id<AnyObject>>) {
+fn outline(
+    view: &NSView,
+    tree: impl 'static + ActivationHandler,
+) -> (SubclassingAdapter, Requests, Vec<Id<AnyObject>>) {
     let requests = Requests::default();
     let adapter = unsafe {
         SubclassingAdapter::new(
             view as *const NSView as *mut c_void,
-            Outline,
+            tree,
             requests.clone(),
         )
     };
@@ -111,7 +158,7 @@ fn allowed(element: &AnyObject, selector: Sel) -> bool {
 
 fn rows_report_their_state_level_and_index() {
     let view = new_view();
-    let (_adapter, _, rows) = outline(&view);
+    let (_adapter, _, rows) = outline(&view, Outline);
     let state = rows
         .iter()
         .map(|row| unsafe {
@@ -151,7 +198,7 @@ fn rows_report_their_state_level_and_index() {
 
 fn a_row_is_disclosed_only_when_that_changes_it() {
     let view = new_view();
-    let (_adapter, requests, rows) = outline(&view);
+    let (_adapter, requests, rows) = outline(&view, Outline);
     let disclose = |row: usize, open: bool| unsafe {
         let _: () = msg_send![&*rows[row], setAccessibilityDisclosed: open];
     };
@@ -165,4 +212,84 @@ fn a_row_is_disclosed_only_when_that_changes_it() {
         *requests.0.borrow(),
         [(Action::Collapse, OPEN), (Action::Expand, CLOSED)]
     );
+}
+
+fn an_open_row_reports_the_items_directly_in_it() {
+    let view = new_view();
+    let (_adapter, _, rows) = outline(&view, PartOfAFolder);
+    let offers = rows
+        .iter()
+        .map(|row| allowed(row, sel!(accessibilityDisclosedRows)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        offers,
+        [true, true, false, false, false, false, false],
+        "only an open folder with a known number has items"
+    );
+
+    let attribute = ns_string!("AXDisclosedRows");
+    let count = |row: usize| -> usize {
+        unsafe { msg_send![&*rows[row], accessibilityArrayAttributeCount: attribute] }
+    };
+    assert_eq!((0..rows.len()).map(count).collect::<Vec<_>>(), [
+        40, 1, 0, 0, 0, 0, 0
+    ]);
+    let found = |found: Id<NSArray<AnyObject>>| {
+        let place = |element: &Id<AnyObject>| rows.iter().position(|row| Id::as_ptr(row) == Id::as_ptr(element));
+        found.to_vec_retained().iter().map(place).collect::<Vec<_>>()
+    };
+    let disclosed = |row: usize| -> Vec<Option<usize>> {
+        found(unsafe { msg_send_id![&*rows[row], accessibilityDisclosedRows] })
+    };
+    assert_eq!(disclosed(0), [Some(1), Some(3)], "not the rows inside row 1");
+    assert_eq!(disclosed(1), [Some(2)]);
+
+    // A client that reads the array in parts gets the elements that exist.
+    let part = |index: usize, max_count: usize| -> Vec<Option<usize>> {
+        found(unsafe {
+            msg_send_id![
+                &*rows[0],
+                accessibilityArrayAttributeValues: attribute,
+                index: index,
+                maxCount: max_count
+            ]
+        })
+    };
+    assert_eq!(part(0, 100), [Some(1), Some(3)]);
+    assert_eq!(part(1, 1), [Some(3)]);
+    assert_eq!(part(10, 30), []);
+
+    // Other arrays are left to AppKit.
+    let outline: Id<AnyObject> = unsafe { msg_send_id![&*rows[0], accessibilityParent] };
+    let children = ns_string!("AXChildren");
+    let count: usize =
+        unsafe { msg_send![&*outline, accessibilityArrayAttributeCount: children] };
+    assert_eq!(count, rows.len());
+    let first: Id<NSArray<AnyObject>> = unsafe {
+        msg_send_id![
+            &*outline,
+            accessibilityArrayAttributeValues: children,
+            index: 0usize,
+            maxCount: 2usize
+        ]
+    };
+    assert_eq!(found(first), [Some(0), Some(1)]);
+
+    // An attribute that no element has is no error and no exception, which
+    // would end the process.
+    let unknown = ns_string!("AXUnknownAttribute");
+    for (attribute, index) in [(unknown, 0usize), (children, 100)] {
+        let part: Option<Id<NSArray<AnyObject>>> = unsafe {
+            msg_send_id![
+                &*outline,
+                accessibilityArrayAttributeValues: attribute,
+                index: index,
+                maxCount: 1usize
+            ]
+        };
+        assert_eq!(part.map_or(0, |part| part.len()), 0);
+    }
+    let count: usize =
+        unsafe { msg_send![&*outline, accessibilityArrayAttributeCount: unknown] };
+    assert_eq!(count, 0);
 }

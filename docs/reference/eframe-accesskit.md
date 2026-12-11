@@ -87,7 +87,10 @@ The local changes:
   count from zero, as AppKit counts them. Each is offered only when the
   application sets it, so a file has no open or closed state. With a state of
   "not open", VoiceOver called every file collapsed. Opening or closing sends
-  the Expand or Collapse action. A pane is an `AXGroup`.
+  the Expand or Collapse action. An open row with a number of items also
+  answers `accessibilityDisclosedRows`, and for that array
+  `accessibilityArrayAttributeCount:` and
+  `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.
 - [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
   without a name is left out and its contents take its place, because a group
   without a name is an empty stop for VoiceOver.
@@ -102,11 +105,20 @@ The local changes:
   has an empty frame, so ArcForge gives its panes bounds. Run the tests with
   `cargo test` in a copy of the directory outside the workspace.
 
-A native row also reports the rows it discloses and the row that discloses
-it. ArcForge leaves both out: a virtualized list has no elements for the rows
-outside its viewport, so the answers would be incomplete. A native row has no
-`AXExpanded` attribute, so ArcForge adds none. Remove the copy when a release
-of accesskit_macos reports the same state and the same groups.
+The rows that an open row discloses are not complete: a virtualized list has no
+elements for the rows outside its viewport. The array has the elements that
+exist, and its count is the number of items directly in the folder, which the
+application sets as the size of the row's set. In an AppKit window without
+ArcForge, VoiceOver on macOS 15.8 and 26.7 said that count ("40 items
+enclosed") for a folder with three rows. Without the third method, a client
+that read the array in parts got an error, because the array is shorter than
+its count.
+
+A native row also reports the row that discloses it. ArcForge leaves that out:
+the row can be outside the viewport, and VoiceOver said the same without it. A
+native row has no `AXExpanded` attribute, so ArcForge adds none. Remove the copy
+when a release of accesskit_macos reports the same state, the same number and
+the same groups.
 
 ## Wayland immediate viewport redraws
 

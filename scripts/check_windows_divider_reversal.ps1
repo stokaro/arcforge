@@ -60,7 +60,7 @@ public sealed class ArcForgeDividers
     const uint LeftDown = 0x0002, LeftUp = 0x0004;
     const uint ExtendedFrameBounds = 9;
     const uint RootWindow = 2;
-    const int MotionSampleHeight = 15;
+    const int MotionSampleHeight = 24;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -186,8 +186,8 @@ public sealed class ArcForgeDividers
         return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
     }
 
-    // Sample two rows below the inspector card. The same one-pixel divider
-    // runs through both rows, while scrollbar handles and text do not.
+    // Sample one list row's height below the inspector card. Only a divider has
+    // its color in every pixel of a column: an icon, text or scroll bar ends.
     int MotionSampleRow => frame.Height * 4 / 5;
 
     int[] PaneWidths(Bitmap strip, Graphics graphics)
@@ -203,9 +203,9 @@ public sealed class ArcForgeDividers
         int[] widths = new int[2];
         for (int x = 1; x < bitmap.Width - 1; x++)
         {
-            if (bitmap.GetPixel(x, row).ToArgb() != dividerColor ||
-                bitmap.GetPixel(x, row + MotionSampleHeight - 1).ToArgb() != dividerColor)
-                continue;
+            int y = 0;
+            while (y < MotionSampleHeight && bitmap.GetPixel(x, row + y).ToArgb() == dividerColor) y++;
+            if (y < MotionSampleHeight) continue;
             if (x < bitmap.Width / 3) widths[0] = x;
             if (x > bitmap.Width / 2 && widths[1] == 0) widths[1] = bitmap.Width - x - 1;
         }
