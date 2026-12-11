@@ -864,6 +864,38 @@ fn filters_are_saved_and_changed_only_by_the_rows_that_say_so() {
     assert_eq!(items(&again.saved_filters), items(&list));
 }
 
+/// Each window of ArcForge on Windows and Linux is a process of its own.
+#[test]
+fn two_windows_that_save_filters_keep_the_filters_of_both() {
+    let fixture = archive();
+    let path = fixture.path.with_file_name("two-windows.json");
+    let context = egui::Context::default();
+    // Both read the file before either has written to it.
+    let windows: Vec<_> = (0..2)
+        .map(|_| {
+            let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+            workspace.load_settings(path.clone(), &context);
+            workspace
+                .dispatch_command(WorkspaceCommand::SelectByFilter(FilterStart::New), &context);
+            workspace
+        })
+        .collect();
+    for (mut workspace, name) in windows.into_iter().zip(["First", "Second"]) {
+        edit(&mut workspace, FILTER, "Value", "raw", &context);
+        edit(&mut workspace, FILTER, "Save as", name, &context);
+        assert!(workspace.saved_filters.named(name).is_some());
+        // Closing the window waits until its changes are in the file.
+        drop(workspace);
+    }
+    let mut later = ArchiveWorkspace::default();
+    let shipped = later.saved_filters.items().len();
+    later.load_settings(path, &context);
+    assert_eq!(later.saved_filters.items().len(), shipped + 2);
+    for name in ["First", "Second"] {
+        assert!(later.saved_filters.named(name).is_some(), "{name}");
+    }
+}
+
 #[test]
 fn settings_lists_names_copies_and_removes_filters() {
     let fixture = archive();

@@ -9,6 +9,7 @@ use super::filter::FilterStart;
 use super::settings::{column, row, table_button};
 use super::{FormHost, FormWindow, table_key};
 use crate::filter_rules::Editor;
+use crate::preferences::{Change, FilterChange};
 use crate::row_menu::MenuCommand;
 use crate::{ArchiveWorkspace, WorkspaceCommand};
 
@@ -130,7 +131,7 @@ impl ArchiveWorkspace {
         match list.rename(&id, name) {
             Ok(()) => {
                 state.refused = None;
-                self.keep_filters(list, context);
+                self.keep_filter(list, &id, context);
             }
             Err(error) => state.refused = Some((name.to_owned(), error)),
         }
@@ -155,7 +156,7 @@ impl ArchiveWorkspace {
             DUPLICATE => match list.duplicate(&id) {
                 Ok(copy) => {
                     state.select(list.get(&copy).map(key));
-                    self.keep_filters(list, context);
+                    self.keep_filter(list, &copy, context);
                 }
                 Err(error) => state.refused = Some((item.name, error)),
             },
@@ -163,7 +164,8 @@ impl ArchiveWorkspace {
                 list.remove(&id);
                 let next = list.items().get(at).or(list.items().last());
                 state.select(next.map(key));
-                self.keep_filters(list, context);
+                self.saved_filters = list;
+                self.save_setting(Change::Filter(FilterChange::Remove(id)), context);
             }
             COPY => {
                 if let Ok(rules) = &item.value {

@@ -75,12 +75,55 @@ pub(super) enum Change {
     ActivityRetention(ActivityRetention),
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
-    Filters(SavedList<FilterRules>),
+    Filter(FilterChange),
     Preset(PresetChange),
     ResetOwned,
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
     Refresh,
+}
+
+/// One change of the saved filters (#47). As with a preset, the file may
+/// have filters that another window saved since this one read it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum FilterChange {
+    /// Save a new or a changed filter.
+    Put {
+        filter: Box<Saved<FilterRules>>,
+        /// The filter a new one comes after.
+        after: Option<String>,
+    },
+    Remove(String),
+}
+
+impl FilterChange {
+    /// The change that brings the filter `id` of `list` into another list.
+    pub(super) fn put(list: &SavedList<FilterRules>, id: &str) -> Option<Self> {
+        let at = list.items().iter().position(|item| item.id == id)?;
+        let after = at
+            .checked_sub(1)
+            .map(|before| list.items()[before].id.clone());
+        Some(Self::Put {
+            filter: Box::new(list.items()[at].clone()),
+            after,
+        })
+    }
+
+    fn apply(&self, settings: &mut Settings) {
+        let mut filters: SavedList<FilterRules> = settings.saved();
+        match self {
+            Self::Put { filter, after } => {
+                // A full list: the next read of the file shows it.
+                if filters.put((**filter).clone(), after.as_deref()).is_err() {
+                    return;
+                }
+            }
+            Self::Remove(id) => {
+                filters.remove(id);
+            }
+        }
+        settings.set_saved(&filters);
+    }
 }
 
 /// One change of the saved presets (#48). It names the preset it is about,
@@ -174,7 +217,7 @@ impl Change {
             Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
-            Self::Filters(list) => settings.set_saved(list),
+            Self::Filter(change) => change.apply(settings),
             Self::Preset(change) => change.apply(settings),
             Self::ResetOwned => settings.reset_owned(),
             Self::Refresh => {}
@@ -204,7 +247,7 @@ impl Change {
             Self::ActivityRetention(_) => "size of the activity log",
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
-            Self::Filters(_) => "saved filters",
+            Self::Filter(_) => "saved filter",
             Self::Preset(_) => "preset",
             Self::ResetOwned => "workspace settings",
             Self::Refresh => "list of presets",
