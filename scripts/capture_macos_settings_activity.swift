@@ -291,7 +291,9 @@ func shoot(_ name: String, window: AXUIElement) throws {
 func audit(_ window: AXUIElement) -> [String: Any] {
     let controls: Set<String> = ["AXButton", "AXCheckBox", "AXPopUpButton", "AXRadioButton", "AXRadioGroup", "AXMenuButton",
                                  "AXTextField", "AXTextArea", "AXTable", "AXOutline", "AXSegmentedControl"]
-    let standard: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
+    // The window's own buttons, and the parts of a scroll bar.
+    let standard: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
+                                 "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"]
     let found = descendants(window).filter { controls.contains(role($0)) && !standard.contains(text($0, "AXSubrole") ?? "") }
     func line(_ node: AXUIElement) -> String {
         "\(role(node)) \(text(node, "AXIdentifier") ?? "-"): \(label(node) ?? "")"
@@ -453,7 +455,7 @@ func openSettings() throws -> AXUIElement {
 }
 
 /// Close the form window and check that the archive stays and has the
-/// keyboard: Down must move its selection.
+/// keyboard: Down, or Up at the last row, must move its selection.
 func closeForm(_ identifier: String, archive: URL) throws {
     try press(Key.w, .maskCommand)
     _ = try awaitState("Command-W did not close \(identifier)") { formWindow(identifier) == nil ? true : nil }
@@ -463,15 +465,20 @@ func closeForm(_ identifier: String, archive: URL) throws {
         focusedWindow().map { CFEqual($0, window) } == true ? true : nil
     }
     record("closed \(identifier)", keys: "Command-W")
-    let before = describe(focused())
+    let before = focused().flatMap(label)
+    var keys = "Down"
     try press(Key.down)
-    let after = record("moved in the archive list", keys: "Down")
-    try require(!NSDictionary(dictionary: before).isEqual(to: after["focus"] as! [String: Any]),
-                "Down did not move in the archive list after \(identifier) closed")
+    if focused().flatMap(label) == before {
+        keys = "Down, Up"
+        try press(Key.up)
+    }
+    record("moved in the archive list", keys: keys)
+    try require(focused().flatMap(label) != before, "The arrow keys did not move in the archive list after \(identifier) closed")
 }
 
 func captureSettings() throws {
-    record("before Settings", keys: "")
+    pause(2)
+    record("opened the archive", keys: "")
     try press(Key.down)
     record("selected in the archive list", keys: "Down")
     let window = try openSettings()
@@ -498,9 +505,6 @@ func captureSettings() throws {
     try type("archive")
     pause(0.8)
     record("searched", keys: "archive")
-    try press(Key.down)
-    try press(Key.down)
-    record("highlighted a found row", keys: "Down, Down")
     audits["\(look) Settings, search"] = audit(window)
     try shoot("06-settings-search", window: window)
     try press(Key.escape)
@@ -636,40 +640,44 @@ func question() -> (owner: String, window: AXUIElement)? {
     return nil
 }
 
-func changeDefault(_ format: String, _ name: String) throws {
-    var result: [String: Any] = ["before": handler(name)]
-    defer { report["default_application_\(name)"] = result }
+/// Press "Always Open with ArcForge" for a format, and answer each question
+/// of the system with the button that starts with `answer`.
+func changeDefault(_ format: String, _ name: String, answer: String) throws {
+    var result: [String: Any] = ["format": format, "before": handler(name)]
+    defer { report["default_applications"] = (report["default_applications"] as? [[String: Any]] ?? []) + [result] }
     let window = try openSettings()
     for _ in 0..<12 where selected(node("pages", in: window)!).first.map(cells) != ["Formats"] { try press(Key.down) }
     for _ in 0..<6 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" { try press(Key.tab) }
     _ = try select(format, in: window, table: "row.50")
-    result["row_before"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
     for _ in 0..<8 where focused().map(role) != "AXButton" { try press(Key.tab) }
-    result["button"] = describe(focused())
-    try shoot("default-\(name)-before", window: window)
+    record("moved to the button", keys: "Tab")
     try press(Key.space)
-    if let asked = try? awaitState("question", timeout: 6, question) {
+    var questions: [[String: Any]] = []
+    while questions.count < 16, let asked = try? awaitState("question", timeout: 5, question) {
         pause(0.5)
-        result["question"] = ["owner": asked.owner, "buttons": buttons(asked.window),
-                              "texts": descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }]
-        result["while_asked"] = handler(name)
-        _ = shoot("default-\(name)-question", area: display)
-        let answer = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.contains("Use") == true }
-        if let answer {
-            result["answered"] = "AXPress \(label(answer) ?? "")"
-            AXUIElementPerformAction(answer, "AXPress" as CFString)
-        }
-    } else {
-        result["question"] = "none"
+        if questions.isEmpty { _ = shoot("default-\(name)-\(answer.lowercased())-question", area: display) }
+        let texts = descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+        let choice = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.hasPrefix(answer) == true }
+        questions.append(["owner": asked.owner, "texts": texts, "buttons": buttons(asked.window), "default_meanwhile": handler(name),
+                          "answer": choice.flatMap(label).map { "AXPress \($0)" } ?? "none"])
+        guard let choice else { break }
+        AXUIElementPerformAction(choice, "AXPress" as CFString)
+        pause(1)
     }
-    _ = try? awaitState("ArcForge", timeout: 12) { handler(name).hasSuffix("/ArcForge.app") ? true : nil }
-    result["after"] = handler(name)
+    result["questions"] = questions
     pause(1)
+    result["after"] = handler(name)
+    if name == "tar" {
+        result["after_others"] = ["tgz", "tbz", "tbz2", "txz", "tzst"].map { "\($0) is \(handler($0))" }
+    }
+    result["active_after_the_answer"] = NSWorkspace.shared.frontmostApplication?.localizedName
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-    pause(0.5)
-    result["row_after"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
-    result["texts"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }.filter { $0.contains("default application") }
-    try shoot("default-\(name)-after", window: window)
+    pause(1)
+    result["row"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
+    result["explanation"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+        .filter { $0.contains("default application") }
+    record("asked for ArcForge as the default", keys: "Space")
+    try shoot("default-\(name)-\(answer.lowercased())", window: window)
     try closeForm("ArcForgeSettings", archive: photos)
 }
 
@@ -704,8 +712,9 @@ stage("system appearance") { try setDark(false) }
 defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
 stage("start") { try start(photos) }
 stage("keyboard navigation") { try walkPages() }
-stage("default application of ZIP") { try changeDefault("ZIP", "zip") }
-stage("default application of 7z") { try changeDefault("7z", "7z") }
+stage("default application of ZIP, kept") { try changeDefault("ZIP", "zip", answer: "Keep") }
+stage("default application of ZIP") { try changeDefault("ZIP", "zip", answer: "Use") }
+stage("default application of TAR") { try changeDefault("TAR", "tar", answer: "Use") }
 quit()
 defaults("delete", "-g", "AppleKeyboardUIMode")
 write()
