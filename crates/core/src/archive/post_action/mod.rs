@@ -20,6 +20,8 @@ mod files;
 mod host;
 mod path;
 mod plan;
+mod process_tree;
+mod program;
 mod relocate;
 mod report;
 mod work;
