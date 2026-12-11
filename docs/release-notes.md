@@ -68,6 +68,8 @@ No version has been released yet. Development bundles contain the following.
 - Every command is in a menu with its shortcut. On Windows and Linux, Help > Find a Command (Ctrl+Shift+P) finds one by name or synonym and runs it. [All commands](commands.md)
 - While an archive opens, the status line says what it is doing, and Stop ends it: looking for an archive after a program, reading each volume of a RAR set (“volume 3 of 6”), checking a RAR 5 password, hashing a ZIP's directory again, and reading the entries of a damaged ZIP with Scan for Entries. Measured on a local disk with 200,000 entries, the archive's own stages showed a new status at least every 112 ms. After reading the archive, the desktop counts the entries it indexes for the list and shows **Finalizing the list…** until the view is ready. A 7z's header, once decoded, is parsed in memory without a report. A compressed TAR shows the bytes it decodes apart from the bytes of the file it reads. Every step with a known end shows its percentage, and a long read or copy shows about how much time it has left.
 
+- Actions after an archive was created or extracted run in the background with Stop in the status bar. When one fails, an alert says which sources were kept and why, and Try Again repeats only what failed. Notifications use Notification Center on macOS, the notification area on Windows and the desktop's service on Linux. [Actions after compression and extraction](post-actions.md) has the rules.
+
 ### Command line
 
 - `arcforge-cli` lists, previews, tests, hashes and extracts archives, and renames, deletes, moves, copies, adds files and sets the comment by saving a verified copy, without a display server.
