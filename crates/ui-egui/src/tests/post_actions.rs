@@ -67,7 +67,7 @@ impl PostActionHost for Host {
         Ok(())
     }
 
-    fn notify(&self, notice: &Notice) -> Result<(), String> {
+    fn notify(&self, notice: &Notice, _: &CancellationToken) -> Result<(), String> {
         self.0.asked.lock().unwrap().notices.push(notice.clone());
         Ok(())
     }

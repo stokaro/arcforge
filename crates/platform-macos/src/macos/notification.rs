@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 use std::sync::Once;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
@@ -22,6 +22,8 @@ use objc2_user_notifications::{
 
 /// How long macOS may take for what it does by itself.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How often a wait looks whether it was stopped.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How long the user has to answer whether ArcForge may show notifications.
 /// The question stays in Notification Center after that.
 const PERMISSION: Duration = Duration::from_secs(30);
@@ -110,12 +112,12 @@ pub fn notifications_unavailable() -> Option<String> {
     })
 }
 
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+pub fn notify(title: &str, body: &str, stopped: &dyn Fn() -> bool) -> Result<(), String> {
     autoreleasepool(|_| {
         let center = center()?;
         match status(&center) {
             Some(UNAuthorizationStatus::Denied) => return Err(OFF.into()),
-            Some(UNAuthorizationStatus::NotDetermined) => ask(&center)?,
+            Some(UNAuthorizationStatus::NotDetermined) => ask(&center, stopped)?,
             _ => {}
         }
         let content = UNMutableNotificationContent::new();
@@ -148,7 +150,7 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
 }
 
 /// Let macOS ask the user, once for each installation of ArcForge.
-fn ask(center: &UNUserNotificationCenter) -> Result<(), String> {
+fn ask(center: &UNUserNotificationCenter, stopped: &dyn Fn() -> bool) -> Result<(), String> {
     type Granted = (bool, Option<String>);
     let (sender, answers): (Sender<Granted>, _) = channel();
     let handler = RcBlock::new(move |granted: Bool, error: *mut NSError| {
@@ -156,7 +158,15 @@ fn ask(center: &UNUserNotificationCenter) -> Result<(), String> {
     });
     center
         .requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &handler);
-    match answer(&answers, PERMISSION) {
+    let deadline = Instant::now() + PERMISSION;
+    let answer = loop {
+        match answers.recv_timeout(LOOK_EVERY) {
+            Ok(answer) => break Some(answer),
+            Err(_) if stopped() || Instant::now() >= deadline => break None,
+            Err(_) => {}
+        }
+    };
+    match answer {
         Some((true, _)) => Ok(()),
         Some((false, Some(reason))) => Err(reason),
         Some((false, None)) => Err(OFF.into()),

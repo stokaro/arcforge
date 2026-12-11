@@ -294,7 +294,7 @@ of a program, and no file name when the archive hides its names.
 
 macOS asks the user before the first notification of ArcForge, at the time when
 it is to be shown. Without an answer after 30 seconds the action has failed and
-can be tried again.
+can be tried again. Stop and quitting end the wait at once.
 
 On Windows the icon is used instead of a toast because a toast needs a shortcut in
 the Start menu or a registry key, which a portable copy does not have. Windows

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::post_action::{HostFeature, Notice, PostActionHost, Trashed};
 
 pub(crate) fn host() -> arcforge_ui_egui::SharedPostActionHost {
@@ -40,9 +41,14 @@ impl PostActionHost for Host {
         return arcforge_platform_linux::reveal(&paths[0]);
     }
 
-    fn notify(&self, notice: &Notice) -> Result<(), String> {
+    fn notify(&self, notice: &Notice, cancel: &CancellationToken) -> Result<(), String> {
+        // Only macOS asks the user first.
         #[cfg(target_os = "macos")]
-        return arcforge_platform_macos::notify(&notice.title, &notice.body);
+        return arcforge_platform_macos::notify(&notice.title, &notice.body, &|| {
+            cancel.is_cancelled()
+        });
+        #[cfg(not(target_os = "macos"))]
+        let _ = cancel;
         #[cfg(windows)]
         return arcforge_platform_windows::notify(&notice.title, &notice.body);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

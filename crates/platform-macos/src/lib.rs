@@ -527,15 +527,15 @@ pub fn notifications_unavailable() -> Option<String> {
 
 /// Show a notification of ArcForge, also while it is in front. macOS asks the
 /// user before the first one, and this waits for the answer for half a
-/// minute. Call it off the main thread.
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+/// minute, or until `stopped`. Call it off the main thread.
+pub fn notify(title: &str, body: &str, stopped: &dyn Fn() -> bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::notify(title, body)
+        macos::notify(title, body, stopped)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (title, body);
+        let _ = (title, body, stopped);
         Err("Notification Center is only on macOS".into())
     }
 }
