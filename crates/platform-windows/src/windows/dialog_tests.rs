@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN,
+    IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
     GUITHREADINFO, GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowRect,
-    GetWindowThreadProcessId, IDCANCEL, IDOK, SendMessageW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN,
-    WM_NEXTDLGCTL, WS_OVERLAPPED,
+    GetWindowThreadProcessId, IDCANCEL, IDOK, PostMessageW, SendMessageW, SetForegroundWindow,
+    WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_NEXTDLGCTL, WS_OVERLAPPED,
 };
 
 use super::extraction_conflicts::{
@@ -328,6 +328,67 @@ fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
             drop(updates);
         },
     );
+}
+
+/// The user switches to another window and returns while a step cannot be
+/// canceled. Where no window is active, the dialog keeps its focus throughout.
+#[test]
+fn tab_and_escape_reach_cancel_after_the_user_returns_to_the_progress_dialog() {
+    for key in [VK_TAB, VK_ESCAPE] {
+        let initial = ExtractionProgressForm {
+            heading: "Extracting",
+            destination: "C:\\Archive".into(),
+            phase: "Writing files",
+            fraction: Some(500),
+            counts: None,
+            item: None,
+            notice: "",
+            can_cancel: true,
+        };
+        let finishing = ExtractionProgressForm {
+            can_cancel: false,
+            ..initial.clone()
+        };
+        let resumed = initial.clone();
+        let (updates, for_dialog) = mpsc::channel();
+        let (canceled, cancels) = mpsc::channel();
+        with_dialog(
+            |owner| {
+                progress::show_extraction_progress(owner, initial, for_dialog, |event| {
+                    !matches!(event, ExtractionProgressEvent::Cancel) || canceled.send(()).is_ok()
+                })
+                .unwrap();
+            },
+            move |dialog| {
+                let cancel = item(dialog, IDCANCEL as u16);
+                focus(dialog, IDCANCEL as u16);
+                let elsewhere = owner();
+                // SAFETY: Both windows are live. A refused activation changes
+                // nothing.
+                unsafe { SetForegroundWindow(elsewhere) };
+                updates.send(finishing).unwrap();
+                until("the disabled Cancel button", || !enabled(cancel));
+                // SAFETY: As above, and the window belongs to this thread.
+                unsafe {
+                    SetForegroundWindow(dialog);
+                    DestroyWindow(elsewhere);
+                }
+                until("the focus in the dialog", || !focused(dialog).is_null());
+                updates.send(resumed).unwrap();
+                until("the Cancel button", || enabled(cancel));
+
+                // The dialog manager handles the keys in the message queue.
+                // SAFETY: The message carries a virtual key code.
+                unsafe { PostMessageW(focused(dialog), WM_KEYDOWN, usize::from(key), 0) };
+                if key == VK_TAB {
+                    until("Tab to reach Cancel", || focused(dialog) == cancel);
+                } else {
+                    cancels.recv_timeout(LIMIT).unwrap();
+                }
+                drop(updates);
+            },
+        );
+    }
 }
 
 /// Extract is the default button, stands left of Cancel and comes before it

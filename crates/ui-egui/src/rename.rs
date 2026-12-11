@@ -267,9 +267,16 @@ impl ArchiveWorkspace {
             && focused
             && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Enter))
             && !composing_this_frame;
-        let response = ui.place(
+        // The next row is painted over an editor that is taller than its row.
+        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        let room = rect.height() - cell.text_style_height(&egui::TextStyle::Body);
+        let spacing = cell.spacing_mut();
+        spacing.interact_size.y = spacing.interact_size.y.min(rect.height());
+        spacing.button_padding.y = spacing.button_padding.y.min(room / 2.0).max(0.0);
+        let response = cell.place(
             rect,
             egui::TextEdit::singleline(&mut rename.text)
+                .align(egui::Align2::LEFT_CENTER)
                 .text_color_opt(super::appearance::editor_color(ui))
                 .id(id)
                 .desired_width(rect.width())
@@ -278,7 +285,8 @@ impl ArchiveWorkspace {
         );
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label("New name"));
-        super::appearance::editor_outline(ui, &response);
+        // The row behind the editor has the accent color of a focus border.
+        super::appearance::contrast_outline(ui, &response);
         match composition {
             Composition::Pending if new_preedit_after_commit => {
                 rename.remember_confirmed_text(ui.ctx(), id);
