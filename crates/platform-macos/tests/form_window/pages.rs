@@ -8,9 +8,9 @@ use arcforge_platform_macos::FormWindow;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
-    NSPopUpButton, NSSearchField, NSSwitch, NSTableView, NSTextField, NSView,
+    NSPopUpButton, NSScrollView, NSSearchField, NSSwitch, NSTableView, NSTextField, NSView,
 };
-use objc2_foundation::{NSPoint, NSRange};
+use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
 
 use super::Test;
 use super::drive::{Driven, address, labels, send, wait, window};
@@ -68,6 +68,10 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "controls_have_names_for_voiceover",
         controls_have_names_for_voiceover,
+    ),
+    (
+        "nothing_overlaps_or_is_cut_off",
+        nothing_overlaps_or_is_cut_off,
     ),
     ("tab_reaches_every_control", tab_reaches_every_control),
     (
@@ -395,9 +399,7 @@ fn escape_takes_an_edit_back_then_closes(_: MainThreadMarker) {
 
 fn an_update_keeps_the_scroll_position(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
-    driven
-        .window
-        .setContentSize(objc2_foundation::NSSize::new(740.0, 360.0));
+    driven.window.setContentSize(NSSize::new(740.0, 360.0));
     driven.window.layoutIfNeeded();
     let scroll = driven
         .find(&name(HIDDEN))
@@ -547,6 +549,79 @@ fn controls_have_names_for_voiceover(_: MainThreadMarker) {
     let mut found = Vec::new();
     headings(&driven.window.contentView().unwrap(), &mut found);
     assert_eq!(found, ["Window", "New archives", "This Mac"]);
+}
+
+/// The place of every text and control on the page, in the page's
+/// coordinates.
+fn places(page: &NSView, root: &NSView) -> Vec<(String, NSRect)> {
+    let mut found = Vec::new();
+    for view in root.subviews() {
+        let control = view.downcast_ref::<NSControl>().is_some();
+        let whole = control || view.downcast_ref::<NSScrollView>().is_some();
+        if whole && !view.isHiddenOrHasHiddenAncestor() {
+            let place =
+                view.convertRect_toView(view.alignmentRectForFrame(view.bounds()), Some(page));
+            found.push((format!("{view:?}"), place));
+        } else if !whole {
+            found.extend(places(page, &view));
+        }
+    }
+    found
+}
+
+fn nothing_overlaps_or_is_cut_off(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    change(&mut form, THEME, |row| {
+        row.control = Control::Choice {
+            options: vec!["KiB, MiB, GiB (1 KiB is 1,024 bytes)".into()],
+            selected: 0,
+        };
+        row.detail = "How lists, reports and progress write a size.".into();
+    });
+    change(&mut form, forms::FORMATS, |row| {
+        row.detail = "A caption that does not fit beside the filters of the table.".into();
+    });
+    let driven = Driven::new(form.clone());
+    let least = driven.window.contentMinSize();
+    for page in 0..form.pages.len() {
+        form.page = page;
+        driven.form.update(form.clone());
+        for width in [least.width, 800.0, 1_400.0] {
+            driven
+                .window
+                .setContentSize(NSSize::new(width, least.height));
+            driven.window.layoutIfNeeded();
+            let key = form.pages[page]
+                .rows
+                .iter()
+                .find(|row| !matches!(row.control, Control::Heading))
+                .expect("a row with a control")
+                .key;
+            let document = driven
+                .find(&name(key))
+                .and_then(|view| view.enclosingScrollView()?.documentView())
+                .expect("the page scrolls");
+            let all = places(&document, &document);
+            assert!(all.len() > 1, "{all:?}");
+            for (index, (view, place)) in all.iter().enumerate() {
+                assert!(
+                    place.origin.x >= 0.0
+                        && place.origin.x + place.size.width <= document.bounds().size.width,
+                    "{view} is cut off at {width}: {place:?}"
+                );
+                for (other, its) in &all[index + 1..] {
+                    let apart = place.origin.x + place.size.width <= its.origin.x + 0.5
+                        || its.origin.x + its.size.width <= place.origin.x + 0.5
+                        || place.origin.y + place.size.height <= its.origin.y + 0.5
+                        || its.origin.y + its.size.height <= place.origin.y + 0.5;
+                    assert!(
+                        apart,
+                        "page {page} at {width}: {view} {place:?} and {other} {its:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn tab_reaches_every_control(_: MainThreadMarker) {

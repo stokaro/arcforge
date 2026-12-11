@@ -109,7 +109,7 @@ impl Kind {
     /// The window's first size and its smallest one.
     fn sizes(self) -> (NSSize, NSSize) {
         match self {
-            Self::Pages => (NSSize::new(740.0, 520.0), NSSize::new(600.0, 360.0)),
+            Self::Pages => (NSSize::new(800.0, 540.0), NSSize::new(680.0, 400.0)),
             Self::Page => (NSSize::new(540.0, 420.0), NSSize::new(420.0, 240.0)),
             Self::Table => (NSSize::new(720.0, 480.0), NSSize::new(480.0, 320.0)),
         }

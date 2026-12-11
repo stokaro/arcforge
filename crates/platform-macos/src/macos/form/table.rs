@@ -59,6 +59,17 @@ pub(super) struct TablePane {
     fitted: Cell<f64>,
 }
 
+/// How the caption and the filters of a table on a page are laid out.
+struct Over {
+    /// The filters are under the caption, not beside it.
+    stacked: bool,
+    /// The width of the caption.
+    width: f64,
+    /// The height of the caption.
+    caption: f64,
+    height: f64,
+}
+
 /// The table of `row`.
 pub(super) fn of(row: &Row) -> Option<&Table> {
     match &row.control {
@@ -663,11 +674,8 @@ impl TablePane {
     }
 
     /// The height of the pane with a list `list` high.
-    pub(super) fn height(&self, list: f64) -> f64 {
-        // The caption of a pane on a page is one line and a short
-        // explanation; its wrapped height does not matter here much.
-        let caption = self.caption.height(400.0);
-        let over = caption.max(self.bar_height());
+    pub(super) fn height(&self, list: f64, width: f64) -> f64 {
+        let over = self.over(width).height;
         let buttons = self.buttons_height();
         let detail = if self.detail.is_some() {
             110.0 + GAP
@@ -698,6 +706,30 @@ impl TablePane {
             .fold(0.0, f64::max)
     }
 
+    /// The place over the list on a page: the caption with the filters at
+    /// its right, or under it when they would make it wrap.
+    fn over(&self, width: f64) -> Over {
+        let bar = self.bar_height();
+        let alone = width - 2.0 * INSET;
+        let filter = self
+            .filter
+            .as_ref()
+            .map(|filter| filter.view().intrinsicContentSize().width.ceil() + GAP);
+        let beside = filter.map_or(alone, |filter| width - INSET - filter);
+        let caption = self.caption.height(alone);
+        let stacked = filter.is_some() && self.caption.height(beside) > caption;
+        Over {
+            stacked,
+            width: if stacked { alone } else { beside },
+            caption,
+            height: if stacked {
+                caption + GAP + bar
+            } else {
+                caption.max(bar)
+            },
+        }
+    }
+
     pub(super) fn lay_out(&self, area: NSRect) {
         let (left, width) = (area.origin.x, area.size.width);
         let right = left + width;
@@ -707,14 +739,18 @@ impl TablePane {
         let bar = self.bar_height();
         let filter = self.filter.as_ref().map(|filter| {
             let size = filter.view().intrinsicContentSize();
-            (filter.view(), size.width.ceil(), size.height)
+            (filter.view(), size.width.ceil().min(width), size.height)
         });
         let filter_width = filter.as_ref().map_or(0.0, |(_, width, _)| width + GAP);
         let over = if let Some(search) = &self.search {
             // The window is the table: filters at the left, search at the
             // right.
             let height = search.intrinsicContentSize().height;
-            let wide = (width - filter_width).min(SEARCH_WIDTH);
+            let wide = if filter.is_some() {
+                (width - filter_width).min(SEARCH_WIDTH)
+            } else {
+                width
+            };
             place(
                 search,
                 rect(
@@ -732,18 +768,19 @@ impl TablePane {
             }
             bar
         } else {
-            let beside = width - INSET - filter_width;
-            let height = self.caption.height(beside);
-            let over = height.max(bar);
-            self.caption
-                .lay_out(left + INSET, top + (over - height).round(), beside);
+            let over = self.over(width);
+            let caption = over.caption;
+            let text_top = if over.stacked {
+                top
+            } else {
+                top + (over.height - caption).round()
+            };
+            self.caption.lay_out(left + INSET, text_top, over.width);
             if let Some((view, width, height)) = filter {
-                place(
-                    view,
-                    rect(right - width, top + over - height, width, height),
-                );
+                let x = if over.stacked { left } else { right - width };
+                place(view, rect(x, top + over.height - height, width, height));
             }
-            over
+            over.height
         };
         if over > 0.0 {
             top += over + GAP;
