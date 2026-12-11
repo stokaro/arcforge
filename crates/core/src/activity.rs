@@ -72,15 +72,19 @@ impl ActivityKind {
         }
     }
 
-    /// The operation as a list names it.
+    /// The operation as a list names it, in the case of the platform's menus:
+    /// Windows writes commands in sentence case.
     pub fn label(self) -> &'static str {
         match self {
             Self::Extract => "Extract",
+            Self::Create if cfg!(windows) => "New archive",
             Self::Create => "New Archive",
             Self::Save => "Save",
             Self::Test => "Test",
+            Self::ExportListing if cfg!(windows) => "Export listing",
             Self::ExportListing => "Export Listing",
             Self::Repair => "Repair",
+            Self::RebuildVolumes if cfg!(windows) => "Rebuild volumes",
             Self::RebuildVolumes => "Rebuild Volumes",
             Self::PostActions => "Afterward",
         }
