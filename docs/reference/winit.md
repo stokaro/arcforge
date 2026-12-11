@@ -9,7 +9,7 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `95380bc3df7b9160b570cec52c37fbe844926780` |
+| Pinned commit | `ad153ccb8e4ab720c310a4da98ea52c44b5214eb` |
 | License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/arcforge-0.30/LICENSE)) |
 
 ## Modifications
@@ -46,12 +46,17 @@ The root `Cargo.toml` replaces the crates.io release through
    the `WM_MOUSEMOVE` of that position. A `WM_MOUSELEAVE` is dropped when the
    cursor is over the window again: while a button captures the mouse, Windows
    holds the message back, and it could come right after the next press and
-   make egui give up the drag. winit's master branch carries the position in
-   its button event.
+   make egui give up the drag. "Over the window" means that the window
+   answers `WM_NCHITTEST` with `HTCLIENT`: the title band that ArcForge draws
+   inside the client rectangle answers `HTCAPTION`, and a tooltip stayed open
+   when the pointer went there
+   ([#745](https://github.com/stokaro/arcforge/issues/745)). winit's master
+   branch carries the position in its button event.
 5. `Cargo.toml`: `dpi` comes from crates.io, as in the published 0.30.13,
    instead of the repository's older in-tree copy. The resolved `dpi` stays
    0.1.2.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
 release. Drop the patch when a winit release contains both upstream changes and passes
-`scripts/check_windows_marquee.ps1`, which covers item 4.
+`scripts/check_windows_marquee.ps1` and the step "pin folders" of
+`scripts/check_windows_keyboard_workflow.ps1`, which cover item 4.
