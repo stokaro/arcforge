@@ -9,7 +9,6 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
-mod command_catalog;
 mod contrast;
 mod dialog_focus;
 mod dialog_template;
@@ -24,10 +23,8 @@ mod password;
 mod process;
 mod save_dialog;
 mod session_end;
-mod settings;
 mod title_bar;
 
-pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
 pub use extraction_conflicts::{
     ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
@@ -47,10 +44,6 @@ pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
 pub use session_end::SessionEnd;
-pub use settings::{
-    SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange, SettingsToolbarItem,
-    show_settings,
-};
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;

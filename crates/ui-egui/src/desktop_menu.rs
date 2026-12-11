@@ -129,6 +129,9 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::RenameSelected => (Modifiers::NONE, Key::F2),
         Command::DeleteSelected => (Modifiers::NONE, Key::Delete),
         Command::SelectAll => (ctrl, Key::A),
+        Command::TestArchive => (ctrl, Key::T),
+        Command::ShowActivity => (ctrl, Key::J),
+        Command::FindCommand => (shift_ctrl, Key::P),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
         Command::FocusPreviousPane => return Some(pane_shortcut(cfg!(target_os = "macos"), false)),
@@ -419,7 +422,7 @@ impl ArchiveWorkspace {
             && self.document.is_some()
             && !self.show_open_path
             && !self.extraction.open
-            && !self.settings_block_workspace(ui.ctx())
+            && !self.forms_block_workspace(ui.ctx())
             && !self.preview_window_focused(ui.ctx())
             && !egui::Popup::is_any_open(ui.ctx())
             && consume_single_press(ui, CLOSE_ARCHIVE)
@@ -594,6 +597,10 @@ impl ArchiveWorkspace {
             true,
             Command::ToggleDesktopToolbar,
         ));
+        view.extend([
+            MenuEntry::Separator,
+            action("Activity", true, Command::ShowActivity),
+        ]);
         vec![
             submenu("File", true, self.file_menu(&state)),
             submenu("Edit", true, self.desktop_edit_menu(&state)),
@@ -726,7 +733,7 @@ impl ArchiveWorkspace {
             && self.marquee.is_none()
             && !self.show_open_path
             && !self.extraction.open
-            && !self.settings_block_workspace(ui.ctx())
+            && !self.forms_block_workspace(ui.ctx())
             && !self.preview_window_focused(ui.ctx())
             && !self.drawn_menu_open()
             && ui.input(|input| input.focused);
@@ -1279,9 +1286,9 @@ impl ArchiveWorkspace {
             .chain([
                 MenuEntry::Separator,
                 action(
-                    "Command Availability…",
-                    self.can_show_command_catalog(),
-                    Command::ShowCommandAvailability,
+                    "Find a Command…",
+                    self.can_open_settings(),
+                    Command::FindCommand,
                 ),
             ])
             .collect()

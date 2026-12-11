@@ -64,6 +64,7 @@ pub use recovery::{
     VolumeSetCheck, check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside,
     repair_rar,
 };
+pub use volumes::first_volume_of;
 
 use std::fmt::Write as _;
 use std::fs::File;

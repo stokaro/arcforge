@@ -262,6 +262,7 @@ version = "0.1.0-dev"
 dependencies = [
  "arboard",
  "arcforge-core",
+ "arcforge-form",
  "arcforge-platform-linux",
  "arcforge-platform-macos",
  "arcforge-platform-windows",
@@ -426,6 +427,7 @@ version = "0.1.0-dev"
 dependencies = [
  "accesskit_consumer",
  "arcforge-core",
+ "arcforge-form",
  "arcforge-save-name",
  "dirs",
  "egui",

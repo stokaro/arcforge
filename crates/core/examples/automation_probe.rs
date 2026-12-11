@@ -102,6 +102,7 @@ impl Job {
             folders: ConflictChoice::Merge,
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
+            leave_out_download_mark: false,
         };
         let result = extract_archive_with(
             snapshot,

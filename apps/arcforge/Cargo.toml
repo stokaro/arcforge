@@ -14,6 +14,7 @@ native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/na
 
 [dependencies]
 arcforge-core.workspace = true
+arcforge-form.workspace = true
 arcforge-ui-egui.workspace = true
 eframe.workspace = true
 raw-window-handle.workspace = true

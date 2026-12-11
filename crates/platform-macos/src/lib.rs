@@ -636,6 +636,8 @@ pub enum WorkspaceControl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
+    /// Window > Activity: the log of archive operations (#147).
+    ShowActivity,
     NewArchive,
     OpenArchive,
     OpenByPath,
@@ -650,14 +652,6 @@ pub enum Command {
         accepted: bool,
     },
     OpenSettings,
-    ReviewSettingsFilenameFallback {
-        generation: u64,
-        option: usize,
-        recovery: bool,
-    },
-    SettingsCommandAvailability,
-    ResetWorkspaceSettings,
-    ConfirmedSettingsReset,
     ZipWriteLimits,
     /// File > macOS Metadata in Archives… (#494).
     MacMetadata,
