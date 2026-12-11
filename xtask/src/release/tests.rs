@@ -2019,13 +2019,20 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
 #[test]
 #[cfg(target_os = "macos")]
 fn only_the_macs_own_architecture_counts_as_native() -> Result<()> {
-    let (own, other) = if cfg!(target_arch = "aarch64") {
+    // CI runs these tests for x86_64 under Rosetta 2, so the architecture
+    // they are compiled for does not name the Mac.
+    let translated = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()?;
+    let apple_silicon =
+        cfg!(target_arch = "aarch64") || String::from_utf8(translated.stdout)?.trim() == "1";
+    let (own, other) = if apple_silicon {
         ("aarch64-apple-darwin", "x86_64-apple-darwin")
     } else {
         ("x86_64-apple-darwin", "aarch64-apple-darwin")
     };
     let machine = universal::machine(own)?;
-    assert_eq!(machine["apple_silicon"], cfg!(target_arch = "aarch64"));
+    assert_eq!(machine["apple_silicon"], apple_silicon);
     assert!(machine["os_version"].is_string() && machine["model"].is_string());
     assert!(universal::machine(other).is_err());
     Ok(())
