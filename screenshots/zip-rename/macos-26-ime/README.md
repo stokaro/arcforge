@@ -14,6 +14,10 @@ The product is commit `3dd639c2`. The package was built from probe commit
 package and the system. Probe commit `55bffe69` ran
 [probe_macos_rename_ime.swift](../../../scripts/probe_macos_rename_ime.swift).
 
+The commit after it, `a4601742`, changes only how the accessibility adapter
+reports a folder that a client opens or closes (#767). It does not touch text
+input, so this replay was not repeated on it.
+
 ## Steps
 
 `RenameDemo.zip` has `notes.txt`, `other.txt`, `かな表.txt`, `カナ帳.txt` and
