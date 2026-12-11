@@ -93,7 +93,11 @@ The local changes:
   `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.
 - [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
   without a name is left out and its contents take its place, because a group
-  without a name is an empty stop for VoiceOver.
+  without a name is an empty stop for VoiceOver. A tooltip is left out with its
+  contents: macOS has no element for it, and as a child of its control it made
+  VoiceOver call the control a group
+  ([#747](https://github.com/stokaro/arcforge/issues/747)). The reason why a
+  command is off is also the description of its button, which is `AXHelp`.
 - [`src/event.rs`](../../vendor/accesskit_macos/src/event.rs): a tree item
   posts `NSAccessibilityRowExpandedNotification` or
   `NSAccessibilityRowCollapsedNotification` when its state changes.
@@ -102,7 +106,9 @@ The local changes:
   notifications.
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
   tests of both kinds of pane and of their frames. An element without bounds
-  has an empty frame, so ArcForge gives its panes bounds. Run the tests with
+  has an empty frame, so ArcForge gives its panes bounds.
+- [`tests/integration/tooltips.rs`](../../vendor/accesskit_macos/tests/integration/tooltips.rs):
+  a button is the same element with and without its tooltip. Run the tests with
   `cargo test` in a copy of the directory outside the workspace.
 
 The rows that an open row discloses are not complete: a virtualized list has no
