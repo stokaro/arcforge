@@ -134,7 +134,7 @@ fn the_actions_run_in_one_order_with_the_sources_after_the_programs() {
     );
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn an_edit_never_moves_its_archive_and_paths_must_be_full() {
     assert_eq!(whole().check(PostActionOperation::Create), Ok(()));
@@ -153,7 +153,7 @@ fn an_edit_never_moves_its_archive_and_paths_must_be_full() {
     assert!(plan.check(PostActionOperation::Edit).is_err());
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn time_limits_and_arguments_have_bounds() {
     for (seconds, good) in [
@@ -175,7 +175,7 @@ fn time_limits_and_arguments_have_bounds() {
     assert!(plan.check(PostActionOperation::Create).is_err());
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn an_archive_is_never_given_to_an_interpreter_as_its_script() {
     let refused: &[(&str, &[&str])] = &[

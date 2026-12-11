@@ -340,7 +340,7 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     assert_eq!(values.outputs, None::<CreateOutputs>);
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn programs_are_chosen_ordered_and_given_arguments() {
     let mut desk = Desk::new(FormHost::Modeless);
@@ -413,7 +413,7 @@ fn the_sources_go_to_a_chosen_folder() {
     assert_eq!(desk.preset("New archive").after(), None);
 }
 
-#[cfg(not(arcforge_variant = "app-store"))]
+#[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
     let source = {
