@@ -293,6 +293,25 @@ on a GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the
 bundle that the open-documents check unpacked. Its `report.json` is in the
 `toolbar-overflow` folder of the native GUI evidence.
 
+### macOS keyboard check
+
+`scripts/check_macos_keyboard_workflow.swift` opens, browses, searches,
+renames, saves, extracts, sorts and closes an archive with the keyboard alone,
+and reads the state after each step from the accessibility tree. Then it starts
+ArcForge again with **Keyboard navigation** on, and Tab must reach each enabled
+control of every page of Settings, of the filename review, of **Open by Path…**,
+of the extraction sheets and of New Archive with its password sheet. Settings
+is a native window of its own: the check opens it with Command-Comma, moves
+through its pages with the arrow keys, and expects the keyboard back in the
+archive list after Command-W.
+
+It needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool, and
+it runs only on a GitHub-hosted runner, on a display that is large enough for
+the window (`capture_macos_window.swift --fit-desktop`). No CI job runs it.
+Start it from a probe branch after a change to the keyboard focus, to Settings
+or to the sheets. Its output folder also holds a fixture of 4 GiB, so upload
+only the `.json`, `.txt` and `.png` files.
+
 ### macOS test VMs
 
 Quick Look, Finder, open and save panels, clicks, privacy prompts and DMG
