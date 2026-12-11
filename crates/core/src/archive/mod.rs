@@ -17,6 +17,7 @@ mod editing;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;
+mod filter;
 mod free_space;
 mod inputs;
 mod integrity;
@@ -96,6 +97,7 @@ pub use editing::{
 pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
+pub use filter::*;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
@@ -875,6 +877,9 @@ pub enum ArchiveError {
     /// An entry reference from another snapshot, source revision or
     /// provider. Reopen the archive and select the entry again.
     StaleEntryReference(EntryId),
+    /// A filter chose entries of an earlier state of the document: its names,
+    /// its staged changes or the archive changed since.
+    StaleSelection,
     /// The format is supported by a provider that is not available on this
     /// machine, such as an optional helper that is not installed. This is
     /// not a statement about the input.
@@ -1045,6 +1050,9 @@ impl fmt::Display for ArchiveError {
             Self::StaleEntryReference(id) => write!(
                 f,
                 "entry {id} was selected in an earlier view of this archive; reopen it and select the entry again"
+            ),
+            Self::StaleSelection => f.write_str(
+                "the archive changed after the filter was applied; apply the filter again",
             ),
             Self::ProviderUnavailable { provider, reason } => {
                 write!(f, "the {provider} provider is not available: {reason}")
