@@ -70,8 +70,7 @@ impl Variant {
     /// full application under another name.
     pub(crate) fn require_limits(self) -> Result<()> {
         let issue = match self {
-            Self::Full | Self::AppStore => return Ok(()),
-            Self::Free => "#784",
+            Self::Full | Self::Free | Self::AppStore => return Ok(()),
             Self::UnpackerFree => "#643",
         };
         Err(format!(
@@ -270,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_app_store_variant_changes_the_compiler_flags() -> Result<()> {
+    fn only_another_variant_than_the_full_one_changes_the_compiler_flags() -> Result<()> {
         let cfg = "--cfg\u{1f}arcforge_variant=\"app-store\"";
         for (variables, expected) in [
             (vec![], cfg.to_owned()),
@@ -296,6 +295,10 @@ mod tests {
             );
             assert_eq!(Variant::Full.flags(&variables)?, None);
         }
+        assert_eq!(
+            Variant::Free.flags(&[])?,
+            Some("--cfg\u{1f}arcforge_variant=\"free\"".into())
+        );
         Ok(())
     }
 
@@ -358,15 +361,42 @@ mod tests {
 
     #[test]
     fn a_variant_without_its_limits_is_not_built() -> Result<()> {
-        for (variant, issue) in [(Variant::Free, "#784"), (Variant::UnpackerFree, "#643")] {
-            let error = variant.require_limits().unwrap_err().to_string();
-            assert!(
-                error.contains(variant.name()) && error.contains(issue),
-                "{error}"
-            );
+        let error = Variant::UnpackerFree
+            .require_limits()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("unpacker-free") && error.contains("#643"),
+            "{error}"
+        );
+        for variant in [Variant::Full, Variant::Free, Variant::AppStore] {
+            variant.require_limits()?;
         }
-        Variant::Full.require_limits()?;
-        Variant::AppStore.require_limits()
+        Ok(())
+    }
+
+    /// The free GitHub build is the same bundle as the full one, with the
+    /// CLI beside the application and a disk image, under its own name.
+    #[test]
+    fn the_free_bundle_has_the_files_of_the_full_one() -> Result<()> {
+        let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+        for target in &manifest.targets {
+            let free = target.for_variant(Variant::Free);
+            if !target.target.ends_with("-apple-darwin") {
+                let error = free.unwrap_err().to_string();
+                assert!(error.contains("exists only for macOS"), "{error}");
+                continue;
+            }
+            let free = free?;
+            assert_eq!(
+                crate::release::backends::components(&free),
+                crate::release::backends::components(target)
+            );
+            let image = free.disk_image_filename().ok_or("no disk image")?;
+            assert!(image.ends_with("-free-unsigned.dmg"), "{image}");
+            assert!(free.filename().ends_with("-free.zip"));
+        }
+        Ok(())
     }
 
     #[test]

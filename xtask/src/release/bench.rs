@@ -378,11 +378,13 @@ pub fn bench_package(root: &Path, options: &Options) -> Result<()> {
         .ok_or("bench-package requires --report NEW_DIR")?;
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
-    let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
+    let target = &manifest
+        .target(options.target.as_deref().unwrap_or(&host))?
+        .for_variant(options.variant())?;
     let dist = options
         .directory
         .clone()
-        .unwrap_or_else(|| root.join("dist"));
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
     let Some(execution) = crate::package::execution(&host, &target.target) else {
         return Err(format!("the benchmark runs {0}; host is {host}", target.target).into());
     };

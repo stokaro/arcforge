@@ -24,14 +24,16 @@ pub(crate) const EVIDENCE_CLASS: &str = "native-disk-image";
 pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
-    let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
+    let target = &manifest
+        .target(options.target.as_deref().unwrap_or(&host))?
+        .for_variant(options.variant())?;
     let name = target
         .disk_image_filename()
         .ok_or_else(|| format!("{} has no disk image", target.target))?;
     let dist = options
         .directory
         .clone()
-        .unwrap_or_else(|| root.join("dist"));
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
     let evidence_path = dist.join(format!("{name}.evidence.json"));
     // A failing attempt must never leave an earlier success eligible.
     remove_if_present(&evidence_path)?;

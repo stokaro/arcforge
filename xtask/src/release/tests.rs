@@ -374,7 +374,14 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
         crate::workspace_root()?.join("release/targets.json"),
         root.join("release/targets.json"),
     )?;
-    for target in &manifest.targets {
+    // An unsigned macOS package is the free edition, a signed one the full.
+    let targets = released(&manifest, false)?;
+    let variants: BTreeSet<_> = targets
+        .iter()
+        .map(|target| (target.minimum_macos.is_some(), target.variant.name()))
+        .collect();
+    assert_eq!(variants, BTreeSet::from([(false, "full"), (true, "free")]));
+    for target in &targets {
         let build = build_info(&manifest, target, Some(COMMIT), false);
         bundle_fixture(&root, &dist, target, &build)?;
     }
@@ -398,19 +405,29 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     );
     let held = directory.0.join("held");
     fs::create_dir(&held)?;
-    for name in manifest
-        .targets
-        .iter()
-        .flat_map(Target::disk_image_asset_names)
-    {
+    for name in targets.iter().flat_map(Target::disk_image_asset_names) {
         fs::rename(dist.join(&name), held.join(&name))?;
     }
+    // Nor does it carry the free edition, and the full one must be signed.
+    let error = verify_release(&root, &signed).unwrap_err().to_string();
     assert!(
-        verify_release(&root, &signed)
-            .unwrap_err()
-            .to_string()
-            .contains("requires Developer ID")
+        error.contains("unexpected") && error.contains("-free.zip"),
+        "{error}"
     );
+    let direct = directory.0.join("direct");
+    for target in &released(&manifest, true)? {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &direct, target, &build)?;
+        for name in target.disk_image_asset_names() {
+            fs::remove_file(direct.join(name))?;
+        }
+    }
+    let direct = Options {
+        directory: Some(direct),
+        ..signed
+    };
+    let error = verify_release(&root, &direct).unwrap_err().to_string();
+    assert!(error.contains("requires Developer ID"), "{error}");
     // An unsigned release needs every image.
     assert!(
         verify_release(&root, &options)
@@ -423,7 +440,7 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
         fs::rename(entry.path(), dist.join(entry.file_name()))?;
     }
     verify_release(&root, &options)?;
-    let target = &manifest.targets[0];
+    let target = &targets[0];
     let evidence_path = dist.join(target.evidence_filename());
     let original = fs::read(&evidence_path)?;
     fs::remove_file(&evidence_path)?;
@@ -536,7 +553,10 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
 
     // The image's checksum and its evidence: the image, the archive and
     // the app must all be the ones delivered.
-    let mac = manifest.target("aarch64-apple-darwin")?;
+    let mac = targets
+        .iter()
+        .find(|target| target.target == "aarch64-apple-darwin")
+        .ok_or("no Apple silicon target")?;
     let image = dist.join(mac.disk_image_filename().unwrap());
     let image_bytes = fs::read(&image)?;
     fs::write(&image, b"another image")?;
@@ -657,7 +677,7 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
     assert!(!unpacked.0.join("arcforge-cli").exists());
     // The release gate reads `dist` and expects no such file there.
-    let error = verify_inventory(&manifest, &dist, true)
+    let error = verify_inventory(&released(&manifest, false)?, &dist, true)
         .unwrap_err()
         .to_string();
     assert!(
@@ -1046,7 +1066,7 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
         crate::workspace_root()?.join("release/targets.json"),
         root.join("release/targets.json"),
     )?;
-    for target in &manifest.targets {
+    for target in &released(&manifest, false)? {
         let build = build_info(&manifest, target, Some(COMMIT), false);
         bundle_fixture(&root, &dist, target, &build)?;
     }
@@ -1056,7 +1076,9 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
         ..Options::default()
     };
     verify_release(&root, &options)?;
-    let target = manifest.target("x86_64-apple-darwin")?;
+    let target = &manifest
+        .target("x86_64-apple-darwin")?
+        .for_variant(Variant::Free)?;
     let path = dist.join(target.evidence_filename());
     let original = fs::read(&path)?;
     let mut evidence: Value = serde_json::from_slice(&original)?;

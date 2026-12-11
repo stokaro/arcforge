@@ -133,14 +133,16 @@ pub(crate) fn build_info(
 pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
-    let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
-    if options.variant().sandboxed() {
+    let target = &manifest
+        .target(options.target.as_deref().unwrap_or(&host))?
+        .for_variant(options.variant())?;
+    if target.variant.sandboxed() {
         return verify_app_store_package(root, options, &manifest, target);
     }
     let dist = options
         .directory
         .clone()
-        .unwrap_or_else(|| root.join("dist"));
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
     let evidence_path = dist.join(target.evidence_filename());
     // A failing attempt must never leave an earlier success eligible for release.
     remove_if_present(&evidence_path)?;
@@ -244,7 +246,6 @@ fn verify_app_store_package(
     manifest: &Manifest,
     target: &Target,
 ) -> Result<()> {
-    let target = &target.for_variant(options.variant())?;
     if !cfg!(target_os = "macos") {
         return Err("the App Store variant's signatures are checked on a macOS host".into());
     }
@@ -390,8 +391,9 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     // The unsigned development disk images are part of a development
     // release only; Developer ID signing delivers its own image (#61).
     let disk_images = !options.sign_macos;
-    let assets = verify_inventory(&manifest, &dist, disk_images)?;
-    for target in &manifest.targets {
+    let targets = released(&manifest, options.sign_macos)?;
+    let assets = verify_inventory(&targets, &dist, disk_images)?;
+    for target in &targets {
         let expected_build = build_info(&manifest, target, Some(commit), false);
         let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
         if disk_images && target.disk_image_filename().is_some() {
@@ -459,20 +461,29 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Check that `dist` holds exactly the release assets; return their number.
-fn verify_inventory(manifest: &Manifest, dist: &Path, disk_images: bool) -> Result<usize> {
-    let mut expected: BTreeSet<_> = manifest
+/// The targets as a complete set delivers them. A macOS package without a
+/// Developer ID signature is the free edition, the only one GitHub gets; a
+/// signed one is the full edition of the paid direct download
+/// (docs/decisions/macos-distribution.md).
+fn released(manifest: &Manifest, sign_macos: bool) -> Result<Vec<Target>> {
+    manifest
         .targets
         .iter()
-        .flat_map(Target::asset_names)
-        .collect();
+        .map(|target| {
+            target.for_variant(if sign_macos || target.minimum_macos.is_none() {
+                Variant::Full
+            } else {
+                Variant::Free
+            })
+        })
+        .collect()
+}
+
+/// Check that `dist` holds exactly the release assets; return their number.
+fn verify_inventory(targets: &[Target], dist: &Path, disk_images: bool) -> Result<usize> {
+    let mut expected: BTreeSet<_> = targets.iter().flat_map(Target::asset_names).collect();
     if disk_images {
-        expected.extend(
-            manifest
-                .targets
-                .iter()
-                .flat_map(Target::disk_image_asset_names),
-        );
+        expected.extend(targets.iter().flat_map(Target::disk_image_asset_names));
     }
     let mut actual = BTreeSet::new();
     for entry in fs::read_dir(dist)? {

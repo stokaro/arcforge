@@ -47,16 +47,18 @@ Usage: cargo xtask <command> [options]
 check/build/test: [--target TARGET] [--release] [--variant VARIANT]
 package: [--target TARGET] [--release] [--sign-macos] [--variant VARIANT]
          (always uses release profile)
-verify-package: [--target TARGET] [--directory DIR] (default: dist)
-                [--variant VARIANT] (app-store: inspects the sandboxed app, default
-                                     directory dist-app-store, and does not start it)
+verify-package: [--target TARGET] [--directory DIR] (default: the variant's folder)
+                [--variant VARIANT] (app-store: inspects the sandboxed app and does not
+                                     start it)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
                 [--conformance-evidence NEW_DIR] (independent readers for the
                                                   TAR, stream and RAR writes; needs Python)
-bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
-verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
-verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
+bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] [--variant VARIANT]
+verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verify-package)
+verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist; with
+                --sign-macos the macOS packages are the full variant, without it the
+                free one)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)
 verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
@@ -70,10 +72,11 @@ Other commands take no options.
 
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
-VARIANT is full (the default), app-store (the sandboxed Mac App Store
-application), free or unpacker-free; see docs/decisions/build-variants.md. The
-last two are not built yet. It is never inferred, and the Cargo output and
-packages of each variant stay apart.
+VARIANT is full (the default), free (the macOS build on GitHub), app-store (the
+sandboxed Mac App Store application) or unpacker-free, which is not built yet;
+see docs/decisions/build-variants.md. All but full are for macOS only. It is
+never inferred, and the Cargo output and packages of each variant stay apart:
+dist for full, dist-free, dist-app-store.
 Development bundles are portable archives, not signed production installers. An
 unsigned macOS package also writes an unsigned development disk image, and a
 Windows package an unsigned MSI installer.";
@@ -347,7 +350,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     );
     let supports_variant = matches!(
         command,
-        "check" | "build" | "test" | "package" | "verify-package"
+        "check" | "build" | "test" | "package" | "verify-package" | "verify-dmg" | "bench-package"
     );
     if (options.target.is_some() && !supports_target)
         || (options.variant.is_some() && !supports_variant)
@@ -378,7 +381,8 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         .into());
     }
     if variant.sandboxed()
-        && (options.zip_write_evidence.is_some()
+        && (matches!(command, "verify-dmg" | "bench-package")
+            || options.zip_write_evidence.is_some()
             || options.sevenz_write_evidence.is_some()
             || options.conformance_evidence.is_some())
     {
@@ -541,19 +545,37 @@ mod tests {
         for command in ["check", "build", "test", "package", "verify-package"] {
             validate_options(command, &store)?;
         }
-        // These are named, but a build would be the full application.
-        for name in ["free", "unpacker-free"] {
-            let planned = parse(&["--variant", name])?;
-            for command in ["check", "build", "test", "package", "verify-package"] {
-                let error = validate_options(command, &planned).unwrap_err().to_string();
-                assert!(error.contains("cannot be built before"), "{error}");
-            }
+        let free = parse(&["--variant", "free"])?;
+        for command in [
+            "check",
+            "build",
+            "test",
+            "package",
+            "verify-package",
+            "verify-dmg",
+        ] {
+            validate_options(command, &free)?;
         }
-        // Every other command delivers or checks the full variant only.
-        for command in ["verify-release", "verify-dmg", "bench-package", "notices"] {
+        // It has a name, but a build would be the full application.
+        let planned = parse(&["--variant", "unpacker-free"])?;
+        for command in ["check", "build", "test", "package", "verify-package"] {
+            let error = validate_options(command, &planned).unwrap_err().to_string();
+            assert!(error.contains("cannot be built before"), "{error}");
+        }
+        // The release gate knows the variant of each target.
+        for command in ["verify-release", "notices"] {
             let error = validate_options(command, &store).unwrap_err().to_string();
             assert!(error.contains("unsupported option"), "{error}");
         }
+        let error = validate_options("verify-dmg", &store)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("is sandboxed"), "{error}");
+        let signed = parse(&["--variant", "free", "--sign-macos"])?;
+        let error = validate_options("package", &signed)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("only the full variant is signed"), "{error}");
         for extra in [
             &["--sign-macos"][..],
             &["--zip-write-evidence", "new"],

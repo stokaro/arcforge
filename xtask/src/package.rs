@@ -9,6 +9,7 @@ use flate2::{Compression, GzBuilder};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 
+use crate::variant::Variant;
 use crate::{Options, Result};
 
 pub(crate) mod dmg;
@@ -147,7 +148,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         if delivery.variant.sandboxed() {
             app_store_bundle_text(version, &target)
         } else {
-            development_bundle_text(version, &target)
+            development_bundle_text(version, delivery)
         },
     )?;
     let (commit, dirty) = crate::release::source_state(root)?;
@@ -272,14 +273,23 @@ fn remove_if_present_all(image: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
+pub(crate) fn development_bundle_text(version: &str, delivery: &crate::release::Target) -> String {
+    let target = &delivery.target;
     let installation = if target.contains("apple") {
         "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md."
     } else {
         "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
     };
+    let (edition, left_out) = if delivery.variant == Variant::Free {
+        (
+            ", free edition",
+            "The free edition of the application opens and extracts every format that ArcForge reads and creates ZIP and TAR archives. docs/install-macos.md lists what it leaves out. arcforge-cli is complete.\n",
+        )
+    } else {
+        ("", "")
+    };
     let mut text = format!(
-        "ArcForge {version}\nTarget: {target}\n\n{installation}\nThe application provides read-only ZIP browsing and small-entry previews; consult README.md for supported operations and limits.\n"
+        "ArcForge {version}{edition}\nTarget: {target}\n\n{installation}\n{left_out}README.md describes the supported operations and limits.\n"
     );
     if target.contains("windows") {
         text.push_str(

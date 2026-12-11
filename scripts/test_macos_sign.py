@@ -5,8 +5,9 @@ import json
 import os
 import plistlib
 from pathlib import Path
-import subprocess
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -276,13 +277,26 @@ class SigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no entitlements"):
                 macos_sign.verify_extension(self.staging)
 
-    def test_the_app_store_variant_is_not_signed_with_developer_id(self):
-        self.build["variant"] = "app-store"
-        (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
-        with patch.object(subprocess, "run") as run:
-            with self.assertRaisesRegex(ValueError, "full variant only"):
-                macos_sign.sign(self.staging, self.diagnostics)
-        run.assert_not_called()
+    def test_only_the_full_variant_is_signed_with_developer_id(self):
+        for variant in (macos_sign.FREE, macos_sign.APP_STORE):
+            self.build["variant"] = variant
+            (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
+            with patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "full variant only"):
+                    macos_sign.sign(self.staging, self.diagnostics)
+            run.assert_not_called()
+
+    def test_the_free_variant_is_signed_ad_hoc_like_the_full_one(self):
+        # Not in the sandbox, with the CLI beside the application.
+        command = ["macos_sign.py", "ad-hoc", str(self.staging), "--variant", macos_sign.FREE]
+        with patch.object(sys, "argv", command), \
+                patch.object(macos_sign.platform, "system", return_value="Darwin"), \
+                patch.object(macos_sign.signal, "signal"), \
+                patch.object(macos_sign, "sign_bundle") as full, \
+                patch.object(macos_sign, "sign_app_store") as store:
+            macos_sign.main()
+        full.assert_called_once_with(self.staging.resolve(), "-")
+        store.assert_not_called()
 
     def test_every_executable_of_the_app_store_variant_is_sandboxed(self):
         signed = []

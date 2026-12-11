@@ -34,6 +34,7 @@ APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlem
 # The build variants (xtask/src/variant.rs). In the App Store one every
 # executable is sandboxed.
 FULL = "full"
+FREE = "free"
 APP_STORE = "app-store"
 APP_STORE_ENTITLEMENTS = SOURCE / "release/app-store"
 # The bundled CLI's identifier, below the application's, as Apple asks of a
@@ -363,11 +364,11 @@ def main():
     parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
-    parser.add_argument("--variant", choices=(FULL, APP_STORE), default=FULL,
+    parser.add_argument("--variant", choices=(FULL, FREE, APP_STORE), default=FULL,
                         help="the bundle's build variant, for ad-hoc")
     args = parser.parse_args()
     if args.variant != FULL and args.operation != "ad-hoc":
-        parser.error("only ad-hoc signs the App Store variant")
+        parser.error("only ad-hoc signs another variant than the full one")
     if platform.system() != "Darwin":
         parser.error("macOS signing and verification require macOS")
     def terminate(_signal, _frame):
