@@ -2,7 +2,7 @@
 //! messages their controls receive from the keyboard.
 
 use std::ptr::{null, null_mut};
-use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -10,10 +10,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_DOWN, VK_ESCAPE, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
+    BN_CLICKED, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DM_GETDEFID, DestroyWindow,
     GUITHREADINFO, GW_ENABLEDPOPUP, GetDlgItem, GetGUIThreadInfo, GetWindow, GetWindowRect,
-    GetWindowThreadProcessId, IDCANCEL, IDOK, SendMessageW, WM_CLOSE, WM_KEYDOWN, WM_NEXTDLGCTL,
-    WS_OVERLAPPED,
+    GetWindowThreadProcessId, IDCANCEL, IDOK, SendMessageW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN,
+    WM_NEXTDLGCTL, WS_OVERLAPPED,
 };
 
 use super::extraction_conflicts::{
@@ -27,6 +27,10 @@ use super::extraction_progress::{
 use crate::OwnerWindow;
 
 const LIMIT: Duration = Duration::from_secs(10);
+
+/// Held while a test shows its dialog. A desktop has one active window, and a
+/// dialog that another test's dialog deactivates loses the keyboard focus.
+static DESKTOP: Mutex<()> = Mutex::new(());
 
 fn owner() -> HWND {
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
@@ -87,6 +91,14 @@ fn send(window: HWND, message: u32, wparam: usize) -> isize {
     unsafe { SendMessageW(window, message, wparam, 0) }
 }
 
+/// Tell the dialog that the button `id` was pressed, as the button does.
+/// `BM_CLICK` does nothing while another window is active.
+fn press(dialog: HWND, id: u16) {
+    let command = usize::from(id) | (BN_CLICKED as usize) << 16;
+    // SAFETY: The message carries the handle of a live control.
+    unsafe { SendMessageW(dialog, WM_COMMAND, command, item(dialog, id) as isize) };
+}
+
 fn focus(dialog: HWND, id: u16) {
     // SAFETY: A nonzero lparam says that wparam is the control's handle.
     unsafe { SendMessageW(dialog, WM_NEXTDLGCTL, item(dialog, id) as usize, 1) };
@@ -125,6 +137,7 @@ fn with_dialog(show: impl FnOnce(OwnerWindow), drive: impl FnOnce(HWND) + Send) 
             send(self.0 as HWND, WM_CLOSE, 0);
         }
     }
+    let _desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
     let owner = owner() as OwnerWindow;
     std::thread::scope(|scope| {
         let driver = scope.spawn(move || {
@@ -308,7 +321,7 @@ fn canceling_an_extraction_leaves_the_focus_in_the_progress_dialog() {
             until("the Cancel button", || enabled(cancel));
             until("the focus on Cancel", || focused(dialog) == cancel);
 
-            send(cancel, BM_CLICK, 0);
+            press(dialog, IDCANCEL as u16);
             cancels.recv_timeout(LIMIT).unwrap();
             assert!(!enabled(cancel));
             assert_eq!(focused(dialog), item(dialog, progress::PHASE));
