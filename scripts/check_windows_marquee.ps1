@@ -669,7 +669,20 @@ public sealed class ArcForgeMarquee
             keys.Add(Key(0, 6, unit));
         }
         Send(keys.ToArray());
-        Until(() => EditValue(first.Item2) == target ? new object() : null, "the exact native Unicode field value");
+        string typed = null;
+        try
+        {
+            Until(() => (typed = EditValue(first.Item2)) == target ? new object() : null,
+                "the exact native Unicode field value");
+        }
+        catch (TimeoutException error)
+        {
+            // Say what the field held, and whether the dialog still had the keyboard.
+            CaptureDialog(first.Item1, "open-by-path-wrong-value.png");
+            throw new TimeoutException(error.Message + " The field held '" + typed + "' instead of '" + target +
+                "'; focus in the field: " + (ThreadInfo(dialogThread).Focus == first.Item2) +
+                ", dialog in front: " + (GetForegroundWindow() == first.Item1) + ".");
+        }
 
         var dialogFrame = CaptureDialog(first.Item1, "open-by-path-windows.png");
         proof.Width = dialogFrame.Width;

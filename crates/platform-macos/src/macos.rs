@@ -37,7 +37,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{
     Appearance, AttachError, Command, ExtractionForm, FilenameReviewAction, FilenameReviewForm,
-    HelpItem, InputReview, MenuItem, MoveItem, State,
+    HelpItem, InputReview, MenuItem, MoveItem, State, WorkspaceControl,
 };
 
 mod alert;
@@ -1284,8 +1284,13 @@ impl ShellTarget {
         if forward || command == sel!(insertBacktab:) {
             // The workspace is one view in the key view loop, which does
             // not lead from a search field back into it (#711).
-            self.enqueue(Command::LeaveSearch {
-                files: files && forward,
+            self.enqueue(if files {
+                Command::LeaveControl {
+                    control: WorkspaceControl::FilesSearch,
+                    forward,
+                }
+            } else {
+                Command::LeaveSearch
             });
             return true;
         }
@@ -1306,7 +1311,7 @@ impl ShellTarget {
         if self.ivars().state.borrow().can_search {
             self.enqueue(Command::SearchQuery(String::new()));
         }
-        self.enqueue(Command::LeaveSearch { files: false });
+        self.enqueue(Command::LeaveSearch);
         true
     }
 
@@ -2273,6 +2278,7 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 pub struct NativeShell {
     quick_look: RefCell<Option<quick_look::QuickLook>>,
     swipe_monitor: Option<Retained<AnyObject>>,
+    tab_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
     split_controller: Retained<WorkspaceSplitController>,
@@ -2581,6 +2587,7 @@ impl NativeShell {
             );
             below = view;
         }
+        link_key_views(&window, &render_view, &controls);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
             // Version the autosaved layout so the Preview-style grouping is
@@ -2627,9 +2634,40 @@ impl NativeShell {
         app.setWindowsMenu(Some(&windows_menu));
         app.setHelpMenu(Some(&help_menu));
         let swipe_monitor = monitor_history_swipes(&window, &target);
+        let tab_monitor = monitor_control_tabs(
+            &window,
+            &target,
+            [
+                (
+                    WorkspaceControl::FilesRefresh,
+                    files_refresh.clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::ArchivePath,
+                    archive_path.clone().into_super(),
+                ),
+                (
+                    WorkspaceControl::InspectorTabs,
+                    inspector_tabs.clone().into_super(),
+                ),
+                (
+                    WorkspaceControl::InspectorPreview,
+                    inspector_preview.clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::OpenArchive,
+                    startup_buttons[0].clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::NewArchive,
+                    startup_buttons[1].clone().into_super().into_super(),
+                ),
+            ],
+        );
         let shell = Self {
             quick_look: RefCell::new(None),
             swipe_monitor,
+            tab_monitor,
             window,
             toolbar,
             split_controller,
@@ -2896,20 +2934,12 @@ impl NativeShell {
         *self.target.ivars().preview_window_title.borrow_mut() = title;
     }
 
-    pub fn update_startup_controls(
-        &self,
-        placements: [Option<([f64; 4], bool)>; 2],
-        enabled: bool,
-    ) {
+    pub fn update_startup_controls(&self, placements: [Option<[f64; 4]>; 2], enabled: bool) {
         let first_responder = self.window.firstResponder();
-        let mut focus = None;
         let mut restore_render_focus = false;
         for (button, placement) in self.startup_buttons.iter().zip(placements) {
             button.setEnabled(enabled);
-            self.position_workspace_button(button, placement.map(|(bounds, _)| bounds));
-            if enabled && placement.is_some_and(|(_, focus)| focus) {
-                focus = Some(button);
-            }
+            self.position_workspace_button(button, placement);
             if (!enabled || placement.is_none())
                 && first_responder
                     .as_ref()
@@ -2918,9 +2948,7 @@ impl NativeShell {
                 restore_render_focus = true;
             }
         }
-        if let Some(button) = focus {
-            self.window.makeFirstResponder(Some(button));
-        } else if restore_render_focus {
+        if restore_render_focus {
             self.window.makeFirstResponder(Some(&self.render_view));
         }
     }
@@ -2953,12 +2981,15 @@ impl NativeShell {
     /// Whether `view` is the workspace or one of its AppKit controls, so
     /// that the selection keeps its emphasized color while one is focused.
     fn is_workspace_view(&self, view: &NSView) -> bool {
-        let workspace: [&NSView; 5] = [
+        let workspace: [&NSView; 8] = [
             &self.render_view,
             &self.files_search,
             &self.files_refresh,
             &self.archive_path,
             &self.inspector_tabs,
+            &self.inspector_preview,
+            &self.startup_buttons[0],
+            &self.startup_buttons[1],
         ];
         workspace
             .into_iter()
@@ -3118,6 +3149,13 @@ impl NativeShell {
     #[cfg(feature = "native-capture")]
     pub fn extraction_form_window_numbers(&self) -> Option<(isize, isize)> {
         self.target.ivars().extraction_form.get()?.window_numbers()
+    }
+
+    /// The folder name the Extract sheet shows.
+    #[cfg(feature = "native-capture")]
+    pub fn capture_extraction_folder_name(&self) -> Option<String> {
+        let sheet = self.target.ivars().extraction_form.get()?;
+        Some(sheet.shown_folder_name())
     }
 
     #[cfg(feature = "native-capture")]
@@ -3548,6 +3586,30 @@ impl NativeShell {
             && !self.files_search.isHidden()
             && self.window.makeFirstResponder(Some(&self.files_search))
             && self.files_search.currentEditor().is_some()
+    }
+
+    /// Give the keyboard to a control that Tab reached in the workspace. False
+    /// when the control cannot take it now.
+    pub fn focus_control(&self, control: WorkspaceControl) -> bool {
+        let view: &NSControl = match control {
+            WorkspaceControl::FilesSearch => return self.focus_files_search(),
+            WorkspaceControl::FilesRefresh => &self.files_refresh,
+            WorkspaceControl::ArchivePath => &self.archive_path,
+            WorkspaceControl::InspectorTabs => &self.inspector_tabs,
+            WorkspaceControl::InspectorPreview => &self.inspector_preview,
+            WorkspaceControl::OpenArchive => &self.startup_buttons[0],
+            WorkspaceControl::NewArchive => &self.startup_buttons[1],
+        };
+        self.window.isKeyWindow()
+            && !view.isHidden()
+            && view.isEnabled()
+            && self.window.makeFirstResponder(Some(view))
+    }
+
+    /// Whether "Keyboard navigation" is on in System Settings, so that Tab
+    /// also stops at buttons.
+    pub fn keyboard_navigation(&self) -> bool {
+        NSApplication::sharedApplication(self.target.mtm()).isFullKeyboardAccessEnabled()
     }
 
     pub fn files_search_focused(&self) -> bool {
@@ -4072,10 +4134,75 @@ fn monitor_history_swipes(window: &NSWindow, target: &ShellTarget) -> Option<Ret
     unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::Swipe, &handler) }
 }
 
+/// Link the AppKit controls over the workspace into one key view loop. They are
+/// not in the content view, so AppKit does not link them itself. It passes over
+/// the hidden ones, and when a control is hidden while it has the keyboard, the
+/// keyboard goes along the loop, at the latest to the workspace.
+fn link_key_views(window: &NSWindow, workspace: &NSView, controls: &[&NSView]) {
+    window.setAutorecalculatesKeyViewLoop(false);
+    let ring = std::iter::once(workspace).chain(controls.iter().copied());
+    let next = controls.iter().copied().chain(std::iter::once(workspace));
+    for (view, next) in ring.zip(next) {
+        // SAFETY: AppKit does not retain the next key view, and clears the
+        // link itself when that view is deallocated.
+        unsafe { view.setNextKeyView(Some(next)) };
+    }
+}
+
+/// Tab and Shift-Tab in an AppKit control over the workspace. The workspace is
+/// one view to AppKit, with many stops of its own, and only it knows which one
+/// is next to the control (#718). The search field takes these keys in its
+/// field editor instead.
+fn monitor_control_tabs(
+    window: &NSWindow,
+    target: &ShellTarget,
+    controls: [(WorkspaceControl, Retained<NSView>); 6],
+) -> Option<Retained<AnyObject>> {
+    const TAB: u16 = 48;
+    let window = window.retain();
+    let target = target.retain();
+    let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        // SAFETY: AppKit gives the monitor a live event for this callback.
+        let key = unsafe { event.as_ref() };
+        let modifiers = key.modifierFlags();
+        let others = NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command;
+        let control = (key.keyCode() == TAB
+            && !modifiers.intersects(others)
+            && key
+                .window(target.mtm())
+                .is_some_and(|owner| std::ptr::eq(&*owner, &*window)))
+        .then(|| window.firstResponder())
+        .flatten()
+        .and_then(|responder| responder.downcast::<NSView>().ok())
+        .and_then(|focused| {
+            controls
+                .iter()
+                .find(|(_, control)| focused.isDescendantOf(control))
+        });
+        if let Some((control, _)) = control {
+            target.enqueue(Command::LeaveControl {
+                control: *control,
+                forward: !modifiers.contains(NSEventModifierFlags::Shift),
+            });
+            std::ptr::null_mut()
+        } else {
+            event.as_ptr()
+        }
+    });
+    // SAFETY: AppKit invokes local monitors on the main thread. The handler
+    // returns its live input event or null, and Drop unregisters the token.
+    unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler) }
+}
+
 impl Drop for NativeShell {
     fn drop(&mut self) {
         self.close_quick_look();
-        if let Some(monitor) = self.swipe_monitor.take() {
+        for monitor in [self.swipe_monitor.take(), self.tab_monitor.take()]
+            .into_iter()
+            .flatten()
+        {
             // SAFETY: This is the token returned by the matching registration.
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
@@ -4096,6 +4223,8 @@ impl Drop for NativeShell {
             self.window
                 .endSheet_returnCode(&sheet, NSModalResponseCancel);
         }
+        // SAFETY: nil ends the key view loop of `link_key_views`.
+        unsafe { self.render_view.setNextKeyView(None) };
         self.files_search.removeFromSuperview();
         self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();

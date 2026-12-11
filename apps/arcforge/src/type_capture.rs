@@ -43,6 +43,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
         super::platform::native_options(None),
         Box::new(move |context| {
             let mut workspace = super::desktop_workspace(Some(options.archive));
+            super::platform::install_clipboard(&context.egui_ctx);
             super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             // The archive specimen must only show files from its fixture.
             workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context.egui_ctx);

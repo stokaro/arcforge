@@ -174,6 +174,23 @@ fn menu_heading(ui: &mut egui::Ui, enabled: bool, button: egui::Button<'_>) -> e
     response
 }
 
+/// Left and Right move the focus between the headings while no menu is open.
+fn arrow_to_heading(ui: &egui::Ui, headings: &[&egui::Response]) {
+    let Some(index) = headings.iter().position(|heading| heading.has_focus()) else {
+        return;
+    };
+    let offset = if consume_plain_key(ui, egui::Key::ArrowLeft) {
+        headings.len() - 1
+    } else if consume_plain_key(ui, egui::Key::ArrowRight) {
+        1
+    } else {
+        return;
+    };
+    // Otherwise egui also goes to the nearest widget in that direction.
+    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    headings[(index + offset) % headings.len()].request_focus();
+}
+
 #[cfg(any(windows, test))]
 fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
     response.enabled()
@@ -395,7 +412,7 @@ impl ArchiveWorkspace {
         height: f32,
         caption_buttons: f32,
     ) -> f32 {
-        use egui::{Align, Button, Key, Layout, Modifiers, RichText, pos2, vec2};
+        use egui::{Align, Button, Key, Layout, RichText, pos2, vec2};
 
         let entries = self.desktop_menus();
         let title = self.portable_window_title();
@@ -475,23 +492,12 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                self.menu_headings = headings.iter().map(|heading| heading.id).collect();
                 if enabled && let Some(first) = headings.first() {
                     if consume_plain_key(ui, Key::F10) {
                         first.request_focus();
-                    } else if let Some(index) = headings.iter().position(egui::Response::has_focus)
-                    {
-                        let offset = ui.input_mut(|input| {
-                            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                                headings.len() - 1
-                            } else if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
-                                1
-                            } else {
-                                0
-                            }
-                        });
-                        if offset != 0 {
-                            headings[(index + offset) % headings.len()].request_focus();
-                        }
+                    } else {
+                        arrow_to_heading(ui, &headings.iter().collect::<Vec<_>>());
                     }
                 }
                 if compact && enabled {
@@ -741,6 +747,8 @@ impl ArchiveWorkspace {
                             })
                         })
                         .collect();
+                    self.menu_headings =
+                        headings.iter().map(|heading| heading.response.id).collect();
                     for heading in &headings {
                         let open = egui::Popup::is_id_open(ui.ctx(), heading.popup_id());
                         describe_menu_opener(&heading.response, open);
@@ -819,6 +827,10 @@ impl ArchiveWorkspace {
         }
 
         let Some(current) = active else {
+            if keyboard_available {
+                let responses: Vec<_> = headings.iter().map(|heading| &heading.response).collect();
+                arrow_to_heading(ui, &responses);
+            }
             return;
         };
         let heading = &headings[current];

@@ -2872,12 +2872,12 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         &context,
     );
     assert!(go_item(&workspace, "Open").0);
+    // Documents closes over the selected folder. Open has nothing to act on,
+    // and the enclosing folder does not take the selection instead.
     workspace.toggle_folder("Documents/".into(), &context);
     finish_job(&mut workspace);
-    assert_eq!(
-        workspace.selected_folder.as_deref(),
-        Some("Documents/Nested/")
-    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.selected_folder, None);
     assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
 }
@@ -4243,6 +4243,180 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
     assert_eq!(workspace.selection_count(), 0);
     assert_eq!(workspace.selected, None);
     assert!(workspace.preview.is_none());
+}
+
+/// Delete, Open and the other commands act on the selection, so an item
+/// leaves it when its row does.
+#[test]
+fn an_item_leaves_the_selection_when_its_row_disappears() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let documents = RowKey::Folder("Documents/".into());
+    let select = |workspace: &mut ArchiveWorkspace, key: &RowKey| {
+        workspace.select_row_key(key, egui::Modifiers::NONE, &context);
+        finish_job(workspace);
+        assert!(workspace.row_selected(key), "{key:?}");
+        assert!(workspace.toolbar_state().can_delete);
+    };
+    let nothing_to_act_on = |workspace: &ArchiveWorkspace, change: &str| {
+        assert_eq!(workspace.selection_count(), 0, "{change}");
+        assert_eq!(workspace.selected, None, "{change}");
+        assert_eq!(workspace.selected_folder, None, "{change}");
+        assert_eq!(workspace.selected_folder_to_open(), None, "{change}");
+        assert!(!workspace.toolbar_state().can_delete, "{change}");
+    };
+
+    for flat in [ViewMode::List, ViewMode::FlatList] {
+        workspace.set_view(ViewMode::Outline, &context);
+        finish_job(&mut workspace);
+        select(&mut workspace, &documents);
+        workspace.set_view(flat, &context);
+        finish_job(&mut workspace);
+        nothing_to_act_on(&workspace, &format!("{flat:?} lists no folders"));
+    }
+
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    let guide = workspace
+        .rows
+        .iter()
+        .find(|row| row.depth == 1)
+        .map(|row| row_key(workspace.document.as_ref().unwrap(), *row))
+        .expect("Guide.txt inside the open folder");
+    select(&mut workspace, &guide);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    nothing_to_act_on(&workspace, "the folder closed over the file");
+
+    // Opening the folder again does not select the file again.
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    nothing_to_act_on(&workspace, "the folder opened again");
+
+    // The closed folder itself is still listed.
+    select(&mut workspace, &documents);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.row_selected(&documents));
+
+    // A search lists only the matches.
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("readme".into()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.rows.len(), 1);
+    nothing_to_act_on(&workspace, "the search left the folder out");
+}
+
+/// The arrow keys go on from the folder that closed over the selected row.
+/// The folder is not selected, because Delete would then act on all of it.
+#[test]
+fn the_arrow_keys_continue_from_a_folder_that_closed_over_the_selection() {
+    use egui::{Key, Modifiers};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Archive/First.txt", b"first"),
+            (b"Documents/Nested/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 620.0);
+    let press = |workspace: &mut ArchiveWorkspace, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            1,
+            archive_key(key, modifiers),
+            modifiers,
+        );
+        finish_job(workspace);
+    };
+    let folder = |path: &str| RowKey::Folder(path.into());
+    let documents = folder("Documents/");
+    let close_over_the_guide = |workspace: &mut ArchiveWorkspace| {
+        for path in ["Documents/", "Documents/Nested/"] {
+            if !workspace.expanded_folders.contains(path) {
+                workspace.toggle_folder(path.into(), &context);
+                finish_job(workspace);
+            }
+        }
+        let document = workspace.document.clone().unwrap();
+        let guide = workspace.rows.iter().position(|row| row.depth == 2);
+        let guide = row_key(&document, workspace.rows[guide.expect("Guide.txt")]);
+        workspace.select_row_key(&guide, Modifiers::NONE, &context);
+        finish_job(workspace);
+        workspace.toggle_folder("Documents/".into(), &context);
+        finish_job(workspace);
+        assert_eq!(workspace.selection_count(), 0);
+        guide
+    };
+    let only_selected = |workspace: &ArchiveWorkspace, key: &RowKey| {
+        assert_eq!(workspace.selection_count(), 1, "{key:?}");
+        assert!(workspace.row_selected(key), "{key:?}");
+    };
+
+    // The nearest folder that is still listed is two levels up.
+    close_over_the_guide(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let update = output.platform_output.accesskit_update.unwrap();
+    let node = |id| {
+        let found = update.nodes.iter().find(|(node_id, _)| *node_id == id);
+        found.map(|(_, node)| node)
+    };
+    let followed = node(update.focus)
+        .and_then(egui::accesskit::Node::active_descendant)
+        .and_then(node)
+        .expect("a screen reader follows the folder");
+    assert!(followed.label().unwrap().starts_with("Documents"));
+    assert_eq!(followed.is_selected(), Some(false));
+    press(&mut workspace, Key::ArrowUp, Modifiers::NONE);
+    only_selected(&workspace, &folder("Archive/"));
+    close_over_the_guide(&mut workspace);
+    press(&mut workspace, Key::ArrowDown, Modifiers::SHIFT);
+    only_selected(&workspace, &RowKey::Entry(2));
+
+    // Right opens the folder again, and the next Right goes into it.
+    let guide = close_over_the_guide(&mut workspace);
+    press(&mut workspace, Key::ArrowRight, Modifiers::NONE);
+    assert!(workspace.expanded_folders.contains("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
+    press(&mut workspace, Key::ArrowRight, Modifiers::NONE);
+    only_selected(&workspace, &folder("Documents/Nested/"));
+
+    // The rest of a selection stays, and the arrows still start at the folder.
+    workspace.select_row_key(&RowKey::Entry(2), Modifiers::NONE, &context);
+    workspace.select_row_key(&guide, Modifiers::COMMAND, &context);
+    assert_eq!(workspace.selection_count(), 2);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    only_selected(&workspace, &RowKey::Entry(2));
+    press(&mut workspace, Key::ArrowUp, Modifiers::NONE);
+    only_selected(&workspace, &folder("Archive/"));
+
+    // A click elsewhere puts the keyboard there.
+    close_over_the_guide(&mut workspace);
+    workspace.select_row_key(&folder("Archive/"), Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    press(&mut workspace, Key::ArrowDown, Modifiers::NONE);
+    only_selected(&workspace, &documents);
 }
 
 #[test]
@@ -8551,16 +8725,19 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
         0,
         FavoritesRowKind::Archive,
     )];
-    let files = super::pane_focus::Pane::Files.id();
-    let list = super::pane_focus::Pane::Archive.id();
-    for (forward_from_files, pane) in [(true, files), (false, list)] {
+    for from_files in [true, false] {
         // The host reports the field's focus before it moves the keyboard.
         workspace.set_native_text_editing(false);
         workspace.set_native_files_search_focused(false);
-        workspace.leave_native_search(forward_from_files, &context);
+        if from_files {
+            workspace.leave_native_control(NativeControl::FilesSearch, true, &context);
+        } else {
+            workspace.leave_native_search(&context);
+        }
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
-        assert_eq!(context.memory(|memory| memory.focused()), Some(pane));
+        assert_eq!(workspace.archive_receives_navigation(&context), !from_files);
+        assert!(context.memory(|memory| memory.focused()).is_some());
     }
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
     native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
@@ -9508,9 +9685,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     let size = egui::vec2(1280.0, 800.0);
     let empty = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let [open, create] = workspace.native_startup_controls();
-    let (open, open_focused) = open.expect("native Open Archive button");
-    let (create, create_focused) = create.expect("native New Archive button");
-    assert!(!open_focused && !create_focused);
+    let open = open.expect("native Open Archive button");
+    let create = create.expect("native New Archive button");
     let (label, _) = painted_text_rect(&empty, "Drop an archive here to open").unwrap();
     assert!(open.top() > label.bottom());
     assert!(create.top() > open.bottom());
@@ -9524,8 +9700,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     let compact = egui::vec2(450.0, 220.0);
     native_workspace_frame(&context, &mut workspace, compact, 2, vec![]);
     let [open, create] = workspace.native_startup_controls();
-    let (open, _) = open.expect("compact Open Archive button");
-    let (create, _) = create.expect("compact New Archive button");
+    let open = open.expect("compact Open Archive button");
+    let create = create.expect("compact New Archive button");
     assert!(create.top() > open.bottom());
     assert!(create.bottom() <= compact.y);
 
@@ -10886,6 +11062,7 @@ mod recovery;
 mod relocation;
 mod staged_changes;
 mod support;
+mod system_clipboard;
 mod system_open;
 mod temporary_copies;
 mod testing;
@@ -12794,8 +12971,6 @@ fn archive_controls_have_names_and_roles() {
     );
 }
 
-/// #681: screen readers follow the row the arrow keys select, through the
-/// focused node's active descendant, and not while a text field has focus.
 /// A flat list counts its rows for the screen reader, and each row reports
 /// its place and selection without a toggle (#688).
 #[test]
@@ -13217,6 +13392,392 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
             .unwrap();
         assert!(holds(&update, *tree_id, *id), "{name}");
     }
+}
+
+#[test]
+fn tab_into_the_files_tree_shows_the_item_it_lands_on() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    let home = fixture.path.parent().unwrap();
+    let places = (0..60)
+        .map(|index| {
+            let label = format!("Place {index:02}");
+            let path = home.join(&label);
+            fs::create_dir(&path).unwrap();
+            FavoritePlace { path, label }
+        })
+        .collect::<Vec<_>>();
+    workspace
+        .filesystem
+        .as_mut()
+        .unwrap()
+        .set_custom_places(&places)
+        .unwrap();
+    let size = egui::vec2(1100.0, 500.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while workspace.favorites_rows.len() < places.len()
+        || workspace.filesystem.as_ref().unwrap().roots_pending()
+    {
+        native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+        assert!(std::time::Instant::now() < deadline, "the places appear");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let landed_on = |output: egui::FullOutput| {
+        let update = output.platform_output.accesskit_update.unwrap();
+        let pane = super::pane_focus::Pane::Files.id().accesskit_id();
+        assert_eq!(update.focus, pane);
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+        };
+        node(pane)?
+            .active_descendant()
+            .and_then(node)?
+            .label()
+            .map(str::to_owned)
+    };
+    // The keyboard starts at the selected folder, which is out of view.
+    let last = places.last().unwrap();
+    workspace.selected_place = Some(last.path.clone());
+    let focus = |context: &egui::Context| {
+        context.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Files.id()));
+    };
+    focus(&context);
+    // The tree scrolls to the item in an animation.
+    let settle = |workspace: &mut ArchiveWorkspace, frame: u32| {
+        for step in 0..12 {
+            native_workspace_frame(&context, workspace, size, frame + step, Vec::new());
+        }
+        native_workspace_frame(&context, workspace, size, frame + 12, Vec::new())
+    };
+    let output = settle(&mut workspace, 2);
+    assert_eq!(landed_on(output).as_ref(), Some(&last.label));
+
+    // The same when the tree was scrolled away since the keyboard left it.
+    context.memory_mut(|memory| {
+        memory.surrender_focus(super::pane_focus::Pane::Files.id());
+    });
+    workspace.files_cursor = Some(FilesCursor::of(&workspace.favorites_rows[0]));
+    settle(&mut workspace, 20);
+    focus(&context);
+    let output = settle(&mut workspace, 40);
+    assert_eq!(landed_on(output).as_ref(), Some(&places[0].label));
+}
+
+/// A workspace with two folders in Files, two files in the archive and the
+/// Inspector.
+fn workspace_with_three_panes(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    configure_style(context);
+    let mut workspace = opened_workspace(fixture, context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let home = fixture.path.parent().unwrap();
+    let folder = |label: &str| {
+        let kind = FavoritesRowKind::Directory {
+            expanded: false,
+            count: None,
+        };
+        files_row(&home.join(label), label, 0, kind)
+    };
+    workspace.favorites_rows = vec![folder("Desktop"), folder("Downloads")];
+    workspace
+}
+
+#[test]
+fn a_click_in_the_files_tree_gives_it_the_keyboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let desktop = painted_text_rect(&output, "Desktop").unwrap().0.center();
+    let primary = egui::PointerButton::Primary;
+    click_workspace(&context, &mut workspace, size, desktop, primary, 3);
+    let files = super::pane_focus::Pane::Files.id();
+    assert_eq!(context.memory(|memory| memory.focused()), Some(files));
+    let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+    native_workspace_frame(&context, &mut workspace, size, 10, down);
+    let cursor = workspace.files_cursor.clone();
+    assert!(cursor == Some(FilesCursor::of(&workspace.favorites_rows[1])));
+    assert_eq!(workspace.selection_count(), 0);
+}
+
+#[test]
+fn a_click_on_a_row_takes_the_keyboard_from_another_pane() {
+    use super::pane_focus::Pane;
+
+    for pane in [Pane::Files, Pane::Inspector] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_with_three_panes(&fixture, &context);
+        let size = egui::vec2(1100.0, 700.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        context.memory_mut(|memory| memory.request_focus(pane.id()));
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        assert!(!workspace.archive_receives_navigation(&context));
+        let row = painted_text_rect(&output, "first.txt").unwrap().0.center();
+        let primary = egui::PointerButton::Primary;
+        click_workspace(&context, &mut workspace, size, row, primary, 4);
+        finish_job(&mut workspace);
+        assert!(workspace.row_selected(&RowKey::Entry(0)));
+        assert!(workspace.archive_receives_navigation(&context));
+        let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+        native_workspace_frame(&context, &mut workspace, size, 10, down);
+        finish_job(&mut workspace);
+        assert!(workspace.row_selected(&RowKey::Entry(1)));
+    }
+}
+
+/// Tab enters and leaves each AppKit control at its place in the window, in
+/// both directions and with or without "Keyboard navigation" (#718).
+#[cfg(target_os = "macos")]
+#[test]
+fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
+    use super::pane_focus::Pane;
+    use NativeControl::{ArchivePath, FilesRefresh, FilesSearch, InspectorTabs};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.selected_place = Some(fixture.path.parent().unwrap().join("Desktop"));
+    let size = egui::vec2(1100.0, 700.0);
+    let frame = |workspace: &mut ArchiveWorkspace, events| {
+        native_workspace_frame(&context, workspace, size, 1, events)
+    };
+    // Where the keyboard is once the host has placed it.
+    let settle = |workspace: &mut ArchiveWorkspace| {
+        frame(workspace, vec![]);
+        let output = frame(workspace, vec![]);
+        let mut native = None;
+        workspace.enter_native_control(&context, |control| {
+            native = Some(control);
+            true
+        });
+        workspace.try_focus_native_files_search(&context, || {
+            native = Some(FilesSearch);
+            true
+        });
+        // The field has no editor in this test.
+        workspace.set_native_text_editing(false);
+        workspace.set_native_files_search_focused(false);
+        let focused = context.memory(|memory| memory.focused());
+        match (native, focused) {
+            (Some(control), None) => Ok(control),
+            (None, Some(id)) if id == Pane::Files.id() => Err("Files tree".to_owned()),
+            (None, Some(id)) if id == Pane::Archive.id() => Err("Archive list".to_owned()),
+            (None, Some(id)) => {
+                let update = output.platform_output.accesskit_update.unwrap();
+                let node = update
+                    .nodes
+                    .iter()
+                    .find(|(node, _)| *node == id.accesskit_id());
+                Err(node.unwrap().1.label().unwrap_or_default().to_owned())
+            }
+            both => panic!("two places have the keyboard, or none: {both:?}"),
+        }
+    };
+    let trail = |workspace: &mut ArchiveWorkspace| {
+        context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+        let mut stops = vec![settle(workspace)];
+        while stops.len() < 40 {
+            match &stops[stops.len() - 1] {
+                // AppKit has the key; the host passes it on.
+                Ok(control) => workspace.leave_native_control(*control, true, &context),
+                Err(_) => {
+                    frame(
+                        workspace,
+                        archive_key(egui::Key::Tab, egui::Modifiers::NONE),
+                    );
+                }
+            }
+            let stop = settle(workspace);
+            if stop == stops[0] {
+                break;
+            }
+            stops.push(stop);
+        }
+        stops
+    };
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    let drawn = |label: &str| Err(label.to_owned());
+    let stops = [
+        drawn("Archive list"),
+        Ok(ArchivePath),
+        Ok(FilesSearch),
+        Ok(FilesRefresh),
+        drawn("Pin Folder to Sidebar"),
+        drawn("Files tree"),
+        drawn("Resize panel"),
+        Ok(InspectorTabs),
+        drawn("Comment"),
+        drawn("Archive metadata"),
+        drawn("Resize panel"),
+        drawn("fixture.zip"),
+    ];
+    workspace.set_native_keyboard_navigation(true);
+    assert_eq!(trail(&mut workspace), stops);
+    // Without the setting only the text field is a stop.
+    workspace.set_native_keyboard_navigation(false);
+    let without_buttons = stops
+        .iter()
+        .filter(|stop| stop.is_err() || **stop == Ok(FilesSearch))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(trail(&mut workspace), without_buttons);
+
+    // Any control can have the keyboard, with or without the setting, because
+    // VoiceOver gives it to the control under its cursor.
+    for navigation in [false, true] {
+        workspace.set_native_keyboard_navigation(navigation);
+        for (index, stop) in stops.iter().enumerate() {
+            let Ok(control) = stop else { continue };
+            let is_stop = |stop: &&Result<NativeControl, String>| {
+                navigation || stop.is_err() || **stop == Ok(FilesSearch)
+            };
+            let around = stops.iter().cycle().skip(index + 1).take(stops.len() - 1);
+            let next = around.clone().find(is_stop);
+            let previous = around.filter(is_stop).last();
+            for (forward, expected) in [(true, next), (false, previous)] {
+                workspace.leave_native_control(*control, forward, &context);
+                let reached = settle(&mut workspace);
+                assert_eq!(
+                    Some(&reached),
+                    expected,
+                    "{control:?} {forward} {navigation}"
+                );
+            }
+        }
+    }
+
+    // A control that cannot take the keyboard is passed over.
+    context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+    frame(&mut workspace, vec![]);
+    let tab = archive_key(egui::Key::Tab, egui::Modifiers::NONE);
+    frame(&mut workspace, tab);
+    frame(&mut workspace, vec![]);
+    workspace.enter_native_control(&context, |control| {
+        assert_eq!(control, ArchivePath);
+        false
+    });
+    assert_eq!(settle(&mut workspace), Ok(FilesSearch));
+
+    // From a control that is no longer in the window, Tab goes to the list.
+    workspace.leave_native_control(NativeControl::OpenArchive, true, &context);
+    assert_eq!(settle(&mut workspace), drawn("Archive list"));
+}
+
+/// The VoiceOver cursor goes into named groups only, so each row and control
+/// has to be in one (#717).
+#[cfg(target_os = "macos")]
+#[test]
+fn the_three_panes_are_named_groups_around_their_contents() {
+    use egui::accesskit::{Node, NodeId, Role};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1100.0, 700.0);
+    for frame in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let update = output.platform_output.accesskit_update.unwrap();
+    let nodes: std::collections::HashMap<NodeId, &Node> =
+        update.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    fn walk(
+        id: NodeId,
+        group: &str,
+        nodes: &std::collections::HashMap<NodeId, &Node>,
+        found: &mut Vec<(String, Role, String)>,
+    ) {
+        let node = nodes[&id];
+        let name = node.label().unwrap_or_default().to_owned();
+        let group = if node.role() == Role::Pane && !name.is_empty() {
+            name.clone()
+        } else {
+            group.to_owned()
+        };
+        if !matches!(node.role(), Role::GenericContainer | Role::TextRun) && !node.is_hidden() {
+            found.push((group.clone(), node.role(), name));
+        }
+        for child in node.children() {
+            walk(*child, &group, nodes, found);
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        egui::accesskit_root_id().accesskit_id(),
+        "",
+        &nodes,
+        &mut found,
+    );
+    let group_of = |name: &str| {
+        let element = found.iter().find(|(_, _, label)| label == name);
+        element.map(|(group, _, _)| group.as_str())
+    };
+    assert_eq!(group_of("Desktop"), Some("Files sidebar"));
+    assert_eq!(group_of("Pin Folder to Sidebar"), Some("Files sidebar"));
+    assert_eq!(group_of("second.txt"), Some("Archive"));
+    assert_eq!(group_of("fixture.zip"), Some("Archive"));
+    assert_eq!(group_of("Filename and archive metadata"), Some("Inspector"));
+}
+
+#[test]
+fn the_arrow_keys_stay_in_the_menu_bar_while_a_heading_has_the_focus() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    // On macOS the window draws the menu bar only without its AppKit shell.
+    #[cfg(target_os = "macos")]
+    workspace.report_native_shell_failure("no shell in this test", 0.0);
+    let size = egui::vec2(1100.0, 700.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let headings = workspace.menu_headings.clone();
+    assert!(headings.len() > 3);
+    let focused = || context.memory(|memory| memory.focused());
+    context.memory_mut(|memory| memory.request_focus(headings[0]));
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert_eq!(focused(), Some(headings[0]));
+    let key = |key| archive_key(key, egui::Modifiers::NONE);
+    for (frame, arrow, heading) in [
+        (3, egui::Key::ArrowRight, headings[1]),
+        (5, egui::Key::ArrowLeft, headings[0]),
+        (7, egui::Key::ArrowRight, headings[1]),
+    ] {
+        native_workspace_frame(&context, &mut workspace, size, frame, key(arrow));
+        native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        assert_eq!(focused(), Some(heading), "{arrow:?}");
+    }
+    native_workspace_frame(&context, &mut workspace, size, 9, key(egui::Key::ArrowDown));
+    assert!(workspace.row_selected(&RowKey::Entry(0)));
 }
 
 #[test]

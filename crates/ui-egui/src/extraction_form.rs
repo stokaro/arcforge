@@ -305,7 +305,7 @@ impl ArchiveWorkspace {
         }
         ui.add_space(12.0);
         let parent = self.extraction.parent();
-        ui.horizontal(|ui| {
+        extract_into::control_row(ui, |ui| {
             ui.label("Where");
             let width = (ui.available_width() - 95.0).max(60.0);
             // Cut the path at its start, so the folder's own name stays visible.
@@ -331,25 +331,24 @@ impl ArchiveWorkspace {
                 appearance::window_text(ui, format!("Directly in “{parent_name}”")),
             )
             .clicked();
-        let field = ui
-            .horizontal(|ui| {
-                self.extraction.placement_chosen |= ui
-                    .radio_value(
-                        &mut self.extraction.placement,
-                        Placement::NewDirectory,
-                        appearance::window_text(ui, "In a new folder"),
-                    )
-                    .clicked();
-                let new_folder = self.extraction.placement == Placement::NewDirectory;
-                ui.add_enabled(
-                    new_folder,
-                    egui::TextEdit::singleline(&mut self.extraction.name_input)
-                        .text_color_opt(appearance::editor_color(ui))
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Folder name"),
+        let field = extract_into::control_row(ui, |ui| {
+            self.extraction.placement_chosen |= ui
+                .radio_value(
+                    &mut self.extraction.placement,
+                    Placement::NewDirectory,
+                    appearance::window_text(ui, "In a new folder"),
                 )
-            })
-            .inner;
+                .clicked();
+            let new_folder = self.extraction.placement == Placement::NewDirectory;
+            ui.add_enabled(
+                new_folder,
+                egui::TextEdit::singleline(&mut self.extraction.name_input)
+                    .text_color_opt(appearance::editor_color(ui))
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Folder name"),
+            )
+        })
+        .inner;
         ui.ctx()
             .accesskit_node_builder(field.id, |node| node.set_label("Folder name"));
         appearance::editor_outline(ui, &field);
@@ -394,6 +393,7 @@ impl ArchiveWorkspace {
             ui.add_space(8.0);
             egui::Grid::new("extraction_conflict_choices")
                 .num_columns(2)
+                .min_row_height(extract_into::control_height(ui))
                 .show(ui, |ui| {
                     for policy in [
                         ExtractionPolicy::ExistingFile,
@@ -418,7 +418,7 @@ impl ArchiveWorkspace {
             // Nothing exists in a new folder, so only files of the
             // same name can meet; there is no list to ask with.
             ui.indent("extraction_duplicates", |ui| {
-                ui.horizontal(|ui| {
+                extract_into::control_row(ui, |ui| {
                     let policy = ExtractionPolicy::DuplicateName;
                     ui.label(policy.title());
                     if let Some(button) =

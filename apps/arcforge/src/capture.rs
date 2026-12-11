@@ -177,6 +177,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 current_scene,
             )?;
             let mut workspace = super::desktop_workspace(startup_archive);
+            crate::platform::install_clipboard(&context.egui_ctx);
             crate::platform::install_alerts(&mut workspace);
             // A store in memory with the platform's wording: the scenes show
             // the choice to remember and never touch the runner's keychain.
@@ -609,13 +610,14 @@ impl Session {
             let viewport = context.input(|input| input.viewport().clone());
             self.finish(
                 Err(format!(
-                    "native capture exceeded the {scope} limit of {} seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?})",
+                    "native capture exceeded the {scope} limit of {} seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?}; {})",
                     limit.as_secs(),
                     Scene::ALL[self.scene_index].name(),
                     context.zoom_factor(),
                     viewport.inner_rect,
                     viewport.focused,
-                    workspace.capture_pane_widths()
+                    workspace.capture_pane_widths(),
+                    workspace.capture_wait_state()
                 )),
                 context,
             );
@@ -1246,6 +1248,11 @@ impl Session {
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
+                    #[cfg(target_os = "macos")]
+                    {
+                        metadata["native_extraction_form"]["folder_name"] =
+                            json!(shell.capture_extraction_folder_name());
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 if scene == Scene::ExtractConflicts
@@ -1658,6 +1665,7 @@ fn scene_metadata(
             value["selected_folders"] = json!(extraction.selected_folders);
             value["extraction_placement"] = json!(extraction.placement);
             value["extraction_destination"] = json!(extraction.destination);
+            value["extraction_folder_name"] = json!(extraction.folder_name);
             value["extraction_top_level"] = json!(extraction.top_level);
             value["extraction_files"] = json!(extraction.files);
             value["extraction_folders"] = json!(extraction.folders);
@@ -2421,7 +2429,7 @@ mod tests {
         );
         let encoded = serde_json::to_vec(&metadata).unwrap();
         let recorded: Value = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(recorded["scene"], "113-nested-archive");
+        assert_eq!(recorded["scene"], "116-nested-archive");
         assert_eq!(recorded["archive_open"], true);
         assert_eq!(recorded["archive_name"], "Project files.zip");
         assert_eq!(recorded["snapshot_id"], "child");

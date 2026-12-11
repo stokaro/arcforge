@@ -11,7 +11,10 @@
 
 mod command_catalog;
 mod contrast;
+mod dialog_focus;
 mod dialog_template;
+#[cfg(test)]
+mod dialog_tests;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;

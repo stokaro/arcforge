@@ -16,11 +16,12 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_DEFPUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_GETITEMDATA,
-    CB_RESETCONTENT, CB_SETCURSEL, CB_SETITEMDATA, CBN_SELCHANGE, CBN_SELENDOK, CBS_DROPDOWNLIST,
-    DialogBoxIndirectParamW, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GW_OWNER,
-    GetDlgItem, GetWindow, GetWindowLongPtrW, IDCANCEL, IDOK, IsWindow, MapDialogRect,
-    SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowTextW, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
-    WM_NOTIFY, WM_TIMER, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+    CB_RESETCONTENT, CB_SETCURSEL, CB_SETITEMDATA, CBN_CLOSEUP, CBN_DROPDOWN, CBN_SELCHANGE,
+    CBN_SELENDCANCEL, CBN_SELENDOK, CBS_DROPDOWNLIST, DialogBoxIndirectParamW, ES_AUTOVSCROLL,
+    ES_MULTILINE, ES_READONLY, EndDialog, GW_OWNER, GetDlgItem, GetWindow, GetWindowLongPtrW,
+    IDCANCEL, IDOK, IsWindow, MapDialogRect, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowTextW, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_NOTIFY, WM_TIMER, WS_EX_CLIENTEDGE,
+    WS_TABSTOP, WS_VSCROLL,
 };
 
 use super::dialog_template::Template;
@@ -33,9 +34,9 @@ const DESTINATION: u16 = 101;
 const SUMMARY: u16 = 102;
 const NOTICE: u16 = 103;
 const LIST: u16 = 104;
-const ROW_ACTION: u16 = 106;
-const BULK_ACTION: u16 = 108;
-const APPLY: u16 = 109;
+pub(super) const ROW_ACTION: u16 = 106;
+pub(super) const BULK_ACTION: u16 = 108;
+pub(super) const APPLY: u16 = 109;
 const BACK: u16 = 110;
 const NOTICE_LABEL: u16 = 111;
 const SS_NOPREFIX: u32 = crate::password_dialog::SS_NOPREFIX;
@@ -105,6 +106,8 @@ struct Session<'a> {
     updates: Receiver<ExtractionConflictUpdate>,
     notify: &'a dyn Fn(ExtractionConflictEvent) -> bool,
     exit: Cell<ExtractionConflictExit>,
+    /// The entry of the list for all items when it was opened.
+    bulk_before: Cell<isize>,
 }
 
 #[derive(Default)]
@@ -162,6 +165,7 @@ pub fn show_extraction_conflicts(
             updates,
             notify: &notify,
             exit: Cell::default(),
+            bulk_before: Cell::default(),
         };
         // The template, callback, and state remain live on this thread until
         // DialogBoxIndirectParamW returns.
@@ -372,6 +376,24 @@ unsafe fn command(dialog: HWND, state: &Session<'_>, wparam: WPARAM) {
                     post(dialog, state, ExtractionConflictChange::Choose { row, key });
                 }
             }
+            // A canceled list keeps the highlighted entry in the closed box.
+            // Show what applies again, also when an update arrived while the
+            // list was open. A confirmed choice waits for its own update.
+            (ROW_ACTION, CBN_CLOSEUP)
+                if state.pending.requested.get() == state.shown.get().revision =>
+            {
+                show_selected_row(dialog, state);
+            }
+            (BULK_ACTION, CBN_DROPDOWN) => {
+                let combo = control(dialog, BULK_ACTION);
+                state
+                    .bulk_before
+                    .set(SendMessageW(combo, CB_GETCURSEL, 0, 0));
+            }
+            (BULK_ACTION, CBN_SELENDCANCEL) => {
+                let combo = control(dialog, BULK_ACTION);
+                SendMessageW(combo, CB_SETCURSEL, state.bulk_before.get() as usize, 0);
+            }
             (BULK_ACTION, CBN_SELCHANGE | CBN_SELENDOK) => {
                 if notification == CBN_SELENDOK
                     || SendMessageW(control(dialog, BULK_ACTION), CB_GETDROPPEDSTATE, 0, 0) == 0
@@ -456,7 +478,7 @@ unsafe fn show_progress(dialog: HWND, state: &Session<'_>) {
         set_text(control(dialog, SUMMARY), &summary);
         let action = control(dialog, IDOK as u16);
         set_text(action, update.action);
-        EnableWindow(action, i32::from(update.can_continue));
+        super::dialog_focus::enable(dialog, action, update.can_continue, control(dialog, LIST));
     }
 }
 

@@ -3,4 +3,20 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-pub(crate) use accesskit_consumer::common_filter as filter;
+use accesskit::Role;
+use accesskit_consumer::{common_filter, FilterResult, NodeRef};
+
+// ArcForge change: a pane is a group on macOS, and VoiceOver stops at every
+// group. A pane without a name would be an empty stop, so its contents take its
+// place, as they do for a generic container.
+pub(crate) fn filter(node: &NodeRef) -> FilterResult {
+    let result = common_filter(node);
+    if result == FilterResult::Include
+        && node.role() == Role::Pane
+        && !node.is_focused()
+        && node.label().is_none()
+    {
+        return FilterResult::ExcludeNode;
+    }
+    result
+}
