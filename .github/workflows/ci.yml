@@ -169,8 +169,9 @@ jobs:
     # and took 48 to 59 minutes on 10 December; runs were cancelled at 60
     # while saving the cache after every step had passed (#692). The packaged
     # checks add about 1.5 minutes per leg, so Windows gets the same
-    # half-again margin as Intel macOS: 90 minutes.
-    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || 60 }}
+    # half-again margin as Intel macOS: 90 minutes. The Apple silicon leg took
+    # 39 to 56 minutes on 11 December and gets 75 until it is shorter (#816).
+    timeout-minutes: ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135 || (matrix.target == 'x86_64-apple-darwin' || endsWith(matrix.target, '-pc-windows-msvc')) && 90 || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
