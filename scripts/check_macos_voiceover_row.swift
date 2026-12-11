@@ -371,7 +371,7 @@ func send(_ code: CGKeyCode, _ flags: CGEventFlags, extra: CGEventFlags = []) {
     }
     pause(0.1)
 }
-do {
+main: do {
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
@@ -484,6 +484,95 @@ do {
         return heard
     }
     let vo: CGEventFlags = [.maskControl, .maskAlternate]
+
+    /// An archive view in a new ArcForge: enter the Archive group from the
+    /// top of the window, and then its list. Does the VoiceOver cursor reach
+    /// an item (#746)? Nothing is selected unless keys are pressed before.
+    func viewEntry(_ view: String, after keysBefore: [(CGKeyCode, String)] = []) throws -> [String: Any] {
+        let items = ["Docs", "Guide.txt", "Notes.txt", "Readme.txt"]
+        let phase = "first entry, \(([view] + keysBefore.map { $0.1 }).joined(separator: " "))"
+        let home = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings-\(view)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try Data("{\"appearance\":\"light\",\"list_view\":\"\(view)\"}".utf8).write(to: home.appendingPathComponent("settings.json"))
+        let instance = Process()
+        instance.executableURL = application.executableURL
+        instance.arguments = application.arguments
+        instance.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
+        try instance.run()
+        defer {
+            instance.terminate()
+            instance.waitUntilExit()
+        }
+        target = AXUIElementCreateApplication(instance.processIdentifier)
+        AXUIElementSetMessagingTimeout(target, 0.8)
+        func archivePane() -> [AXUIElement] {
+            let pane = mainWindow(target).flatMap { tree($0).first { string($0, "AXRole") == "AXGroup" && name($0) == "Archive" } }
+            return pane.map { tree($0, limit: 120) } ?? []
+        }
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline && !archivePane().contains(where: { rowName($0).hasPrefix("Guide.txt") }) { pause(0.3) }
+        _ = NSRunningApplication(processIdentifier: instance.processIdentifier)?.activate()
+        pause(2)
+        for (code, key) in keysBefore { press(code, [], key, phase: phase + ", before", listening: 1.5) }
+        func title() -> String { mainWindow(target).flatMap { name($0) } ?? "" }
+        func selected() -> [String] { archivePane().filter { string($0, "AXSelected") == "true" }.map { rowName($0) } }
+        let (titleBefore, selectedBefore) = (title(), selected())
+        var entry: [String: Any] = ["focus_before": focusDescription(target), "selected_before": selectedBefore]
+        entry["archive_pane"] = archivePane().map { node -> String in
+            let facts = [string(node, "AXSubrole") ?? "", "selected " + (string(node, "AXSelected") ?? "missing"), "children \(kids(node).count)"]
+            return roleAndName(node) + " " + (string(node, "AXValue") ?? "") + " | " + facts.joined(separator: ", ")
+        }
+        press(115, vo.union(.maskCommand), "VO-Command-Home (top of the window)", phase: phase, listening: 1.6, extra: .maskSecondaryFn)
+        var entered: [String] = []
+        for _ in 0..<40 {
+            let cursor = log.last?["vo_cursor"] as? String ?? ""
+            if items.contains(where: { cursor.hasPrefix($0) }) { break }
+            let container = ["Archive group", "Archive contents"].first { cursor.hasPrefix($0) }
+            if let container, !entered.contains(container) {
+                entered.append(container)
+                press(125, vo.union(.maskShift), "VO-Shift-Down (enter \(container))", phase: phase, listening: 1.6)
+                if container == "Archive contents" {
+                    press(125, vo, "VO-Down", phase: phase, listening: 1.4)
+                    press(125, vo, "VO-Down", phase: phase, listening: 1.4)
+                    break
+                }
+            } else {
+                press(124, vo, "VO-Right", phase: phase, listening: 1.2)
+            }
+        }
+        // Two more steps from the first item.
+        press(125, vo, "VO-Down", phase: phase, listening: 1.4)
+        press(124, vo, "VO-Right", phase: phase, listening: 1.4)
+        entry["leaving"] = press(126, vo.union(.maskShift), "VO-Shift-Up (leave)", phase: phase, listening: 1.6)
+        entry["cursor_after_leaving"] = log.last?["vo_cursor"] ?? ""
+        entry["selected_after"] = selected()
+        if selected() != selectedBefore { problems.append("\(phase): VoiceOver changed the selection from \(selectedBefore) to \(selected()) (#746)") }
+        if title() != titleBefore { problems.append("\(phase): the window changed from \(titleBefore) to \(title()) (#746)") }
+        let keys = log.filter { $0["phase"] as? String == phase }
+        entry["entered"] = entered
+        entry["keys"] = keys.map { ["key": $0["key"] ?? "", "heard": $0["heard"] ?? [], "vo_cursor": $0["vo_cursor"] ?? ""] }
+        let reached = keys.contains { key in items.contains { (key["vo_cursor"] as? String ?? "").hasPrefix($0) } }
+        entry["reached_an_item"] = reached
+        if !reached { problems.append("\(phase): the VoiceOver cursor reaches no item (#746)") }
+        return entry
+    }
+    func viewEntries() throws {
+        var entries: [String: Any] = [:]
+        for view in ["outline", "list", "columns", "icons"] { entries[view] = try viewEntry(view) }
+        // A file is selected, and then a folder that is open (#739).
+        let down: (CGKeyCode, String) = (125, "Down")
+        entries["outline, a file selected"] = try viewEntry("outline", after: [down, down, down])
+        entries["outline, an open folder selected"] = try viewEntry("outline", after: [down, (124, "Right")])
+        report["view_entries"] = entries
+    }
+    if environment["VOICEOVER_PART"] == "views" {
+        application.terminate()
+        application.waitUntilExit()
+        try viewEntries()
+        spokeRow = log.contains { !($0["heard"] as? [String] ?? []).isEmpty }
+        report["navigation"] = log
+        break main
+    }
 
     // Does VoiceOver follow the keyboard selection in the archive rows?
     var followed: [[String: Any]] = []
@@ -621,8 +710,12 @@ do {
         let under = elementsAt(center, in: app)
         let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(key)", phase: "controls",
                           listening: 2.5, extra: .maskSecondaryFn)
-        reach[key] = ["found": true, "point": [Int(center.x), Int(center.y)], "heard": heard,
-                      "vo_cursor": log.last?["vo_cursor"] ?? "",
+        let cursor = log.last?["vo_cursor"] ?? ""
+        // The help tag, which is also the text of the tooltip.
+        let help = ["back", "files_row"].contains(key)
+            ? press(4, vo.union(.maskShift), "VO-Shift-H on \(key)", phase: "controls", listening: 2.5) : []
+        reach[key] = ["found": true, "help": help, "point": [Int(center.x), Int(center.y)], "heard": heard,
+                      "vo_cursor": cursor,
                       "name": name(node) ?? "", "value": string(node, "AXValue") ?? "",
                       "role": string(node, "AXRole") ?? "", "under_the_pointer": under]
     }
@@ -865,8 +958,8 @@ do {
     application.waitUntilExit()
 
     // A new ArcForge with an archive open, nothing selected, and a
-    // VoiceOver cursor that has not been in either list. Does it reach the
-    // rows when it enters them? Recorded only.
+    // VoiceOver cursor that has not been in either list. It must reach the
+    // rows when it enters them (#746).
     let longArchive = output.deletingLastPathComponent().appendingPathComponent("voiceover/Long folder.zip")
     let made = run("/usr/bin/python3", ["-I", "-c", """
     import sys, zipfile
@@ -887,11 +980,36 @@ do {
     _ = NSRunningApplication(processIdentifier: fresh.processIdentifier)?.activate()
     pause(2)
     var firstEntry: [String: Any] = ["rows": rowLabels(target), "selected_before": selection(target), "focus_before": focusDescription(target)]
+    func placeState() -> [String] {
+        let rows = rowStates(target, in: "Files").map { row -> String in
+            "\(row["name"] ?? "") disclosing \(row["AXDisclosing"] ?? "") selected \(row["AXSelected"] ?? "")"
+        }
+        return rows + ["window " + (mainWindow(target).flatMap { name($0) } ?? ""), "windows \((attribute(target, "AXWindows") as? [AXUIElement])?.count ?? 0)"]
+    }
+    let placesBefore = placeState()
     let firstSweep = sweep(entering: true, phase: "first entry", limit: 70)
+    firstEntry["files_before"] = placesBefore
+    firstEntry["files_after"] = placeState()
+    if placeState() != placesBefore { problems.append("The first entry changed Files from \(placesBefore) to \(placeState()) (#746)") }
+    if !selection(target).isEmpty { problems.append("The first entry selected \(selection(target)) (#746)") }
     firstEntry["groups_entered"] = firstSweep["groups_entered"] ?? []
     firstEntry["selected_after"] = selection(target)
     firstEntry["focus_after"] = focusDescription(target)
     report["first_entry"] = firstEntry
+    // A control under the pointer, with its tooltip open, is no group (#747).
+    for key in ["back", "forward", "archive_name", "archive_row", "files_row", "pin_folder", "move_location_down"] {
+        let phrase = ((reach[key] as? [String: Any])?["heard"] as? [String] ?? []).first ?? "nothing"
+        if phrase == "nothing" || phrase.components(separatedBy: ". ")[0].hasSuffix("group") {
+            problems.append("The pointer is on \(key), and VoiceOver says \(phrase) (#747)")
+        }
+    }
+    for (list, names) in [("Files", ["Desktop", "Documents", "Downloads"]), ("Archive contents", ["Big", "Guide.txt", "Notes.txt"])] {
+        let visits = (firstSweep["groups_entered"] as? [[String: Any]] ?? []).filter { ($0["list"] as? String ?? "").hasPrefix(list) }
+        let cursors = visits.flatMap { $0["keys"] as? [[String: Any]] ?? [] }.compactMap { $0["vo_cursor"] as? String }
+        if !cursors.contains(where: { cursor in names.contains { cursor.hasPrefix($0) } }) {
+            problems.append("The VoiceOver cursor reaches no row on the first entry into \(list) (#746): \(cursors)")
+        }
+    }
     // A folder of 200 files, of which the list has only the visible rows:
     // how many does VoiceOver count (#739)?
     // Nothing is selected: the first Down selects the first row, Big.
@@ -916,6 +1034,7 @@ do {
     }
     fresh.terminate()
     fresh.waitUntilExit()
+    try viewEntries()
 
     // The same folder and multiple selection on a plain NSOutlineView.
     let native = Process()
