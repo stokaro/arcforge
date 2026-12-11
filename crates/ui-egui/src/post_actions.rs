@@ -191,9 +191,11 @@ impl ArchiveWorkspace {
         let cancel = CancellationToken::new();
         let work_cancel = cancel.clone();
         let repaint = context.clone();
+        let access = self.access.clone();
         let spawned = std::thread::Builder::new()
             .name("arcforge-actions".into())
             .spawn(move || {
+                let _held = access.hold(actions.paths());
                 let before = gone(&actions);
                 let mut gate = Gate::default();
                 let mut progress = |sample: PostActionProgress| {

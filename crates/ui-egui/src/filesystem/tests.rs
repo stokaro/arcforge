@@ -83,6 +83,7 @@ fn browser_channels() -> (
             watch_generation: 0,
             watched: BTreeSet::new(),
             show: Show::default(),
+            access: Access::default(),
         },
         incoming,
         outgoing,
@@ -98,6 +99,7 @@ fn reply(request: &Request) -> Reply {
             truncated: false,
             more: false,
             error: None,
+            refused: false,
             generation: request.generation,
         },
     }
@@ -212,6 +214,7 @@ fn requesting_another_page_keeps_rows_visible_and_increases_the_bound() {
                 truncated: true,
                 more: true,
                 error: None,
+                refused: false,
                 generation: first.generation,
             },
         })
@@ -720,6 +723,7 @@ fn poll_reports_only_visible_changes() {
                 truncated: false,
                 more: false,
                 error: None,
+                refused: false,
                 generation: 9,
             },
         })

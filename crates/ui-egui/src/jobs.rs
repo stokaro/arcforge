@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
@@ -184,6 +185,10 @@ pub(super) struct PreparedDocument {
     /// work on it stopped and named the amount; zero before. It belongs
     /// to this document and its edits, not to the next file opened.
     agreed_memory: AtomicU64,
+    /// Access to the archive's folder, when the document was opened through
+    /// a folder the user allowed in an earlier run. Previews and later jobs
+    /// read the archive for as long as the document lives.
+    grants: OnceLock<Vec<Grant>>,
 }
 
 fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
@@ -550,6 +555,7 @@ impl PreparedDocument {
             outline,
             metadata_samples: MetadataSamples::default(),
             agreed_memory: AtomicU64::new(0),
+            grants: OnceLock::new(),
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
@@ -1352,6 +1358,77 @@ impl Task {
     fn opens(&self) -> bool {
         matches!(self, Self::Open { .. } | Self::OpenNested { .. })
     }
+
+    /// The files and folders outside the archive that the job reads or
+    /// writes, for the access it holds while it runs. An open document has
+    /// its own.
+    fn paths(&self) -> Vec<&Path> {
+        fn inputs(plan: &InputPlan) -> impl Iterator<Item = &Path> {
+            plan.items.iter().filter_map(|item| item.source.as_deref())
+        }
+        let mut paths: Vec<&Path> = Vec::new();
+        match self {
+            Self::PlanCreation { sources, .. } | Self::PlanInputs { sources, .. } => {
+                paths.extend(sources.iter().map(PathBuf::as_path));
+            }
+            Self::CheckCreation { inputs: plan, .. } => plan.for_each(&mut |plan| {
+                paths.extend(inputs(plan));
+            }),
+            Self::Create {
+                inputs: plan,
+                destination,
+                after,
+                ..
+            } => {
+                paths.push(destination);
+                plan.for_each(&mut |plan| paths.extend(inputs(plan)));
+                paths.extend(after.iter().flat_map(FollowUp::paths));
+            }
+            Self::ExportListing { destination, .. } => paths.push(destination),
+            Self::Open { path, sidecars, .. } => {
+                paths.push(path);
+                paths.extend(sidecars.iter().map(|(_, path)| path.as_path()));
+            }
+            Self::Save {
+                document,
+                destination,
+                ..
+            } => {
+                let files = document.edits.files();
+                paths.push(match destination {
+                    SaveDestination::ReplaceSource => document.source.path(),
+                    SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => path,
+                });
+                paths.extend(
+                    (files.added.values().chain(files.replaced.values()))
+                        .map(|input| input.source.as_path()),
+                );
+            }
+            Self::Extract {
+                destination, after, ..
+            }
+            | Self::PreviewExtraction {
+                destination, after, ..
+            } => {
+                paths.push(destination);
+                paths.extend(after.iter().flat_map(FollowUp::paths));
+            }
+            Self::Recovery(task) => paths.extend(task.paths()),
+            // Their files are the document's, or in ArcForge's own folders.
+            Self::PlanCleanup { .. }
+            | Self::Filenames(_)
+            | Self::ListingDetails { .. }
+            | Self::OpenNested { .. }
+            | Self::Unlock { .. }
+            | Self::Reinterpret { .. }
+            | Self::Filter { .. }
+            | Self::Preview { .. }
+            | Self::OpenFile { .. }
+            | Self::Edit { .. }
+            | Self::Integrity { .. } => {}
+        }
+        paths
+    }
 }
 
 pub(super) struct Request {
@@ -1457,6 +1534,30 @@ pub(super) enum Completed {
         path: PathBuf,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     },
+}
+
+impl Completed {
+    /// The document the job opened or changed.
+    fn document(&self) -> Option<&Arc<PreparedDocument>> {
+        use super::filename_review::FilenameCompleted;
+        match self {
+            Self::Document { document, .. }
+            | Self::NestedOpened { document, .. }
+            | Self::Edited { document, .. }
+            | Self::Filenames(
+                FilenameCompleted::Applied { document, .. } | FilenameCompleted::Forgot(document),
+            )
+            | Self::Created {
+                view: Ok((document, _)),
+                ..
+            }
+            | Self::Saved {
+                view: Ok((document, _)),
+                ..
+            } => Some(document),
+            _ => None,
+        }
+    }
 }
 
 fn sort_completed(
@@ -1767,6 +1868,7 @@ const ENDING_OPENS: usize = 2;
 /// not return, as on a share that stopped answering, holds up no other.
 struct Opener {
     context: egui::Context,
+    access: Access,
     replies: SyncSender<Reply>,
     opened: Receiver<Reply>,
     /// The opens whose work has not returned, canceled ones included.
@@ -1789,6 +1891,7 @@ impl Opener {
         }
         let report = reporter(&request, progress, &self.context);
         let (context, replies) = (self.context.clone(), self.replies.clone());
+        let access = self.access.clone();
         let running = Arc::clone(&self.running);
         running.fetch_add(1, Ordering::AcqRel);
         let started = std::thread::Builder::new()
@@ -1797,7 +1900,7 @@ impl Opener {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    complete(&request, &report)
+                    complete(&request, &report, &access)
                 }))
                 .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
                 drop(request);
@@ -1839,9 +1942,30 @@ fn reporter(
     })
 }
 
-/// Run a job and sort the rows it built.
-fn complete(request: &Request, report: &ReportProgress) -> Result<Completed, ArchiveError> {
+/// Run a job and sort the rows it built. The job has access to its files
+/// until it and its cleanup end, and a document it made has access to its
+/// archive from then on.
+fn complete(
+    request: &Request,
+    report: &ReportProgress,
+    access: &Access,
+) -> Result<Completed, ArchiveError> {
+    let _held = if access.is_sandboxed() {
+        access.hold(request.task.paths())
+    } else {
+        Vec::new()
+    };
     let mut result = execute(request, report);
+    if access.is_sandboxed()
+        && let Ok(completed) = &mut result
+    {
+        if let Some(document) = completed.document() {
+            let _ = document.grants.set(access.hold([document.source.path()]));
+        }
+        if let Completed::OpenFailed(failed) = completed {
+            failed.find_refused(access);
+        }
+    }
     if let Ok(completed) = &mut result
         && request.order.active()
     {
@@ -1882,7 +2006,7 @@ impl Worker {
         )
     }
 
-    pub fn new(context: egui::Context) -> std::io::Result<Self> {
+    pub fn new(context: egui::Context, access: Access) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
         let progress = Arc::<Mutex<Option<ProgressReply>>>::default();
@@ -1890,6 +2014,7 @@ impl Worker {
         let (opened_by, opened) = mpsc::sync_channel(1);
         let opener = Opener {
             context: context.clone(),
+            access: access.clone(),
             replies: opened_by,
             opened,
             running: Arc::default(),
@@ -1900,7 +2025,7 @@ impl Worker {
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
                     let report = reporter(&request, &worker_progress, &context);
-                    let result = complete(&request, &report);
+                    let result = complete(&request, &report, &access);
                     if outgoing
                         .send(Reply {
                             ticket: request.ticket,
