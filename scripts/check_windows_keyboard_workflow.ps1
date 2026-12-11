@@ -483,6 +483,7 @@ try {
     } else { $report.problems.Add('Menu bar: Down on File did not open the File menu.') }
     Start-Sleep -Milliseconds 300
     $afterMenu = Describe-Element (Get-Focused $app.Id)
+    Save-Frame $workspace '12-menu-closed'
     if ($fileMenu -and (-not $afterMenu -or $afterMenu.control_type -ne 'Button' -or $afterMenu.name -cne 'File')) {
         $where = if ($afterMenu) { "$($afterMenu.control_type) $($afterMenu.name)" } else { 'no element' }
         $report.problems.Add("Menu bar: after Down on File and Escape the focus is on $where, not on the heading File.")
