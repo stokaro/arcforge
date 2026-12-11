@@ -1307,6 +1307,38 @@ step("place-downloads") {
     detail["prompts_after"] = prompts()
     detail["files_open"] = filesRows()
     capture(String(format: "%02d-downloads", order))
+    try restart()
+    try open(place: "Downloads")
+    detail["asked_after_restart"] = !noQuestion(3)
+    detail["prompts_after_restart"] = prompts()
+    detail["files_after_restart"] = filesRows()
+    return detail
+}
+step("rebuild-volumes") {
+    let place = try folder("rebuild")
+    for name in ["set.part01.rar", "set.part03.rar", "set.part04.rar", "set.part01.rev"] {
+        try FileManager.default.copyItem(atPath: "probe/app/set/" + name, toPath: place.appendingPathComponent(name).path)
+    }
+    try start()
+    try choose(place.appendingPathComponent("set.part01.rar"))
+    var detail: [String: Any] = ["allowed": try answer(.allow)]
+    pause(2)
+    detail["alert"] = sheets().map(texts)
+    capture(String(format: "%02d-missing-volume", order))
+    func press(_ name: String) throws {
+        let found = try awaitState("no button \(name) in \(sheets().map(texts))") { roots().compactMap { button(name, in: $0) }.first }
+        _ = AXUIElementPerformAction(found, "AXPress" as CFString)
+        pause(2)
+    }
+    try press("Rebuild Volumes…")
+    detail["check"] = sheets().map(texts)
+    capture(String(format: "%02d-rebuild-check", order))
+    try press("Rebuild")
+    pause(3)
+    detail["asked"] = !noQuestion(1)
+    detail["result"] = sheets().map(texts)
+    detail["folder"] = listing(place)
+    detail["rebuilt"] = digest(place.appendingPathComponent("set.part02.rar"))
     return detail
 }
 step("trash-rename-move") {
