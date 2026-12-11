@@ -205,6 +205,7 @@ fn the_menus_follow_the_toolbar_state() {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
     let modifiers = egui::ModifierNames::NAMES.format(&shortcut.modifiers, false);
     let key = shortcut.logical_key;
