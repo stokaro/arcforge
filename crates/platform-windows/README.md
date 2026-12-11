@@ -125,6 +125,15 @@ and COM interfaces on the same thread.
   `form_pictures` draws the windows into files, for a look at them without a
   desktop. The layout test needs a scalable font named Segoe UI, which the
   Windows Server Core container does not have.
+- These windows follow View > Appearance while they are open. The dark look
+  uses the theme classes of Explorer and of the file dialogs,
+  `DarkMode_Explorer`, `DarkMode_CFD` and `DarkMode_ItemsView`, which have no
+  documentation; Windows Terminal and Notepad++ use them too. Documented
+  messages color the rest. It is on only where the dark menus below work. A
+  contrast theme keeps its own colors. `dark.rs` draws the parts for which
+  the theme has no readable color: the title of a check box, the hint of an
+  empty field and, in both appearances, a label that is off. The other
+  dialogs of this crate and the task dialogs stay light.
 
 - Extraction progress uses an owned dialog with a native progress-bar
   control and Cancel button. A workspace stage owns each dialog session.
