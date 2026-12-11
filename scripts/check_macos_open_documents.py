@@ -35,7 +35,8 @@ and temporary folder (TMPDIR) inside the evidence directory. It is asked to
 quit through NSRunningApplication, as the Dock's Quit does, and the bundle
 is unregistered from Launch Services at the end.
 
-Usage, after `cargo xtask package` (unpacks dist/arcforge-*-TARGET.zip):
+Usage, after `cargo xtask package` (unpacks the ZIP for TARGET in dist/, or in
+the folder of --packages):
   python3 scripts/check_macos_open_documents.py --target TARGET --directory NEW_DIR
 or with an application bundle that is already unpacked:
   python3 scripts/check_macos_open_documents.py --app PATH/ArcForge.app --directory NEW_DIR
@@ -81,12 +82,13 @@ def sha256(path):
     return run(["/usr/bin/shasum", "-a", "256", str(path)]).stdout.split(" ")[0]
 
 
-def unpack_bundle(target, directory):
+def unpack_bundle(target, packages, directory):
     """Unpack the development bundle `cargo xtask package` wrote for
-    `target`, with ditto as Finder's Archive Utility would."""
-    archives = sorted((ROOT / "dist").glob(f"arcforge-*-{target}.zip"))
+    `target`, with ditto as Finder's Archive Utility would. The name of
+    another variant than the full one follows the target."""
+    archives = sorted(packages.glob(f"arcforge-*-{target}*.zip"))
     if len(archives) != 1:
-        raise CheckFailed(f"expected one dist/arcforge-*-{target}.zip, found {len(archives)}")
+        raise CheckFailed(f"expected one arcforge-*-{target}*.zip in {packages}, found {len(archives)}")
     destination = directory / "bundle"
     result = run(["/usr/bin/ditto", "-x", "-k", str(archives[0]), str(destination)])
     if result.returncode != 0:
@@ -404,7 +406,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--app", type=Path, help="an unpacked ArcForge.app to open files with")
-    source.add_argument("--target", help="unpack dist/arcforge-*-TARGET.zip and use its ArcForge.app")
+    source.add_argument("--target", help="unpack the package for TARGET and use its ArcForge.app")
+    parser.add_argument("--packages", type=Path, default=ROOT / "dist", help="the folder of the packages (default: dist)")
     parser.add_argument("--directory", type=Path, required=True, help="a new directory for fixtures and evidence")
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for each step")
     parser.add_argument("--keep-registration", action="store_true", help="leave the bundle registered with Launch Services")
@@ -427,7 +430,7 @@ def main():
     package = None
     if args.target:
         try:
-            package, app = unpack_bundle(args.target, directory)
+            package, app = unpack_bundle(args.target, args.packages, directory)
         except CheckFailed as error:
             parser.error(str(error))
     else:
