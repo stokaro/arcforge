@@ -131,6 +131,36 @@ pub(super) fn panel_type(label: &str, name: &str) -> Option<(String, String)> {
     Some((format!("{label} archive"), suffix.into_owned()))
 }
 
+/// `chosen` with the whole suffix of `source`, for a TAR in a stream. The
+/// panel of Windows hides and adds only the last part of a suffix, so a new
+/// name for `Notes.tar.gz` comes back as `Trip.gz`.
+pub(super) fn with_tar_suffix(source: &Path, chosen: &Path) -> Option<PathBuf> {
+    let parts = |path: &Path| {
+        let tar = path
+            .file_stem()
+            .map(Path::new)
+            .and_then(Path::extension)
+            .filter(|inner| inner.eq_ignore_ascii_case("tar"))
+            .map(ToOwned::to_owned);
+        (tar, path.extension().map(ToOwned::to_owned))
+    };
+    let (Some(tar), Some(outer)) = parts(source) else {
+        return None;
+    };
+    let (None, Some(last)) = parts(chosen) else {
+        return None;
+    };
+    if !last.eq_ignore_ascii_case(&outer) {
+        return None;
+    }
+    let mut name = chosen.file_stem()?.to_owned();
+    for part in [tar, last] {
+        name.push(".");
+        name.push(part);
+    }
+    Some(chosen.with_file_name(name))
+}
+
 impl ArchiveWorkspace {
     /// The archive file can be moved: it is open, it is a file on disk, and
     /// nothing else is working on it.
@@ -327,6 +357,15 @@ impl ArchiveWorkspace {
             return;
         };
         if destination == source {
+            return;
+        }
+        // The panel asked about another name, so a file of this one stays.
+        if cfg!(windows)
+            && let Some(whole) = with_tar_suffix(&source, &destination)
+        {
+            if whole != source {
+                self.spawn_move(source, whole, false, context);
+            }
             return;
         }
         self.spawn_move(source, destination, true, context);
