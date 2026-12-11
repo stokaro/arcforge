@@ -278,9 +278,9 @@ impl fmt::Display for TimeLeft {
         const MINUTE: u64 = 60;
         const HOUR: u64 = 60 * MINUTE;
         match self.seconds {
-            ..=5 => formatter.write_str("a few seconds left"),
-            seconds @ ..=55 => write!(formatter, "about {} seconds left", seconds.div_ceil(5) * 5),
-            ..90 => formatter.write_str("about a minute left"),
+            0..=5 => formatter.write_str("a few seconds left"),
+            seconds @ 6..=55 => write!(formatter, "about {} seconds left", seconds.div_ceil(5) * 5),
+            56..90 => formatter.write_str("about a minute left"),
             seconds if seconds < HOUR - MINUTE / 2 => write!(
                 formatter,
                 "about {} minutes left",
