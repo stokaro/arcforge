@@ -10,8 +10,8 @@
 //
 // Then ArcForge starts again with Full Keyboard Access, and Tab must reach
 // each enabled control of Settings, the filename review, Open by Path, the
-// extraction options, New Archive and its password sheet. Open by Path has no
-// shortcut, so that one command is chosen with AXPress.
+// extraction options, conflicts and progress, New Archive and its password
+// sheet. Open by Path has no shortcut, so that one command is chosen with AXPress.
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
@@ -1584,6 +1584,50 @@ func defaults(_ arguments: [String]) -> (Int32, String) {
         .trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
+/// Start ArcForge anew with an archive and wait until it has the keyboard.
+func start(_ archive: URL, showing names: [String]) throws {
+    if application.isRunning {
+        application.terminate()
+        application.waitUntilExit()
+    }
+    application = Process()
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.arguments = [archive.path]
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+    _ = try awaitState("ArcForge did not list \(archive.lastPathComponent)", timeout: 30) {
+        names.allSatisfy(shown) ? true : nil
+    }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not become the foreground application") {
+        foreground() && focusedWindowIsMain() ? true : nil
+    }
+    pause(1)
+}
+
+/// An archive with one folder, which already exists beside it with one of
+/// the files, so that the extraction asks about it. The other file is large
+/// enough to keep the progress sheet open while Tab is pressed.
+func makeConflictFixture() throws -> URL {
+    let folder = fixtures.appendingPathComponent("Conflict", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("Docs"), withIntermediateDirectories: true)
+    try Data("The file that was here first.\n".utf8).write(to: folder.appendingPathComponent("Docs/Guide.txt"))
+    let archive = folder.appendingPathComponent("Conflict.zip")
+    _ = try python("""
+    import os, sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        archive.writestr(zipfile.ZipInfo("Docs/Guide.txt", (2026, 1, 15, 10, 30, 0)), "From the archive.\\n")
+        block = os.urandom(1 << 20)
+        with archive.open(zipfile.ZipInfo("Docs/Large.bin", (2026, 1, 15, 10, 30, 0)), "w", force_zip64=True) as entry:
+            for _ in range(4096):
+                entry.write(block)
+    """, [archive.path])
+    return archive
+}
+
 let keyboardAccess = defaults(["read", "-g", "AppleKeyboardUIMode"])
 _ = defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"])
 do {
@@ -1593,22 +1637,8 @@ do {
             pause(0.4)
         }
     }
-    application = Process()
-    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    application.arguments = [original.path]
-    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
-    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
-    try application.run()
-    appElement = AXUIElementCreateApplication(application.processIdentifier)
-    AXUIElementSetMessagingTimeout(appElement, 0.8)
-
     try step("start again with Full Keyboard Access") {
-        _ = try awaitState("ArcForge did not list the archive", timeout: 30) { shown(guide) && shown(notes) ? true : nil }
-        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-        _ = try awaitState("ArcForge did not become the foreground application") {
-            foreground() && focusedWindowIsMain() ? true : nil
-        }
-        pause(1)
+        try start(original, showing: [guide, notes])
         return ["keyboard_access_before": keyboardAccess.0 == 0 ? keyboardAccess.1 : "not set",
                 "full_keyboard_access": NSApplication.shared.isFullKeyboardAccessEnabled]
     }
@@ -1685,11 +1715,13 @@ do {
         try key(Key.returnKey, name: "Return (choose the folder)")
         let form = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
         pause(0.4)
+        let popUps = popUpButtons(form)
         let order = try tabOrder(in: form)
         try escapeSheets()
+        try requireNames(popUps, in: "The extraction options")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the extraction options; it visits \(order.visited)")
-        return ["tab_order": order.visited]
+        return ["tab_order": order.visited, "pop_up_buttons": popUps]
     }
 
     try step("Save panel of New Archive", recover: escapeSheets) {
@@ -1757,6 +1789,64 @@ do {
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the password sheet; it visits \(order.visited)")
         return ["tab_order": order.visited]
+    }
+    var conflictsShown = false
+    try step("Tab through the extraction conflicts", recover: escapeSheets) {
+        let archive = try makeConflictFixture()
+        try start(archive, showing: ["Docs"])
+        try key(Key.r, .maskCommand, name: "Command-R")
+        _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        pause(0.4)
+        try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
+        pause(0.5)
+        try paste(archive.deletingLastPathComponent().path, name: "destination path")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (go to the folder)")
+        pause(0.6)
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        _ = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Continue…)")
+        _ = try awaitState("Continue did not show the extraction review") {
+            sheet(withButton: ["Continue…"]) == nil ? sheet(withButton: ["Extract"]) : nil
+        }
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Extract)")
+        let form = try awaitState("The extraction did not ask about the existing file") { sheet(withButton: ["Keep both"]) }
+        conflictsShown = true
+        pause(0.4)
+        let popUps = popUpButtons(form)
+        audit("extraction-conflicts")
+        capture("26-extraction-conflicts")
+        let order = try tabOrder(in: form)
+        try requireNames(popUps, in: "The conflict sheet")
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the conflict sheet; it visits \(order.visited)")
+        return ["tab_order": order.visited, "pop_up_buttons": popUps]
+    }
+
+    if conflictsShown, sheet(withButton: ["Keep both"]) != nil {
+        try step("Tab through the extraction progress", recover: escapeSheets) {
+            _ = try tabTo(["Keep both"], maximum: 12)
+            try key(Key.space, name: "Space (Keep both)")
+            pause(0.3)
+            try key(Key.returnKey, name: "Return (Extract)")
+            let form = try awaitState("The progress sheet did not appear") { sheet(withButton: ["Cancel Extraction"]) }
+            capture("27-extraction-progress")
+            let order = try tabOrder(in: form, maximum: 6)
+            let during = sheet(withButton: ["Cancel Extraction"]) != nil
+            try key(Key.space, name: "Space (Cancel Extraction)")
+            let after = try awaitState("The extraction did not stop", timeout: 30) { () -> [String]? in
+                guard sheet(withButton: ["Cancel Extraction"]) == nil else { return nil }
+                return sheets().first.map(buttons) ?? []
+            }
+            try require(during, "The extraction ended before Tab was checked")
+            try require(order.missed.isEmpty,
+                        "Tab does not reach \(order.missed) in the progress sheet; it visits \(order.visited)")
+            return ["tab_order": order.visited, "sheet_after_cancel": after]
+        }
+    } else {
+        failures.append("The progress sheet was not checked, because the conflict sheet is not open")
     }
     if !failures.isEmpty { report["status"] = "failed" }
 } catch {
