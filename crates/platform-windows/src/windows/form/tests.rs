@@ -1810,8 +1810,9 @@ fn form_follows_the_dark_appearance() {
     let shown = Shown::new(form);
     assert_eq!(back(shown.list()), dark::FIELD, "a new window");
     dark::set(false);
-    until("a light list", || back(shown.list()) == light);
-    assert_eq!(back(shown.item(PAGES)), light);
+    until("a light list", || back(shown.item(PAGES)) == light);
+    shown.settle();
+    assert_eq!(back(shown.list()), light);
     shown.nothing();
 }
 
