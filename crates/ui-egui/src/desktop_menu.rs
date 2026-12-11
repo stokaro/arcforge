@@ -191,11 +191,15 @@ fn arrow_to_heading(ui: &egui::Ui, headings: &[&egui::Response]) {
     headings[(index + offset) % headings.len()].request_focus();
 }
 
-#[cfg(any(windows, test))]
+/// Down on a focused heading opens its menu, as in a native menu bar.
 fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
-    response.enabled()
-        && response.has_focus()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+    let opens =
+        response.enabled() && response.has_focus() && consume_plain_key(ui, egui::Key::ArrowDown);
+    if opens {
+        // Otherwise egui also goes to the nearest widget below the bar.
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    opens
 }
 
 fn opens_with_access_key(ui: &egui::Ui, key: egui::Key) -> bool {
@@ -258,6 +262,25 @@ fn consume_single_press(ui: &egui::Ui, shortcut: KeyboardShortcut) -> bool {
         });
         pressed
     })
+}
+
+/// Remove the key press that chose a menu item. The menu gives the keyboard
+/// back in the same frame, and the control that gets it would also take the
+/// key (#724).
+fn consume_choosing_key(context: &egui::Context) {
+    use egui::{Event, Key};
+
+    context.input_mut(|input| {
+        input.events.retain(|event| match event {
+            Event::Key {
+                key: Key::Enter | Key::Space,
+                pressed: true,
+                ..
+            } => false,
+            Event::Text(text) => text != " ",
+            _ => true,
+        });
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -793,7 +816,9 @@ impl ArchiveWorkspace {
             Some(0)
         } else {
             headings.iter().position(|heading| {
-                heading.response.enabled() && opens_with_access_key(ui, heading.access_key)
+                heading.response.enabled()
+                    && (opens_with_access_key(ui, heading.access_key)
+                        || active.is_none() && opens_focused_heading(ui, &heading.response))
             })
         };
 
@@ -969,6 +994,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     if response.clicked() {
+                        consume_choosing_key(ui.ctx());
                         restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
                         ui.close();
