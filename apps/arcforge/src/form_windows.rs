@@ -137,6 +137,7 @@ fn show<W: HasWindowHandle + ?Sized>(
         FormWindow::Activity => "ArcForgeActivity",
         FormWindow::Commands => "ArcForgeCommands",
         FormWindow::Filter => "ArcForgeFilter",
+        FormWindow::Preset => "ArcForgePreset",
     };
     Native::open(owner, identifier, form, notify)
 }

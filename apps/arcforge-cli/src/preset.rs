@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, RememberedPasswords, StoreError, system_store,
 };
-use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{ProgramAction, SourceAction};
 use arcforge_core::archive::preset::{
     CreatePreset, CreateRequest, ExtractPreset, ExtractRequest, Origin, PasswordPolicy, Preset,
     PresetError, PresetFile, PresetKind, PresetProblem, ResolvedCreate, ResolvedExtract,
@@ -186,12 +186,7 @@ impl Loaded {
             &self.settings,
         );
         let problems = resolved.problems(store_kind(&resolved.password));
-        self.check(
-            &problems,
-            &resolved.after,
-            &resolved.unapproved_programs,
-            dry_run,
-        )?;
+        self.check(&problems, &resolved.unapproved_programs, dry_run)?;
         let plan = Plan {
             json: resolved.to_json(),
             text: self.plan_text(&resolved.values, &resolved.unapproved_programs),
@@ -217,12 +212,7 @@ impl Loaded {
             &self.settings,
         );
         let problems = resolved.problems(store_kind(&resolved.password));
-        self.check(
-            &problems,
-            &resolved.after,
-            &resolved.unapproved_programs,
-            dry_run,
-        )?;
+        self.check(&problems, &resolved.unapproved_programs, dry_run)?;
         let plan = Plan {
             json: resolved.to_json(),
             text: self.plan_text(&resolved.values, &resolved.unapproved_programs),
@@ -244,7 +234,6 @@ impl Loaded {
     fn check(
         &self,
         problems: &[PresetProblem],
-        after: &PostActionPlan,
         unapproved: &[ProgramAction],
         dry_run: bool,
     ) -> Result<(), String> {
@@ -264,12 +253,6 @@ impl Loaded {
                 "the preset “{}” runs {}, which nobody approved on this computer. Nothing was done. Look at the whole plan with --dry-run, then add --allow-programs or approve the preset in ArcForge",
                 self.name,
                 program_names(unapproved)
-            ));
-        }
-        if !after.is_empty() {
-            return Err(format!(
-                "the preset “{}” has actions for afterward, which the command line cannot run yet",
-                self.name
             ));
         }
         Ok(())

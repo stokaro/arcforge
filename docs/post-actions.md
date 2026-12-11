@@ -1,0 +1,274 @@
+# Actions after compression and extraction
+
+ArcForge can do something after an archive was written or extracted: run a
+program, move the sources to the Trash or into a folder, show the result in
+the file manager, and show a notification. This page is the contract of
+[#64](https://github.com/stokaro/arcforge/issues/64). The core holds the rules
+(`archive::post_action`), so the command line and a window behave the same.
+
+Nothing is on by default. No source is ever deleted for good, and none moves
+unless the user asked for it in that operation.
+
+The command line has these actions now, as options and in the
+[presets](presets.md#programs-and-sources) of `create` and `extract`, where a
+program needs an approval first. The options in the windows of the desktop app
+are not part of it yet.
+
+## Order
+
+The actions always run in this order, whatever the order in a command or a
+file:
+
+1. the programs, one after another
+2. the sources
+3. show the result
+4. the notification
+
+The archive work has succeeded before the first one starts. A program finds the
+sources where they were. After a program fails, the next programs do not run and
+the sources stay. The result is still shown, and the notification says what was
+not done. After an archive operation that failed, was stopped or had nothing to
+change, no action runs.
+
+## When a source may move
+
+What the sources are depends on the operation:
+
+| Operation | Sources |
+| --- | --- |
+| `create`, `update` | The selected files and folders |
+| `extract` | The archive, with every volume of its set |
+| Any other saved change (delete, rename, comment, …) | None. A plan that moves sources is refused |
+
+### Files that were put into an archive
+
+Saving an archive already verifies it. Before a source moves, ArcForge reads the
+published archive again and compares it with the disk:
+
+- every entry that came from the source is read with its checksum
+- every source file is opened again, without following a link, and must be the
+  file the archive was planned from: the same file, size, time and permissions
+  before and after the read
+- its SHA-256 must be the one of the entry
+- a folder must hold what went into the archive and nothing else
+
+A link, a file that a filter left out or a file that appeared in the meantime
+keeps the whole folder it is in. Each selected item is judged alone, so one that
+changed does not keep the others. With `--separate-into`, an input is compared
+with its own archive.
+
+### An archive that was extracted
+
+The archive moves only when **every required entry** was extracted. Required are
+all files, folders and links in the archive. The reason one is missing does not
+matter. Each of these keeps the archive:
+
+- a selection of entries, or an entry that was left out
+- a file that was skipped because one exists, or because the existing one is newer
+- a link that was not created
+- an older version of an entry that the archive holds twice
+- macOS metadata that was left out or applied only in part
+
+Not required are folders that a flat extraction or Skip Empty Folders leaves out.
+They hold nothing of their own. A warning alone, for example about a time that
+could not be set, does not keep the archive either.
+
+Some archives never move, and the command is refused before it starts: one inside
+another archive, a list recovered by a scan, an archive after a program or other
+data in its file, a TAR without its end marker, an archive with data after its
+end, and one opened through a link.
+
+The volumes of a set move together or not at all. No volume is removed before
+every one is in its new place. Recovery volumes (`.rev`) are not read for an
+extraction, so they stay.
+
+### Right before the move
+
+A path can name another file by then. So the check is repeated for each source
+right before it moves: the same file, with the same content stamp. One that was
+replaced or changed stays, and the report says so.
+
+On one volume a source is renamed, and nothing in the folder is replaced. To
+another volume it is copied under a hidden name, the copy is compared with the
+SHA-256 from the check, put in place, and only then is the source removed. Times,
+permissions, the owner and extended attributes go with it. A source whose
+attributes or owner cannot be carried stays. When the copy is complete but the
+source cannot be removed, the report names both.
+
+The Trash is the system's: `NSFileManager` on macOS, the Recycle Bin on Windows,
+and `gio trash` on Linux. Where a volume has no Trash, the move fails and the
+source stays. ArcForge does not fall back to deleting.
+
+## Programs
+
+A program is started directly from a full path, with an array of arguments.
+There is no shell, so nothing is expanded or split, and the path is not looked up
+in `PATH`. Three arguments stand for a value when they are the whole argument:
+
+| Argument | Value |
+| --- | --- |
+| `{archive}` | The archive that was written or extracted. Refused when a command writes several |
+| `{result}` | The archive that was written, or the folder of an extraction |
+| `{operation}` | `create`, `update`, `edit` or `extract` |
+
+The paths are full paths, so a name that starts with `-` is never read as an
+option. Another word in braces is an error. Write `{{archive}` for the text
+`{archive}`.
+
+The program gets one JSON document on its standard input:
+
+```json
+{
+  "kind": "arcforge.post_action_context",
+  "version": 1,
+  "operation": "create",
+  "archives": [
+    {
+      "path": {"display_path": "/out/a.zip", "native_path": {"encoding": "unix-bytes", "hex": "2f6f75742f612e7a6970"}},
+      "files": [{"display_path": "/out/a.zip", "native_path": {"encoding": "unix-bytes", "hex": "2f6f75742f612e7a6970"}}],
+      "encrypted": false
+    }
+  ],
+  "result": {"display_path": "/out/a.zip", "native_path": {"encoding": "unix-bytes", "hex": "2f6f75742f612e7a6970"}},
+  "sources": [{"display_path": "/in/a", "native_path": {"encoding": "unix-bytes", "hex": "2f696e2f61"}}]
+}
+```
+
+`display_path` is for people and has its control characters escaped. A script
+uses `native_path`, which holds every name exactly, also one with a newline. The
+document never has a password or a name from inside an archive. A program need
+not read it.
+
+An archive cannot choose or change what runs:
+
+- nothing in an archive is read as a plan, an option or an argument
+- a program inside the folder of the extraction is refused
+- the program's file must be the same after the archive work as before it
+- a file that an argument names, such as a script, must not be one the extraction
+  wrote or replaced
+- the program starts in the home folder, not where the files were extracted
+
+The limits of a program:
+
+| Limit | Value |
+| --- | --- |
+| Time | 10 minutes, or what the plan says, up to 7 days |
+| Output kept in the report | The last 64 KiB of each stream. The rest is read and dropped |
+| Programs in a plan | 16, with at most 256 arguments each |
+
+When the time is over or the user stops the command, the program ends with
+everything it started: on macOS and Linux with `SIGTERM` and, a second later,
+`SIGKILL`; on Windows at once, through a job object. On macOS and Linux, a
+process that detached itself completely (a new session and another parent) is not
+found. What a program leaves running after it ended by itself goes on.
+
+Do not put a password into an argument or a plan. Other programs of the computer
+can read the arguments of a running one, and ArcForge shows them before the work.
+
+## Command line
+
+| Option | Action |
+| --- | --- |
+| `--after-trash-sources` | Move the sources to the Trash |
+| `--after-move-sources DIR` | Move the sources into an existing folder |
+| `--after-run PROGRAM` | Run a program. A relative path starts at the current folder |
+| `--after-run-argument TEXT` | One argument of it; repeat in order |
+| `--after-run-limit SECONDS` | Its time limit |
+| `--after-reveal` | Show the result in the file manager |
+| `--after-notify` | Show a notification. Not on Windows, which shows them for installed apps only |
+| `--after-plan FILE` | Read a plan instead. The other options cannot be combined with it |
+
+`create`, `extract` and the commands that save an archive take them. Others refuse
+them as invalid usage. `update --mode sync` refuses to move the sources, since its
+archive follows the folder.
+
+```sh
+arcforge-cli create Reports --output Reports.zip --after-move-sources Archived
+arcforge-cli extract Photos.part1.rar --output Photos --after-trash-sources --dry-run
+arcforge-cli create Site --output site.7z --format 7z \
+  --after-run ./upload.sh --after-run-argument --quiet --after-run-argument '{archive}'
+```
+
+A plan that cannot be carried out is refused before any work, with exit code 2:
+a missing program or folder, an archive that would be saved into a source, no
+Trash, or no desktop session for a notification.
+
+Before the work the command says on standard error what will follow. With `--json`
+that is one line, `{"kind":"post-actions","data":{"plan":…,"actions":[…]}}`. With
+`--dry-run` it is part of the result instead, and nothing runs.
+
+### Plan files
+
+```json
+{
+  "version": 1,
+  "programs": [
+    {"program": "/usr/local/bin/upload", "arguments": ["--quiet", "{archive}"], "time_limit_seconds": 900}
+  ],
+  "sources": {"action": "move", "folder": "/Users/me/Archived"},
+  "reveal": true,
+  "notify": false
+}
+```
+
+Only `version` is required. `action` is `keep`, `trash` or `move`. Paths are full
+paths. One that is not valid Unicode is written as
+`{"encoding": "unix-bytes", "hex": "…"}`, or with `windows-utf16le`. A plan of a
+newer version, with an unknown field or over 256 KiB is refused, never read in
+part.
+
+### Results
+
+The result of the archive work does not change when an action fails. The JSON
+document of the command has both, the actions in `data.post_actions`:
+
+```json
+{
+  "plan": {"version": 1, "programs": [], "sources": {"action": "trash"}, "reveal": false, "notify": false},
+  "succeeded": false,
+  "steps": [
+    {
+      "step": "sources",
+      "status": "failed",
+      "reason": "…",
+      "attempts": 1,
+      "sources": [{"path": {"display_path": "/in/a", "native_path": {"encoding": "unix-bytes", "hex": "2f696e2f61"}}, "result": "kept", "reason": "changed", "detail": "…"}]
+    }
+  ]
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `status` | `succeeded`, `failed`, `cancelled`, `not_run` |
+| `result` of a source | `trashed`, `moved` (with `destination`, and `copied` for another volume), `kept` |
+| `reason` of a kept source | `incomplete`, `not_verified`, `changed`, `refused`, `cancelled` |
+| `program` of a step | `exit_code`, `stdout`, `stderr`, `output_truncated` |
+
+Exit codes:
+
+| Situation | Exit code | Document |
+| --- | --- | --- |
+| Everything was done | 0 | stdout |
+| The archive work succeeded, an action was not done | 19 | stdout |
+| The archive work failed | The command's own code | stderr |
+| A signal stopped the actions | 130 or 143 | stdout, with the finished archive |
+
+A command does not try again by itself. The core's `PostActions::retry` repeats
+one failed or stopped action and nothing else: the archive is not written again,
+a program that succeeded does not run again, and sources that moved are left
+alone. It is there for a window, which can keep the state.
+
+## Known limits
+
+- Copying one file to another volume is a single system call on macOS and
+  Windows, which a stop cannot interrupt. The command line then ends after two
+  seconds, as for any other work. The source is still there, and an unfinished
+  copy with a hidden name (`.arcforge-…`) can stay in the folder.
+- Access control lists of macOS folders and alternate data streams of Windows
+  folders are not carried to another volume. Those of files are. On Windows the
+  copy gets the access rights of its new folder, as with File Explorer.
+- Brotli stores no checksum. Its archive is compared through the SHA-256 of the
+  data that was read from it.
+- `--max-read-bytes` and `--time-limit-seconds` limit the archive work, not the
+  actions after it.

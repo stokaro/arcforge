@@ -2149,6 +2149,9 @@ mod passwords;
 #[path = "archive/nested.rs"]
 mod nested;
 
+#[path = "archive/post_actions.rs"]
+mod post_actions;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;

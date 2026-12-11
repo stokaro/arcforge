@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::preset::{Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
-use arcforge_core::settings::saved::{Saved, SavedList};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     SizeUnits, WindowSize, ZipWriteProfile,
+    saved::{Saved, SavedList},
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -461,7 +461,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the saved filters, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: "This removes everything you chose in Settings, the saved filters and presets, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -815,6 +815,7 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned, context);
+        self.presets = self.stored.presets();
         if reorder {
             self.filter(context);
         }
@@ -905,6 +906,7 @@ impl ArchiveWorkspace {
         match Settings::load(&path) {
             Ok(settings) => {
                 self.stored = settings.clone();
+                self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
@@ -1056,7 +1058,10 @@ impl ArchiveWorkspace {
             saver.waiting = saver.waiting.saturating_sub(changes);
             match result {
                 // A later change is not in this file yet.
-                Ok(settings) if saver.waiting == 0 => self.stored = settings,
+                Ok(settings) if saver.waiting == 0 => {
+                    self.presets = settings.presets();
+                    self.stored = settings;
+                }
                 Ok(_) => {}
                 Err(error) => self.status = error,
             }

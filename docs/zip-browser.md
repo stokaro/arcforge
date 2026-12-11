@@ -755,14 +755,15 @@ arcforge-cli repair damaged.rar --output repaired.rar --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
+arcforge-cli create Reports --output Reports.zip --after-move-sources Archived
 arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
 
-`list`, `test`, `hash`, `extract`, `delete`, `create` and `update` also choose by rules: names, paths, kinds, sizes and dates. [Filters](filters.md#on-the-command-line) has the options and the JSON form. `--list-affected` prints the entry IDs a filter takes and does nothing else.
-
 `--preset` uses the named settings the desktop saved. [Presets](presets.md) has their format, which value wins, and how programs in them are approved.
+
+`list`, `test`, `hash`, `extract`, `delete`, `create` and `update` also choose by rules: names, paths, kinds, sizes and dates. [Filters](filters.md#on-the-command-line) has the options and the JSON form. `--list-affected` prints the entry IDs a filter takes and does nothing else.
 
 Each `list --json` entry also has a `container` object with the provider-neutral facts: `size`, `packed_size`, `checksums` and `codec`, where `null` means the format does not record the value. `list --container --json` prints the [container entry model](architecture.md#container-entry-model) instead: parents, explicit synthetic folders for paths without a directory record, and the same facts. `formats` prints the [format support records](formats.md) with this machine's provider availability.
 
@@ -926,6 +927,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |
 | 17 | A file the archive needs beside it, such as its next volume, is missing (`missing_sidecar`). |
 | 18 | A file the archive refers to was refused: a path with a folder or `..`, an absolute, drive or device path, a link, a file with more than one name, a folder ArcForge may not read, or a cycle (`sidecar_denied`). |
+| 19 | The archive work succeeded, and an action the user asked for after it was not done. The result is on stdout, with each action in `data.post_actions` ([post-actions](post-actions.md)). |
 | 130, 143 | A signal stopped the command (`cancelled`): 130 for Ctrl+C, 143 for SIGTERM. On Unix the process then ends by the signal, and this is the status a shell reports for it; on Windows Ctrl+C, Ctrl+Break and closing the console window exit with 130. The JSON `exit_code` is the same number. |
 
 Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose with Choose File… or `--sidecar NAME=PATH`; RAR volume sets and numbered byte splits (#84) use it, so their missing parts give 17 and refused ones 18. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a file that changed while it was read (`changed`) or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
@@ -2238,6 +2240,10 @@ An error returned **before destination creation** means this invocation created 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C or SIGTERM (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C and 143 for SIGTERM, and on Windows with exit code 130. A second signal, or a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+
+### What follows an extraction or a save
+
+`create`, `extract` and the commands that save an archive can run a program, move the sources to the Trash or a folder, show the result and show a notification afterward. Nothing is on by default, and a partial extraction never moves the archive. [Post-actions](post-actions.md) has the options, the conditions and the report.
 
 ### Default extraction limits
 

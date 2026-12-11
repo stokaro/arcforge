@@ -86,7 +86,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | New Folder | Toolbar and menu item described as "Create a new folder in the selected place inside the archive"; default name "untitled folder" (strings in the 6.1 resources) | Implemented: inside the selected folder, otherwise the open folder; the platform file manager's default name, numbered when taken; the row is selected with its name editor open, as in Finder, Explorer and GNOME Files; saved as an explicit directory record. [Native capture](../../screenshots/zip-new-folder/README.md) | #32, #153 |
 | Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Implemented: [task-based pages with search and one-line explanations](#settings-activity-and-find-a-command), only for what exists | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
-| Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | Presets with a plain summary and a path preview for the current archive | #48, #38, #64 |
+| Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | The core and the command line have [presets](../presets.md) with a summary in words, checks before the work and the resolved path. The Settings page and a path preview for the current archive are planned; there is no batch rename for a preset to hold | #48, #38, #64 |
 | Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. An external helper appears there when ArcForge gets one | #144, #42, #56 |
 | Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Implemented: [Select by Filter](#select-by-filter), with every entry a filter takes on screen before anything happens | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
@@ -294,11 +294,11 @@ switches. Its Transcript window is a text log. ArcForge takes the subjects and
 orders them by task (#142, #144, #146, #147).
 
 - **Pages by task.** General, Toolbar, Columns, Extracting, Creating and
-  Saving, Opening Files, Formats, Places, Filters, Passwords and Advanced. Each
-  setting has one line that says what it does, so a page needs no manual.
-  Settings for features that do not exist yet are not shown.
+  Saving, Opening Files, Formats, Places, Filters, Presets, Passwords and
+  Advanced. Each setting has one line that says what it does, so a page
+  needs no manual. Settings for features that do not exist yet are not shown.
 - **Search finds the setting, not only the page.** It knows synonyms, such as
-  "quarantine" and "mark of the web" for the download mark. Eleven pages are
+  "quarantine" and "mark of the web" for the download mark. Twelve pages are
   too many to look through.
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
@@ -311,7 +311,7 @@ orders them by task (#142, #144, #146, #147).
   no passwords, and no names from an archive that hides them.
 
 The hosts differ where the systems do. macOS has a settings window with a
-sidebar, like System Settings, because nine or more toolbar tabs do not fit a window
+sidebar, like System Settings, because ten or more toolbar tabs do not fit a window
 that also has a search field. It is modeless: macOS applications let you
 change a setting and look at the document. Windows has a Win32 dialog with the
 same page list at the left, owned by the archive window, as a dialog of a

@@ -7,6 +7,8 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcforge_core::archive::credentials::CredentialId;
+#[cfg(unix)]
+use arcforge_core::archive::post_action::ProgramArgument;
 use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, Destination, DestinationPolicy, ExtractPreset,
@@ -521,17 +523,31 @@ fn without_a_terminal_a_missing_password_is_a_failure() {
     assert!(!fixture.path("work.rar").exists());
 }
 
+/// The script writes its argument beside itself, so the file says each run
+/// and which plan it came from.
+#[cfg(unix)]
 #[test]
 fn programs_of_a_preset_need_a_word_from_the_user() {
+    use std::os::unix::fs::PermissionsExt;
+
     let fixture = Fixture::new();
+    fs::create_dir(fixture.path("done")).unwrap();
     let program = fixture.path("upload");
+    fs::write(&program, "#!/bin/sh\necho \"$1\" >> \"$0.ran\"\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = || fs::read_to_string(fixture.path("upload.ran")).ok();
+    let mut action = ProgramAction::new(&program);
+    action.arguments = vec![ProgramArgument::parse("{operation}").unwrap()];
     let id = fixture.save(
         "Upload",
         Preset::Create(CreatePreset {
             destination: Some(DestinationPolicy::Beside),
             after: Some(PostActionPlan {
-                sources: SourceAction::Trash,
-                ..runs(&program)
+                programs: vec![action],
+                sources: SourceAction::Move {
+                    folder: fixture.path("done"),
+                },
+                ..PostActionPlan::default()
             }),
             ..CreatePreset::default()
         }),
@@ -553,18 +569,78 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
         plan["data"]["preset"]["unapproved_programs"][0]["program"],
         program.to_str().unwrap()
     );
+    assert_eq!(
+        plan["data"]["post_actions"]["plan"]["sources"]["action"],
+        "move"
+    );
     let text = fixture.ok(&["create", "work", "--preset", "Upload", "--dry-run"]);
     assert!(text.contains("not run without --allow-programs"), "{text}");
-    fixture.change(|settings| settings.approve_preset_programs(&id));
-    let plan = fixture.json(&[
+    assert_eq!(ran(), None);
+    assert!(fixture.path("work/notes.txt").exists());
+
+    // Actions given for this create take the place of the preset's.
+    fixture.ok(&[
         "create",
         "work",
         "--preset",
         "Upload",
-        "--dry-run",
-        "--json",
+        "--output",
+        "own.zip",
+        "--after-run",
+        program.to_str().unwrap(),
+        "--after-run-argument",
+        "typed",
     ]);
-    assert_eq!(plan["data"]["preset"]["unapproved_programs"], json!([]));
+    assert_eq!(ran().as_deref(), Some("typed\n"));
+    assert!(fixture.path("work/notes.txt").exists());
+
+    // One word for one command.
+    fixture.ok(&[
+        "create",
+        "work/log",
+        "--preset",
+        "Upload",
+        "--allow-programs",
+    ]);
+    assert_eq!(ran().as_deref(), Some("typed\ncreate\n"));
+    assert!(fixture.path("done/log/trace.log").exists());
+    fixture.refused(&["create", "work", "--preset", "Upload"], 2);
+
+    // The approval of the desktop.
+    fixture.change(|settings| settings.approve_preset_programs(&id));
+    let done = fixture.json(&["create", "work", "--preset", "Upload", "--json"]);
+    assert_eq!(done["data"]["post_actions"]["succeeded"], true, "{done}");
+    assert_eq!(done["data"]["preset"]["unapproved_programs"], json!([]));
+    assert_eq!(ran().as_deref(), Some("typed\ncreate\ncreate\n"));
+    assert!(fixture.path("done/work/notes.txt").exists());
+}
+
+#[test]
+fn an_extraction_moves_its_archive_as_the_preset_says() {
+    let fixture = Fixture::new();
+    fixture.ok(&["create", "work", "--output", "a.zip"]);
+    fs::create_dir(fixture.path("done")).unwrap();
+    let preset = |folder: &str| {
+        Preset::Extract(ExtractPreset {
+            destination: Some(DestinationPolicy::Beside),
+            after: Some(PostActionPlan {
+                sources: SourceAction::Move {
+                    folder: fixture.path(folder),
+                },
+                ..PostActionPlan::default()
+            }),
+            ..ExtractPreset::default()
+        })
+    };
+    fixture.save("Gone", preset("gone"));
+    fixture.save("Done", preset("done"));
+    // A folder that is not there stops the extraction before it starts.
+    fixture.refused(&["extract", "a.zip", "--preset", "Gone"], 2);
+    assert!(!fixture.path("a-extracted").exists());
+    fixture.ok(&["extract", "a.zip", "--preset", "Done"]);
+    assert!(fixture.path("a-extracted/work/notes.txt").exists());
+    assert!(fixture.path("done/a.zip").exists());
+    assert!(!fixture.path("a.zip").exists());
 }
 
 #[test]

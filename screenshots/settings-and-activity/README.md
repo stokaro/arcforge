@@ -8,6 +8,87 @@ Linux, where no toolkit of the system belongs to the window.
 
 Every entry of the activity logs comes from a real operation in the run.
 
+## macOS
+
+macOS 26.7.2 (25G332) and 15.8.2 (24H232) on ARM64 GitHub-hosted runners, with
+the release package of `910ea528` (`cargo xtask package --target
+aarch64-apple-darwin`, Xcode 26.3). The source commit in each `BUILD-INFO.json`
+is `910ea528` with the workflow of the captures. The display is a virtual one of
+1480 × 960 points at 2×. Settings is 800 × 540 points, Activity 720 × 512 (720 ×
+508 on macOS 15) and the archive window 1180 × 760. Window pictures have the
+title bar of the system and no shadow. The menus, the questions of macOS and the
+pictures of Activity over the archive are parts of the desktop. The appearance
+of the system was light or dark, and ArcForge followed it.
+
+[`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift)
+makes them and runs only on a GitHub-hosted Mac. It uses the keyboard, and the
+accessibility action or a click where a step of `report.json` says so. The
+pictures of macOS 26 are from [this
+run](https://github.com/stokaro/arcforge/actions/runs/48762911664), those of
+macOS 15 from a [second
+run](https://github.com/stokaro/arcforge/actions/runs/48766929713) with the same
+package.
+
+| Scene | macOS 26 | macOS 15 |
+| --- | --- | --- |
+| Settings > General | [light](macos/26/light/01-settings-general.png), [dark](macos/26/dark/01-settings-general.png) | [light](macos/15/light/01-settings-general.png), [dark](macos/15/dark/01-settings-general.png) |
+| Settings > Formats, with 7z selected | [light](macos/26/light/02-settings-formats.png), [dark](macos/26/dark/02-settings-formats.png) | [light](macos/15/light/02-settings-formats.png), [dark](macos/15/dark/02-settings-formats.png) |
+| Settings > Opening Files, with Not archives | [light](macos/26/light/03-settings-opening.png), [dark](macos/26/dark/03-settings-opening.png) | [light](macos/15/light/03-settings-opening.png), [dark](macos/15/dark/03-settings-opening.png) |
+| Settings > Places | [light](macos/26/light/04-settings-places.png), [dark](macos/26/dark/04-settings-places.png) | [light](macos/15/light/04-settings-places.png), [dark](macos/15/dark/04-settings-places.png) |
+| Settings > Advanced, with the activity log | [light](macos/26/light/05-settings-advanced.png), [dark](macos/26/dark/05-settings-advanced.png) | [light](macos/15/light/05-settings-advanced.png), [dark](macos/15/dark/05-settings-advanced.png) |
+| A search for "archive" in Settings | [light](macos/26/light/06-settings-search.png), [dark](macos/26/dark/06-settings-search.png) | [light](macos/15/light/06-settings-search.png), [dark](macos/15/dark/06-settings-search.png) |
+| Activity: report of a canceled test | [light](macos/26/light/07-activity-canceled.png), [dark](macos/26/dark/07-activity-canceled.png) | [light](macos/15/light/07-activity-canceled.png), [dark](macos/15/dark/07-activity-canceled.png) |
+| Activity: report of a test that found damage | [light](macos/26/light/08-activity-failed-test.png), [dark](macos/26/dark/08-activity-failed-test.png) | [light](macos/15/light/08-activity-failed-test.png), [dark](macos/15/dark/08-activity-failed-test.png) |
+| Activity: report of an extraction | [light](macos/26/light/09-activity-extraction.png), [dark](macos/26/dark/09-activity-extraction.png) | [light](macos/15/light/09-activity-extraction.png), [dark](macos/15/dark/09-activity-extraction.png) |
+| Activity over the archive window | [light](macos/26/light/10-activity-over-the-archive.png), [dark](macos/26/dark/10-activity-over-the-archive.png) | [light](macos/15/light/10-activity-over-the-archive.png), [dark](macos/15/dark/10-activity-over-the-archive.png) |
+| File menu | [light](macos/26/light/11-menu-file.png), [dark](macos/26/dark/11-menu-file.png) | [light](macos/15/light/11-menu-file.png), [dark](macos/15/dark/11-menu-file.png) |
+| Edit menu | [light](macos/26/light/12-menu-edit.png), [dark](macos/26/dark/12-menu-edit.png) | [light](macos/15/light/12-menu-edit.png), [dark](macos/15/dark/12-menu-edit.png) |
+| View menu | [light](macos/26/light/13-menu-view.png), [dark](macos/26/dark/13-menu-view.png) | [light](macos/15/light/13-menu-view.png), [dark](macos/15/dark/13-menu-view.png) |
+| Go menu | [light](macos/26/light/14-menu-go.png), [dark](macos/26/dark/14-menu-go.png) | [light](macos/15/light/14-menu-go.png), [dark](macos/15/dark/14-menu-go.png) |
+| Window menu | [light](macos/26/light/15-menu-window.png), [dark](macos/26/dark/15-menu-window.png) | [light](macos/15/light/15-menu-window.png), [dark](macos/15/dark/15-menu-window.png) |
+| Help menu: "extract" in AppKit's search field | [light](macos/26/light/16-menu-help.png), [dark](macos/26/dark/16-menu-help.png) | [light](macos/15/light/16-menu-help.png), [dark](macos/15/dark/16-menu-help.png) |
+| Tab on every control, with Keyboard navigation on | [light](macos/26/light/17-keyboard-navigation.png) | [light](macos/15/light/17-keyboard-navigation.png) |
+| ZIP: macOS asks, the answer is Keep | [question](macos/26/light/18-default-zip-kept-question.png), [after it](macos/26/light/18-default-zip-kept.png) | no question |
+| TAR: Keep for .tgz only | [question](macos/26/light/19-default-tar-partly-changed-question.png), [after it](macos/26/light/19-default-tar-partly-changed.png) | no question |
+| ZIP opens with ArcForge | [question](macos/26/light/20-default-zip-changed-question.png), [after it](macos/26/light/20-default-zip-changed.png) | [light](macos/15/light/20-default-zip-changed.png) |
+| TAR opens with ArcForge | [question](macos/26/light/21-default-tar-changed-question.png), [after it](macos/26/light/21-default-tar-changed.png) | [light](macos/15/light/21-default-tar-changed.png) |
+| Places with four added folders, the focus back on Add… | [light](macos/26/light/22-places-added.png) | [light](macos/15/light/22-places-added.png) |
+| Move menu. Old Backups is no longer on the disk | [light](macos/26/light/23-move-menu.png) | [light](macos/15/light/23-move-menu.png) |
+| Move in the overflow menu of a 900-point window | [light](macos/26/light/24-move-menu-in-overflow.png) | [light](macos/15/light/24-move-menu-in-overflow.png) |
+
+`report.json` of [macOS 26](macos/26/report.json) and [macOS
+15](macos/15/report.json) has the keys of each step, the element with the focus
+after it (`AXFocusedUIElement`), the controls of each window and the items of
+each menu.
+
+- Command-Comma opens Settings with the focus in the list of pages, and
+  Option-Command-0 opens Activity with the focus in its list. Command-W closes
+  only that window. The focus returns to the same archive row, and the arrow
+  keys move it.
+- With Keyboard navigation on, Tab reaches every control of each page and
+  returns to the list of pages. It does not stop at a scroll bar.
+- No control of the two windows is without an accessible name.
+- The panel of Add… is a sheet of Settings, and the focus returns to Add….
+- The default application was read back with `NSWorkspace`. macOS 15 changes it
+  at once. macOS 26 asks first, once for ZIP and four times for the types of TAR,
+  and changes a type only after Use "ArcForge". After Keep, the page says which
+  extensions another application still opens.
+- Client Work in the Move menu moved the archive, and the window kept it open.
+  Edit Places… opens Settings at Places from the toolbar and from its overflow
+  menu.
+
+An archive opened at the start of ArcForge has no focused element before the
+first key (#728).
+
+On macOS 15 the overflow menu keeps the items it had when it was opened first in
+a window. If the Archive group leaves the toolbar later, its commands are missing
+from that menu until ArcForge starts again. They stay in the menu bar. macOS 26
+does not do this. For this reason the script chooses Toolbar Icons and Text on
+macOS 15 before it opens the overflow menu.
+
+VoiceOver, Increase Contrast, Intel and macOS 11 to 14 were not checked for this
+topic.
+
 ## Linux
 
 Debian 13 ARM64, Plasma 6.3.6 on Wayland (KWin 6.3.6, Breeze), 1440 × 900 at

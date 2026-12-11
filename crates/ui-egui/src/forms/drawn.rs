@@ -34,6 +34,7 @@ pub(in crate::forms) fn viewport(window: FormWindow) -> egui::ViewportId {
         FormWindow::Activity => "arcforge-activity",
         FormWindow::Commands => "arcforge-commands",
         FormWindow::Filter => "arcforge-filter",
+        FormWindow::Preset => "arcforge-preset",
     })
 }
 
@@ -43,6 +44,7 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Activity => ([860.0, 600.0], [520.0, 360.0]),
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
         FormWindow::Filter => ([680.0, 760.0], [560.0, 400.0]),
+        FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
     }
 }
 
@@ -52,7 +54,7 @@ impl ArchiveWorkspace {
         if self.forms.host != FormHost::Drawn {
             return;
         }
-        self.reopen_settings();
+        self.reopen_forms(context);
         for window in FormWindow::ALL {
             let id = viewport(window);
             let activate = std::mem::take(&mut self.forms.activate[window as usize]);

@@ -647,6 +647,7 @@ impl ArchiveWorkspace {
                 .new_archive
                 .as_ref()
                 .is_some_and(super::new_archive::NewArchive::password_prompt_open)
+            || self.preset_work.asking()
     }
 
     /// Present the prompt, take its answer, and hand the password to the

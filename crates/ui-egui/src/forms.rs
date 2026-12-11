@@ -12,6 +12,8 @@ mod commands;
 mod drawn;
 mod filter;
 mod formats;
+mod preset;
+mod presets;
 mod saved_filters;
 mod settings;
 
@@ -26,6 +28,7 @@ use super::row_menu::MenuCommand;
 use super::{ArchiveWorkspace, WorkspaceCommand};
 
 pub use filter::FilterStart;
+pub(super) use presets::{PresetPath, PresetWork};
 pub use settings::SettingsPage;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -34,10 +37,18 @@ pub enum FormWindow {
     Activity,
     Commands,
     Filter,
+    /// One saved preset (#48), opened from Settings.
+    Preset,
 }
 
 impl FormWindow {
-    pub const ALL: [Self; 4] = [Self::Settings, Self::Activity, Self::Commands, Self::Filter];
+    pub const ALL: [Self; 5] = [
+        Self::Settings,
+        Self::Activity,
+        Self::Commands,
+        Self::Filter,
+        Self::Preset,
+    ];
 }
 
 /// A row's key made from what the row stands for (FNV-1a), so an event for
@@ -82,6 +93,7 @@ pub(super) struct Forms {
     activity: Option<activity::State>,
     commands: Option<commands::State>,
     filter: Option<filter::State>,
+    preset: Option<preset::State>,
     /// The rules of Select by Filter when it closed.
     last_filter: Option<filter::Rules>,
     /// What each window of the platform shows, by [`FormWindow`].
@@ -93,8 +105,11 @@ pub(super) struct Forms {
     /// Settings closed for a question over the archive window, and opens
     /// again where it was.
     return_to: Option<settings::State>,
-    /// The last question came from Settings, not from the menus.
-    asked_from_settings: bool,
+    /// The same for a preset, also before it opens in place of Settings.
+    waiting_preset: Option<preset::State>,
+    /// The window the last question came from, unless that was the archive
+    /// window or a window that closed for it.
+    asked_from: Option<FormWindow>,
     /// A command that waits until the window it came from is closed.
     after_close: Option<MenuCommand>,
     /// What the search field of each drawn window holds.
@@ -108,6 +123,7 @@ impl Forms {
             FormWindow::Activity => self.activity.is_some(),
             FormWindow::Commands => self.commands.is_some(),
             FormWindow::Filter => self.filter.is_some(),
+            FormWindow::Preset => self.preset.is_some(),
         }
     }
 
@@ -117,7 +133,7 @@ impl Forms {
 
     /// The next question belongs to the archive window.
     pub(super) fn forget_question(&mut self) {
-        self.asked_from_settings = false;
+        self.asked_from = None;
     }
 
     fn close(&mut self, window: FormWindow) {
@@ -130,8 +146,14 @@ impl Forms {
                     self.last_filter = Some(state.into_rules());
                 }
             }
+            FormWindow::Preset => self.preset = None,
         }
         self.queries[window as usize].clear();
+    }
+
+    /// The preset of the open window, or of the one that comes back.
+    fn preset_state(&mut self) -> Option<&mut preset::State> {
+        self.preset.as_mut().or(self.waiting_preset.as_mut())
     }
 
     /// A window holds the archive window.
@@ -180,9 +202,11 @@ impl ArchiveWorkspace {
             || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
             || self.forget_all_dialog.is_some()
+            || self.preset_work.asking()
             || self.native_picker_pending();
-        (asks && self.forms.asked_from_settings && self.forms.settings.is_some())
-            .then_some(FormWindow::Settings)
+        self.forms
+            .asked_from
+            .filter(|window| asks && self.forms.is_open(*window))
     }
 
     /// A window drawn inside the archive window takes its input.
@@ -264,6 +288,7 @@ impl ArchiveWorkspace {
             FormWindow::Activity => self.activity_form(),
             FormWindow::Commands => self.commands_form(context),
             FormWindow::Filter => self.filter_form(context),
+            FormWindow::Preset => self.preset_form(),
         }
     }
 
@@ -283,7 +308,7 @@ impl ArchiveWorkspace {
         } else if let Some(command) = self.forms.after_close.take() {
             self.run_menu_command(command, context);
         }
-        self.reopen_settings();
+        self.reopen_forms(context);
         for window in FormWindow::ALL {
             let index = window as usize;
             let activate = std::mem::take(&mut self.forms.activate[index]);
@@ -329,6 +354,7 @@ impl ArchiveWorkspace {
             FormWindow::Activity => "the activity log",
             FormWindow::Commands => "the list of commands",
             FormWindow::Filter => "Select by Filter",
+            FormWindow::Preset => "the preset",
         };
         self.error = Some(arcforge_core::archive::escape_display(&format!(
             "Could not open {name}: {reason}"
@@ -357,6 +383,7 @@ impl ArchiveWorkspace {
                 FormWindow::Activity => self.apply_activity_event(event, context),
                 FormWindow::Commands => self.apply_commands_event(event, context),
                 FormWindow::Filter => self.apply_filter_event(event, context),
+                FormWindow::Preset => self.apply_preset_event(event, context),
             }
             self.forms.answer[window as usize] = true;
         }
@@ -387,21 +414,30 @@ impl ArchiveWorkspace {
     fn ask_from_settings(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.forms.host == FormHost::Modeless {
             self.dispatch_command(command, context);
-            self.forms.asked_from_settings = true;
+            self.forms.asked_from = Some(FormWindow::Settings);
         } else {
             let command = MenuCommand::Workspace(command);
             self.close_form_for(FormWindow::Settings, command, context);
         }
     }
 
-    /// Settings closed to let the archive window ask something, and opens
-    /// again once that is over.
-    fn reopen_settings(&mut self) {
-        if self.forms.return_to.is_some()
-            && self.forms.settings.is_none()
-            && !self.native_picker_pending()
-            && !self.modal_archive_alert_pending()
-        {
+    /// A window that closed to let the archive window ask something, or to
+    /// make room for another window, opens again once that is over.
+    fn reopen_forms(&mut self, context: &egui::Context) {
+        if self.forms.waiting_preset.is_none() && self.forms.return_to.is_none() {
+            return;
+        }
+        if self.forms.holds_archive_window() {
+            // The window before it closes in this frame.
+            context.request_repaint();
+            return;
+        }
+        if self.native_picker_pending() || self.modal_archive_alert_pending() {
+            return;
+        }
+        if self.forms.waiting_preset.is_some() {
+            self.forms.preset = self.forms.waiting_preset.take();
+        } else if self.forms.settings.is_none() && self.forms.preset.is_none() {
             self.forms.settings = self.forms.return_to.take();
         }
     }

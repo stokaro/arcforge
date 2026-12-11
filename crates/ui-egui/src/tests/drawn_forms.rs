@@ -107,8 +107,13 @@ fn the_arrow_keys_change_the_page_of_settings() {
     } else {
         "Toolbar"
     };
+    let search = if cfg!(windows) {
+        "Find a setting"
+    } else {
+        "Search"
+    };
     let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
-    assert_eq!(drawn.focus(), "Search");
+    assert_eq!(drawn.focus(), search);
     drawn.press(Key::ArrowDown, Modifiers::NONE);
     assert_eq!(drawn.focus(), "General", "Down leaves the search field");
     drawn.press(Key::ArrowDown, Modifiers::NONE);
@@ -120,7 +125,7 @@ fn the_arrow_keys_change_the_page_of_settings() {
     assert_eq!(drawn.page(), "Advanced", "the last page stays");
     drawn.press(Key::ArrowUp, Modifiers::NONE);
     // Without a password store there is no Passwords page between them.
-    assert_eq!(drawn.page(), "Filters");
+    assert_eq!(drawn.page(), "Presets");
 
     // The pages are one Tab stop, so the next one is on the page.
     drawn.press(Key::Home, Modifiers::NONE);
@@ -129,7 +134,7 @@ fn the_arrow_keys_change_the_page_of_settings() {
     drawn.press(Key::Tab, Modifiers::SHIFT);
     assert_eq!(drawn.focus(), "General");
     drawn.press(Key::F, Modifiers::COMMAND | Modifiers::CTRL);
-    assert_eq!(drawn.focus(), "Search");
+    assert_eq!(drawn.focus(), search);
 }
 
 /// There is no OK button, so closing the window saves what was typed.
