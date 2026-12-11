@@ -611,6 +611,9 @@ pub struct ArchiveWorkspace {
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
+    /// Where the arrow keys go on from after a folder closed over the row
+    /// they were on. This row is not selected.
+    keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
@@ -1065,6 +1068,7 @@ impl ArchiveWorkspace {
             selected_folders: BTreeSet::new(),
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
+            keyboard_row: None,
             inline_rename: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
@@ -3553,7 +3557,9 @@ impl ArchiveWorkspace {
             self.apply(reply);
         }
         if had_selection && self.selection_count() == 0 {
+            let keyboard_row = self.keyboard_row.take();
             self.clear_selection();
+            self.keyboard_row = keyboard_row;
         }
     }
 
@@ -3755,11 +3761,7 @@ impl ArchiveWorkspace {
                 }
                 self.created_folder = created;
                 self.select_copies(copies);
-                if changed_only
-                    || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
-                {
-                    self.keep_visible_selection();
-                }
+                self.keep_visible_selection();
 
                 if revalidating {
                     self.finish_revalidation(true);
@@ -3795,14 +3797,7 @@ impl ArchiveWorkspace {
                         .map_or(0, |document| document.totals.entries as usize),
                     !query.is_empty(),
                 );
-                self.rows = rows;
-                if changed_only
-                    || (folder != self.applied_folder && self.selection_count() != 0)
-                    || matches!(mode, ViewMode::Columns | ViewMode::Icons)
-                    || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
-                {
-                    self.keep_visible_selection();
-                }
+                self.replace_rows(rows, mode);
                 self.applied_query = query.clone();
                 self.query = query;
                 self.applied_folder = folder.clone();
@@ -4034,6 +4029,7 @@ impl ArchiveWorkspace {
         self.selected_folders.clear();
         self.selected_staged.clear();
         self.selected_folder = None;
+        self.keyboard_row = None;
         let path = document.snapshot.path().to_path_buf();
         // An archive opened from a temporary copy is not a place to return
         // to, and its name may come from an encrypted archive.
@@ -4304,6 +4300,7 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         self.selection_anchor = None;
+        self.keyboard_row = None;
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -5808,32 +5805,35 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Drop selected items hidden by a change of folder or view.
+    /// Drop selected items that have no row now. A command must never act on
+    /// an item the user cannot see as selected.
     fn keep_visible_selection(&mut self) {
         let Some(document) = self.document.clone() else {
             return;
         };
-        let had_selection = self.selection_count() != 0;
+        if self.selection_count() == 0 {
+            return;
+        }
         let mut entries = BTreeSet::new();
         let mut folders = BTreeSet::new();
         let mut staged = BTreeSet::new();
+        let mut selected_listed = false;
         for row in &self.rows {
-            match row_key(&document, *row) {
-                RowKey::Entry(id) => {
-                    entries.insert(id);
-                }
-                RowKey::Folder(path) => {
-                    folders.insert(path);
-                }
-                RowKey::Staged(path) => {
-                    staged.insert(path);
-                }
+            // A folder row also stands for the folder's own entry.
+            selected_listed |= row
+                .entry
+                .and_then(|index| document.snapshot.entries.get(index))
+                .is_some_and(|entry| Some(entry.id) == self.selected);
+            let key = row_key(&document, *row);
+            if self.row_selected(&key) {
+                match key {
+                    RowKey::Entry(id) => entries.insert(id),
+                    RowKey::Folder(path) => folders.insert(path),
+                    RowKey::Staged(path) => staged.insert(path),
+                };
             }
         }
-        self.selected_entries.retain(|id| entries.contains(id));
-        self.selected_folders.retain(|path| folders.contains(path));
-        self.selected_staged.retain(|path| staged.contains(path));
-        if self.selected.is_some_and(|id| !entries.contains(&id)) {
+        if self.selected.is_some() && !selected_listed {
             self.selected = None;
             self.clear_preview();
         }
@@ -5844,8 +5844,57 @@ impl ArchiveWorkspace {
         {
             self.selected_folder = None;
         }
-        if had_selection && self.selection_count() == 0 {
+        self.selected_entries = entries;
+        self.selected_folders = folders;
+        self.selected_staged = staged;
+        if self.selection_count() == 0 {
             self.clear_selection();
+        }
+    }
+
+    /// The row the arrow keys start from and the folder rows around it, the
+    /// nearest first.
+    fn keyboard_row_and_parents(&self, document: &PreparedDocument) -> Vec<RowKey> {
+        let Some(index) = self.keyboard_row_index(document) else {
+            return Vec::new();
+        };
+        let mut depth = self.rows[index].depth;
+        let parents = self.rows[..index].iter().rev().filter(|row| {
+            let parent = row.depth < depth;
+            if parent {
+                depth = row.depth;
+            }
+            parent
+        });
+        std::iter::once(&self.rows[index])
+            .chain(parents)
+            .map(|row| row_key(document, *row))
+            .collect()
+    }
+
+    /// Show new rows and keep the selection and the keyboard on rows that are
+    /// still listed. When a folder closes over the row the arrow keys start
+    /// from, they go on from the folder, which is not selected: Delete would
+    /// otherwise act on everything in it.
+    fn replace_rows(&mut self, rows: Vec<ViewRow>, mode: ViewMode) {
+        let document = self
+            .document
+            .clone()
+            .filter(|_| mode == ViewMode::Outline && self.applied_view_mode == ViewMode::Outline);
+        let start = document
+            .as_ref()
+            .map(|document| self.keyboard_row_and_parents(document))
+            .unwrap_or_default();
+        self.rows = rows;
+        self.keep_visible_selection();
+        self.keyboard_row = None;
+        if let Some(document) = document {
+            let row = start
+                .into_iter()
+                .find(|key| self.rows.iter().any(|row| row_is(&document, *row, key)));
+            if row != self.active_row_key() {
+                self.keyboard_row = row;
+            }
         }
     }
 
@@ -5855,6 +5904,7 @@ impl ArchiveWorkspace {
         self.selected_folders.clear();
         self.selected_staged.clear();
         self.selection_anchor = None;
+        self.keyboard_row = None;
         self.selected_folder = None;
         self.selected = None;
         self.clear_preview();
@@ -5881,6 +5931,7 @@ impl ArchiveWorkspace {
     }
 
     fn mark_row(&mut self, key: &RowKey, marked: bool) {
+        self.keyboard_row = None;
         match key {
             RowKey::Entry(id) => {
                 if marked {
@@ -6085,8 +6136,7 @@ impl ArchiveWorkspace {
             return None;
         }
         if self.applied_view_mode == ViewMode::Outline && !self.outline_all_open() {
-            // Collapsing an ancestor retains selection for the inspector. Only
-            // folders still shown in the outline can be opened by this command.
+            // This command opens only a folder that the outline shows.
             let base = self.applied_folder.as_deref().unwrap_or("");
             let relative = folder.strip_prefix(base)?.trim_end_matches('/');
             if relative.match_indices('/').any(|(index, _)| {
@@ -8721,7 +8771,7 @@ impl ArchiveWorkspace {
                                 // through the focused node's active descendant (#681).
                                 let active_row = self
                                     .archive_focus_holder(ui.ctx())
-                                    .zip(self.active_row_key());
+                                    .zip(self.keyboard_row_key());
                                 for index in range {
                                     let row = self.rows[index];
                                     let key = row_key(&document, row);
@@ -13224,6 +13274,21 @@ fn row_key(document: &PreparedDocument, row: ViewRow) -> RowKey {
                 None => RowKey::Entry(document.snapshot.entries[index].id),
             }
         }
+    }
+}
+
+/// Whether `row` has `key`, without building the row's own key.
+fn row_is(document: &PreparedDocument, row: ViewRow, key: &RowKey) -> bool {
+    match (row.folder, key) {
+        (Some(folder), RowKey::Folder(path)) => document.folders[folder] == *path,
+        (None, RowKey::Entry(id)) => row
+            .entry
+            .and_then(|index| document.snapshot.entries.get(index))
+            .is_some_and(|entry| entry.id == *id),
+        (None, RowKey::Staged(path)) => row
+            .entry
+            .is_some_and(|index| document.staged_path(index) == Some(path.as_str())),
+        _ => false,
     }
 }
 

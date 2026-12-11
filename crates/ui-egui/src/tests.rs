@@ -2872,12 +2872,12 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
         &context,
     );
     assert!(go_item(&workspace, "Open").0);
+    // Documents closes over the selected folder. Open has nothing to act on,
+    // and the enclosing folder does not take the selection instead.
     workspace.toggle_folder("Documents/".into(), &context);
     finish_job(&mut workspace);
-    assert_eq!(
-        workspace.selected_folder.as_deref(),
-        Some("Documents/Nested/")
-    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.selected_folder, None);
     assert!(!go_item(&workspace, "Open").0);
     assert!(!go_item(&workspace, "Enclosing Folder").0);
 }
@@ -4243,6 +4243,180 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
     assert_eq!(workspace.selection_count(), 0);
     assert_eq!(workspace.selected, None);
     assert!(workspace.preview.is_none());
+}
+
+/// Delete, Open and the other commands act on the selection, so an item
+/// leaves it when its row does.
+#[test]
+fn an_item_leaves_the_selection_when_its_row_disappears() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let documents = RowKey::Folder("Documents/".into());
+    let select = |workspace: &mut ArchiveWorkspace, key: &RowKey| {
+        workspace.select_row_key(key, egui::Modifiers::NONE, &context);
+        finish_job(workspace);
+        assert!(workspace.row_selected(key), "{key:?}");
+        assert!(workspace.toolbar_state().can_delete);
+    };
+    let nothing_to_act_on = |workspace: &ArchiveWorkspace, change: &str| {
+        assert_eq!(workspace.selection_count(), 0, "{change}");
+        assert_eq!(workspace.selected, None, "{change}");
+        assert_eq!(workspace.selected_folder, None, "{change}");
+        assert_eq!(workspace.selected_folder_to_open(), None, "{change}");
+        assert!(!workspace.toolbar_state().can_delete, "{change}");
+    };
+
+    for flat in [ViewMode::List, ViewMode::FlatList] {
+        workspace.set_view(ViewMode::Outline, &context);
+        finish_job(&mut workspace);
+        select(&mut workspace, &documents);
+        workspace.set_view(flat, &context);
+        finish_job(&mut workspace);
+        nothing_to_act_on(&workspace, &format!("{flat:?} lists no folders"));
+    }
+
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    let guide = workspace
+        .rows
+        .iter()
+        .find(|row| row.depth == 1)
+        .map(|row| row_key(workspace.document.as_ref().unwrap(), *row))
+        .expect("Guide.txt inside the open folder");
+    select(&mut workspace, &guide);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    nothing_to_act_on(&workspace, "the folder closed over the file");
+
+    // Opening the folder again does not select the file again.
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    nothing_to_act_on(&workspace, "the folder opened again");
+
+    // The closed folder itself is still listed.
+    select(&mut workspace, &documents);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.row_selected(&documents));
+
+    // A search lists only the matches.
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("readme".into()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.rows.len(), 1);
+    nothing_to_act_on(&workspace, "the search left the folder out");
+}
+
+/// The arrow keys go on from the folder that closed over the selected row.
+/// The folder is not selected, because Delete would then act on all of it.
+#[test]
+fn the_arrow_keys_continue_from_a_folder_that_closed_over_the_selection() {
+    use egui::{Key, Modifiers};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Archive/First.txt", b"first"),
+            (b"Documents/Nested/Guide.txt", b"guide"),
+            (b"README.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 620.0);
+    let press = |workspace: &mut ArchiveWorkspace, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            1,
+            archive_key(key, modifiers),
+            modifiers,
+        );
+        finish_job(workspace);
+    };
+    let folder = |path: &str| RowKey::Folder(path.into());
+    let documents = folder("Documents/");
+    let close_over_the_guide = |workspace: &mut ArchiveWorkspace| {
+        for path in ["Documents/", "Documents/Nested/"] {
+            if !workspace.expanded_folders.contains(path) {
+                workspace.toggle_folder(path.into(), &context);
+                finish_job(workspace);
+            }
+        }
+        let document = workspace.document.clone().unwrap();
+        let guide = workspace.rows.iter().position(|row| row.depth == 2);
+        let guide = row_key(&document, workspace.rows[guide.expect("Guide.txt")]);
+        workspace.select_row_key(&guide, Modifiers::NONE, &context);
+        finish_job(workspace);
+        workspace.toggle_folder("Documents/".into(), &context);
+        finish_job(workspace);
+        assert_eq!(workspace.selection_count(), 0);
+        guide
+    };
+    let only_selected = |workspace: &ArchiveWorkspace, key: &RowKey| {
+        assert_eq!(workspace.selection_count(), 1, "{key:?}");
+        assert!(workspace.row_selected(key), "{key:?}");
+    };
+
+    // The nearest folder that is still listed is two levels up.
+    close_over_the_guide(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let update = output.platform_output.accesskit_update.unwrap();
+    let node = |id| {
+        let found = update.nodes.iter().find(|(node_id, _)| *node_id == id);
+        found.map(|(_, node)| node)
+    };
+    let followed = node(update.focus)
+        .and_then(egui::accesskit::Node::active_descendant)
+        .and_then(node)
+        .expect("a screen reader follows the folder");
+    assert!(followed.label().unwrap().starts_with("Documents"));
+    assert_eq!(followed.is_selected(), Some(false));
+    press(&mut workspace, Key::ArrowUp, Modifiers::NONE);
+    only_selected(&workspace, &folder("Archive/"));
+    close_over_the_guide(&mut workspace);
+    press(&mut workspace, Key::ArrowDown, Modifiers::SHIFT);
+    only_selected(&workspace, &RowKey::Entry(2));
+
+    // Right opens the folder again, and the next Right goes into it.
+    let guide = close_over_the_guide(&mut workspace);
+    press(&mut workspace, Key::ArrowRight, Modifiers::NONE);
+    assert!(workspace.expanded_folders.contains("Documents/"));
+    assert_eq!(workspace.selection_count(), 0);
+    press(&mut workspace, Key::ArrowRight, Modifiers::NONE);
+    only_selected(&workspace, &folder("Documents/Nested/"));
+
+    // The rest of a selection stays, and the arrows still start at the folder.
+    workspace.select_row_key(&RowKey::Entry(2), Modifiers::NONE, &context);
+    workspace.select_row_key(&guide, Modifiers::COMMAND, &context);
+    assert_eq!(workspace.selection_count(), 2);
+    workspace.toggle_folder("Documents/".into(), &context);
+    finish_job(&mut workspace);
+    only_selected(&workspace, &RowKey::Entry(2));
+    press(&mut workspace, Key::ArrowUp, Modifiers::NONE);
+    only_selected(&workspace, &folder("Archive/"));
+
+    // A click elsewhere puts the keyboard there.
+    close_over_the_guide(&mut workspace);
+    workspace.select_row_key(&folder("Archive/"), Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    press(&mut workspace, Key::ArrowDown, Modifiers::NONE);
+    only_selected(&workspace, &documents);
 }
 
 #[test]
