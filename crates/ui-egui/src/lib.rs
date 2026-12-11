@@ -8080,8 +8080,22 @@ impl ArchiveWorkspace {
                                         let status_right = row_right.min(clip.right());
                                         let name_left = (icon_rect.right() + CELL_HORIZONTAL_INSET)
                                             .max(clip.left());
-                                        // Keep room for the name and fit the status in the visible row.
-                                        let status_max_width = status_right - name_left - 40.0;
+                                        // The name comes first, and the status gets the rest of
+                                        // the visible row. The tooltip has both in full.
+                                        let name_width = ui.fonts_mut(|fonts| {
+                                            fonts
+                                                .layout_no_wrap(
+                                                    favorites_display_label(row),
+                                                    typography::regular(METRICS.body),
+                                                    color,
+                                                )
+                                                .size()
+                                                .x
+                                        });
+                                        let status_max_width = status_right
+                                            - name_left
+                                            - name_width.ceil()
+                                            - STATUS_GAP;
                                         if status_max_width >= 2.0 * METRICS.small {
                                             let status_color = if contrast.is_some() {
                                                 color
@@ -8106,7 +8120,9 @@ impl ArchiveWorkspace {
                                                 galley,
                                                 status_color,
                                             );
-                                            label_right = position.x - 5.0;
+                                            // The name's cell has an inset at this end too.
+                                            label_right =
+                                                position.x - STATUS_GAP + CELL_HORIZONTAL_INSET;
                                         }
                                     }
                                 }
@@ -11466,6 +11482,8 @@ pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
+/// Between the name of a folder in Files and its status.
+const STATUS_GAP: f32 = 11.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);
