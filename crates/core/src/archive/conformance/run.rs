@@ -23,6 +23,8 @@ use crate::archive::{
     test_archive, write_archive_inventory,
 };
 
+use crate::archive::support::inputs::case_definition;
+
 use super::manifest::{
     EntryPoint, ExpectedEntry, Fixture, Manifest, Negative, Write, sha256, source_bytes,
 };
@@ -182,15 +184,15 @@ pub(super) struct Run<'a> {
     pub cases: Vec<Case>,
 }
 
-/// The SHA-256 of the manifest entry with this ID in `section`.
-fn entry_sha256(raw: &serde_json::Value, section: &str, id: &str) -> String {
+/// The SHA-256 of what defines the case with this ID in `section`.
+fn case_sha256(raw: &serde_json::Value, section: &str, id: &str) -> String {
     let entry = raw[section]
         .as_array()
         .unwrap()
         .iter()
         .find(|entry| entry["id"] == id)
         .unwrap_or_else(|| panic!("{section} has no {id}"));
-    sha256(serde_json::to_string(entry).unwrap().as_bytes())
+    sha256(case_definition(raw, entry).as_bytes())
 }
 
 struct CaseFields<'a> {
@@ -243,7 +245,7 @@ impl Run<'_> {
         let scratch = Scratch::new(&fixture.id);
         let bytes = self.manifest.bytes(fixture);
         let input = sha256(&bytes);
-        let case_sha256 = entry_sha256(&self.raw, "fixtures", &fixture.id);
+        let case_sha256 = case_sha256(&self.raw, "fixtures", &fixture.id);
         let mut results: Vec<(&'static str, Option<&'static str>, Vec<String>)> = Vec::new();
         let mut fail = |operation: &'static str, problems: Vec<String>| {
             results.push((operation, None, problems));
@@ -321,7 +323,7 @@ impl Run<'_> {
             problems.push("the source changed".into());
         }
         problems.extend(escapes(&scratch, &fixture.name));
-        let case_sha256 = entry_sha256(&self.raw, "negative", &case.id);
+        let case_sha256 = case_sha256(&self.raw, "negative", &case.id);
         self.record(CaseFields {
             id: case.id.clone(),
             provider: &fixture.provider,
@@ -370,7 +372,7 @@ impl Run<'_> {
             }
             None => None,
         };
-        let case_sha256 = entry_sha256(&self.raw, "writes", &write.id);
+        let case_sha256 = case_sha256(&self.raw, "writes", &write.id);
         self.record(CaseFields {
             id: write.id.clone(),
             provider: &write.provider,

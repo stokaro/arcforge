@@ -222,6 +222,39 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
     assert!(unexpected.is_empty(), "{unexpected:#?}");
 }
 
+/// The files a `create` case archives are the manifest's shared inputs, so
+/// they are in the digest of every set that names such a case.
+#[test]
+fn the_shared_inputs_are_in_the_digest_of_a_create_case() {
+    let root = std::env::temp_dir().join(format!("arcforge-inputs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("tests/fixtures")).unwrap();
+    let path = "tests/fixtures/conformance-manifest.json";
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(repository().join(path)).unwrap()).unwrap();
+    let digest = |manifest: &serde_json::Value, cases: &'static [&'static str]| {
+        std::fs::write(root.join(path), serde_json::to_vec(manifest).unwrap()).unwrap();
+        let evidence = Evidence {
+            id: "inputs",
+            fixtures: &[],
+            tests: &[],
+            cases,
+        };
+        inputs::inputs_sha256(&evidence, &root).unwrap()
+    };
+    let create = &["zip/manifest-inputs/create"];
+    let rewrite = &["zip/cpython-zipfile/rewrite"];
+    let before = (digest(&manifest, create), digest(&manifest, rewrite));
+    manifest["inputs"]["tree"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let after = (digest(&manifest, create), digest(&manifest, rewrite));
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_ne!(before.0, after.0, "the created archive has other contents");
+    assert_eq!(before.1, after.1, "a rewrite does not use them");
+}
+
 #[test]
 fn recorded_evidence_is_well_formed_and_each_set_is_named() {
     let file: RecordedEvidenceFile = serde_json::from_str(RECORDED_EVIDENCE).unwrap();

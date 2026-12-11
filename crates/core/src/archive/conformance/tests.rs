@@ -149,6 +149,12 @@ fn manifest_inputs_are_pinned_and_well_formed() {
     }
     for write in &manifest.writes {
         assert!(ids.insert(write.id.as_str()), "{} twice", write.id);
+        // A rewrite is named for its fixture, so a set that names the
+        // fixture's cases has the fixture in its digest.
+        if let Some(fixture) = &write.fixture {
+            assert_eq!(write.id, format!("{fixture}/rewrite"));
+            manifest.fixture(fixture);
+        }
         assert!(
             write.id.starts_with(&format!("{}/", write.format))
                 && write.id.ends_with(&format!("/{}", write.operation)),
@@ -523,6 +529,36 @@ fn tree_comparison_names_each_difference() {
         "unexpected folder Other",
     ] {
         assert!(problems.contains(needle), "{needle} in {problems}");
+    }
+}
+
+/// What a case is includes the shared inputs when it archives them, so
+/// changing an input changes the digest of every `create` case and of no
+/// other.
+#[test]
+fn a_create_case_is_defined_by_the_inputs_it_archives() {
+    let manifest = load();
+    let digest = |id: &str, cut: bool| {
+        let mut run = Run::new(&manifest);
+        if cut {
+            let tree = run.raw["inputs"]["tree"].as_array_mut().unwrap();
+            assert!(tree.len() > 1);
+            tree.truncate(1);
+        }
+        let write = manifest.writes.iter().find(|write| write.id == id);
+        run.write(write.unwrap());
+        run.cases.remove(0).case_sha256
+    };
+    for (id, archives_inputs) in [
+        ("zip/manifest-inputs/create", true),
+        ("gzip/manifest-inputs/create", true),
+        ("zip/cpython-zipfile/rewrite", false),
+    ] {
+        assert_eq!(
+            digest(id, false) != digest(id, true),
+            archives_inputs,
+            "{id}"
+        );
     }
 }
 

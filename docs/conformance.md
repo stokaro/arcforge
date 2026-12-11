@@ -189,10 +189,10 @@ Nobody types these values; `scripts/update_support_evidence.py` writes them
 from the conformance reports.
 
 The inputs digest covers each named fixture's bytes, each named test's
-source (its attributes and body, found by its `#[test]` attribute; an ignored
-or `cfg`-gated test is refused) and each named case's manifest entry. Line
-endings do not count. When any of them changes, the record no longer
-describes what CI ran: the evidence is stale.
+source (its attributes and body, found by its `#[test]` attribute) and what
+defines each named case: its manifest entry, and the shared `inputs` for a
+write that creates an archive. Line endings do not count. When any of them
+changes, the record no longer describes what CI ran: the evidence is stale.
 
 A test that some target skips is refused as evidence. An `ignore`, or a `cfg`
 other than `cfg(test)`, counts on the function, on a module around it, on the
