@@ -511,24 +511,37 @@ fn the_creation_time_moves_too() {
     use std::os::windows::fs::FileTimesExt;
     use std::time::{Duration, SystemTime};
     let folder = Folder::new();
-    let file = folder.write("in/old.txt", b"from another year");
+    folder.write("in/old/note.txt", b"from another year");
     let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-    let times = fs::FileTimes::new()
-        .set_modified(created + Duration::from_secs(60))
-        .set_created(created);
-    let opened = fs::File::options().write(true).open(&file).unwrap();
-    opened.set_times(times).unwrap();
-    drop(opened);
+    let modified = created + Duration::from_secs(60);
+    for name in ["in/old/note.txt", "in/old"] {
+        let mut options = fs::File::options();
+        #[cfg(target_os = "macos")]
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_WRITE_ATTRIBUTES, and the flag that opens a folder.
+            options.access_mode(0x0100).custom_flags(0x0200_0000);
+        }
+        let times = fs::FileTimes::new()
+            .set_modified(modified)
+            .set_created(created);
+        let item = options.open(folder.at(name)).unwrap();
+        item.set_times(times).unwrap();
+    }
     let outcome = copy_over(
         &folder,
-        &compared(&folder, &[file]),
+        &compared(&folder, &[folder.at("in/old")]),
         &CancellationToken::new(),
         &mut |_| {},
     );
     assert!(!outcome[0].kept(), "{outcome:?}");
-    let copy = fs::metadata(folder.at("done/old.txt")).unwrap();
-    assert_eq!(copy.created().unwrap(), created);
-    assert_eq!(copy.modified().unwrap(), created + Duration::from_secs(60));
+    for name in ["done/old/note.txt", "done/old"] {
+        let copy = fs::metadata(folder.at(name)).unwrap();
+        assert_eq!(copy.created().unwrap(), created, "{name}");
+        assert_eq!(copy.modified().unwrap(), modified, "{name}");
+    }
 }
 
 /// Windows removes a read-only file only when it is asked to.
