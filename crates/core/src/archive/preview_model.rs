@@ -11,7 +11,8 @@ use serde::Serialize;
 
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess,
-    EntryId, EntryKind, ModifiedTime, NameCandidate, NameResolution, NameState, escape_display,
+    EntryId, EntryKind, ModifiedTime, NameCandidate, NameProvenance, NameResolution, NameState,
+    escape_display,
 };
 
 /// IDs belong to one `PreviewIdentity`; filenames are never payload selectors.
@@ -635,12 +636,17 @@ impl<'a> Builder<'a> {
             payload_diagnostic: plan.payload_diagnostic,
             warnings: entry.warnings.clone(),
         };
+        let label = if entry.name.provenance == NameProvenance::EscapedBytes {
+            plan.label.to_owned()
+        } else {
+            escape_display(plan.label)
+        };
         let counts = PreviewCounts::for_record(entry);
         if plan.attach_directory {
             let index = self.folders[plan.path];
             let node = &mut self.model.nodes[index];
             node.id = PreviewNodeId::Entry(entry.id);
-            node.label = escape_display(plan.label);
+            node.label = label;
             node.record = Some(record);
             self.model.loaded.items -= 1;
             self.model.loaded.inferred_directories -= 1;
@@ -665,7 +671,7 @@ impl<'a> Builder<'a> {
             self.push_node(
                 PreviewNode {
                     id: PreviewNodeId::Entry(entry.id),
-                    label: escape_display(plan.label),
+                    label,
                     parent,
                     children: Vec::new(),
                     hidden: plan.hidden,
@@ -742,7 +748,11 @@ impl<'a> Builder<'a> {
 }
 
 fn hidden_path(path: &str) -> bool {
-    path.split('/').any(|part| part.starts_with('.')) || path.split('/').next() == Some("__MACOSX")
+    // `.` and `..` say where a path leads and hide nothing: an entry that
+    // leaves the archive's folder is shown.
+    path.split('/')
+        .any(|part| part.starts_with('.') && !matches!(part, "." | ".."))
+        || path.split('/').next() == Some("__MACOSX")
 }
 
 fn escaped_len(value: &str) -> usize {

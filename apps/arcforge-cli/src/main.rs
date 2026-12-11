@@ -2098,7 +2098,7 @@ fn archive_operation(
                         _ => entry.compression_method.to_string(),
                     },
                     entry.name.state,
-                    escape_display(&entry.name.display)
+                    entry.name.shown()
                 );
                 if let Some(candidate) = entry.name.selected_candidate {
                     let _ = writeln!(text, "  Selected name evidence: {candidate}");
@@ -3602,7 +3602,7 @@ fn layer_label(parent: &ArchiveSnapshot, layer: &InnerLayer) -> String {
         Some(entry) => format!(
             "entry {} (“{}”) of “{inside}”",
             layer.entry,
-            escape_display(&entry.name.display)
+            entry.name.shown()
         ),
         None => format!("entry {} of “{inside}”", layer.entry),
     }

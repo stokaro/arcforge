@@ -360,6 +360,18 @@ pub struct NameResolution {
     pub selected_candidate: Option<NameCandidateId>,
 }
 
+impl NameResolution {
+    /// The name as text to show, with what [`escape_display`] escapes
+    /// escaped once: bytes that do not decode are already spelled `\xNN`.
+    pub fn shown(&self) -> String {
+        if self.provenance == NameProvenance::EscapedBytes {
+            self.display.clone()
+        } else {
+            escape_display(&self.display)
+        }
+    }
+}
+
 const MAX_HEADER_BYTES: usize = u16::MAX as usize;
 const MAX_NAME_CANDIDATES: usize = 64;
 const MAX_METADATA_DIAGNOSTICS: usize = 24;

@@ -22,10 +22,10 @@ password the archive needs to `PasswordRequired`; a preview never asks for one.
 It maps a volume, or another file the archive needs beside it, that is missing
 or may not be read to `VolumesUnavailable`: a sandboxed host such as Quick Look
 may read only the previewed file, and the application can ask for the others.
-When a path fails as unsupported or unreadable, `load_preview` reads its start
-and end as the application's open alert does (`diagnose_open`): a ZIP whose end
-is missing or whose directory is damaged is `Corrupt`, not `Unsupported`. A lent
-stream is gone with its failed open and keeps the provider's class. A panic in a
+When an archive fails as unsupported or unreadable, `load_preview` reads its
+start and end as the application's open alert does (`diagnose_open` for a path,
+`diagnose_source` for a lent stream): a ZIP whose end is missing or whose
+directory is damaged is `Corrupt`, not `Unsupported`, on every host. A panic in a
 provider or a host reader ends the request as `Unavailable(Unreadable)` with a
 generic diagnostic, never the panic's message, so a host does not wait on a
 worker that is gone.
@@ -58,7 +58,8 @@ slash, `.` or `..` components remain individual root rows marked
 `unstructured_path`. They are not repaired or normalized. Filename provenance,
 resolution state, diagnostics and original-name hex remain available on each
 record. Labels escape control, backslash and bidi-control characters using the
-shared display rules; exact interpreted names remain in `record.name`.
+shared display rules; exact interpreted names remain in `record.name`. Bytes that
+do not decode are spelled `\xNN` and are not escaped again.
 Interpreted names are supplied by the existing filename policy: a Shift JIS
 continuation byte `0x5c` is already decoded before any hierarchy delimiter check.
 Preview hierarchy placement does not authorize extraction.
@@ -74,6 +75,8 @@ filename column.
 
 The hidden policy is deterministic: any dot-prefixed path component, or a
 top-level component exactly named `__MACOSX`, hides the row and its descendants.
+The components `.` and `..` hide nothing, so an entry that leaves the archive's
+folder, such as `../Escape.txt`, is shown.
 It does not inspect the host filesystem or guess unexposed DOS hidden attributes.
 `children(parent, show_hidden)` filters rows without deleting their underlying
 records. A visible folder can therefore be empty when all its children are
