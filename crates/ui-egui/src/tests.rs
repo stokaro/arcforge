@@ -2217,12 +2217,10 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         .iter()
         .find(|(_, node)| node.role() == table_role && node.label() == Some("Archive contents"))
         .expect("a named archive list");
-    let (row_container, _) = expanded
-        .nodes
-        .iter()
-        .find(|(_, node)| node.children().contains(&documents))
-        .expect("the folder has a parent");
-    assert!(table.children().contains(row_container));
+    assert_eq!(
+        hit_test::parent_for_readers(&expanded, "Documents").as_deref(),
+        Some("Archive contents")
+    );
     assert_eq!(
         table.size_of_set(),
         Some(3),
@@ -11276,6 +11274,7 @@ mod disk_drop;
 mod drag_targets;
 mod extraction_sheet;
 mod help;
+mod hit_test;
 mod inline_rename;
 mod keyboard;
 mod large_open;

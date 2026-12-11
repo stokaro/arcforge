@@ -2,7 +2,7 @@
 
 use egui::{Context, Id, Rect, Sense, Ui, WidgetRect};
 
-use super::{ArchiveWorkspace, WorkspaceCommand, workspace_selection_color};
+use super::{ArchiveWorkspace, WorkspaceCommand, accessible_bounds, workspace_selection_color};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
@@ -240,6 +240,8 @@ impl ArchiveWorkspace {
 
     /// Registers a pane over `rect`. Its place in the Tab order is where
     /// this is called.
+    /// `rect` is where a click belongs to the pane. The caller gives the list
+    /// or tree in it the bounds of its rows (#738).
     pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
         // VoiceOver goes into the panes one by one, and reaches only those that
         // have a name (#717). On other systems the list or tree inside has it.
@@ -247,17 +249,16 @@ impl ArchiveWorkspace {
             && let Some(panel) = ui.stack().iter().find(|frame| frame.is_panel_ui())
         {
             // egui gives a container no bounds, and the frame of an element
-            // without them is empty.
-            let area = panel.max_rect.intersect(ui.ctx().content_rect());
-            ui.ctx().accesskit_node_builder(panel.unique_id, |node| {
-                node.set_label(pane.group());
-                node.set_bounds(egui::accesskit::Rect {
-                    x0: area.min.x.into(),
-                    y0: area.min.y.into(),
-                    x1: area.max.x.into(),
-                    y1: area.max.y.into(),
-                });
-            });
+            // without them is empty. The dividers reach into the panes, and a
+            // reader should find them and not the group (#738).
+            let divider = ui.style().interaction.resize_grab_radius_side;
+            let area = panel
+                .max_rect
+                .intersect(ui.ctx().content_rect())
+                .shrink2(egui::vec2(divider, 0.0));
+            ui.ctx()
+                .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+            accessible_bounds::set(ui, panel.unique_id, area);
         }
         // While no widget has the focus the keyboard is on the list, as after
         // an archive opens or a row is clicked. Readers then name the list and
