@@ -186,8 +186,8 @@ EOF
     timeout 35 bash -c 'until gdbus call --session --timeout 2 --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.IsSessionRunning 2>/dev/null | grep -q true; do sleep .2; done'
     # The nested compositor takes keyboard input while the outer pointer is
     # over it. Park the pointer in its lower right corner, clear of ArcForge,
-    # before any window opens. The keyboard replay returns it here after the
-    # one click it sends.
+    # before any window opens. The keyboard replay returns it here after each
+    # click it sends.
     xdotool mousemove 1430 890
     # GNOME Shell starts in the Activities overview; leave it before ArcForge
     # opens, or the new window does not receive keyboard focus.

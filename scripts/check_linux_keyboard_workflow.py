@@ -7,8 +7,8 @@ X11 window manager or the Wayland client trace observe each step.
 
 The workflow itself uses keys only. Before it goes on from browsing, the
 replay also checks what a screen reader or a mouse starts: AT-SPI focus
-requests on an archive row and on a menu heading, and one pointer click on a
-row, which Shift+Tab must leave in one press.
+requests on an archive row and on a menu heading, and pointer clicks on a row
+and on a Files folder, which must take the keyboard from another pane.
 """
 
 import json
@@ -51,7 +51,7 @@ SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
 FUNCTION_KEYS = {"F2": "68", "F10": "76"}
 # A place on the outer screen beside the ArcForge window of both Wayland desktops.
 BESIDE = 1430, 450
-POINTER = re.compile(r"wl_pointer[@#]\d+\.(enter|motion|leave)\(([^)]*)\)")
+POINTER = re.compile(r"wl_pointer[@#]\d+\.enter\(\d+, wl_surface[@#](\d+), (-?[\d.]+), (-?[\d.]+)\)")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -96,7 +96,7 @@ def run(application, output, source):
     desktop = pyatspi.Registry.getDesktop(0)
     report = {"source_commit": source, "session": session, "desktop": env.get("XDG_CURRENT_DESKTOP"),
               "platform": platform.platform(),
-              "input": "XTEST keyboard events; AT-SPI focus requests and one pointer click where a step says so",
+              "input": "XTEST keyboard events; AT-SPI focus requests and pointer clicks where a step says so",
               "status": "failed", "steps": [], "frames": []}
     trees = []
     # Contract misses are recorded and fail the run after the last step, so
@@ -304,59 +304,48 @@ def run(application, output, source):
         if not all({"focusable", "focused"} & set(row["states"]) for row in rows):
             findings.append(f"an archive row cannot take the focus: {rows}")
 
-    def pointer_place():
-        """The pointer's surface and place in it, from the Wayland client trace."""
-        place = None
-        for event, values in POINTER.findall(trace.read_text(errors="replace")):
-            if event == "leave":
-                place = None
-                continue
-            x, y = (float(value) for value in values.split(", ")[-2:])
-            surface = re.search(r"wl_surface[@#](\d+)", values)
-            place = (surface[1] if surface else place and place[0], x, y)
-        return place
+    def enter_window(surface, point):
+        """Move the pointer into the ArcForge window and return its place there.
 
-    def click_row(name):
-        """Click a row with the pointer and put the pointer back."""
-        surface = state(ARCHIVE)["surface"]
-        box = row(name).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        AT-SPI knows no window position on Wayland, but the client trace gives
+        the pointer's place in the window. The nested GNOME Shell can leave out
+        a motion within the window, and then a click would go to the old place.
+        Entering the window always reports the place, so come from outside.
+        """
+        for _ in range(6):
+            xdotool("mousemove", *map(str, BESIDE))
+            time.sleep(0.4)
+            offset = trace.stat().st_size
+            xdotool("mousemove", *map(str, point))
+            until = time.monotonic() + 1.5
+            while time.monotonic() < until:
+                with trace.open(errors="replace") as events:
+                    events.seek(offset)
+                    entered = POINTER.findall(events.read())
+                if entered and entered[-1][0] == surface:
+                    return tuple(float(value) for value in entered[-1][1:])
+                time.sleep(0.10)
+        raise AssertionError(f"the pointer did not enter the ArcForge window at {point}")
+
+    def click(node, archive):
+        """Click a row of the list or of Files with the pointer and put the pointer back."""
+        name, surface = node.name, state(archive)["surface"]
+        box = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         x, y = box.x + min(60, box.width // 2), box.y + box.height // 2
         parked = re.match(r"x:(\d+) y:(\d+)", xdotool("getmouselocation")).groups()
         if wayland:
-            # AT-SPI knows no window position on Wayland. The trace gives the
-            # pointer's place in the window, and so the window's place.
-            before, probe = pointer_place(), (720, 450)
-            xdotool("mousemove", *map(str, probe))
-            place = wait("the pointer over the ArcForge window", lambda: (
-                (found := pointer_place()) and found != before and found[0] == surface and found))
-            target = probe[0] + x - round(place[1]), probe[1] + y - round(place[2])
-
-            def over_row():
-                found = pointer_place()
-                return found and found[0] == surface and abs(found[1] - x) <= 1 and abs(found[2] - y) <= 1
-
-            # The nested GNOME Shell can leave out the motion within a window,
-            # and then the click would go to the old place. Entering the
-            # window again always reports the place.
-            for attempt in range(6):
-                if attempt:
-                    xdotool("mousemove", *map(str, BESIDE))
-                    time.sleep(0.4)
-                xdotool("mousemove", *map(str, target))
-                until = time.monotonic() + 1.5
-                while not (arrived := over_row()) and time.monotonic() < until:
-                    time.sleep(0.10)
-                if arrived:
-                    break
-            assert arrived, f"the pointer did not reach {name} at {x}, {y}; its last place: {pointer_place()}"
+            probe = 720, 450
+            left, top = enter_window(surface, probe)
+            place = enter_window(surface, (probe[0] + x - round(left), probe[1] + y - round(top)))
+            assert abs(place[0] - x) <= 1 and abs(place[1] - y) <= 1, f"the pointer is at {place}, not on {name} at {x}, {y}"
         else:
             xdotool("mousemove", "--window", surface, str(x), str(y))
         xdotool("click", "1")
         report["steps"].append({"pointer click": name, "window_x": x, "window_y": y})
         report["pointer_clicks"] = report.get("pointer_clicks", 0) + 1
-        clicked = expect(f"a click on {name} selects it", lambda: selected(name))
+        expect(f"a click on {name} selects it and gives it the focus", lambda: (
+            {"selected", "focused"} <= set(describe(node)["states"])))
         xdotool("mousemove", *parked)
-        return clicked
 
     def focus_list():
         """Give the list the focus again, whatever the checks before left focused."""
@@ -371,10 +360,19 @@ def run(application, output, source):
         raise AssertionError(f"Tab did not reach the archive list; focused: {focused_nodes()}")
 
     def check_row_focus():
-        """A click on a row and an AT-SPI focus request both leave the list focused (#712)."""
+        """A click on a row takes the keyboard from another pane (#720), and so does AT-SPI (#712)."""
         record = report["row_requests"] = {}
-        click_row(NOTES)
+
+        def from_inspector():
+            grab_focus(named("File", ("page tab",))[0], "the Inspector's File tab")
+            expect("AT-SPI focus reaches the Inspector's File tab", lambda: ["page tab", "File"] in focused_nodes())
+
+        from_inspector()
+        click(row(NOTES), ARCHIVE)
         record["after_click"] = focused_nodes()
+        browse("Up", GUIDE, NOTES)
+        from_inspector()
+        click(row(NOTES), ARCHIVE)
         press("shift+Tab")
         # The list is entered from the archive name, so one Shift+Tab goes back to it.
         expect("one Shift+Tab after a click on a row focuses the archive name",
@@ -405,7 +403,13 @@ def run(application, output, source):
         return any(node.getRoleName() == "menu" and node.name for node in walk(workspace()))
 
     def check_menu_bar():
-        """Tab passes over the menu headings, and F10 and AT-SPI still reach them (#710)."""
+        """Tab passes over the menu headings, and F10 and AT-SPI still reach them (#710).
+
+        Left and Right then belong to the menu bar and not to the list (#721).
+        """
+        def list_unchanged():
+            return selected(GUIDE) and not selected(NOTES)
+
         bar = next((node for node in walk(workspace()) if node.getRoleName() == "menu bar"), None)
         headings = [describe(node) for node in bar] if bar else []
         record = report["menu_headings"] = {"headings": headings, "focused": []}
@@ -414,7 +418,7 @@ def run(application, output, source):
         for key, name in (("F10", "File"), ("Right", "Edit"), ("Left", "File"), ("Left", "Help")):
             press(key)
             expect(f"{key} opens the {name} menu from its focused heading",
-                   lambda: open_menu(name) and ["menu item", name] in focused_nodes())
+                   lambda: open_menu(name) and ["menu item", name] in focused_nodes() and list_unchanged())
             record["focused"].append({"key": key, "focused": focused_nodes()})
             if key == "F10":
                 mark("02-f10-file-menu")
@@ -424,6 +428,22 @@ def run(application, output, source):
         grab_focus(heading("Go"), "Go")
         expect("AT-SPI focus reaches the heading Go", lambda: ["menu item", "Go"] in focused_nodes())
         record["after_grab_focus"] = focused_nodes()
+        record["arrow_keys"] = []
+        for key, name in (("Right", "Help"), ("Right", "File"), ("Left", "Help"), ("Left", "Go")):
+            press(key)
+            expect(f"{key} moves the focus to the closed heading {name} and not in the list",
+                   lambda: focused_nodes() == [["menu item", name]] and not any_menu() and list_unchanged())
+            record["arrow_keys"].append({"key": key, "focused": focused_nodes(), "menu_open": any_menu(),
+                                         "list_unchanged": list_unchanged()})
+        mark("02-menu-bar-arrow-keys")
+        press("Down")
+        time.sleep(0.5)
+        record["after_down"] = {"focused": focused_nodes(), "menu_open": any_menu()}
+        if not list_unchanged():
+            findings.append(f"Down on the heading Go moved the selection in the list: {record['after_down']}")
+        if any_menu():
+            press("Escape")
+            expect("Escape closes the menu that Down opened", lambda: not any_menu())
 
     def choose_inspector_tab(name, frame=None):
         """View > Inspector Tab selects a page without Tab (#705, #708)."""
@@ -480,6 +500,17 @@ def run(application, output, source):
             if place != (str(index), str(len(wanted))) or not {"focusable", "focused"} & set(item["states"]):
                 findings.append(f"Files item {index} has no place of {len(wanted)} or no focus action: {item}")
 
+        # A click opens a folder and leaves the keyboard on it (#719).
+        click(next(node for node in walk(panes[0]) if node.name == EMPTY_FOLDER), open_archive)
+        expect(f"the clicked {EMPTY_FOLDER} is open and has the keyboard",
+               lambda: files_item_is(EMPTY_FOLDER, "Expanded", 2, 4))
+        record["after_click"] = files_item()
+        for key, name, description, position in (("Left", EMPTY_FOLDER, "Collapsed", 2), ("Up", "Home", "Expanded", 1)):
+            press(key)
+            expect(f"{key} after the click reaches {name} ({description})",
+                   lambda: files_item_is(name, description, position, 4))
+        press("shift+Tab")
+        expect("Shift+Tab leaves the Files tree", lambda: files_item() is None)
         for _ in range(40):
             if files_item():
                 break
@@ -514,7 +545,8 @@ def run(application, output, source):
             if key == "Right" and name == EMPTY_FOLDER:
                 # The notice is text below the folder: no item, no stop, no action.
                 expect("the empty folder shows No archives", lambda: named("No archives"))
-                notices = record["notice"] = [describe(node) for node in named("No archives")]
+                notices = record["notice"] = [
+                    {**describe(node), "interfaces": pyatspi.listInterfaces(node)} for node in named("No archives")]
                 if [item["role"] for item in notices] != ["label"] or notices[0]["actions"] or (
                         "focusable" in notices[0]["states"]):
                     findings.append(f"the notice No archives is not one plain label: {notices}")
