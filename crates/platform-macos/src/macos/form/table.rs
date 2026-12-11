@@ -385,7 +385,8 @@ impl TablePane {
     /// Filter the rows with a new search text. The event when the selected
     /// row went away, or when the window chooses a row and the first match
     /// became the selected one.
-    pub(super) fn search(&self, table: &Table, query: &str, chooses: bool) -> Option<FormEvent> {
+    pub(super) fn search(&self, row: &Row, query: &str, chooses: bool) -> Option<FormEvent> {
+        let table = of(row)?;
         let before = self.selected.get();
         self.show_rows(table, query, before);
         if chooses && self.selected.get().is_none() {
@@ -394,9 +395,7 @@ impl TablePane {
                 self.show_rows(table, query, Some(first));
             }
         }
-        if let Some((_, view)) = &self.accept {
-            view.setEnabled(view.isEnabled() && self.selected.get().is_some());
-        }
+        self.update_accept(row);
         let item = self.selected.get();
         (item != before).then_some(FormEvent::Select {
             row: self.key,

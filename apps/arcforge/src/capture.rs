@@ -199,6 +199,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
             Ok(Box::new(super::DesktopApp {
                 workspace,
                 native_shell,
+                form_windows: Default::default(),
                 // A capture has no settings file, so nothing is saved.
                 window_size: Default::default(),
                 capture: Some(capture),

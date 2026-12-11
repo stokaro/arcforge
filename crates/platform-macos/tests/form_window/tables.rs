@@ -345,6 +345,8 @@ fn the_default_button(_: MainThreadMarker) {
     assert!(!button.isEnabled());
     driven.key("\r", 36);
     assert_eq!(driven.events(), []);
+    driven.search("damaged");
+    assert!(button.isEnabled(), "before the workspace answers");
 }
 
 /// The row that AppKit says was clicked.
