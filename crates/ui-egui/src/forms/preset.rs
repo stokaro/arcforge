@@ -7,7 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{
+    PostActionPlan, ProgramAction, SourceAction, display_path,
+};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, DestinationPolicy, ExtractPreset, ExtractRequest,
     PasswordPolicy, Preset, PresetFormat, PresetKind, PresetLevel, PresetProblem, PresetSetting,
@@ -93,6 +95,14 @@ impl State {
             page: 0,
             program: None,
             refused: None,
+        }
+    }
+
+    /// At the page Afterward, which is the last one.
+    pub(in crate::forms) fn at_afterward(id: String) -> Self {
+        Self {
+            page: usize::MAX,
+            ..Self::new(id)
         }
     }
 
@@ -385,6 +395,7 @@ impl ArchiveWorkspace {
         };
         Some(Form {
             title: format!("Preset “{}”", escape_display(&item.name)),
+            subtitle: escape_display(&item.name),
             page: state.page.min(sections.len() - 1),
             pages: sections
                 .into_iter()
@@ -701,7 +712,7 @@ impl ArchiveWorkspace {
                             key,
                             cells: vec![
                                 program_name(&program.program),
-                                escape_display(&arguments::text(&program.arguments)),
+                                display_path(Path::new(&arguments::text(&program.arguments))),
                             ],
                             detail: native_path::bounded(&program.program),
                             enabled: true,

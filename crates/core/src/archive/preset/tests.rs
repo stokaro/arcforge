@@ -7,7 +7,7 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
-use crate::archive::{FilterRule, TextRule, TextTest, escape_display};
+use crate::archive::{FilterRule, TextRule, TextTest};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -684,6 +684,17 @@ fn a_folder_that_is_gone_and_a_store_that_is_missing_are_named() {
     std::fs::remove_dir(&folder).unwrap();
     assert_eq!(here, []);
 
+    // Its message has the folder as the system writes it (#794).
+    let missing = full("arcforge-no-such-folder").join("inside");
+    let values = CreatePreset {
+        destination: Some(DestinationPolicy::Folder(missing.clone())),
+        ..CreatePreset::default()
+    };
+    let resolved = resolve_create(&create(&values, &inputs), &Settings::default());
+    let problems = resolved.problems(None);
+    let said = problem_at(&problems, PresetSetting::Destination);
+    assert!(said.contains(&format!("“{}”", missing.display())), "{said}");
+
     // A path of another system, or one that depends on the current folder.
     let values = CreatePreset {
         destination: Some(DestinationPolicy::Folder("../../etc".into())),
@@ -830,9 +841,10 @@ fn a_summary_has_what_the_preset_sets_and_nothing_else() {
     assert_eq!(Preset::Create(CreatePreset::default()).summary(), []);
     assert_eq!(Preset::Extract(ExtractPreset::default()).summary(), []);
     let create = Preset::Create(every_create_setting());
+    // Windows shows its separator once (#794).
     assert_eq!(
         text(&create, PresetSetting::Destination).unwrap(),
-        escape_display(&full("backup").to_string_lossy())
+        full("backup").to_string_lossy()
     );
     assert_eq!(
         text(&create, PresetSetting::Level).as_deref(),

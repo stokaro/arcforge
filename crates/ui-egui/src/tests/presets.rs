@@ -199,6 +199,7 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
     // Windows writes titles in sentence case, but a name is the user's own.
     desk.type_in("Name", "Team Release");
     assert_eq!(desk.form(PRESET).title, "Preset “Team Release”");
+    assert_eq!(desk.form(PRESET).subtitle, "Team Release");
     desk.type_in("Name", "Release");
     desk.choose("Format", "RAR 5");
     desk.choose("Level", "Smallest");
@@ -366,6 +367,12 @@ fn programs_are_chosen_ordered_and_given_arguments() {
         ["upload", "--to \"a b\" {result}"]
     );
     assert_eq!(table(&shown).selected, Some(1));
+    // A path in the list is the one in the field (#794).
+    let path = full("tools").join("copy.sh").display().to_string();
+    desk.type_in("Arguments", &path);
+    let shown = desk.row(PRESET, "Programs to run");
+    assert_eq!(table(&shown).rows[1].cells[1], path);
+    desk.type_in("Arguments", "--to \"a b\" {result}");
 
     // A typing error stays in the field with the reason, and saves nothing.
     desk.type_in("Arguments", "{reslt}");

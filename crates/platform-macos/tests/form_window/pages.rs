@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use arcforge_form::{Control, Form, FormEvent, Row};
+use arcforge_form::{Control, Form, FormEvent, Row, TableButton, TableRow};
 use arcforge_platform_macos::FormWindow;
+use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
@@ -30,6 +31,10 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "a_search_shows_results_and_clearing_it_the_page",
         a_search_shows_results,
+    ),
+    (
+        "the_subtitle_stays_on_every_page",
+        the_subtitle_stays_on_every_page,
     ),
     ("results_are_live_settings", results_are_live_settings),
     ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
@@ -85,6 +90,10 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "a_short_list_leaves_room_for_the_last",
         a_short_list_leaves_room_for_the_last,
+    ),
+    (
+        "a_page_with_long_notes_fits_its_window",
+        a_page_with_long_notes_fits_its_window,
     ),
     ("tab_reaches_every_control", tab_reaches_every_control),
     ("tab_passes_the_scroll_bars", tab_passes_the_scroll_bars),
@@ -228,9 +237,26 @@ fn a_refused_change_goes_back(_: MainThreadMarker) {
     assert_eq!(driven.events(), []);
 }
 
+/// The page is the title, so the name of what it changes is below it (#796).
+fn the_subtitle_stays_on_every_page(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.subtitle = "Notes for the Server".into();
+    let driven = Driven::new(form.clone());
+    let shown = || {
+        let window = &driven.window;
+        [window.title(), window.subtitle()].map(|text| text.to_string())
+    };
+    assert_eq!(shown(), ["General", "Notes for the Server"]);
+    form.page = 1;
+    form.subtitle = "Notes".into();
+    driven.update(form);
+    assert_eq!(shown(), ["Extracting", "Notes"]);
+}
+
 fn a_search_shows_results(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
     assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.window.subtitle().to_string(), "");
     let pages = driven.view::<NSTableView>("pages");
     assert_eq!(pages.selectedRow(), 0);
 
@@ -778,19 +804,60 @@ fn nothing_overlaps_in(mut form: Form) {
 /// the window opens large enough for all of it.
 fn a_short_list_leaves_room_for_the_last(_: MainThreadMarker) {
     let driven = Driven::new(forms::rules());
-    let [short, last] = [forms::RULES, forms::AFFECTED].map(|key| {
-        driven
-            .find(&name(key))
-            .and_then(|view| view.enclosingScrollView())
-            .expect("a list")
-    });
+    let [short, last] = [forms::RULES, forms::AFFECTED].map(|key| list(&driven, key));
     assert!(short.frame().size.height < last.frame().size.height);
-    let page = short.enclosingScrollView().expect("the page scrolls");
-    let document = page.documentView().expect("a page");
+    fits(&driven);
+}
+
+/// The page still fits with five rules, all of them in view, and with the
+/// longest notes, where the last list gives up some of its height.
+fn a_page_with_long_notes_fits_its_window(_: MainThreadMarker) {
+    let mut form = forms::rules();
+    change(&mut form, forms::SAVE_AS, |row| {
+        row.detail = "This name is in use. Choose another one.".into();
+    });
+    change(&mut form, forms::RULES, |row| {
+        let Control::Table(table) = &mut row.control else {
+            panic!("the rules are a table")
+        };
+        let last = table.rows[3].clone();
+        table.rows.push(TableRow { key: 5, ..last });
+        for (key, title) in [(4, "Start Over"), (5, "Save Changes")] {
+            table.buttons.push(TableButton {
+                key,
+                title: title.into(),
+                enabled: true,
+            });
+        }
+    });
+    change(&mut form, forms::VALUE, |row| {
+        row.detail = "* is any text, ? one character, [a-z] one of a range, {jpg,png} either. A / at the end takes folders only.".into();
+    });
+    let driven = Driven::new(form);
+    let short = list(&driven, forms::RULES);
+    let rules = short.documentView().expect("the rules").frame();
     assert!(
-        document.frame().size.height <= page.contentSize().height,
+        rules.size.height <= short.contentSize().height,
+        "five rules take {} of {}",
+        rules.size.height,
+        short.contentSize().height
+    );
+    fits(&driven);
+}
+
+fn list(driven: &Driven, key: u16) -> Retained<NSScrollView> {
+    let table = driven.find(&name(key)).expect("a table");
+    table.enclosingScrollView().expect("a list")
+}
+
+fn fits(driven: &Driven) {
+    let rules = list(driven, forms::RULES);
+    let page = rules.enclosingScrollView().expect("the page scrolls");
+    let document = page.documentView().expect("a page").frame();
+    assert!(
+        document.size.height <= page.contentSize().height,
         "the page takes {} of {}",
-        document.frame().size.height,
+        document.size.height,
         page.contentSize().height
     );
 }
