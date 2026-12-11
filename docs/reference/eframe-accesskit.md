@@ -97,7 +97,13 @@ The local changes:
   count from zero, as AppKit counts them. Each is offered only when the
   application sets it, so a file has no open or closed state. With a state of
   "not open", VoiceOver called every file collapsed. Opening or closing sends
-  the Expand or Collapse action. An open row with a number of items also
+  the Expand or Collapse action, and the row reports the new state at once, up
+  to one second before the application confirms it. VoiceOver reads the state
+  back right after its request. While it was the old one, VoiceOver asked
+  again, and the second request closed the folder
+  ([#767](https://github.com/stokaro/arcforge/issues/767)).
+  [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) keeps the
+  request. An open row with a number of items also
   answers `accessibilityDisclosedRows`, and for that array
   `accessibilityArrayAttributeCount:` and
   `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.

@@ -1,6 +1,6 @@
 // ArcForge addition: the state, level, index and contents of outline rows.
 
-use std::{cell::RefCell, ffi::c_void, rc::Rc};
+use std::{cell::RefCell, ffi::c_void, rc::Rc, time::Duration};
 
 use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, Role, TreeId,
@@ -19,6 +19,8 @@ use crate::util::{new_view, new_window};
 pub const TESTS: &[Test] = tests![
     rows_report_their_state_level_and_index,
     a_row_is_disclosed_only_when_that_changes_it,
+    a_row_reports_the_requested_state_before_the_next_update,
+    a_row_that_stays_closed_reports_it_again,
     an_open_row_reports_the_items_directly_in_it,
     an_outline_has_one_column_without_a_name,
 ];
@@ -213,6 +215,75 @@ fn a_row_is_disclosed_only_when_that_changes_it() {
         *requests.0.borrow(),
         [(Action::Collapse, OPEN), (Action::Expand, CLOSED)]
     );
+}
+
+fn closed_row(open: bool, label: &str) -> TreeUpdate {
+    let mut closed = row(0, 2);
+    closed.set_label(label);
+    closed.set_expanded(open);
+    closed.add_action(if open { Action::Collapse } else { Action::Expand });
+    TreeUpdate {
+        nodes: vec![(CLOSED, closed)],
+        tree: None,
+        tree_id: TreeId::ROOT,
+        focus: ROOT,
+    }
+}
+
+/// VoiceOver reads the state back as soon as the setter returns. If it finds
+/// the old one, it asks again, and the second request finds an open row and
+/// closes it.
+fn a_row_reports_the_requested_state_before_the_next_update() {
+    let view = new_view();
+    let (mut adapter, requests, rows) = outline(&view, Outline);
+    let open = || -> bool { unsafe { msg_send![&*rows[2], isAccessibilityDisclosed] } };
+    let disclose = |open: bool| unsafe {
+        let _: () = msg_send![&*rows[2], setAccessibilityDisclosed: open];
+    };
+    let mut update = |update: TreeUpdate| {
+        if let Some(events) = adapter.update_if_active(|| update) {
+            events.raise();
+        }
+    };
+
+    disclose(true);
+    assert!(open());
+    disclose(true);
+    assert_eq!(*requests.0.borrow(), [(Action::Expand, CLOSED)]);
+    let other: bool = unsafe { msg_send![&*rows[0], isAccessibilityDisclosed] };
+    assert!(other, "the other rows keep their state");
+
+    // A frame that was on its way does not have the answer yet.
+    update(closed_row(false, "renamed"));
+    assert!(open());
+    update(closed_row(true, "renamed"));
+    assert!(open());
+
+    // From here the application decides, for example after the Left key.
+    update(closed_row(false, "renamed"));
+    assert!(!open());
+    update(closed_row(true, "renamed"));
+    disclose(false);
+    assert!(!open());
+    assert_eq!(
+        *requests.0.borrow(),
+        [(Action::Expand, CLOSED), (Action::Collapse, CLOSED)]
+    );
+}
+
+fn a_row_that_stays_closed_reports_it_again() {
+    let view = new_view();
+    let (_adapter, requests, rows) = outline(&view, Outline);
+    let open = || -> bool { unsafe { msg_send![&*rows[2], isAccessibilityDisclosed] } };
+    let disclose = || unsafe {
+        let _: () = msg_send![&*rows[2], setAccessibilityDisclosed: true];
+    };
+    disclose();
+    assert!(open());
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!open(), "the application did not open the row");
+    disclose();
+    assert_eq!(requests.0.borrow().len(), 2);
 }
 
 fn an_open_row_reports_the_items_directly_in_it() {

@@ -1182,20 +1182,22 @@ declare_class!(
         // NSOutlineView does.
         #[method(isAccessibilityDisclosed)]
         fn is_disclosed(&self) -> bool {
-            self.resolve(|node| node.data().is_expanded() == Some(true))
+            self.resolve_with_context(|node, _, context| context.is_disclosed(node))
+                .flatten()
                 .unwrap_or(false)
         }
 
         #[method(setAccessibilityDisclosed:)]
         fn set_disclosed(&self, disclosed: bool) {
             self.resolve_with_context(|node, tree, context| {
-                let Some(current) = node.data().is_expanded() else {
+                let Some(current) = context.is_disclosed(node) else {
                     return;
                 };
                 if current == disclosed || node.is_disabled() {
                     return;
                 }
                 if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
+                    context.disclosure_requested(node.id(), disclosed);
                     context.do_action(ActionRequest {
                         action: if disclosed {
                             Action::Expand
