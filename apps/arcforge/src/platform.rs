@@ -1245,7 +1245,6 @@ impl NativeShell {
         self.extraction_window.conflict_window_ids()
     }
 
-    /// Jobs and the portable content may have changed capabilities this frame.
     /// Update the extraction sheets before presenting another owned window.
     #[cfg(target_os = "macos")]
     pub(crate) fn sync_extraction_sheets(&self, workspace: &ArchiveWorkspace) {
@@ -1316,6 +1315,7 @@ impl NativeShell {
         }));
     }
 
+    /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
         workspace: &mut ArchiveWorkspace,

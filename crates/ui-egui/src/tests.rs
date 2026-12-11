@@ -12968,8 +12968,6 @@ fn archive_controls_have_names_and_roles() {
     );
 }
 
-/// #681: screen readers follow the row the arrow keys select, through the
-/// focused node's active descendant, and not while a text field has focus.
 /// A flat list counts its rows for the screen reader, and each row reports
 /// its place and selection without a toggle (#688).
 #[test]
@@ -13392,6 +13390,86 @@ fn the_files_pane_is_one_tab_stop_with_its_folders_in_a_tree() {
         assert!(holds(&update, *tree_id, *id), "{name}");
     }
 }
+
+#[test]
+fn tab_into_the_files_tree_shows_the_item_it_lands_on() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    let home = fixture.path.parent().unwrap();
+    let places = (0..60)
+        .map(|index| {
+            let label = format!("Place {index:02}");
+            let path = home.join(&label);
+            fs::create_dir(&path).unwrap();
+            FavoritePlace { path, label }
+        })
+        .collect::<Vec<_>>();
+    workspace
+        .filesystem
+        .as_mut()
+        .unwrap()
+        .set_custom_places(&places)
+        .unwrap();
+    let size = egui::vec2(1100.0, 500.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while workspace.favorites_rows.len() < places.len()
+        || workspace.filesystem.as_ref().unwrap().roots_pending()
+    {
+        native_workspace_frame(&context, &mut workspace, size, 1, Vec::new());
+        assert!(std::time::Instant::now() < deadline, "the places appear");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let landed_on = |output: egui::FullOutput| {
+        let update = output.platform_output.accesskit_update.unwrap();
+        let pane = super::pane_focus::Pane::Files.id().accesskit_id();
+        assert_eq!(update.focus, pane);
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .map(|(_, node)| node)
+        };
+        node(pane)?
+            .active_descendant()
+            .and_then(node)?
+            .label()
+            .map(str::to_owned)
+    };
+    // The keyboard starts at the selected folder, which is out of view.
+    let last = places.last().unwrap();
+    workspace.selected_place = Some(last.path.clone());
+    let focus = |context: &egui::Context| {
+        context.memory_mut(|memory| memory.request_focus(super::pane_focus::Pane::Files.id()));
+    };
+    focus(&context);
+    // The tree scrolls to the item in an animation.
+    let settle = |workspace: &mut ArchiveWorkspace, frame: u32| {
+        for step in 0..12 {
+            native_workspace_frame(&context, workspace, size, frame + step, Vec::new());
+        }
+        native_workspace_frame(&context, workspace, size, frame + 12, Vec::new())
+    };
+    let output = settle(&mut workspace, 2);
+    assert_eq!(landed_on(output).as_ref(), Some(&last.label));
+
+    // The same when the tree was scrolled away since the keyboard left it.
+    context.memory_mut(|memory| {
+        memory.surrender_focus(super::pane_focus::Pane::Files.id());
+    });
+    workspace.files_cursor = Some(FilesCursor::of(&workspace.favorites_rows[0]));
+    settle(&mut workspace, 20);
+    focus(&context);
+    let output = settle(&mut workspace, 40);
+    assert_eq!(landed_on(output).as_ref(), Some(&places[0].label));
+}
+
 
 #[test]
 fn the_files_tree_moves_with_the_keyboard_and_lists_a_folder_only_when_opened() {

@@ -734,6 +734,8 @@ pub struct ArchiveWorkspace {
     /// scrolls it into view.
     files_cursor: Option<FilesCursor>,
     files_scroll_to_cursor: bool,
+    /// Whether the Files tree had the focus in the last frame.
+    files_had_focus: bool,
     /// A click gave the Files tree its focus and no key was pressed since, so
     /// the item has no focus ring, as in File Explorer and Finder.
     files_focused_by_pointer: bool,
@@ -1152,6 +1154,7 @@ impl ArchiveWorkspace {
             favorites_rows: Vec::new(),
             files_cursor: None,
             files_scroll_to_cursor: false,
+            files_had_focus: false,
             files_focused_by_pointer: false,
             show_file_archive_counts: true,
             favorites_content_width: 0.0,
@@ -7461,6 +7464,12 @@ impl ArchiveWorkspace {
                 if files_focused {
                     self.files_tree_keys(ui.ctx());
                 }
+                // The item the keyboard comes back to may be scrolled out of
+                // view, where it has neither a ring nor an accessible row.
+                if files_focused && !self.files_had_focus && !self.files_focused_by_pointer {
+                    self.files_scroll_to_cursor = true;
+                }
+                self.files_had_focus = files_focused;
                 self.files_focused_by_pointer &= files_focused
                     && !ui.input(|input| {
                         input
@@ -11508,9 +11517,6 @@ fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
     }
 }
 
-/// A pointer target with no keyboard equivalent of its own, such as a column
-/// divider or the space below the rows: kept out of the Tab order and out of
-/// the accessibility tree, where it would be an unnamed stop (#676).
 /// Archive rows and items take clicks and drags but are not Tab stops. The
 /// archive list is one stop, its pane, and the arrow keys move within it,
 /// as in a native list or outline view (#703).
@@ -11546,6 +11552,9 @@ fn interact_focusable_on_request(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) 
     response
 }
 
+/// A pointer target with no keyboard equivalent of its own, such as a column
+/// divider or the space below the rows: kept out of the Tab order and out of
+/// the accessibility tree, where it would be an unnamed stop (#676).
 fn pointer_only(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
     let response = ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG);
     ui.ctx()
@@ -13368,9 +13377,6 @@ struct RowMark {
     text: String,
 }
 
-/// What the next save changes at this row, for its marker, tooltip and
-/// accessibility text. A collapsed folder with changes inside gets a lighter
-/// marker, so a change in a closed folder is not hidden.
 /// The roles of the archive list and its rows for assistive technology. The
 /// rows report their selection on every platform, so each platform takes the
 /// pair its AccessKit bridge exposes as selectable items (#688). UI Automation
@@ -13391,6 +13397,9 @@ fn archive_list_roles(outline: bool) -> (egui::Role, egui::Role) {
     }
 }
 
+/// What the next save changes at this row, for its marker, tooltip and
+/// accessibility text. A collapsed folder with changes inside gets a lighter
+/// marker, so a change in a closed folder is not hidden.
 fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Option<RowMark> {
     let changed = |change: &changes::RowChange| RowMark {
         kind: match change {
