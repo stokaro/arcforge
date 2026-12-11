@@ -99,7 +99,6 @@ The core and the CLI stay complete in every variant, except in the binary of
   ArcForge ([`no_open_in_app.rs`](../../crates/quicklook-macos/src/macos/no_open_in_app.rs)).
 - **Identity, files and signature.** `xtask/src/variant.rs`, the methods of
   `Target` and the entitlements.
-
 - **What only one version of macOS refuses.** Not a variant. Always Open with
   ArcForge works in the sandbox on macOS 26 and not on macOS 15, so the App Store
   variant keeps it.
