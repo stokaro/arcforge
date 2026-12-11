@@ -194,6 +194,10 @@ or `cfg`-gated test is refused) and each named case's manifest entry. Line
 endings do not count. When any of them changes, the record no longer
 describes what CI ran: the evidence is stale.
 
+A test that some target skips is refused as evidence. An `ignore`, or a `cfg`
+other than `cfg(test)`, counts on the function, on a module around it, on the
+`mod` line of its file or of a file above it, and at the top of a file.
+
 What fails and what only warns:
 
 | Claim | No CI record | Stale record |

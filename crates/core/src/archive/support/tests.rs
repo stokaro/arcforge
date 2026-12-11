@@ -94,9 +94,9 @@ fn evidence_names_existing_fixtures_tests_cases_and_release_targets() {
 #[test]
 fn a_test_is_found_by_its_attribute_and_not_by_its_name_in_text() {
     let root = std::env::temp_dir().join(format!("arcforge-evidence-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(root.join("tests")).unwrap();
     std::fs::write(
-        root.join("a.rs"),
+        root.join("tests/a.rs"),
         "// fn mentioned() is only a comment\n\
          fn helper() {}\n\
          \n\
@@ -111,26 +111,115 @@ fn a_test_is_found_by_its_attribute_and_not_by_its_name_in_text() {
          mod inner {\n    #[test]\n    fn nested() {\n        assert!(true);\n    }\n}\n",
     )
     .unwrap();
-    let source = inputs::test_source(&root, "a.rs::real").unwrap();
+    let source = inputs::test_source(&root, "tests/a.rs::real").unwrap();
     assert_eq!(
         source,
         "/// Documented.\n#[test]\nfn real() {\n    helper();\n}"
     );
     assert!(
-        inputs::test_source(&root, "a.rs::nested")
+        inputs::test_source(&root, "tests/a.rs::nested")
             .unwrap()
             .ends_with("    }")
     );
     for (test, problem) in [
-        ("a.rs::mentioned", "0 functions"),
-        ("a.rs::helper", "not a #[test]"),
-        ("a.rs::ignored", "#[ignore]"),
-        ("a.rs::missing", "0 functions"),
+        ("tests/a.rs::mentioned", "0 functions"),
+        ("tests/a.rs::helper", "not a #[test]"),
+        ("tests/a.rs::ignored", "#[ignore]"),
+        ("tests/a.rs::missing", "0 functions"),
     ] {
         let error = inputs::test_source(&root, test).unwrap_err();
         assert!(error.contains(problem), "{test}: {error}");
     }
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A test that some target skips is no evidence for it, however the gate
+/// is written: on the function, on a module around it, on the declaration
+/// of its file, or at the top of the file. Text that only looks like a
+/// gate, in a comment or a string, changes nothing.
+#[test]
+fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
+    let root = std::env::temp_dir().join(format!("arcforge-gates-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "src/lib.rs",
+        "#[cfg(test)]\nmod plain;\n\
+         #[cfg(windows)]\nmod system;\n\
+         #[cfg(test)]\n#[path = \"elsewhere.rs\"]\nmod renamed;\n\
+         #[cfg(unix)]\n#[path = \"one_system.rs\"]\nmod another;\n",
+    );
+    write(
+        "src/plain.rs",
+        "#[cfg(unix)]\n\
+         mod unix {\n    #[test]\n    fn in_a_gated_module() {}\n}\n\
+         #[cfg(all(test, not(target_os = \"macos\")))]\n\
+         mod outer {\n    mod inner {\n        #[test]\n        fn deep_in_one() {}\n    }\n}\n\
+         #[test]\n\
+         #[ignore = \"slow\"]\n\
+         // It takes a minute.\n\
+         fn ignored_above_a_comment() {}\n\
+         #[test]\n\
+         #[cfg(any(\n    target_os = \"linux\",\n    target_os = \"macos\",\n))]\n\
+         fn gated_over_several_lines() {}\n\
+         #[test]\n\
+         #[cfg_attr(windows, ignore)]\n\
+         fn ignored_on_one_system() {}\n\
+         #[cfg(test)]\n\
+         mod tests {\n\
+         \x20   // #[cfg(windows)] mod quoted {\n\
+         \x20   const TEXT: &str = \"#[ignore] { fn runs() {\";\n\
+         \x20   const RAW: &str = r#\"} #[cfg(unix)] \"{\" \"#;\n\
+         \x20   const BRACE: char = '{';\n\
+         \x20   /// Runs everywhere.\n\
+         \x20   #[test]\n\
+         \x20   // A note between the attribute and the function.\n\
+         \x20   fn runs() {\n        assert_ne!('}', BRACE);\n    }\n}\n",
+    );
+    write("src/system.rs", "#[test]\nfn on_one_system() {}\n");
+    write("src/elsewhere.rs", "#[test]\nfn in_a_renamed_file() {}\n");
+    write("src/one_system.rs", "#[test]\nfn in_a_gated_file() {}\n");
+    write("src/orphan.rs", "#[test]\nfn in_no_module() {}\n");
+    write(
+        "tests/whole_file.rs",
+        "#![cfg(windows)]\n#[test]\nfn in_a_gated_crate() {}\n",
+    );
+
+    let mut unexpected = Vec::new();
+    for (test, problem) in [
+        ("src/plain.rs::in_a_gated_module", "#[cfg(unix)]"),
+        ("src/plain.rs::deep_in_one", "#[cfg(all(test, not("),
+        ("src/plain.rs::ignored_above_a_comment", "#[ignore"),
+        ("src/plain.rs::gated_over_several_lines", "#[cfg(any("),
+        ("src/plain.rs::ignored_on_one_system", "#[cfg_attr(windows"),
+        ("src/system.rs::on_one_system", "#[cfg(windows)]"),
+        ("src/one_system.rs::in_a_gated_file", "#[cfg(unix)]"),
+        ("src/orphan.rs::in_no_module", "no module declares"),
+        ("tests/whole_file.rs::in_a_gated_crate", "#![cfg(windows)]"),
+    ] {
+        match inputs::test_source(&root, test) {
+            Ok(_) => unexpected.push(format!("{test} is accepted")),
+            Err(error) if error.contains(problem) => {}
+            Err(error) => unexpected.push(format!("{test}: {error}, expected {problem}")),
+        }
+    }
+    match inputs::test_source(&root, "src/plain.rs::runs") {
+        Ok(source) => assert_eq!(
+            source,
+            "    /// Runs everywhere.\n    #[test]\n    // A note between the attribute and the \
+             function.\n    fn runs() {\n        assert_ne!('}', BRACE);\n    }"
+        ),
+        Err(error) => unexpected.push(format!("runs is refused: {error}")),
+    }
+    if let Err(error) = inputs::test_source(&root, "src/elsewhere.rs::in_a_renamed_file") {
+        unexpected.push(format!("in_a_renamed_file is refused: {error}"));
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(unexpected.is_empty(), "{unexpected:#?}");
 }
 
 #[test]
