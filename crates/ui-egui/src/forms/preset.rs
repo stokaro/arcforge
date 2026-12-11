@@ -384,7 +384,7 @@ impl ArchiveWorkspace {
             return None;
         };
         Some(Form {
-            title: platform_case(&format!("Preset “{}”", escape_display(&item.name))),
+            title: format!("Preset “{}”", escape_display(&item.name)),
             page: state.page.min(sections.len() - 1),
             pages: sections
                 .into_iter()
