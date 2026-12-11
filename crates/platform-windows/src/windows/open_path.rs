@@ -79,6 +79,7 @@ unsafe extern "system" fn dialog_proc(
             SendMessageW(edit, EM_SETLIMITTEXT, PATH_LIMIT, 0);
             SetWindowTextW(edit, text);
             update_open(dialog);
+            super::form::dark_dialog::dress(dialog);
             SetFocus(edit);
             SendMessageW(edit, EM_SETSEL, 0, -1);
             // Returning false tells the dialog manager we set focus.
