@@ -57,6 +57,16 @@ separate evidence from a running screen reader.
   companion for supported file, path, and confirmation dialogs.
   [Settings](../../screenshots/secondary-window-accessibility/README.md) ·
   [Linux Open by Path](../../screenshots/linux-open-by-path/README.md)
+- **Windows title bar headings and command strip.** On Windows 11 the
+  workspace draws File, Edit, View, Go and Help in the caption row. Windows
+  puts a system menu bar on a separate row, and the [placement
+  probe](#windows-application-menu-placement) found no frame that keeps it
+  beside the caption buttons. Each heading opens a Win32 menu. With the
+  standard frame, ArcForge attaches a system menu bar instead. The command
+  strip is drawn because the Windows toolbar control cut its labels
+  (#334).
+  [Design decision](../reference/betterzip-6.md#windows-and-linux-desktop-controls--2026-12-02) ·
+  [Title bar captures](../../screenshots/windows-integrated-caption/README.md)
 - **macOS without its AppKit shell (#664).** When the shell cannot attach,
   the window draws the menu bar, toolbar and menus that Windows and Linux
   use, and the dialogs use their drawn forms. A native alert reports the
