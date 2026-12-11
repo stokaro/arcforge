@@ -1,0 +1,40 @@
+{
+  "source": "2154c42136d0d1ae05e36251bb54a57c8851f7a7",
+  "status": "passed",
+  "desktop": "KDE",
+  "scenes": {
+    "01-map-png": {
+      "entry": "Map.png",
+      "original_bytes": 195116,
+      "original_dimensions": [
+        8000,
+        6000
+      ],
+      "matching_pixels": 6579
+    },
+    "02-scan-tif": {
+      "entry": "Scan.tif",
+      "original_bytes": 181002,
+      "original_dimensions": [
+        8000,
+        6000
+      ],
+      "matching_pixels": 6587
+    }
+  },
+  "window": {
+    "surface": "28",
+    "keyboard_focus": true,
+    "decoration_mode": 2,
+    "window_geometry": [
+      900,
+      660
+    ]
+  },
+  "origin": [
+    270,
+    122
+  ],
+  "stage": "Scan.tif",
+  "archive_unchanged": true
+}

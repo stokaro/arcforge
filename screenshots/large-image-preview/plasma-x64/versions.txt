@@ -1,0 +1,15 @@
+kwin-wayland	4:6.3.6-1+deb13u1
+libegl-mesa0:amd64	25.0.7-2+deb13u1
+plasma-desktop	4:6.3.6-1
+plasma-integration	6.3.6-1
+plasma-workspace	4:6.3.6-2
+python3-pyatspi	2.46.1-1
+xdg-desktop-portal	1.20.3+ds-1
+xdg-desktop-portal-kde	6.3.5-1
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+VERSION_ID="13"
+VERSION="13 (trixie)"
+VERSION_CODENAME=trixie
+DEBIAN_VERSION_FULL=13.8
+ID=debian

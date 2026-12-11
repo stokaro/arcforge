@@ -201,6 +201,46 @@ fixture in `qlmanage_stalls_started_again`. A preview that reached the
 extension and then failed still fails the check. Run 48101197739 had no
 stall in its 12 passes.
 
+## The shared corpus on Apple silicon and Intel
+
+Run [48713259852](https://github.com/stokaro/arcforge/actions/runs/48713259852)
+previewed the 20 archives of the
+[shared corpus](../../../docs/native-preview-model.md#one-corpus-for-both-hosts)
+(#99) with the product at `2154c421`. Each job packaged ArcForge with
+`cargo xtask package` and ran the check with `--automation --open-in-app
+--corpus`. Both passed, and the 29 earlier scenes and Open in ArcForge
+passed with them.
+
+| Target | Runner | Result | Report |
+| --- | --- | --- | --- |
+| `aarch64-apple-darwin` | Apple silicon, macOS 26.7.2 (25G332) | 20 of 20 archives, 20 of 20 in one panel | [report.json](aarch64-apple-darwin/corpus/report.json) |
+| `x86_64-apple-darwin` | Intel, macOS 15.7.9 (24G830) | 20 of 20 archives, 20 of 20 in one panel | [report.json](x86_64-apple-darwin/corpus/report.json) |
+
+For each archive the check opens `qlmanage -p`, waits until the extension
+logs what it shows, compares the state and the number of rows with the
+corpus, and captures the panel (`corpus-<archive>.png`). Some to look at:
+
+| Scene | macOS 26 | macOS 15 on Intel |
+| --- | --- | --- |
+| Names in several scripts, two spellings of one name | [Unicode Names.zip](aarch64-apple-darwin/corpus/corpus-unicode-names-zip.png) | [Unicode Names.zip](x86_64-apple-darwin/corpus/corpus-unicode-names-zip.png) |
+| Names that are not valid paths | [Invalid Names.zip](aarch64-apple-darwin/corpus/corpus-invalid-names-zip.png) | [Invalid Names.zip](x86_64-apple-darwin/corpus/corpus-invalid-names-zip.png) |
+| Names in a legacy encoding | [Legacy Names.zip](aarch64-apple-darwin/corpus/corpus-legacy-names-zip.png) | [Legacy Names.zip](x86_64-apple-darwin/corpus/corpus-legacy-names-zip.png) |
+| Encrypted and unsupported entries | [Encrypted and Unsupported.zip](aarch64-apple-darwin/corpus/corpus-encrypted-and-unsupported-zip.png) | [Encrypted and Unsupported.zip](x86_64-apple-darwin/corpus/corpus-encrypted-and-unsupported-zip.png) |
+| A size the data does not back | [Huge Declaration.zip](aarch64-apple-darwin/corpus/corpus-huge-declaration-zip.png) | [Huge Declaration.zip](x86_64-apple-darwin/corpus/corpus-huge-declaration-zip.png) |
+| A list of names behind a password | [Locked Headers.rar](aarch64-apple-darwin/corpus/corpus-locked-headers-rar.png) | [Locked Headers.rar](x86_64-apple-darwin/corpus/corpus-locked-headers-rar.png) |
+| A damaged directory | [Damaged Directory.zip](aarch64-apple-darwin/corpus/corpus-damaged-directory-zip.png) | [Damaged Directory.zip](x86_64-apple-darwin/corpus/corpus-damaged-directory-zip.png) |
+
+**Quick selection.** One panel gets all 20 archives, and the right arrow
+key is pressed for each next one without waiting for the preview. The
+panel ends on the last archive
+([macOS 26](aarch64-apple-darwin/corpus/corpus-quick-selection.png),
+[macOS 15](x86_64-apple-darwin/corpus/corpus-quick-selection.png)). In this
+run the extension also drew every archive it passed, so nothing was
+dropped. No archive stayed open in the extension after the panel closed.
+
+The check compares the SHA-256 of all 53 fixture files before and after:
+none changed, and none was added.
+
 ## Open in ArcForge
 
 Since `6c1681a1` the button opens the previewed file itself with

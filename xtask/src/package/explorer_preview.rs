@@ -51,10 +51,10 @@ pub(crate) fn source(associations: &[Association]) -> String {
         let key = format!("ArcForgePreviewKey_{id}");
         let association = format!(r"Software\Classes\SystemFileAssociations\.{extension}\shellex");
         searches.push_str(&format!(
-            r#"    <Property Id="{user}">
+            r#"    <Property Id="{user}" Secure="yes">
       <RegistrySearch Id="PreviewUser_{id}" Root="HKCU" Key="{association}\{EXTENSION_POINT}" Type="raw" />
     </Property>
-    <Property Id="{machine}">
+    <Property Id="{machine}" Secure="yes">
       <RegistrySearch Id="PreviewMachine_{id}" Root="HKLM" Key="{association}\{EXTENSION_POINT}" Type="raw" Bitness="always64" />
     </Property>
     <Property Id="{key}" Value="{EXTENSION_POINT}" />
@@ -185,10 +185,22 @@ mod tests {
         assert!(!source.contains("OpenWithProgids"));
     }
 
-    /// A folder or a switch from a standard user's command line must not
-    /// reach an elevated installation.
+    /// An elevated installation for a standard user drops a property that
+    /// is not secure, and the search does not run a second time after the
+    /// dialogs, so the handler of another program would look absent. From
+    /// that user's command line these properties can only leave an extension
+    /// out. The one that names a key stays private.
     #[test]
-    fn no_property_is_secure() {
-        assert!(!fragment().contains("Secure"));
+    fn only_the_found_handlers_are_secure() {
+        for line in fragment()
+            .lines()
+            .filter(|line| line.contains("<Property "))
+        {
+            assert_eq!(
+                line.contains(r#"Secure="yes""#),
+                line.contains(r#"Id="ARCFORGE_PREVIEW_"#),
+                "{line}"
+            );
+        }
     }
 }

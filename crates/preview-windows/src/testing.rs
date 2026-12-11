@@ -227,6 +227,13 @@ impl Formats for Plain {
             .map(|seconds| format!("@{seconds}"))
     }
 
+    /// The user's clock is two hours ahead of UTC.
+    fn clock_seconds(&self, time: ModifiedTime) -> Option<i64> {
+        time.utc_seconds
+            .map(|seconds| seconds + 7_200)
+            .or(time.dos_seconds)
+    }
+
     /// The day the time falls on, counted from 1970-01-01.
     fn short_date(&self, time: ModifiedTime) -> Option<String> {
         time.utc_seconds

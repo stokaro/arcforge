@@ -1,0 +1,25 @@
+{
+  "source": "2154c42136d0d1ae05e36251bb54a57c8851f7a7",
+  "status": "passed",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "architecture": "Arm64",
+  "workspace_client": [
+    900,
+    620
+  ],
+  "pictures": [
+    {
+      "entry": "Map.png",
+      "capture": "01-map-png.png",
+      "click_to_frame_ms": 1034
+    },
+    {
+      "entry": "Scan.tif",
+      "capture": "02-scan-tif.png",
+      "click_to_frame_ms": 978
+    }
+  ],
+  "profile": "release",
+  "archive_unchanged": true,
+  "dpi": 96
+}

@@ -1,0 +1,28 @@
+{
+  "architecture" : "aarch64-apple-darwin",
+  "archive_unchanged" : true,
+  "backing_scale" : 1,
+  "display_points" : [
+    1600,
+    1200
+  ],
+  "os" : "Version 26.7.2 (Build 25G332)",
+  "pictures" : [
+    {
+      "capture" : "01-map-png.png",
+      "click_to_frame_ms" : 1086,
+      "entry" : "Map.png"
+    },
+    {
+      "capture" : "02-scan-tif.png",
+      "click_to_frame_ms" : 1023,
+      "entry" : "Scan.tif"
+    }
+  ],
+  "source_commit" : "2154c42136d0d1ae05e36251bb54a57c8851f7a7",
+  "status" : "passed",
+  "workspace_points" : [
+    1024,
+    674
+  ]
+}
