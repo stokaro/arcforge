@@ -289,6 +289,33 @@ fn a_dry_run_says_where_each_value_came_from() {
     assert!(!fixture.path("work.zip").exists());
 }
 
+/// Windows writes one backslash between two folders (#794).
+#[test]
+fn the_folders_of_a_preset_are_written_as_the_system_does() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.path("done")).unwrap();
+    let program = std::env::current_exe().unwrap();
+    fixture.save(
+        "Shelf",
+        Preset::Create(CreatePreset {
+            destination: Some(DestinationPolicy::Folder(fixture.path("done"))),
+            after: Some(runs(&program)),
+            ..CreatePreset::default()
+        }),
+    );
+    let program = program.to_str().unwrap();
+    let folder = fixture.text("done");
+    let shown = fixture.ok(&["preset", "show", "Shelf"]);
+    assert!(
+        shown.contains(&format!("  Destination: {folder}\n")),
+        "{shown}"
+    );
+    assert!(shown.contains(program), "{shown}");
+    let plan = fixture.ok(&["create", "work", "--preset", "Shelf", "--dry-run"]);
+    assert!(plan.contains(&format!("  Destination: {folder}")), "{plan}");
+    assert!(plan.matches(program).count() >= 2, "{plan}");
+}
+
 #[test]
 fn an_option_wins_over_the_preset() {
     let fixture = Fixture::new();

@@ -7,7 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
+use arcforge_core::archive::post_action::{
+    PostActionPlan, ProgramAction, SourceAction, display_path,
+};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, DestinationPolicy, ExtractPreset, ExtractRequest,
     PasswordPolicy, Preset, PresetFormat, PresetKind, PresetLevel, PresetProblem, PresetSetting,
@@ -709,7 +711,7 @@ impl ArchiveWorkspace {
                             key,
                             cells: vec![
                                 program_name(&program.program),
-                                escape_display(&arguments::text(&program.arguments)),
+                                display_path(Path::new(&arguments::text(&program.arguments))),
                             ],
                             detail: native_path::bounded(&program.program),
                             enabled: true,

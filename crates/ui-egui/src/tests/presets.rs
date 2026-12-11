@@ -366,6 +366,12 @@ fn programs_are_chosen_ordered_and_given_arguments() {
         ["upload", "--to \"a b\" {result}"]
     );
     assert_eq!(table(&shown).selected, Some(1));
+    // A path in the list is the one in the field (#794).
+    let path = full("tools").join("copy.sh").display().to_string();
+    desk.type_in("Arguments", &path);
+    let shown = desk.row(PRESET, "Programs to run");
+    assert_eq!(table(&shown).rows[1].cells[1], path);
+    desk.type_in("Arguments", "--to \"a b\" {result}");
 
     // A typing error stays in the field with the reason, and saves nothing.
     desk.type_in("Arguments", "{reslt}");
