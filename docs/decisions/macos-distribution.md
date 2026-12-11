@@ -109,13 +109,15 @@ also not through a nested archive or Open As, no passwords, and nothing that
 creates or changes an archive. Its final binary contains no code for what it
 leaves out; a hidden command is not enough. It has its own app record, profile,
 container and [listing](../../appstore/free-listing.json), and it may name the
-full ArcForge in one quiet link.
+full ArcForge in one quiet link. The `unpacker-free`
+[variant](build-variants.md#arcforge-unpacker-free) builds it;
+[its page](../unpacker-free.md) says what it opens and leaves out.
 
 ## Delivery order
 
-1. Establish the variants (#633) and the free GitHub edition (#784), both done,
-   and Unpacker Free (#643), and apply security-scoped access through the
-   document lifecycle (#634).
+1. Establish the variants (#633), the free GitHub edition (#784) and Unpacker
+   Free (#643), all done, and apply security-scoped access through the document
+   lifecycle (#634).
 2. Verify previews, storage, Keychain and helpers (#635); reuse the universal
    bundle (#570).
 3. Package and upload the signed store candidates (#636), finish their

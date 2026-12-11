@@ -149,10 +149,19 @@ showed the refused `open`.
 
 The full variant, the free build on GitHub and the store application have the
 bundle ID `com.stokaro.arcforge`, because it is registered for the store and the
-other builds already use it. Unpacker Free gets `com.stokaro.arcforge.unpacker`
-with [#643](https://github.com/stokaro/arcforge/issues/643). Two applications with
-one bundle ID on a Mac are not a supported installation. What follows from the
-shared ID:
+other builds already use it. ArcForge Unpacker Free has
+`com.stokaro.arcforge.unpacker`
+([#643](https://github.com/stokaro/arcforge/issues/643)) and the name ArcForge
+Unpacker Free.app, so it is installed beside any of them. Its container is its
+own, and its settings and cached files are in folders named ArcForge Unpacker
+Free. It is signed with the store application's
+[entitlements](../release/app-store/ArcForge.entitlements), so it has the same
+file access, and it has no CLI and no Quick Look extension. Its document types
+are only ZIP and TAR in gzip, at the `Viewer` role, and it imports no type. What
+it leaves out is in [its page](unpacker-free.md).
+
+Two applications with one bundle ID on a Mac are not a supported installation.
+What follows from the shared ID:
 
 - Both are named ArcForge.app and replace each other in Applications. From two
   folders, macOS chooses the copy that opens a file and the copy whose Quick Look

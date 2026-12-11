@@ -81,7 +81,7 @@ cargo xtask test --target x86_64-unknown-linux-gnu --release
 cargo xtask package --target x86_64-unknown-linux-gnu --release
 ```
 
-`--variant free` builds, tests or packages the free edition for macOS, and `--variant app-store` the sandboxed Mac App Store application, instead of the full one; see [build variants](decisions/build-variants.md). The tests of the workspace cover the free edition in an ordinary run too, because the edition is a field of the workspace.
+`--variant free` builds, tests or packages the free edition for macOS, `--variant app-store` the sandboxed Mac App Store application, and `--variant unpacker-free` ArcForge Unpacker Free, instead of the full one; see [build variants](decisions/build-variants.md). ArcForge Unpacker Free compiles only the application and its crates, and runs only the tests written for it ([why](decisions/build-variants.md#arcforge-unpacker-free)). The tests of the workspace cover the free edition in an ordinary run too, because the edition is a field of the workspace.
 
 Each variant compiles all dependencies again, into a folder of its name inside the target folder. Do not start the packaged App Store application on your own Mac: macOS creates a sandbox container for it in your Library, and it shares the bundle ID with the full application. `cargo xtask check --variant app-store` compiles and tests the whole workspace as that variant. After a change to code that asks for the variant, the three packages that do so are enough:
 

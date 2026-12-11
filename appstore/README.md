@@ -17,7 +17,7 @@ credentials must never select the store edition implicitly.
 | Product | Intended functionality | Distribution |
 | --- | --- | --- |
 | ArcForge, Mac App Store | The paid edition: without what Apple's rules or the sandbox do not allow, and nothing else. Any necessary encryption exclusion requires separate classification under #637 | Mac App Store |
-| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. Implementation in [#643](https://github.com/stokaro/arcforge/issues/643) | Separate free Mac App Store product |
+| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. The `unpacker-free` variant ([#643](https://github.com/stokaro/arcforge/issues/643), [details](../docs/unpacker-free.md)) | Separate free Mac App Store product |
 | ArcForge, paid direct download | Existing formats, encryption, archive creation/editing, CLI and integrations remain available | Owner's site, Developer ID signing and notarization |
 | ArcForge, free build | Without creation of RAR and 7z, encryption, automation and renaming ([#784](https://github.com/stokaro/arcforge/issues/784)), signed ad hoc and never notarized | GitHub |
 
@@ -32,7 +32,7 @@ have one quiet link about it. No third-party advertising SDK is part of it.
 | File | Use |
 | --- | --- |
 | [listing.json](listing.json) | ArcForge English/Russian product-page copy; preserve its name, and keep a claim only if the store build meets it |
-| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; implementation is still outstanding |
+| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; the signed store candidate is not verified yet |
 | [review-notes.md](review-notes.md) | Reviewer walkthrough and candidate-verification checklist |
 | [screenshots.md](screenshots.md) | Six concrete shots, existing reference scenes and capture requirements |
 | [privacy-policy.md](privacy-policy.md) | Website policy draft with the support-contact and retention decisions identified |

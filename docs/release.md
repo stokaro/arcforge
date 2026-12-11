@@ -16,7 +16,9 @@ release. Whether a release also gets the free build, and the site's delivery, is
 cases.
 
 The Mac App Store products are separate, explicitly selected build variants under
-[#571](https://github.com/stokaro/arcforge/issues/571). App Sandbox, store-only
+[#571](https://github.com/stokaro/arcforge/issues/571): the
+[App Store variant](#app-store-variant) and the
+[Unpacker Free variant](#unpacker-free-variant). App Sandbox, store-only
 file-access changes and feature restrictions must not affect ordinary builds.
 The current packager does not yet produce a store candidate.
 That flavor's Quick Look extension must carry no temporary exception and
@@ -94,6 +96,30 @@ differs from the macOS bundle described here in this:
 CI packages and checks it in the job **App Store variant macOS ARM64**, on main
 only. The package is for tests on a disposable machine. The signature with
 Apple's certificate, the store package and the upload are #636.
+
+### Unpacker Free variant
+
+`cargo xtask package --variant unpacker-free` builds ArcForge Unpacker Free
+([what it is](unpacker-free.md), [how it is built](decisions/build-variants.md#arcforge-unpacker-free))
+into `dist-unpacker-free/`. Its root folder has the notices, the documents and
+`ArcForge Unpacker Free.app`, and nothing else:
+
+- The application is the only executable. It has no CLI, inside or beside it,
+  and no Quick Look extension.
+- Its Info.plist has the bundle ID `com.stokaro.arcforge.unpacker`, the name
+  ArcForge Unpacker Free, the icon `ArcForgeUnpackerFree` from
+  [`assets/brand/unpacker`](../assets/brand/unpacker), made by
+  `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
+  ZIP and TAR in gzip as a viewer.
+- It is signed ad hoc with the App Store application's
+  [entitlements](../release/app-store/ArcForge.entitlements).
+- Packaging and `verify-package --variant unpacker-free` fail when the
+  application's dependency graph or executable has code of a package or module
+  it leaves out ([exclusions](../xtask/src/release/exclusions.rs)). Neither
+  starts the application.
+
+CI packages, checks and tests it in the job **Unpacker Free variant macOS
+ARM64**, on main only.
 
 ### Quick Look extension
 
@@ -208,7 +234,9 @@ The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments
 as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile
 and Cmd+Tab while ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage) · [Native macOS captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
 [Monolith](../assets/brand/macos/ArcForge-Monolith.png) is an alternate macOS
-design. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
+design. ArcForge Unpacker Free uses Thaw in teal,
+[`ArcForgeUnpackerFree.icon`](../assets/brand/macos/ArcForgeUnpackerFree.icon/icon.json),
+so that the two applications differ in the Dock and in Launchpad. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
 To regenerate the checked-in native assets on macOS, run
 `python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
 `iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass

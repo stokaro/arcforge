@@ -3,14 +3,15 @@
 Status: the owner set the [four products](macos-distribution.md) on 11 December
 2026. The selection and the first two variants are
 [#633](https://github.com/stokaro/arcforge/issues/633), the free one is
-[#784](https://github.com/stokaro/arcforge/issues/784).
+[#784](https://github.com/stokaro/arcforge/issues/784), ArcForge Unpacker Free is
+[#643](https://github.com/stokaro/arcforge/issues/643).
 
 | Variant | Product | State | What it leaves out |
 | --- | --- | --- | --- |
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
 | `app-store` | ArcForge in the Mac App Store, paid | Built, not yet usable: file access is [#634](https://github.com/stokaro/arcforge/issues/634) | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
 | `free` | The macOS build on GitHub | Built | [The owner's list](macos-distribution.md#what-the-free-github-build-leaves-out), [in detail](#what-the-free-edition-has) |
-| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store | Planned, [#643](https://github.com/stokaro/arcforge/issues/643) | All but reading ZIP and TAR.GZ |
+| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Built, file access as for `app-store` | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
 
 ## One explicit input
 
@@ -19,6 +20,7 @@ cargo xtask package --target aarch64-apple-darwin --variant free
 cargo xtask verify-package --target aarch64-apple-darwin --variant free
 cargo xtask verify-dmg --target aarch64-apple-darwin --variant free
 cargo xtask test --variant app-store
+cargo xtask package --target aarch64-apple-darwin --variant unpacker-free
 ```
 
 `check`, `build`, `test`, `package`, `verify-package`, `verify-dmg` and
@@ -32,11 +34,9 @@ not compile with their cfg there.
 Developer ID signatures has the free edition for macOS, and a signed set has the
 full one.
 
-`unpacker-free` has its name, folder and places in the code, but `xtask` refuses
-to build it and the core does not compile with its cfg. Without its limits it
-would be the full application under another name. #643 removes that refusal
-(`Variant::require_limits` and the `compile_error!` in
-`crates/core/src/build_variant.rs`) when it implements the limits.
+`check`, `build` and `test` compile the whole workspace, except for
+`unpacker-free`; [its section](#arcforge-unpacker-free) says what they compile
+there.
 
 ## A compiler cfg, not a Cargo feature
 
@@ -67,20 +67,24 @@ name `arcforge_variant`, because they would select a variant behind the option.
 
 ## What keeps the variants apart
 
-| What | Full | Free | App Store |
-| --- | --- | --- | --- |
-| Cargo output | The workspace's target folder | `free` inside it | `app-store` inside it |
-| Packages | `dist/` | `dist-free/` | `dist-app-store/` |
-| File name | `arcforge-{version}-{target}.zip` | `arcforge-{version}-{target}-free.zip` | `arcforge-{version}-{target}-app-store.zip` |
-| Disk image | `arcforge-{version}-{target}-unsigned.dmg` | `arcforge-{version}-{target}-free-unsigned.dmg` | None |
-| `variant` in `BUILD-INFO.json` | `full` | `free` | `app-store` |
-| Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` |
-| About ArcForge | Name and version | Also "Free edition" | Also "Mac App Store edition" |
-| Signed entitlements | None for the app and the CLI; the extension's [own](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements) | As the full one | Exactly the files in [`release/app-store`](../../release/app-store) |
+| What | Full | Free | App Store | Unpacker Free |
+| --- | --- | --- | --- | --- |
+| Cargo output | The workspace's target folder | `free` inside it | `app-store` inside it | `unpacker-free` inside it |
+| Packages | `dist/` | `dist-free/` | `dist-app-store/` | `dist-unpacker-free/` |
+| File name | `arcforge-{version}-{target}.zip` | `arcforge-{version}-{target}-free.zip` | `arcforge-{version}-{target}-app-store.zip` | `arcforge-{version}-{target}-unpacker-free.zip` |
+| Disk image | `arcforge-{version}-{target}-unsigned.dmg` | `arcforge-{version}-{target}-free-unsigned.dmg` | None | None |
+| `variant` in `BUILD-INFO.json` | `full` | `free` | `app-store` | `unpacker-free` |
+| Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` | `arcforge-build-variant=unpacker-free;` |
+| Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
+| In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension | As the full one | The app with `arcforge-cli` and the extension inside it | The app alone |
+| About | Name and version | Also "Free edition" | Also "Mac App Store edition" | Name and version |
+| Signed entitlements | None for the app and the CLI; the extension's [own](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements) | As the full one | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForge.entitlements`](../../release/app-store/ArcForge.entitlements) |
+| Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker Free`, in its own container |
 
-The three have the same bundle identifier, so macOS takes them for one
+The first three have the same bundle identifier, so macOS takes them for one
 application: installing one replaces another. The full and the free one also
-share their settings file.
+share their settings file. ArcForge Unpacker Free is another application with
+its own container, so it is installed beside any of them.
 
 Packaging reads the text back from every executable before it signs, and
 `verify-package` does so again in the unpacked archive. Either one fails on
@@ -98,8 +102,8 @@ signature; one without that file is a development build.
 
 ## Where a difference belongs
 
-The core and the CLI stay complete in every variant, except in the binary of
-`unpacker-free`. A difference goes to one of these places:
+The core and the CLI stay complete in every variant except `unpacker-free`, which
+has no CLI and a core with two readers. A difference goes to one of these places:
 
 - **What the window offers.** One capability set, `EditionFeature`, next to
   `BuildVariant` in `crates/core`. `crates/ui-egui/src/edition.rs` says which
@@ -130,6 +134,36 @@ The table in `crates/ui-egui/src/tests/commands.rs` has every command of the
 window with its place in the menus and the editions that have it. The compiler
 refuses the table without a new command, and the test fails when the editions in
 it differ from what `edition.rs` says.
+
+## ArcForge Unpacker Free
+
+The owner decided on 11 December 2026 that it goes to the store with the paid
+application, and that it opens and extracts unencrypted ZIP and TAR in gzip, with
+read-only browsing and previews, and nothing else. What it leaves out must not be
+in its binary. [What it opens and leaves out](../unpacker-free.md) is the user's
+side; this is how the build does it.
+
+| Part | How it is left out |
+| --- | --- |
+| RAR and 7-Zip providers, bzip2, xz, LZMA and Zstandard codecs | `[target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]` in `crates/core/Cargo.toml`. The modules that use them are swapped for files named `absent.rs` with the same types and no code, through `#[cfg_attr(arcforge_variant = "unpacker-free", path = …)]`. The registry registers neither provider, and `StreamFormat::ALL` has gzip alone. |
+| Archive encryption | `aes`, `hmac`, `sha1` and the other ciphers come only with the providers above; the `zip` crate is compiled without `aes-crypto`. Its reader would still link the ZipCrypto cipher, so ArcForge decodes the Stored and Deflate data of an entry itself (`provider/entry_data.rs`), in every variant, and uses the crate only for the metadata. The PDF preview's reader has its decryption swapped for `crypto/absent.rs`, which refuses an encrypted PDF. The registry refuses an encrypted ZIP before it lists it. `credentials::system_store()` has no Keychain. |
+| Formats through another route | Detection keeps only the ZIP readers and a TAR archive's payload, so Open As, a nested archive and a renamed file reach the same two. A TAR without gzip and a gzip file without TAR are refused with the reason. |
+| Writers | The operations that create, change, convert or recover archives begin with `capabilities::require_creating()` or `require_editing()`. `BuildVariant::CURRENT` is a constant, so in this edition each returns an error at its first line, and the compiler leaves out what follows and every function only that code calls. `crates/core/src/lib.rs` allows the dead code this leaves. |
+| Commands | `EditionFeature::Creating`, `Editing` and `Passwords` are not in the edition, and `crates/ui-egui/src/edition.rs` maps each command to one. Outside the tests the workspace asks `BuildVariant::CURRENT`, a constant again, so the guards at the start of the interface's writing paths leave their code out too. Help has Create Archives with ArcForge, which opens [the documentation](../unpacker-free.md). |
+| CLI and Quick Look extension | Not built or packaged: `Variant::has_cli_and_extension`. The CLI creates and changes archives; the extension previews formats the edition leaves out. |
+
+`cargo xtask build --variant unpacker-free` builds the application. `test` runs
+the core's tests of the edition (`crates/core/tests/unpacker.rs`), the
+interface's (`crates/ui-egui/src/tests/unpacker.rs`), and the tests of the macOS
+shell and of the application; `check` runs Clippy on the same. The other tests of
+the core and the interface create and change archives in every format; they run
+in the full variant, where the interface's tests also ask each edition.
+
+`cargo xtask package --variant unpacker-free` and `verify-package` fail when the
+application's dependency graph has one of the excluded packages
+(`xtask/src/release/exclusions.rs`) or when its executable names one of them, the
+ZIP writer or cipher, or a cipher of the PDF reader, in a symbol or a source path. The brotli decoder stays:
+the PDF preview links it for character maps.
 
 ## What the free edition has
 
