@@ -7465,6 +7465,15 @@ impl ArchiveWorkspace {
                 self.register_workspace_pane_in(ui, pane_focus::Pane::Files, pane_rect);
                 let files_focused =
                     ui.memory(|memory| memory.has_focus(pane_focus::Pane::Files.id()));
+                // Before the tree takes its keys: any key brings back the focus
+                // ring that a click hides (#725).
+                self.files_focused_by_pointer &= files_focused
+                    && !ui.input(|input| {
+                        input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
+                    });
                 if files_focused {
                     self.files_tree_keys(ui.ctx());
                 }
@@ -7474,13 +7483,6 @@ impl ArchiveWorkspace {
                     self.files_scroll_to_cursor = true;
                 }
                 self.files_had_focus = files_focused;
-                self.files_focused_by_pointer &= files_focused
-                    && !ui.input(|input| {
-                        input
-                            .events
-                            .iter()
-                            .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
-                    });
                 let keyboard_item = files_focused.then(|| self.files_cursor.clone()).flatten();
                 let item_count = self
                     .favorites_rows

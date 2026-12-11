@@ -42,9 +42,12 @@ pub(super) struct NativeStops {
     keyboard_navigation: bool,
     /// The control that Tab or Shift-Tab left, until its place is drawn.
     leaving: Option<(NativeControl, bool)>,
-    /// The control that takes the keyboard after this frame, and whether Tab
-    /// was moving forward.
-    entering: Option<(NativeControl, bool)>,
+    /// The control that takes the keyboard after this frame.
+    entering: Option<NativeControl>,
+    /// Whether the last Tab went backward.
+    backward: bool,
+    /// The controls that did not take the keyboard since the last Tab.
+    refused: Vec<NativeControl>,
 }
 
 impl ArchiveWorkspace {
@@ -61,30 +64,38 @@ impl ArchiveWorkspace {
         forward: bool,
         context: &Context,
     ) {
+        self.native_stops.backward = !forward;
+        self.native_stops.refused.clear();
+        self.go_on_from(control, context);
+    }
+
+    fn go_on_from(&mut self, control: NativeControl, context: &Context) {
         self.files_search_focus_pending = false;
-        self.native_stops.leaving = Some((control, forward));
+        self.native_stops.leaving = Some((control, !self.native_stops.backward));
         context.request_repaint();
     }
 
     /// The control Tab has reached. The host gives it the keyboard; when it
-    /// cannot, Tab goes on to the next stop.
+    /// cannot, Tab goes on to the next stop. It asks each control only once,
+    /// because all of them refuse while the window does not have the keyboard.
     pub fn enter_native_control(
         &mut self,
         context: &Context,
         focus: impl FnOnce(NativeControl) -> bool,
     ) {
-        if let Some((control, forward)) = self.native_stops.entering.take()
+        if let Some(control) = self.native_stops.entering.take()
+            && !self.native_stops.refused.contains(&control)
             && !focus(control)
         {
-            self.leave_native_control(control, forward, context);
+            self.native_stops.refused.push(control);
+            self.go_on_from(control, context);
         }
     }
 
     /// Keep the place of a visible AppKit control in the Tab order.
     pub(super) fn native_stop(&mut self, ui: &Ui, control: NativeControl, bounds: Rect) {
         if self.reaches_native_stop(ui, control, bounds) {
-            let forward = !ui.input(|input| input.modifiers.shift);
-            self.native_stops.entering = Some((control, forward));
+            self.native_stops.entering = Some(control);
         }
     }
 
@@ -96,6 +107,23 @@ impl ArchiveWorkspace {
         bounds: Rect,
     ) -> bool {
         let id = control.id();
+        // Shift-Tab reaches its stop one frame after the key, so keep its
+        // direction from the key itself.
+        let tab = ui.input(|input| {
+            input.events.iter().rev().find_map(|event| match event {
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some(modifiers.shift),
+                _ => None,
+            })
+        });
+        if let Some(backward) = tab {
+            self.native_stops.backward = backward;
+            self.native_stops.refused.clear();
+        }
         let leaving = self
             .native_stops
             .leaving
