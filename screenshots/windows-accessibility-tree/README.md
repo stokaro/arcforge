@@ -1,14 +1,14 @@
 # UI Automation tree on Windows
 
-The [native audit](https://github.com/stokaro/arcforge/actions/runs/48602991915)
+The [native audit](https://github.com/stokaro/arcforge/actions/runs/48711238117)
 recorded what UI Automation clients such as Narrator reach in each ArcForge
 window. It ran on Windows Server 2025 Datacenter 24H2 build 26100.33828 x64
 (runner image `win25-vs2026` 20261129.326.1) and Windows 11 25H2 build
-26200.9974 ARM64 (`win11-vs2026-arm64` 20261207.238.1), with a 1024 × 768
+26200.9974 ARM64 (`win11-vs2026-arm64` 20261127.230.1), with a 1024 × 768
 screen at 96 DPI in light appearance, on a temporary interactive Win32
-desktop. The application is a debug build of `p1/accessibility` at
-`ac84fd7c8406803bae1dffbc83180e2428fea59d`, whose product sources the job
-checked before building. The probe branch commit `94a7e830` ran
+desktop. The application is a debug build of `feat/p1-closeout` at
+`e945d3403bc277c76e9cb905afda8506102ee294`, whose product sources the job
+checked before building. The probe branch commit `3aa75d67` ran
 [the audit](../../scripts/check_windows_accessibility_tree.ps1) through
 `scripts/run_windows_native_desktop.ps1 -Check AccessibilityTree`.
 
@@ -17,7 +17,8 @@ checked before building. The probe branch commit `94a7e830` ran
 The audit opens `Accessibility audit.zip` (stored `Guide.txt` and
 `Docs/Notes.txt`) with a requested 1040 × 680 client. The 1024-pixel screen
 limits it to 1024 × 680, so the main-window frames are clipped to 993 × 681
-at the right screen edge. Keyboard input moves between scenes: Down,
+at the right screen edge. The pointer first moves to the empty part of the
+list, where no tooltip shows. Keyboard input moves between scenes: Down,
 Ctrl+F and Escape; F2 and Escape; Tab and Space for the Inspector tabs;
 Ctrl+1 for the List view and Ctrl+2 back to the Outline;
 Ctrl+Comma and Alt+F4 for Settings; Alt+F and the arrow keys for
@@ -32,35 +33,46 @@ UIAutomationCore. The .NET client in PowerShell 7 reports them as plain
 panes; the scene's `focused` field comes from that client.
 
 Each element records control type, name, automation id, class, framework,
-patterns, keyboard focusability, enabled and off-screen state, bounds and
-its path. An on-screen control without a name, without an action pattern
-for its type, or enabled but not keyboard focusable is a finding. Findings
-are marked `ArcForge` for AccessKit elements and `Windows` for Win32 and
-DirectUI elements. In this snapshot Settings and the extraction options are
-Win32 dialogs that ArcForge builds, so their findings carry the `Windows`
-mark too; they are reviewed below. Static text with an Invoke pattern (egui
-labels accept clicks) is counted separately as `text_with_invoke`. Each
-scene's `archive_contents` lists the direct children of the "Archive
-contents" container, with the PositionInSet, SizeOfSet and Level of each
-visible row read through UIAutomationCore, which the .NET client does not
-expose. The summary's `checksum_control` records the Inspector's checksum
-control; #665 is listed in `known_issues` unless it is a collapsed
-`ComboBox` named "Checksum algorithm" with the value "CRC32". After the
-List view scene, `round_trip` records that the File tab shows the file
-and that Tab reaches the Info tab's checksum control (#701). Its `tab_cycle`
-lists every Tab stop from the Info tab around the window. The audit fails
-when the archive list is not one stop right after the location bar's archive
-name, or when a column header or a disclosure button is a stop (#703).
+patterns, keyboard focusability, enabled and off-screen state, bounds and its
+path. An on-screen control without a name, without an action pattern for its
+type, or enabled but not keyboard focusable is a finding. Findings are marked
+`ArcForge` for AccessKit elements and `Windows` for Win32 and DirectUI
+elements. In this snapshot Settings and the extraction options are Win32
+dialogs that ArcForge builds, so their findings carry the `Windows` mark too;
+they are reviewed below. Static text with an Invoke pattern (egui labels
+accept clicks) is counted separately as `text_with_invoke`. Each scene's
+`archive_contents` lists the direct children of the "Archive contents"
+container, with the PositionInSet, SizeOfSet and Level of each visible row
+read through UIAutomationCore, which the .NET client does not expose. Its
+`files_tree` holds the same for the Files tree. The summary's
+`checksum_control` records the Inspector's checksum control; #665 is listed in
+`known_issues` unless it is a collapsed `ComboBox` named "Checksum algorithm"
+with the value "CRC32". After the List view scene, `round_trip` records that
+the File tab shows the file and that Tab reaches the Info tab's checksum
+control (#701). Its `tab_cycle` lists every Tab stop from the Info tab around
+the window. The audit fails when the archive list is not one stop right after
+the location bar's archive name, or when a column header or a disclosure
+button is a stop (#703). It also fails when the Files tree is not one stop or
+an item has no position, level or disclosure state (#707).
+
+`pointer_focus` records what a click does to the focus (#703, #720, #725).
+`hit_tests` asks UIAutomationCore for the element at the center of controls,
+which is what a screen reader does when it follows the pointer or a finger.
+The controls next to the two lists, a row of each list and the disclosure
+button must be found at their own center (#738). The same test runs over every
+button, field, tab, divider, column heading and row that ArcForge draws.
 
 ## Scenes
 
 | Scene | Window | Controls on screen | ARM64 | x64 |
 | --- | --- | --- | --- | --- |
-| Main window, `Guide.txt` selected, Search shown | AccessKit | 50 | [PNG](windows-11-arm64/01-main-window.png), [tree](windows-11-arm64/01-main-window.json) | [PNG](windows-server-2025-x64/01-main-window.png), [tree](windows-server-2025-x64/01-main-window.json) |
-| Inline Rename editor (F2) | AccessKit | 51 | [PNG](windows-11-arm64/01-rename-editor.png), [tree](windows-11-arm64/01-rename-editor.json) | [PNG](windows-server-2025-x64/01-rename-editor.png), [tree](windows-server-2025-x64/01-rename-editor.json) |
-| Inspector Info tab | AccessKit | 51 | [PNG](windows-11-arm64/02-inspector-info.png), [tree](windows-11-arm64/02-inspector-info.json) | [PNG](windows-server-2025-x64/02-inspector-info.png), [tree](windows-server-2025-x64/02-inspector-info.json) |
-| Inspector Hex tab | AccessKit | 49 | [PNG](windows-11-arm64/02-inspector-hex.png), [tree](windows-11-arm64/02-inspector-hex.json) | [PNG](windows-server-2025-x64/02-inspector-hex.png), [tree](windows-server-2025-x64/02-inspector-hex.json) |
-| List view (Ctrl+1) | AccessKit | 50 | [PNG](windows-11-arm64/02-list-view.png), [tree](windows-11-arm64/02-list-view.json) | [PNG](windows-server-2025-x64/02-list-view.png), [tree](windows-server-2025-x64/02-list-view.json) |
+| Main window, `Guide.txt` selected, Search shown | AccessKit | 49 | [PNG](windows-11-arm64/01-main-window.png), [tree](windows-11-arm64/01-main-window.json) | [PNG](windows-server-2025-x64/01-main-window.png), [tree](windows-server-2025-x64/01-main-window.json) |
+| Inline Rename editor (F2) | AccessKit | 50 | [PNG](windows-11-arm64/01-rename-editor.png), [tree](windows-11-arm64/01-rename-editor.json) | [PNG](windows-server-2025-x64/01-rename-editor.png), [tree](windows-server-2025-x64/01-rename-editor.json) |
+| Inspector Info tab | AccessKit | 50 | [PNG](windows-11-arm64/02-inspector-info.png), [tree](windows-11-arm64/02-inspector-info.json) | [PNG](windows-server-2025-x64/02-inspector-info.png), [tree](windows-server-2025-x64/02-inspector-info.json) |
+| Inspector Hex tab | AccessKit | 48 | [PNG](windows-11-arm64/02-inspector-hex.png), [tree](windows-11-arm64/02-inspector-hex.json) | [PNG](windows-server-2025-x64/02-inspector-hex.png), [tree](windows-server-2025-x64/02-inspector-hex.json) |
+| List view (Ctrl+1) | AccessKit | 49 | [PNG](windows-11-arm64/02-list-view.png), [tree](windows-11-arm64/02-list-view.json) | [PNG](windows-server-2025-x64/02-list-view.png), [tree](windows-server-2025-x64/02-list-view.json) |
+| Files item after a click, no focus ring | AccessKit | | [PNG](windows-11-arm64/02-files-clicked.png) | [PNG](windows-server-2025-x64/02-files-clicked.png) |
+| The same item after Home, with the ring | AccessKit | | [PNG](windows-11-arm64/02-files-key.png) | [PNG](windows-server-2025-x64/02-files-key.png) |
 | Settings | Win32 dialog | 11 | [PNG](windows-11-arm64/03-settings.png), [tree](windows-11-arm64/03-settings.json) | [PNG](windows-server-2025-x64/03-settings.png), [tree](windows-server-2025-x64/03-settings.json) |
 | System folder picker | Windows | 44 / 45 | [PNG](windows-11-arm64/04-extraction-folder-picker.png), [tree](windows-11-arm64/04-extraction-folder-picker.json) | [PNG](windows-server-2025-x64/04-extraction-folder-picker.png), [tree](windows-server-2025-x64/04-extraction-folder-picker.json) |
 | Extract archive options | Win32 dialog | 13 | [PNG](windows-11-arm64/05-extract-window.png), [tree](windows-11-arm64/05-extract-window.json) | [PNG](windows-server-2025-x64/05-extract-window.png), [tree](windows-server-2025-x64/05-extract-window.json) |
@@ -71,43 +83,49 @@ name, or when a column header or a disclosure button is a stop (#703).
 The counts match on both architectures except the folder picker. The
 [ARM64 summary](windows-11-arm64/accessibility.json) and
 [x64 summary](windows-server-2025-x64/accessibility.json) list every finding.
-See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16432373526)
-and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48602991915/artifacts/16433435942)
+See the [ARM64 artifact](https://github.com/stokaro/arcforge/actions/runs/48711238117/artifacts/16487370353)
+and [x64 artifact](https://github.com/stokaro/arcforge/actions/runs/48711238117/artifacts/16486312701)
 for the original files and desktop logs.
 
 ## Findings
 
-The audit does not fail on findings. ArcForge has four in each Outline scene
+The audit does not fail on findings. ArcForge has two in each Outline scene
 and one in the List view, the same on both architectures, all "not keyboard
-focusable" and all new since `9321e585`
-([run 48595964540](https://github.com/stokaro/arcforge/actions/runs/48595964540)),
-which had none. They come from #703:
-
-- The rows `Docs` and `Guide.txt` report `IsKeyboardFocusable` false, although
-  the selected row holds keyboard focus (#712). The List view rows report
-  false too; the audit does not check list items for this.
-- The disclosure button "Expand Docs" and the archive name in the path bar
-  below the list take clicks only, as #703 intends: Right and Left disclose a
-  folder, which the audit does not press, and the location bar above the list
-  has the same archive name.
+focusable". The disclosure button "Expand Docs" and the archive name in the
+path bar below the list take clicks only, as #703 intends: Right and Left
+disclose a folder, which the audit does not press, and the location bar above
+the list has the same archive name.
 
 The Tab cycle from the Info tab is:
 
 > Info > Hex > Checksum algorithm > Read the complete preview and verify
 > CRC32 > Copy CRC32 > Resize panel > Accessibility audit.zip > Guide.txt >
-> File > Edit > View > Go > Help > Files > Open > Add files > Extract >
-> Delete selected > View > Search archive > Inspector > Close search >
-> Search archive > Search Files > Refresh folder > Pin Folder to Sidebar >
-> Desktop > Documents > Downloads > No archives > Resize panel > File
+> Files > Open > Add files > Extract > Delete selected > View > Search
+> archive > Inspector > Close search > Search archive > Search Files >
+> Refresh folder > Pin Folder to Sidebar > Downloads > Resize panel > File
 
-The archive list is the single stop `Guide.txt`, its selected row. The menu
-headings File to Help (#710) and the Files pane's items, Desktop to No
-archives (#707), are still stops of their own.
+The archive list is the single stop `Guide.txt` and the Files tree the single
+stop `Downloads`, their selected rows (#707). Tab passes over the menu
+headings (#710).
 
-In this snapshot two elements are named "Archive contents": a focusable
-`Pane` without children, which is the list's Tab stop, and beside it the
-`Tree` or `List` that holds the rows. A client that looks the list up by name
-alone can get the empty pane.
+The rows of both lists report `IsKeyboardFocusable` (#712). The one element
+named "Archive contents" is the `Tree` or `List` that holds the rows. The
+Files pane is a `Tree` named "Files" whose `TreeItem`s have SelectionItem and
+ExpandCollapse, a position among the shown items and a level. "No archives"
+is plain text.
+
+After a click on a row, Shift+Tab and Tab leave from the list (#703). A click
+on an item of the Files tree focuses it without a focus ring, and the next key
+shows the ring: 0 and 376 pixels in the accent color (#725). A click on a
+row then gives the archive list the arrow keys (#720).
+
+Hit tests found every listed control at its center, 15 in the Outline and 14
+in the List view, among them "Expand Docs" over its row. Of all the controls
+that ArcForge draws, 45 in the Outline and 43 in the List view were tested,
+and none belonged to another element. On `35b84780`
+([run 48696745639](https://github.com/stokaro/arcforge/actions/runs/48696745639))
+the buttons beside both lists were not found at their center, because each
+list reported the bounds of its whole pane (#738).
 
 Settings no longer has gray boxes behind the fallback label and the Recovery
 check box (#700).
@@ -158,6 +176,6 @@ What the `cfad2ae9` audit already read, compared with the `ae347448` audit in
 
 Not covered: expanding and collapsing a folder through ExpandCollapse (the
 pattern and state are present but were not invoked), the Columns and Icons
-views, the archive list with many rows, the detached Preview window, context menus, other scales and
-dark appearance. Narrator speech is
+views, an archive list that scrolls, the detached Preview window, context
+menus, other scales and dark appearance. Narrator speech is
 recorded separately in [Narrator reading](../windows-narrator-reading/README.md).
