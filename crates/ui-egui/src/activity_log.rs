@@ -51,6 +51,15 @@ pub(super) struct Finished {
     secret_status: bool,
 }
 
+impl Finished {
+    pub(super) fn new(entry: ActivityEntry, secret_status: bool) -> Self {
+        Self {
+            entry,
+            secret_status,
+        }
+    }
+}
+
 impl Running {
     /// `None` for a job that only reads for the window.
     pub(super) fn new(ticket: Ticket, task: &Task) -> Option<Self> {

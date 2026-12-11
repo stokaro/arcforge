@@ -145,6 +145,14 @@ impl WrittenArchive {
             .is_ok_and(|snapshot| snapshot.entries.iter().any(|entry| entry.encrypted))
     }
 
+    /// Whether its names are secret, which one that cannot be opened does
+    /// not say.
+    pub(super) fn hides_names(&self) -> bool {
+        self.snapshot
+            .as_ref()
+            .map_or(true, ArchiveSnapshot::names_encrypted)
+    }
+
     pub(super) fn knows(&self, source: &Path) -> bool {
         self.inputs.items.contains_key(source)
     }

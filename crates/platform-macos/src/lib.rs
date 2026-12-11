@@ -511,6 +511,35 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Why ArcForge cannot show a notification, or `None` when it can. The first
+/// one can still wait for the user: macOS asks then. Blocks until macOS
+/// answers, so call it off the main thread.
+pub fn notifications_unavailable() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::notifications_unavailable()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Some("Notification Center is only on macOS".into())
+    }
+}
+
+/// Show a notification of ArcForge, also while it is in front. macOS asks the
+/// user before the first one, and this waits for the answer for half a
+/// minute. Call it off the main thread.
+pub fn notify(title: &str, body: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::notify(title, body)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (title, body);
+        Err("Notification Center is only on macOS".into())
+    }
+}
+
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 /// Colors in sRGB, resolved against the owning AppKit window's appearance.
 pub struct WorkspaceColors {

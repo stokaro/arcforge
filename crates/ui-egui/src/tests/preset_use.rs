@@ -6,9 +6,7 @@ use std::sync::Mutex;
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
-use arcforge_core::archive::post_action::{
-    HostFeature, Notice, PostActionHost, PostActionPlan, ProgramAction, SourceAction, Trashed,
-};
+use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction, SourceAction};
 use arcforge_core::archive::preset::{
     CreatePreset, DestinationPolicy, ExtractPreset, PasswordPolicy, Preset, PresetFormat,
     PresetKind,
@@ -22,24 +20,6 @@ use super::*;
 use crate::new_archive::platform_case;
 use crate::{FormHost, FormWindow, PasswordAnswer, WorkspaceCommand as C};
 
-/// A host that can do everything, and does nothing.
-struct AbleHost;
-
-impl PostActionHost for AbleHost {
-    fn unavailable(&self, _: HostFeature) -> Option<String> {
-        None
-    }
-    fn reveal(&self, _: &[PathBuf]) -> Result<(), String> {
-        Ok(())
-    }
-    fn notify(&self, _: &Notice) -> Result<(), String> {
-        Ok(())
-    }
-    fn trash(&self, _: &std::path::Path) -> Result<Trashed, String> {
-        Err("this host keeps every file".into())
-    }
-}
-
 struct Shown {
     question: String,
     detail: String,
@@ -51,6 +31,7 @@ struct Stage {
     workspace: ArchiveWorkspace,
     context: egui::Context,
     folder: tempfile::TempDir,
+    desktop: Arc<super::post_actions::FakeDesktop>,
     shown: Arc<Mutex<Vec<Shown>>>,
     answers: Arc<Mutex<VecDeque<String>>>,
 }
@@ -70,10 +51,10 @@ impl Stage {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace {
             repaint: Some(context.clone()),
-            post_action_host: Some(Arc::new(AbleHost)),
             ..Default::default()
         };
         workspace.set_form_host(FormHost::Modeless);
+        let desktop = super::post_actions::desktop(&mut workspace, folder.path());
         workspace.load_settings(file, &context);
         let shown = Arc::new(Mutex::new(Vec::new()));
         let answers = Arc::new(Mutex::new(VecDeque::<String>::new()));
@@ -109,6 +90,7 @@ impl Stage {
             workspace,
             context,
             folder,
+            desktop,
             shown,
             answers,
         }
@@ -267,6 +249,41 @@ fn a_preset_writes_a_new_archive_where_and_how_it_says() {
         "the sources go to the Trash now"
     );
     assert!(stage.source().exists());
+}
+
+#[test]
+fn the_actions_of_a_preset_run_once_the_archive_is_written() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Tidy", tidy(folder));
+    });
+    fs::remove_file(stage.source().join("debug.log")).unwrap();
+    stage.review(LISTED);
+    stage.answer("Create Archive");
+    super::post_actions::finish(&mut stage.workspace, &stage.context);
+    assert_eq!(stage.desktop.asked.lock().unwrap().trashed.len(), 1);
+    assert!(!stage.source().exists());
+    let document = stage.workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.snapshot.path(),
+        stage.archives().join("Field Notes.7z")
+    );
+}
+
+/// The filter of the preset leaves the log out, and it is in no archive.
+#[test]
+fn a_file_the_filter_left_out_keeps_its_folder_out_of_the_trash() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Tidy", tidy(folder));
+    });
+    stage.review(LISTED);
+    stage.answer("Create Archive");
+    stage.answers.lock().unwrap().push_back(String::new());
+    super::post_actions::finish(&mut stage.workspace, &stage.context);
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+    assert!(stage.source().join("debug.log").exists());
+    assert!(stage.source().join("notes.txt").exists());
+    assert!(stage.workspace.document.is_some());
+    assert!(stage.detail().contains("Field Notes"), "{}", stage.detail());
 }
 
 #[test]

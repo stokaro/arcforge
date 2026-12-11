@@ -11,8 +11,8 @@ unless the user asked for it in that operation.
 
 The command line has these actions now, as options and in the
 [presets](presets.md#programs-and-sources) of `create` and `extract`, where a
-program needs an approval first. The options in the windows of the desktop app
-are not part of it yet.
+program needs an approval first. The desktop app [runs them](#in-the-window)
+after an archive was created or extracted there.
 
 ## Order
 
@@ -70,8 +70,11 @@ matter. Each of these keeps the archive:
 - macOS metadata that was left out or applied only in part
 
 Not required are folders that a flat extraction or Skip Empty Folders leaves out.
-They hold nothing of their own. A warning alone, for example about a time that
-could not be set, does not keep the archive either.
+They hold nothing of their own. Not required is also a `._` file with nothing but
+attributes that macOS gives each file itself (`com.apple.provenance`,
+`com.apple.rootless`, `com.apple.macl`). The `tar` of macOS stores one for every
+file, folder and link. A warning alone, for example about a time that could not be
+set, does not keep the archive either.
 
 Some archives never move, and the command is refused before it starts: one inside
 another archive, a list recovered by a scan, an archive after a program or other
@@ -175,7 +178,7 @@ can read the arguments of a running one, and ArcForge shows them before the work
 | `--after-run-argument TEXT` | One argument of it; repeat in order |
 | `--after-run-limit SECONDS` | Its time limit |
 | `--after-reveal` | Show the result in the file manager |
-| `--after-notify` | Show a notification. Not on Windows, which shows them for installed apps only |
+| `--after-notify` | Show a notification. Not on Windows, where only the desktop app can show one |
 | `--after-plan FILE` | Read a plan instead. The other options cannot be combined with it |
 
 `create`, `extract` and the commands that save an archive take them. Others refuse
@@ -257,7 +260,47 @@ Exit codes:
 A command does not try again by itself. The core's `PostActions::retry` repeats
 one failed or stopped action and nothing else: the archive is not written again,
 a program that succeeded does not run again, and sources that moved are left
-alone. It is there for a window, which can keep the state.
+alone. It is there for the [window](#in-the-window), which keeps the state.
+
+## In the window
+
+The archive operation ends as it always does, and its result stays as it is. The
+actions follow on a thread of their own, not on the window's worker. The worker
+does one thing at a time and a new task replaces the old one, but a program can
+run for an hour. So the new archive can be opened, searched and edited meanwhile.
+Actions after several operations can run at once.
+
+| Situation | What the window does |
+| --- | --- |
+| Actions run longer than 400 ms | The status bar names the action, with Stop |
+| Every action succeeded | One sentence in the status bar, one entry in Activity |
+| An action failed | An alert says what failed, which sources stay and why. Try Again repeats the failed actions only |
+| Stop | The actions end, and the sources that have not moved stay. No alert |
+| The window closes or ArcForge quits | The actions are stopped as with Stop. The window waits until they have ended |
+| The archive in the window moved into a folder | The window shows it at its new place |
+| The archive in the window went to the Trash | The document closes. One with unsaved changes stays open and says so |
+
+Each run has an entry of its own in Activity, named Afterward. It has the programs
+with their exit codes and the sources that stay. It has no argument and no output
+of a program, and no file name when the archive hides its names.
+
+### Notifications
+
+| System | Way | Not available |
+| --- | --- | --- |
+| macOS | Notification Center (`UNUserNotificationCenter`) | Outside of `ArcForge.app`, or when they are off in System Settings > Notifications |
+| Windows | An icon in the notification area with its notification | Without a taskbar |
+| Linux | `org.freedesktop.Notifications` | Without a desktop session or a notification service |
+
+macOS asks the user before the first notification of ArcForge, at the time when
+it is to be shown. Without an answer after 30 seconds the action has failed and
+can be tried again.
+
+On Windows the icon is used instead of a toast because a toast needs a shortcut in
+the Start menu or a registry key, which a portable copy does not have. Windows
+drops the text together with the icon, so the icon stays until the user clicks it,
+comes back to ArcForge or quits. Windows cuts a title after 63 characters and a
+text after 255.
 
 ## Known limits
 

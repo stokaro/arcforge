@@ -1,5 +1,15 @@
 //! The desktop's Trash, through GLib's `gio`.
 
+/// Why nothing can be moved to the Trash here, or `None` when it can be
+/// tried.
+pub fn trash_unavailable() -> Option<String> {
+    let found = std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path)
+            .any(|folder| folder.is_absolute() && folder.join("gio").is_file())
+    });
+    (!found).then(|| "the program “gio” is not installed".into())
+}
+
 /// Move `path` to the desktop's Trash with `gio trash`, which follows the
 /// freedesktop Trash specification. A volume without a Trash folder makes it
 /// fail rather than delete the file.

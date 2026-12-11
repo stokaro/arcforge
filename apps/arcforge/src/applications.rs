@@ -350,4 +350,8 @@ impl arcforge_ui_egui::Desktop for Desktop {
             Box::new(arcforge_platform_linux::trash)
         }
     }
+
+    fn post_actions(&self) -> Option<arcforge_ui_egui::SharedPostActionHost> {
+        Some(crate::post_actions::host())
+    }
 }

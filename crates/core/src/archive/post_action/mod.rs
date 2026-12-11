@@ -34,7 +34,7 @@ mod plan_tests;
 mod tests;
 
 pub use archived::{ArchivedInputs, WrittenArchive};
-pub use describe::{PlanLine, PlanSubject, TRASH, describe_plan};
+pub use describe::{FILE_MANAGER, PlanLine, PlanSubject, TRASH, describe_plan};
 pub use host::{HostFeature, Notice, PostActionHost, Trashed};
 pub use plan::{
     DEFAULT_TIME_LIMIT_SECONDS, MAX_PLAN_BYTES, MAX_TIME_LIMIT_SECONDS, PLAN_VERSION, Placeholder,

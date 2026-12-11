@@ -258,6 +258,73 @@ fn an_unsafe_link_keeps_the_archive() {
     assert_eq!(census(&folder.at("in")), before);
 }
 
+/// A TAR of a file and a link, each after a `._` file with `attributes`, as
+/// the `tar` of macOS writes one.
+#[cfg(unix)]
+fn macos_tar(folder: &Folder, attributes: &[(&str, &[u8])]) -> PathBuf {
+    let path = folder.at("in/macos.tar");
+    let member = crate::archive::apple_double::build([0; 32], attributes, b"");
+    for (name, data) in [
+        ("made/._file", member.as_slice()),
+        ("made/file", b"data"),
+        ("made/._link", &member),
+    ] {
+        fs::create_dir_all(folder.at("made")).unwrap();
+        folder.write(name, data);
+    }
+    std::os::unix::fs::symlink("file", folder.at("made/link")).unwrap();
+    let made = std::process::Command::new("tar")
+        // The tar of macOS would add its own members.
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-cf")
+        .arg(&path)
+        .arg("-C")
+        .arg(folder.at("made"))
+        .args(["._file", "file", "._link", "link"])
+        .status()
+        .unwrap();
+    assert!(made.success());
+    path
+}
+
+/// The `tar` of macOS stores `com.apple.provenance` for every file and link.
+/// The system sets it itself, so nothing is lost without it.
+#[cfg(unix)]
+#[test]
+fn metadata_that_only_the_system_sets_is_not_required() {
+    for attributes in [
+        [("com.apple.provenance", b"\x01\x02".as_slice())].as_slice(),
+        &[("com.apple.provenance", b"\x01"), ("com.apple.macl", b"m")],
+    ] {
+        let folder = Folder::new();
+        let host = FakeHost::new(&folder);
+        let path = macos_tar(&folder, attributes);
+        let mut actions = extracted(&folder, &host, &trash_plan(), &open(&path));
+        let report = run(&mut actions, &host);
+        assert!(report.succeeded(), "{report:?}");
+        assert!(!path.exists());
+        assert_eq!(fs::read(folder.at("out/data/file")).unwrap(), b"data");
+    }
+}
+
+/// An attribute of the user on a link has no place in the extraction.
+#[cfg(unix)]
+#[test]
+fn metadata_of_the_user_is_required() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let path = macos_tar(
+        &folder,
+        &[("com.apple.provenance", b"\x01"), ("com.example.a", b"a")],
+    );
+    let mut actions = extracted(&folder, &host, &trash_plan(), &open(&path));
+    let report = run(&mut actions, &host);
+    let (reason, detail) = kept(&report, &path);
+    assert_eq!(reason, KeptReason::Incomplete);
+    assert!(detail.contains("was not applied"), "{detail}");
+    assert!(path.exists());
+}
+
 #[test]
 fn a_file_with_other_data_or_a_cut_end_is_refused_before() {
     for what in [

@@ -96,6 +96,17 @@ mod system_trash;
 #[path = "../../platform-linux/src/trash.rs"]
 mod system_trash;
 
+/// Why [`move_to_trash`] cannot work on this system, or `None` when it can be
+/// tried. A volume can still refuse an item.
+pub fn trash_unavailable() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return system_trash::trash_unavailable();
+    #[cfg(any(target_os = "macos", windows))]
+    return None;
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    return Some("this system has no Trash that ArcForge knows".into());
+}
+
 /// Move a file or a folder to the Trash, or to the Recycle Bin, and say
 /// where it is there when the system tells. It shows nothing and asks
 /// nothing. An item the Trash does not take is an error and stays; nothing

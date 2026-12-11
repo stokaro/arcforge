@@ -190,6 +190,39 @@ pub fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Result<(),
     }
 }
 
+/// Why no notification can be shown here, or `None` when one can.
+pub fn notifications_unavailable() -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::notifications_unavailable()
+    }
+    #[cfg(not(windows))]
+    {
+        Some("The notification area is only on Windows".into())
+    }
+}
+
+/// Show a notification of ArcForge. A click on it brings the archive window
+/// to the front. Windows cuts a title after 63 characters and a body after
+/// 255.
+pub fn notify(title: &str, body: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::notify(title, body)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, body);
+        Err("The notification area is only on Windows".into())
+    }
+}
+
+/// Take the icons of the notifications away before the process ends.
+pub fn remove_notifications() {
+    #[cfg(windows)]
+    windows::remove_notifications();
+}
+
 /// Show `path` selected in an Explorer window, as Open file location does.
 /// Off the event loop: Explorer may take a moment to start.
 pub fn reveal(path: &std::path::Path) -> Result<(), String> {

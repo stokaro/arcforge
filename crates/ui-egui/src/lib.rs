@@ -110,6 +110,7 @@ pub use open_path::{
 pub use open_with::{
     Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
 };
+pub use post_actions::SharedPostActionHost;
 pub use preferences::settings_path;
 pub use preset_use::{EDIT_PRESETS, NO_PRESET, PresetChoice, PresetMenu};
 pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
@@ -1062,8 +1063,6 @@ pub struct ArchiveWorkspace {
     next_extraction_preset: Option<preset_use::Used<arcforge_core::archive::preset::ExtractPreset>>,
     /// Why the default preset was left out of the operation that starts.
     preset_left_out: Option<String>,
-    post_action_host:
-        Option<Arc<dyn arcforge_core::archive::post_action::PostActionHost + Send + Sync>>,
     /// The actions after an operation whose result was just applied.
     actions_ready: Option<arcforge_core::archive::post_action::PostActions>,
     /// The window had the keyboard in the last frame. When it comes back
@@ -1104,6 +1103,7 @@ pub struct ArchiveWorkspace {
     help: help::Help,
     /// The archive file being moved or trashed.
     relocating: Option<relocation::Relocating>,
+    post_actions: post_actions::PostActionRuns,
     /// The folder the Rename and Move save panel opens in.
     move_panel_folder: Option<PathBuf>,
     /// What the status bar says once the moved archive is open again.
@@ -1462,7 +1462,6 @@ impl ArchiveWorkspace {
             next_preset: None,
             next_extraction_preset: None,
             preset_left_out: None,
-            post_action_host: None,
             actions_ready: None,
             had_focus: true,
             show_hidden_files: false,
@@ -1481,6 +1480,7 @@ impl ArchiveWorkspace {
             open_with_context: None,
             help: help::Help::default(),
             relocating: None,
+            post_actions: post_actions::PostActionRuns::default(),
             move_panel_folder: None,
             relocated_status: None,
             trash_request: None,
@@ -1649,6 +1649,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|review| !review.alert_open())
                 || self.relocating.is_some()
+                || self.post_actions.can_stop()
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
@@ -2804,6 +2805,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
             }
+            WorkspaceCommand::CancelOperation if self.post_actions.can_stop() => {
+                self.stop_post_actions()
+            }
             // Outside a text field, Cut, Copy and Paste move and copy archive
             // items.
             WorkspaceCommand::Cut | WorkspaceCommand::Paste
@@ -2871,6 +2875,7 @@ impl ArchiveWorkspace {
         self.service_forget_all(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
+        self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -3355,6 +3360,7 @@ impl ArchiveWorkspace {
         }
         self.poll_help();
         self.poll_relocation(ui.ctx());
+        self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -5736,6 +5742,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
@@ -7629,6 +7636,7 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
+        self.post_action_row(ui);
         let mut toggle_changes = false;
         // A separator goes between two items, never after the
         // last one: the status may be empty.
@@ -7732,6 +7740,7 @@ impl ArchiveWorkspace {
             || self.system_open.is_some()
             || self.source_changed
             || self.testing.running.is_some()
+            || self.post_actions.progress_shown()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the

@@ -5,16 +5,19 @@
 //! not depend on why one is missing: a selection, a filter, Skip for a file
 //! that exists, an unsafe link and a failure all keep the archive. Only
 //! folders that a flat extraction or Skip Empty Folders leaves out are not
-//! required, because they hold nothing themselves.
+//! required, because they hold nothing themselves. Nor is macOS metadata that
+//! has only attributes the system gives each file itself.
 
 use std::collections::{HashMap, HashSet};
 
 use super::plan::shown;
+use crate::archive::apple_double::is_system_managed;
 use crate::archive::placement::SkipReason;
 use crate::archive::recovery::RECOVERED_FORMAT;
 use crate::archive::source::SourceLocation;
 use crate::archive::{
-    AppleDoubleResult, ArchiveSnapshot, EntryId, ExtractionReport, ExtractionStatus,
+    AppleDoubleContent, AppleDoubleResult, ArchiveSnapshot, EntryId, ExtractionReport,
+    ExtractionStatus,
 };
 
 /// Why an archive cannot be moved after any extraction, or `None`.
@@ -70,7 +73,7 @@ pub(super) fn check_whole(
         .iter()
         .map(|outcome| (outcome.entry_id, &outcome.result))
         .collect();
-    let mut missing = snapshot.entries.iter().filter_map(|entry| {
+    let missing = snapshot.entries.iter().filter_map(|entry| {
         let why = match (skipped.get(&entry.id), metadata.get(&entry.id)) {
             // A folder without anything of its own.
             (Some(SkipReason::Layout | SkipReason::MacMetadataFolder), _) if entry.is_directory => {
@@ -78,10 +81,11 @@ pub(super) fn check_whole(
             }
             (Some(_), _) => "was skipped",
             (None, Some(AppleDoubleResult::Applied { not_applied, .. }))
-                if not_applied.is_empty() =>
+                if not_applied.iter().all(|left| is_system_managed(&left.name)) =>
             {
                 return None;
             }
+            (None, Some(_)) if only_system_metadata(snapshot, entry.id) => return None,
             (None, Some(AppleDoubleResult::Applied { .. })) => "was applied only in part",
             (None, Some(AppleDoubleResult::Skipped { .. })) => "was not applied",
             (None, Some(AppleDoubleResult::Kept { .. })) => return None,
@@ -90,13 +94,26 @@ pub(super) fn check_whole(
         };
         Some((entry, why))
     });
-    let Some((first, why)) = missing.next() else {
+    // A file says more than the metadata beside it, which comes first.
+    let mut missing: Vec<_> = missing.collect();
+    missing.sort_by_key(|(entry, _)| metadata.contains_key(&entry.id));
+    let Some((first, why)) = missing.first() else {
         return Ok(());
     };
     let name = shown(std::path::Path::new(&first.name.display));
-    Err(match missing.count() {
+    Err(match missing.len() - 1 {
         0 => format!("“{name}” {why}"),
         1 => format!("“{name}” {why}, and 1 more item is not extracted"),
         more => format!("“{name}” {why}, and {more} more items are not extracted"),
+    })
+}
+
+/// Whether the metadata member `id` was read and holds only attributes that
+/// the system gives each file itself. macOS `tar` stores such a member for
+/// every file, folder and link.
+fn only_system_metadata(snapshot: &ArchiveSnapshot, id: EntryId) -> bool {
+    snapshot.apple_double_member(id).is_some_and(|member| {
+        matches!(member.content, AppleDoubleContent::Metadata { summary }
+            if summary.is_system_managed())
     })
 }

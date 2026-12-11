@@ -11135,6 +11135,7 @@ mod open_with;
 mod palette;
 mod passwords;
 mod popup_buttons;
+mod post_actions;
 mod preset_use;
 mod presets;
 #[cfg(feature = "native-capture")]

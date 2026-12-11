@@ -194,7 +194,19 @@ the applications of a type on a worker thread: `UTType` from the name's extensio
 `URLsForApplicationsToOpenContentType:` and
 `URLForApplicationToOpenContentType:` (macOS 12 and later), and
 `NSFileManager`'s display name, inside an autorelease pool. objc2 marks
-these classes usable from any thread. Opening uses `open -a`. `NativeShell` is neither
+these classes usable from any thread. Opening uses `open -a`.
+
+Notifications after an archive operation (#64) use `UNUserNotificationCenter`.
+`currentNotificationCenter` raises an exception in a process without a bundle, so
+the crate asks for an application bundle and its identifier first. The calls come
+from the thread of the actions and wait, with a limit, for completion handlers that
+send owned values through a channel; a late answer finds the receiver gone. The
+handlers read `NSError` and `UNNotificationSettings` only during their call. The
+permission is asked for before the first notification, never at launch. The delegate,
+an `NSObject` subclass without ivars, lets a notification show while ArcForge is in
+front. The center holds it weakly, so it is leaked once for the life of the process.
+
+`NativeShell` is neither
 `Send` nor `Sync`. It must live for the desktop window's lifetime and be dropped on
 the main thread. The modern shell is installed only on macOS 11 and later; the
 portable frontend remains available if attachment is unavailable.
