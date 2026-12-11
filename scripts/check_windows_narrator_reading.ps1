@@ -282,12 +282,14 @@ try {
     }
     $script:target = $settingsWindow
     Start-Sleep -Milliseconds 1500
+    # The list of pages has the focus first. Tab goes to the first control
+    # of the page, which Narrator names after the label before it.
+    $report.settings_first_focus = Get-NativeFocus $settingsWindow
     Press 'Tab'
     $control = Wait-For 'a focused Settings control with a name' {
-        $focused = Get-Focused $app.Id
-        if ($focused -and $focused.Current.Name -and [ArcForgeDesktop]::GetForegroundWindow() -eq $settingsWindow) {
-            Describe-Element $focused
-        }
+        $focused = Get-NativeFocus $settingsWindow
+        if ($focused -and $focused.Contains('name') -and $focused.name -cne $report.settings_first_focus.name -and
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $settingsWindow) { $focused }
     }
     $report.settings_focus = $control
     Start-Sleep -Milliseconds 1200

@@ -127,33 +127,6 @@ function Wait-AlertWith([string]$Button, [string]$Text) {
     }
 }
 
-function Test-FileNameEdit($Element) {
-    if (-not $Element -or $Element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return $false }
-    $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($Element)
-    $Element.Current.AutomationId -eq '1148' -or $Element.Current.Name -in @('File name:', 'Folder:') -or
-        ($parent -and $parent.Current.AutomationId -eq '1148')
-}
-
-# Put the path in the dialog's File name or Folder box with the keyboard.
-function Enter-DialogPath([IntPtr]$Dialog, [string]$Path) {
-    $trail = [Collections.Generic.List[string]]::new()
-    for ($i = 0; $i -lt 16 -and -not (Test-FileNameEdit (Get-Focused $app.Id)); $i++) {
-        $focused = Get-Focused $app.Id
-        $trail.Add($(if ($focused) { "$($focused.Current.ControlType.ProgrammaticName):$($focused.Current.Name)" } else { '' }))
-        Press 'Tab'
-        Start-Sleep -Milliseconds 120
-    }
-    $field = Get-Focused $app.Id
-    if (-not (Test-FileNameEdit $field)) { throw "The dialog name box never took focus. Trail: $($trail -join ' > ')" }
-    Press 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($app.Id, $Path)
-    $typed = Wait-For 'the typed path in the dialog' {
-        $value = Get-ElementValue (Get-Focused $app.Id)
-        if ($value -ceq $Path) { $value }
-    } 6
-    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.Current.Name; value = $typed }
-}
-
 try {
     $app = Start-Process -FilePath $Application -PassThru -RedirectStandardError (Join-Path $Output 'application-stderr.log')
     $report.stage = 'empty start'
@@ -175,7 +148,7 @@ try {
     $report.stage = 'open with Ctrl+O'
     Press 'Ctrl+O'
     $dialog = Wait-OwnedDialog 'Open archive' 'Open'
-    $entered = Enter-DialogPath $dialog $fixture
+    $entered = Enter-DialogPath $app.Id $fixture
     Save-Frame $workspace '01-system-open'
     Press 'Enter'
     $title = "$archiveName - ArcForge"
@@ -254,7 +227,7 @@ try {
     $report.stage = 'save as with Ctrl+Shift+S'
     Press 'Ctrl+Shift+S'
     $dialog = Wait-OwnedDialog 'Save ZIP As' 'Save'
-    $entered = Enter-DialogPath $dialog $copy
+    $entered = Enter-DialogPath $app.Id $copy
     Save-Frame $workspace '05-system-save-as'
     Press 'Enter'
     $copyTitle = "$copyName - ArcForge"
@@ -287,7 +260,7 @@ try {
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
     $dialog = Wait-OwnedDialog 'Choose a folder for extraction' 'Select Folder'
-    $entered = Enter-DialogPath $dialog $destination
+    $entered = Enter-DialogPath $app.Id $destination
     Save-Frame $workspace '08-extraction-folder'
     Press 'Enter'
     $folderRoute = 'Enter in the Folder box'
