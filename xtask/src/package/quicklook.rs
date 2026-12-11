@@ -23,10 +23,12 @@ pub(crate) const ENTITLEMENTS: &str = "crates/quicklook-macos/ArcForgeQuickLook.
 /// The committed entitlements, which a signed extension must carry exactly.
 const COMMITTED_ENTITLEMENTS: &str =
     include_str!("../../../crates/quicklook-macos/ArcForgeQuickLook.entitlements");
-/// Every type of a format the core opens by path. The first eleven are
+/// Every type of a format the core opens by path. The first fifteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
-/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`].
-pub(crate) const CONTENT_TYPES: [&str; 18] = [
+/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
+/// static library, `.a`, has no type in macOS, and ArcForge does not give
+/// it one: it opens by content from the open panel.
+pub(crate) const CONTENT_TYPES: [&str; 24] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -38,6 +40,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.tukaani.xz-archive",
     "org.tukaani.tar-xz-archive",
     "public.z-archive",
+    "public.cpio-archive",
+    "com.apple.bom-compressed-cpio",
+    "com.apple.xar-archive",
+    "com.apple.installer-package-archive",
     "com.rarlab.rar-archive",
     "com.facebook.zst-archive",
     "com.facebook.tar-zst-archive",
@@ -45,6 +51,8 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
     "org.nongnu.lzip-archive",
     "org.tukaani.lzma-archive",
     "net.zlib.zlib-archive",
+    "com.redhat.rpm-archive",
+    "org.debian.deb-archive",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -52,8 +60,10 @@ pub(crate) const CONTENT_TYPES: [&str; 18] = [
 /// stay owned by their formats. RAR, Zstandard and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
+/// The RPM and Debian package types are the identifiers other archive apps
+/// import.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -86,6 +96,18 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 7] = [
         Some("application/x-lzma"),
     ),
     ("net.zlib.zlib-archive", "Zlib Archive", &["zz"], None),
+    (
+        "com.redhat.rpm-archive",
+        "RPM Package",
+        &["rpm"],
+        Some("application/x-rpm"),
+    ),
+    (
+        "org.debian.deb-archive",
+        "Debian Package",
+        &["deb"],
+        Some("application/vnd.debian.binary-package"),
+    ),
 ];
 
 /// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it

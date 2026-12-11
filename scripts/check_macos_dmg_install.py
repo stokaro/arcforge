@@ -99,7 +99,8 @@ SETTINGS = Path.home() / "Library/Application Support/ArcForge/settings.json"
 # One file per extension whose type ArcForge declares.
 EXTENSIONS = [
     "zip", "7z", "tar", "tar.gz", "tgz", "gz", "tar.bz2", "bz2", "tar.xz", "xz",
-    "Z", "rar", "zst", "tzst", "br", "lz", "lzma", "zz",
+    "Z", "rar", "zst", "tzst", "br", "lz", "lzma", "zz", "cpio", "cpgz", "xar", "pkg",
+    "rpm", "deb",
 ]
 # What macOS or ArcForge may leave in the user's Library.
 LEFTOVERS = [
