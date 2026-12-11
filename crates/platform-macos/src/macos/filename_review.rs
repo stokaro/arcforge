@@ -12,6 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use super::ShellTarget;
+use super::extraction_form::accessibility_label;
 use crate::{FilenameReviewForm, FilenameReviewRows};
 
 const WIDTH: f64 = 584.0;
@@ -64,6 +65,7 @@ impl FilenameReviewSheet {
             rect(144.0, 356.0, 416.0, 24.0),
             sel!(filenameScopeChanged:),
         );
+        accessibility_label(&scope, "Scope");
         let encoding = popup(
             &content,
             target,
@@ -207,6 +209,7 @@ impl FilenameReviewSheet {
         set_label(&self.title, title);
         set_label(&self.explanation, explanation);
         set_label(&self.encoding_label, label);
+        accessibility_label(&self.encoding, label);
         set_label(&self.status, form.summary);
         self.recovery.setTitle(&NSString::from_str(recovery));
         self.apply.setTitle(&NSString::from_str(if form.conversion {
