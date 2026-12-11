@@ -129,6 +129,15 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
 /// The WiX fragment that registers ArcForge for Open with, Default Apps
 /// and App Paths. It never writes an extension's default value or a
 /// `UserChoice` key: the default app stays the user's choice.
+///
+/// `Capabilities` is what offers ArcForge for every type. An extension's
+/// `OpenWithProgids` makes it the program of a type that has none, but where
+/// the type has a class default and the user never chose, a second ProgID
+/// there makes Windows drop that default with its icon and type name
+/// (#748). Windows 11 opens `.7z`, `.rar`, `.tar` and others through such a
+/// default. Two searches read the default the user and the machine have,
+/// and each extension is a component of its own that is left out when there
+/// is one. A repair or an upgrade looks again.
 pub(crate) fn associations_source(associations: &[Association]) -> String {
     // [INSTALLFOLDER] rather than [#ArcForgeExe]: a file reference from
     // another component trips ICE69, and the path is the same.
@@ -138,6 +147,8 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
     let mut types = String::new();
     let mut capabilities = String::new();
     let mut prog_ids = String::new();
+    let mut searches = String::new();
+    let mut listed = String::new();
     for association in associations {
         let prog_id = &association.prog_id;
         prog_ids.push_str(&format!(
@@ -156,8 +167,24 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
             capabilities.push_str(&format!(
                 "          <RegistryValue Key=\"FileAssociations\" Name=\".{extension}\" Type=\"string\" Value=\"{prog_id}\" />\n"
             ));
-            prog_ids.push_str(&format!(
-                "        <RegistryValue Root=\"HKMU\" Key=\"Software\\Classes\\.{extension}\\OpenWithProgids\" Name=\"{prog_id}\" Type=\"string\" Value=\"\" />\n"
+            let id = extension.to_ascii_lowercase();
+            let upper = extension.to_ascii_uppercase();
+            let user = format!("ARCFORGE_DEFAULT_USER_{upper}");
+            let machine = format!("ARCFORGE_DEFAULT_MACHINE_{upper}");
+            searches.push_str(&format!(
+                r#"    <Property Id="{user}">
+      <RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />
+    </Property>
+    <Property Id="{machine}">
+      <RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />
+    </Property>
+"#
+            ));
+            listed.push_str(&format!(
+                r#"      <Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT {user} AND NOT {machine}">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.{extension}\OpenWithProgids" Name="{prog_id}" Type="string" Value="" KeyPath="yes" />
+      </Component>
+"#
             ));
         }
     }
@@ -167,7 +194,7 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
      arcforge-cli lists (#59). Do not edit. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
-    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
+{searches}    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
       <Component Id="Associations">
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="Associations" Type="integer" Value="1" KeyPath="yes" />
         <!-- The name and icon Open with shows for arcforge.exe, and the
@@ -190,9 +217,11 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
         <RegistryKey Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\arcforge.exe" ForceDeleteOnUninstall="yes">
           <RegistryValue Type="string" Value="[INSTALLFOLDER]arcforge.exe" />
         </RegistryKey>
-        <!-- A ProgID per format, offered in Open with for its extensions. -->
+        <!-- A ProgID per format, which Capabilities names for its extensions. -->
 {prog_ids}      </Component>
-    </ComponentGroup>
+      <!-- The program of a type that has none. A second ProgID would take the
+           name, the icon and the program from a type that has a default. -->
+{listed}    </ComponentGroup>
   </Fragment>
 </Wix>
 "#
@@ -649,13 +678,17 @@ mod tests {
             assert!(source.contains(expected), "missing {expected}\n{source}");
         }
         // Every write goes to HKMU: HKCU per user, HKLM per machine.
-        for line in source.lines().filter(|line| line.contains("Root=")) {
+        let writes = |line: &&str| line.contains("Root=") && !line.contains("<RegistrySearch");
+        for line in source.lines().filter(writes) {
             assert!(line.contains(r#"Root="HKMU""#), "{line}");
         }
         // An extension key gets only an OpenWithProgids value: no default
         // value, no UserChoice, no OpenWithList.
-        for line in source.lines().filter(|line| line.contains(r"Classes\.")) {
-            assert!(line.contains(r"\OpenWithProgids"), "{line}");
+        for line in source.lines().filter(writes) {
+            assert!(
+                !line.contains(r"Classes\.") || line.contains(r"\OpenWithProgids"),
+                "{line}"
+            );
         }
         assert!(!source.contains("UserChoice"));
         assert!(!source.contains("OpenWithList"));
@@ -673,6 +706,40 @@ mod tests {
             .expect("read the WiX source");
         assert!(!template.contains(r"Classes\."));
         assert!(!template.contains("UserChoice"));
+    }
+
+    /// Windows drops a class default, with its name and icon, when a second
+    /// ProgID appears beside it (#748).
+    #[test]
+    fn a_type_with_a_default_keeps_its_open_with_list() {
+        let source = associations_source(&[Association {
+            prog_id: "ArcForge.compress".into(),
+            type_name: "compress compressed file".into(),
+            extensions: vec!["Z".into(), "taz".into()],
+        }]);
+        for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
+            for expected in [
+                format!(
+                    r#"<RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />"#
+                ),
+                format!(
+                    r#"<RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />"#
+                ),
+                format!(
+                    r#"<Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT ARCFORGE_DEFAULT_USER_{upper} AND NOT ARCFORGE_DEFAULT_MACHINE_{upper}">"#
+                ),
+            ] {
+                assert!(source.contains(&expected), "missing {expected}\n{source}");
+            }
+        }
+        // No list is written outside those components.
+        let associations = source
+            .split(r#"<Component Id="Associations">"#)
+            .nth(1)
+            .and_then(|rest| rest.split("</Component>").next())
+            .expect("Associations component");
+        assert!(!associations.contains("OpenWithProgids"), "{associations}");
+        assert!(associations.contains(r#"Key="FileAssociations" Name=".Z""#));
     }
 
     #[test]

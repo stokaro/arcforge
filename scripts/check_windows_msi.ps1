@@ -46,6 +46,7 @@ $SettingsFolderExisted = Test-Path -LiteralPath (Split-Path $Settings)
 $SavedSettings = $null
 $SavedKeys = [ordered]@{
     'HKCU\Software\Classes\.zip' = $null
+    'HKCU\Software\Classes\.lz' = $null
     'HKCU\Software\Classes\ArcForgeProbe.Competitor' = $null
     'HKCU\Software\Classes\Applications\arcforge.exe' = $null
     'HKLM\Software\Policies\Microsoft\Windows\Installer' = $null
@@ -145,6 +146,16 @@ public static class ArcForgeShell
 {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern int SHAssocEnumHandlers(string extension, int filter, out IEnumAssocHandlers handlers);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FileInfo {
+        public IntPtr Icon;
+        public int Index;
+        public uint Attributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string DisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string TypeName;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SHGetFileInfoW(string path, uint attributes, ref FileInfo info, uint size, uint flags);
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int AssocQueryStringW(int flags, int kind, string association, string extra, StringBuilder value, ref uint size);
 
@@ -164,7 +175,16 @@ public static class ArcForgeShell
         return result;
     }
 
-    // ASSOCSTR_COMMAND = 1, ASSOCSTR_FRIENDLYAPPNAME = 4, ASSOCSTR_PROGID = 20.
+    // What Explorer's Type column shows for a file of this type, without
+    // one: SHGFI_USEFILEATTRIBUTES and SHGFI_TYPENAME.
+    public static string TypeName(string extension) {
+        var info = new FileInfo();
+        SHGetFileInfoW("archive" + extension, 0x80, ref info, (uint)Marshal.SizeOf(info), 0x410);
+        return info.TypeName;
+    }
+
+    // ASSOCSTR_COMMAND = 1, ASSOCSTR_FRIENDLYAPPNAME = 4,
+    // ASSOCSTR_DEFAULTICON = 15, ASSOCSTR_PROGID = 20.
     public static string Query(string extension, int kind) {
         uint size = 2048;
         var value = new StringBuilder((int)size);
@@ -719,8 +739,30 @@ function Get-ValueNames([string]$Key) {
 # not the installer's.
 $Registered = @('user_default', 'machine_default', 'user_open_with_progids', 'machine_open_with_progids',
     'user_choice', 'user_choice_hash', 'user_choice_latest')
+# Whether a type has a class default, the user's or the machine's. The
+# package then leaves ArcForge out of the type's OpenWithProgids, because
+# Windows would drop the default with its name and icon (#748).
+function Test-ClassDefault([string]$Extension) {
+    [bool]((Get-Value "HKCU:\Software\Classes\$Extension" '') -or (Get-Value "HKLM:\Software\Classes\$Extension" ''))
+}
+# Run a script with the shell queries in a new process, which starts
+# without what this one has cached; it returns the JSON the script writes.
+function Invoke-NewShell([string]$Script, [string[]]$Arguments) {
+    $source = "Add-Type -TypeDefinition @'`n$ShellSource`n'@`n$Script"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& { $source } $(($Arguments | ForEach-Object { "'$_'" }) -join ' ')"))
+    $json = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -EncodedCommand $encoded
+    Assert ($LASTEXITCODE -eq 0) "Asking the shell in a new process failed: $json"
+    $json | ConvertFrom-Json -AsHashtable
+}
 function Get-Associations {
     $state = [ordered]@{}
+    $shown = Invoke-NewShell @'
+$shown = [ordered]@{}
+foreach ($extension in $args) {
+    $shown[$extension] = @([ArcForgeShell]::TypeName($extension), [ArcForgeShell]::Query($extension, 15))
+}
+$shown | ConvertTo-Json -Depth 4 -Compress
+'@ $Extensions
     foreach ($extension in $Extensions) {
         $fileExts = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$extension"
         $state[$extension] = [ordered]@{
@@ -735,6 +777,8 @@ function Get-Associations {
             file_exts_open_with_list = @((Get-ValueNames "$fileExts\OpenWithList") | ForEach-Object { "$_=$(Get-Value "$fileExts\OpenWithList" $_)" })
             progid = [ArcForgeShell]::Query($extension, 20)
             command = [ArcForgeShell]::Query($extension, 1)
+            type_name = $shown[$extension][0]
+            icon = $shown[$extension][1]
         }
     }
     $state
@@ -743,11 +787,10 @@ function Save-Json($Value, [string]$Name) {
     $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output $Name) -Encoding utf8
 }
 # Compare with the state before any installation, ArcForge's ProgIDs aside.
-# Where the user chose a program, files keep opening with it. Where the
-# user never chose, Windows 10 and 11 decide: with a second program for the
-# type they ask on the next open (OpenWith.exe), and with ArcForge as the
-# only one they use it. Those extensions are returned. -Exact, after an
-# uninstallation or a rollback, requires the earlier behavior everywhere.
+# A type that had a program keeps it, with its name and icon (#748). A type
+# without one may now open in ArcForge; those extensions are returned.
+# -Exact, after an uninstallation or a rollback, requires the earlier
+# behavior everywhere.
 function Test-Asks($State) {
     $State.progid -in @('', 'Unknown') -or $State.progid -like '<0x*' -or $State.command -match '\\OpenWith\.exe"? '
 }
@@ -762,14 +805,13 @@ function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
             $is = @(@($new[$field]) | Where-Object { $_ -notlike 'ArcForge.*' }) -join '|'
             if ($was -ne $is) { $changes += "$extension $field '$was' -> '$is'" }
         }
-        $same = $old.progid -eq $new.progid -and $old.command -eq $new.command
-        if ($same) { continue }
-        $chosen = $old.user_choice -or $old.user_choice_latest
-        if (-not $Exact -and -not $chosen -and ($new.progid -like 'ArcForge.*' -or (Test-Asks $new))) {
+        $differs = @('progid', 'command', 'type_name', 'icon' | Where-Object { $old[$_] -ne $new[$_] })
+        if ($differs.Count -eq 0) { continue }
+        if (-not $Exact -and (Test-Asks $old) -and $new.progid -like 'ArcForge.*') {
             $decided += "$extension $($old.progid) -> $($new.progid)"
             continue
         }
-        $changes += "$extension opens with '$($new.progid)' ($($new.command)), not '$($old.progid)' ($($old.command))"
+        $changes += "$extension $(($differs | ForEach-Object { "$_ '$($old[$_])' -> '$($new[$_])'" }) -join ', ')"
     }
     Assert ($changes.Count -eq 0) "$Stage changed how files open: $($changes -join '; ')"
     $decided
@@ -787,8 +829,13 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
         $key = "$($Hives[$Hive])\$($row[1])"
         $name = if ($null -eq $row[2]) { '' } else { $row[2] }
         $actual = Get-Value $key $name
-        if ($null -eq $actual) { $missing += "$($row[1])\$name"; continue }
+        $withheld = $row[4] -like 'OpenWith_*' -and $row[1] -match '\\Classes\\(\.[^\\]+)\\OpenWithProgids$' -and (Test-ClassDefault $Matches[1])
+        if ($null -eq $actual) {
+            if (-not $withheld) { $missing += "$($row[1])\$name" }
+            continue
+        }
         $present += "$($row[1])\$name"
+        if ($Folder -and $withheld) { $wrong += "$($row[1])\$name beside the type's default" }
         if ($Folder) {
             $expected = Resolve-Data $row[3] $Folder
             if ("$actual" -ne "$expected") { $wrong += "$($row[1])\$name = '$actual', expected '$expected'" }
@@ -889,17 +936,13 @@ function Get-ShortcutTarget([string]$Path) {
 }
 # The Open with lists of a new process, extension to "display <path>".
 function Get-OpenWithLists([string[]]$Extensions) {
-    $script = "Add-Type -TypeDefinition @'`n$ShellSource`n'@`n" + @'
+    Invoke-NewShell @'
 $lists = [ordered]@{}
 foreach ($extension in $args) {
     $lists[$extension] = @([ArcForgeShell]::Handlers($extension) | ForEach-Object { "$($_[1]) <$($_[0])>" })
 }
 $lists | ConvertTo-Json -Depth 4 -Compress
-'@
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& { $script } $(($Extensions | ForEach-Object { "'$_'" }) -join ' ')"))
-    $json = & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -EncodedCommand $encoded
-    Assert ($LASTEXITCODE -eq 0) "Listing Open with in a new process failed: $json"
-    $json | ConvertFrom-Json -AsHashtable
+'@ $Extensions
 }
 function Get-PathEntries([string]$Scope) {
     @(([Environment]::GetEnvironmentVariable('PATH', $Scope) -split ';') | Where-Object { $_ })
@@ -1177,15 +1220,24 @@ Invoke-Check 'per-user-install' {
     $after = Get-Associations
     Save-Json $after 'associations-installed.json'
     $decided = @(Assert-DefaultsKept $Before $after 'The installation')
+    $listed = @()
     foreach ($extension in $Extensions) {
         $progId = @($Owned | Where-Object { $_[1] -eq "Software\Classes\$extension\OpenWithProgids" })[0][2]
-        Assert ($after[$extension].user_open_with_progids -contains $progId) "$extension lacks $progId in OpenWithProgids."
+        $has = $after[$extension].user_open_with_progids -contains $progId
+        if (Test-ClassDefault $extension) {
+            Assert (-not $has) "$extension has a default and lists $progId in OpenWithProgids."
+        } else {
+            Assert $has "$extension lacks $progId in OpenWithProgids."
+            Assert ($after[$extension].progid -eq $progId) "$extension had no program and opens with '$($after[$extension].progid)'."
+            $listed += $extension
+        }
     }
+    Assert ($listed.Count -gt 0 -and $listed.Count -lt $Extensions.Count) "ArcForge listed itself for $($listed.Count) of $($Extensions.Count) types."
     if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
     $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
     $cli = Get-Machine (Join-Path $UserPrograms 'arcforge-cli.exe')
     Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem)."
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; windows_asks = $decided }
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; opens_in_arcforge = $decided }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {
@@ -1196,6 +1248,34 @@ Invoke-Check 'open-with-lists-arcforge' {
     Assert ($absent.Count -eq 0) "Open with does not list ArcForge for $($absent -join ', ')"
     Assert (@($listed['.zip']) -contains "Notepad <$env:SystemRoot\System32\notepad.exe>") 'Open with lost the competitor for .zip.'
     [ordered]@{ extensions = $Extensions.Count; zip = $listed['.zip'] }
+} -KeepInstalled
+
+# A type gets a default after the installation, as when Windows 11 replaces
+# Windows 10: a repair takes ArcForge out of its list again.
+Invoke-Check 'a-later-default-is-kept' {
+    $lz = 'HKCU:\Software\Classes\.lz'
+    $progId = @($Owned | Where-Object { $_[1] -eq 'Software\Classes\.lz\OpenWithProgids' })[0][2]
+    Assert (-not (Test-ClassDefault '.lz')) '.lz has a default before the check.'
+    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $progId) ".lz opens with '$([ArcForgeShell]::Query('.lz', 20))'."
+    $steps = [ordered]@{}
+    try {
+        Set-Item -LiteralPath $lz -Value 'ArcForgeProbe.Competitor'
+        $steps.repair_with_default = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'repair-with-later-default'
+        Assert ($steps.repair_with_default.exit_code -eq 0) "The repair returned $($steps.repair_with_default.exit_code)."
+        Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
+        $steps.with_default = [ArcForgeShell]::Query('.lz', 20)
+        Assert ($steps.with_default -eq 'ArcForgeProbe.Competitor') ".lz opens with '$($steps.with_default)', not its new default."
+    } finally {
+        # Remove-ItemProperty does not find a key's default value.
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\.lz', $true)
+        $key.DeleteValue('')
+        $key.Dispose()
+    }
+    $steps.repair_without_default = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'repair-without-later-default'
+    Assert ($steps.repair_without_default.exit_code -eq 0) "The repair returned $($steps.repair_without_default.exit_code)."
+    Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
+    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $progId) 'ArcForge did not return to .lz.'
+    $steps
 } -KeepInstalled
 
 Invoke-Check 'cli-from-installed-location' { Test-ArchiveWorkflow $UserPrograms } -KeepInstalled
@@ -1664,7 +1744,7 @@ Invoke-Check 'per-machine-install' {
     Assert-Removed $MachinePrograms $MachineShortcut
     Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' -Exact | Out-Null
     Compare-Previews $PreviewsBefore 'The per-machine uninstallation'
-    [ordered]@{ install = $run; product = $product; registry_values = $values; windows_asks = $decided; cli = $cli; explorer = $explorer; uninstall = $remove }
+    [ordered]@{ install = $run; product = $product; registry_values = $values; opens_in_arcforge = $decided; cli = $cli; explorer = $explorer; uninstall = $remove }
 }
 
 # Windows Installer upgrades only within one context, so a per-user

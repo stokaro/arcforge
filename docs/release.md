@@ -450,8 +450,9 @@ msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 | Registry | HKCU | HKLM |
 | PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
 
-The registry entries are ArcForge's ProgID for every readable format, the
-extensions' `OpenWithProgids` values, the name, icon and types under
+The registry entries are ArcForge's ProgID for every readable format, an
+`OpenWithProgids` value for each extension that has no default program, the
+name, icon and types under
 `Applications\arcforge.exe` (without an open command: Windows uses that key
 for a portable copy too), `App Paths`, `Software\Stokaro\ArcForge` with its
 `Capabilities`, the `RegisteredApplications` value, and the Explorer preview
@@ -459,10 +460,10 @@ handler: its class, its line in Windows' list of preview handlers and, under
 `SystemFileAssociations`, one value per extension. An extension that another
 program's handler previews stays with that program, also when it took the
 extension after the installation. The package never changes an extension's
-default or the user's choice. Where the user never chose a program for a
-type, Windows asks on the next open which one to use, as after any
-application that registers for the type; on Windows 11 that applies to
-`.7z`, `.rar`, `.tar` and the other types its own archive support opens.
+default or the user's choice. A type that Windows or another program opens
+by default keeps that program, its name and its icon, and Open with offers
+ArcForge beside it. A type without a default, such as `.lz`, opens in
+ArcForge.
 Uninstallation removes every file, key, value and shortcut it added;
 settings in `%APPDATA%\ArcForge` and user archives stay, and those types
 open as before. The ZIP stays the portable mode and registers nothing.
@@ -513,10 +514,12 @@ In order, the checks are:
 3. A failing installation rolls back completely.
 4. A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
-   and changes no default or user choice. Types the user never chose a
-   program for may switch to Windows asking, or to ArcForge when it is the
-   only program; the report lists them.
-5. Open with lists ArcForge for every registered extension.
+   and changes no default or user choice. Every type that had a program
+   keeps it with its type name and icon; the types without one open in
+   ArcForge, and the report lists them.
+5. Open with lists ArcForge for every registered extension. A default that
+   `.lz` gets later survives a repair, which takes ArcForge out of that
+   type's list, and the next repair without it puts ArcForge back.
 6. The installed CLI creates, lists, tests and extracts an archive with a
    non-ASCII name and returns 2 for a usage error and 4 for a missing file.
 7. Without OpenGL 2.0 the installed application shows its startup failure
