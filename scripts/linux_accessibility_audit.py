@@ -15,7 +15,7 @@ INTERACTIVE = {
     "table cell", "page tab", "list item", "tree item", "link", "slider", "spin button", "scroll bar",
 }
 # Containers recorded for their role and name, which need neither.
-STRUCTURE = {"menu bar", "tool bar", "page tab list"}
+STRUCTURE = {"menu bar", "tool bar", "page tab list", "tree", "tree table", "table"}
 # Roles a person operates by activating them; they need at least one action.
 ACTIONABLE = INTERACTIVE - {"text", "entry", "password text", "table cell", "menu", "scroll bar"}
 STATES = {
@@ -55,6 +55,28 @@ def _actions(node):
     return [action.getName(index) for index in range(action.nActions)]
 
 
+def set_attributes(node):
+    """The node's place in its set, as the object attributes a screen reader reads."""
+    try:
+        pairs = dict(item.split(":", 1) for item in node.getAttributes() if ":" in item)
+    except (NotImplementedError, RuntimeError, LookupError):
+        pairs = {}
+    return {key: pairs[key] for key in ("posinset", "setsize", "level") if key in pairs}
+
+
+def describe(node):
+    """One node as a screen reader sees it."""
+    state = node.getState()
+    return {
+        "role": node.getRoleName(),
+        "name": node.name or "",
+        "description": node.description or "",
+        "actions": _actions(node),
+        "states": sorted(key for key, value in STATES.items() if state.contains(value)),
+        **set_attributes(node),
+    }
+
+
 def audit(scope, root, *, max_depth=24):
     """The interactive nodes below root and the findings among them."""
     nodes, findings = [], []
@@ -80,12 +102,8 @@ def audit(scope, root, *, max_depth=24):
                 "states": sorted(key for key, value in STATES.items() if state.contains(value)),
                 "ancestors": path[-3:],
             }
-            if role == "table row":
-                try:
-                    pairs = dict(item.split(":", 1) for item in node.getAttributes() if ":" in item)
-                except (NotImplementedError, RuntimeError, LookupError):
-                    pairs = {}
-                record["attributes"] = {key: pairs[key] for key in ("posinset", "setsize", "level") if key in pairs}
+            if role in ("table row", "tree item"):
+                record["attributes"] = set_attributes(node)
             nodes.append(record)
             if role in INTERACTIVE and state.contains(pyatspi.STATE_SHOWING):
                 if not name.strip() and not description.strip():
