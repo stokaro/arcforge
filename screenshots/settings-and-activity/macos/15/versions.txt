@@ -1,0 +1,5 @@
+ProductName:		macOS
+ProductVersion:		15.8.2
+BuildVersion:		24H232
+arm64
+runner=macos15 20261130.0572.1
