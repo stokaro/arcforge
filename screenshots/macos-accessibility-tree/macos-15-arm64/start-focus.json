@@ -1,0 +1,1246 @@
+{
+  "launches" : [
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 1,
+      "seconds_to_window" : 2.1499999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 2,
+      "seconds_to_window" : 5.1900000000000004,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 3,
+      "seconds_to_window" : 5.1600000000000001,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 4,
+      "seconds_to_window" : 0.34000000000000002,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 5,
+      "seconds_to_window" : 5.1699999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 6,
+      "seconds_to_window" : 5.1500000000000004,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 7,
+      "seconds_to_window" : 0.46999999999999997,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 8,
+      "seconds_to_window" : 5.1699999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 9,
+      "seconds_to_window" : 5.1299999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 10,
+      "seconds_to_window" : 0.34000000000000002,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 11,
+      "seconds_to_window" : 5.1900000000000004,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 12,
+      "seconds_to_window" : 5.1399999999999997,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 13,
+      "seconds_to_window" : 0.35999999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 14,
+      "seconds_to_window" : 5.1500000000000004,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 15,
+      "seconds_to_window" : 5.1399999999999997,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, asked and activated at once",
+      "focus_missing" : false,
+      "launch" : 16,
+      "seconds_to_window" : 0.37,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "process, activated once, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 17,
+      "seconds_to_window" : 5.1299999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    },
+    {
+      "case" : "Launch Services, not asked for 5 s",
+      "focus_missing" : false,
+      "launch" : 18,
+      "seconds_to_window" : 5.1299999999999999,
+      "steps" : [
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXOutline Archive contents"
+          ],
+          "focus" : "AXOutline Archive contents ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "after the start"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXRow notes.txt"
+          ],
+          "focus" : "AXRow notes.txt ",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : false,
+          "step" : "a row clicked"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Return, the name field is open"
+        },
+        {
+          "app_active" : false,
+          "app_frontmost" : false,
+          "elements_with_AXFocused" : [
+
+          ],
+          "focus" : "none",
+          "focus_code" : -25212,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "Finder in front"
+        },
+        {
+          "app_active" : true,
+          "app_frontmost" : true,
+          "elements_with_AXFocused" : [
+            "AXTextField New name"
+          ],
+          "focus" : "AXTextField New name notes.txt",
+          "focus_code" : 0,
+          "focused_window_code" : 0,
+          "name_field_in_the_tree" : true,
+          "step" : "back from Finder"
+        }
+      ]
+    }
+  ],
+  "platform" : "Version 15.8.3 (Build 24H241)",
+  "summary" : {
+    "Launch Services, not asked for 5 s" : {
+      "errors" : 0,
+      "focus_missing" : 0,
+      "starts" : 6
+    },
+    "process, activated once, not asked for 5 s" : {
+      "errors" : 0,
+      "focus_missing" : 0,
+      "starts" : 6
+    },
+    "process, asked and activated at once" : {
+      "errors" : 0,
+      "focus_missing" : 0,
+      "starts" : 6
+    }
+  }
+}

@@ -245,7 +245,7 @@ An archive password (#49) is session state, not document state. `ArchivePassword
 
 Current headless tests cover stale read/preview completions, newer requests, cancellation, close, interpretation/search state, exclusive extraction, and retained terminal reports. Extend this coverage to edit/undo and provider replacement when those operations are implemented. Assert that current state and unrelated files remain intact, including when completion and invalidation race.
 
-A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-and-save-as).
+A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-save-and-save-as).
 
 ### Save transaction
 
@@ -403,7 +403,7 @@ Extraction commits each output as it completes. Requested metadata restoration u
 
 ## UI and platform decisions
 
-The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, a native file drop, or, on macOS, the files of an open-documents event. A native file picker, drag-out, menus, accessibility, input methods, multiple windows, and HiDPI behavior still require implementation or verification on the supported desktops, including native Wayland and X11. Headless rendering tests do not complete toolkit feasibility work.
+The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, a native file drop, or, on macOS, the files of an open-documents event. File panels, menus, accessibility, input methods and HiDPI behavior are checked on the desktops themselves, with native Wayland and X11 apart. [The desktop feasibility record](verification/desktop-feasibility.md) lists what is verified on each system and what is still open; headless rendering tests do not replace it. Dragging files out of an archive ([#55](https://github.com/stokaro/arcforge/issues/55)) and several archive windows ([#50](https://github.com/stokaro/arcforge/issues/50)) are not implemented yet.
 
 The archive workspace exposes operation status in a stable AccessKit live region, including when macOS hides the visual status bar. Running work samples the latest status at most once every two seconds for the same job. A new job, completion, or an actionable error updates the region immediately, and errors use assertive priority. On macOS a preview that starts with the selection changes the region without an announcement, because VoiceOver would drop the name of the file for it (#755). Retrying a failed native file chooser produces a fresh announcement if the same failure recurs. The visual status also remains available while the user is reading an error. AccessKit tree tests cover the updates and focus. [The desktop feasibility record](verification/desktop-feasibility.md) tracks the tested operating systems, input methods, and screen reader scenarios for [#41](https://github.com/stokaro/arcforge/issues/41).
 
@@ -467,7 +467,10 @@ Command-W changed the window title to `Untitled` and posted one
 `AXAnnouncementRequested` notification with polite priority (50) and the
 text `Archive closed.` The ArcForge window kept focus and the ZIP stayed
 byte-identical. An AppKit reference app exercised the observer APIs
-before each ArcForge replay. VoiceOver speech remains open.
+before each ArcForge replay. In a later replay VoiceOver said this
+announcement on both systems; the
+[VoiceOver record](../screenshots/macos-accessibility-tree/README.md#voiceover)
+has its phrases.
 [macOS 15 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16178736153) ·
 [macOS 26 AX report](https://github.com/stokaro/arcforge/actions/runs/48082068242/artifacts/16177708902)
 
