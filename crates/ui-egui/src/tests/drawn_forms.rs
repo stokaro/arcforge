@@ -1,0 +1,373 @@
+//! The keyboard in the windows the workspace draws on Linux.
+
+use egui::{Event, Key, Modifiers};
+
+use super::*;
+use crate::{FormHost, FormWindow};
+
+struct Drawn {
+    context: egui::Context,
+    workspace: ArchiveWorkspace,
+}
+
+impl Drawn {
+    fn open(command: WorkspaceCommand) -> Self {
+        let context = egui::Context::default();
+        context.set_os(egui::os::OperatingSystem::Nix);
+        context.enable_accesskit();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_form_host(FormHost::Drawn);
+        workspace.dispatch_command(command, &context);
+        let mut drawn = Self { context, workspace };
+        for _ in 0..3 {
+            drawn.frame(Vec::new());
+        }
+        drawn
+    }
+
+    fn frame(&mut self, events: Vec<Event>) -> egui::accesskit::TreeUpdate {
+        let mut output = self.context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| self.workspace.show_form_windows(ui.ctx()),
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update.unwrap()
+    }
+
+    fn press(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            }]);
+        }
+        self.frame(Vec::new());
+    }
+
+    /// The name of the element with the keyboard, or of the row it reports.
+    fn focus(&mut self) -> String {
+        let tree = self.frame(Vec::new());
+        let node = |id| tree.nodes.iter().find(|(node, _)| *node == id);
+        let (_, focused) = node(tree.focus).expect("the focused element");
+        focused
+            .active_descendant()
+            .and_then(node)
+            .map_or(focused, |(_, row)| row)
+            .label()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The keyboard goes to the element named `label`, as a screen reader
+    /// asks for it.
+    fn focus_on(&mut self, label: &str) {
+        let tree = self.frame(Vec::new());
+        let (target_node, _) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.label() == Some(label) && node.supports_action(egui::accesskit::Action::Focus)
+            })
+            .unwrap_or_else(|| panic!("nothing named {label} takes the keyboard"));
+        self.frame(vec![Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: *target_node,
+                data: None,
+            },
+        )]);
+    }
+
+    fn page(&mut self) -> String {
+        let form = self
+            .workspace
+            .form(FormWindow::Settings, &self.context)
+            .unwrap();
+        form.pages[form.page].title.clone()
+    }
+}
+
+#[test]
+fn the_arrow_keys_change_the_page_of_settings() {
+    // AppKit has its own sheet for the toolbar.
+    let second = if cfg!(target_os = "macos") {
+        "Extracting"
+    } else {
+        "Toolbar"
+    };
+    let search = if cfg!(windows) {
+        "Find a setting"
+    } else {
+        "Search"
+    };
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    assert_eq!(drawn.focus(), search);
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "General", "Down leaves the search field");
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.page(), second);
+    assert_eq!(drawn.focus(), second);
+    drawn.press(Key::End, Modifiers::NONE);
+    assert_eq!(drawn.page(), "Advanced");
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.page(), "Advanced", "the last page stays");
+    drawn.press(Key::ArrowUp, Modifiers::NONE);
+    // Without a password store there is no Passwords page between them.
+    assert_eq!(drawn.page(), "Places");
+
+    // The pages are one Tab stop, so the next one is on the page.
+    drawn.press(Key::Home, Modifiers::NONE);
+    drawn.press(Key::Tab, Modifiers::NONE);
+    assert!(drawn.focus().starts_with("Appearance"), "{}", drawn.focus());
+    drawn.press(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(drawn.focus(), "General");
+    drawn.press(Key::F, Modifiers::COMMAND | Modifiers::CTRL);
+    assert_eq!(drawn.focus(), search);
+}
+
+/// There is no OK button, so closing the window saves what was typed.
+#[test]
+fn a_text_that_is_still_being_typed_is_saved_when_the_window_closes() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Opening));
+    drawn.focus_on("Not archives");
+    drawn.frame(vec![Event::Text(", cbz".into())]);
+    assert!(!drawn.workspace.not_archives.contains(&"cbz".into()));
+    drawn.press(Key::W, Modifiers::COMMAND | Modifiers::CTRL);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
+    let saved = drawn.workspace.not_archives.clone();
+    assert!(saved.contains(&"cbz".into()), "{saved:?}");
+    assert!(saved.len() > 1, "{saved:?}");
+
+    // The field does not keep the old text for the next time.
+    drawn.workspace.set_not_archives(Arc::new(Vec::new()));
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Opening));
+    drawn.frame(Vec::new());
+    drawn.focus_on("Not archives");
+    drawn.press(Key::W, Modifiers::COMMAND | Modifiers::CTRL);
+    assert!(drawn.workspace.not_archives.is_empty());
+}
+
+/// A screen reader selects a row and takes the keyboard from the field in
+/// one frame. The text is still for the folder it was typed for.
+#[test]
+fn a_new_name_goes_to_the_folder_it_was_typed_for() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.workspace.favorite_places = ["first", "second"]
+        .map(|name| arcforge_core::settings::FavoritePlace {
+            path: Path::new("/folders").join(name),
+            label: name.into(),
+        })
+        .into();
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Places));
+    drawn.frame(Vec::new());
+    let row = |drawn: &mut Drawn, name: &str| {
+        let tree = drawn.frame(Vec::new());
+        tree.nodes
+            .iter()
+            .filter_map(|(_, node)| node.label())
+            .find(|label| label.starts_with(name))
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .to_owned()
+    };
+    let first = row(&mut drawn, "first");
+    let second = row(&mut drawn, "second");
+    drawn.focus_on(&first);
+    drawn.focus_on("Name in Files");
+    drawn.frame(vec![Event::Text("X".into())]);
+    drawn.focus_on(&second);
+    drawn.frame(Vec::new());
+    let names: Vec<&str> = drawn
+        .workspace
+        .favorite_places
+        .iter()
+        .map(|place| place.label.as_str())
+        .collect();
+    assert_eq!(names, ["firstX", "second"]);
+}
+
+/// A screen reader says the note of a setting with its control (#766).
+#[test]
+fn a_setting_has_its_note_as_description() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    let form = drawn
+        .workspace
+        .form(FormWindow::Settings, &drawn.context)
+        .unwrap();
+    let general = &form.pages[0];
+    let tree = drawn.frame(Vec::new());
+    for row in &general.rows {
+        assert!(
+            tree.nodes.iter().any(|(_, node)| {
+                node.label()
+                    .is_some_and(|label| label.starts_with(&row.label))
+                    && node.description() == Some(row.detail.as_str())
+            }),
+            "{}",
+            row.label
+        );
+    }
+}
+
+#[test]
+fn the_archive_window_has_its_title_as_accessible_name() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let title = workspace.portable_window_title();
+    assert!(title.ends_with("ArcForge") && title != "ArcForge");
+    for (os, name) in [
+        (egui::os::OperatingSystem::Nix, Some(title.as_str())),
+        // These name the window from its title bar.
+        (egui::os::OperatingSystem::Mac, None),
+        (egui::os::OperatingSystem::Windows, None),
+    ] {
+        context.set_os(os);
+        context.enable_accesskit();
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| workspace.show(ui));
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let root = egui::accesskit_root_id().accesskit_id();
+        let (_, node) = tree.nodes.iter().find(|(id, _)| *id == root).unwrap();
+        assert_eq!(node.label(), name, "{os:?}");
+    }
+}
+
+#[test]
+fn a_page_chosen_during_a_search_ends_the_search() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.frame(vec![Event::Text("quarantine".into())]);
+    let tree = drawn.frame(Vec::new());
+    let shown = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label().is_some_and(|name| name.contains(label)))
+    };
+    assert!(shown(&tree, "Leave out the download mark"));
+    assert!(!shown(&tree, "Appearance"));
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "Pages");
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "General");
+    assert!(shown(&drawn.frame(Vec::new()), "Appearance"));
+}
+
+#[test]
+fn the_arrow_keys_move_from_the_search_field_into_the_activity_list() {
+    let mut drawn = Drawn::open(WorkspaceCommand::ShowActivity);
+    assert_eq!(drawn.focus(), "Search");
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "Activity");
+}
+
+#[test]
+fn escape_ends_the_search_and_then_closes_the_window() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    assert!(drawn.workspace.form_window_open(FormWindow::Settings));
+    drawn.frame(vec![Event::Text("size".into())]);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    assert!(
+        drawn.workspace.form_window_open(FormWindow::Settings),
+        "Escape ends the search first"
+    );
+    drawn.press(Key::Escape, Modifiers::NONE);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
+}
+
+/// Each window of the workspace is a window of the system in the app, and a
+/// button there has its menu over it, not over the archive.
+#[test]
+fn the_menu_of_a_button_opens_in_the_window_of_the_button() {
+    thread_local! {
+        static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
+        static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
+        let mut input = egui::RawInput {
+            viewport_id: viewport.ids.this,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(780.0, 560.0),
+            )),
+            events: EVENTS.take(),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .insert(viewport.ids.this, Default::default());
+        let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+        output.textures_delta.clear();
+        TREE.set(output.platform_output.accesskit_update);
+    });
+    drawn.context.set_embed_viewports(false);
+    let mut frame = |events: Vec<Event>| {
+        EVENTS.set(events);
+        drawn.frame(Vec::new());
+        TREE.take().expect("the window is drawn")
+    };
+    for _ in 0..3 {
+        frame(Vec::new());
+    }
+    let tree = frame(Vec::new());
+    let (button, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::ComboBox
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Appearance"))
+        })
+        .expect("the Appearance button");
+    frame(vec![Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: *button,
+            data: None,
+        },
+    )]);
+    let mut press = |key| {
+        for pressed in [true, false] {
+            frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        frame(Vec::new())
+    };
+    let tree = press(Key::Space);
+    let shows = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(label))
+    };
+    assert!(shows(&tree, "Dark"), "the menu is in another window");
+    press(Key::ArrowDown);
+    let tree = press(Key::Enter);
+    assert!(!shows(&tree, "Dark"));
+    assert_eq!(drawn.workspace.appearance, crate::Appearance::Light);
+}

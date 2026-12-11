@@ -7,8 +7,8 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use super::new_archive::platform_case;
 use super::{
     Appearance, ArchiveWorkspace, FilesAction, HelpItem, ListingFormat, ListingScope, MenuCommand,
-    MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, entry_views, native_path,
-    preferences, relocation,
+    MenuEntry, MoveTarget, ToolbarState, WorkspaceCommand as Command, appearance, entry_views,
+    native_path, preferences,
 };
 
 const CLOSE_ARCHIVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
@@ -129,6 +129,11 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::RenameSelected => (Modifiers::NONE, Key::F2),
         Command::DeleteSelected => (Modifiers::NONE, Key::Delete),
         Command::SelectAll => (ctrl, Key::A),
+        Command::TestArchive => (ctrl, Key::T),
+        Command::ShowActivity => (ctrl, Key::J),
+        Command::FindCommand => (shift_ctrl, Key::P),
+        Command::CloseWindow if !cfg!(windows) => (ctrl, Key::Q),
+        Command::RefreshSelectedPlace => (Modifiers::NONE, Key::F5),
         Command::FocusSearch => return Some(SEARCH_ARCHIVE),
         Command::FocusFilesSearch => return Some(SEARCH_FILES),
         Command::FocusPreviousPane => return Some(pane_shortcut(cfg!(target_os = "macos"), false)),
@@ -419,7 +424,7 @@ impl ArchiveWorkspace {
             && self.document.is_some()
             && !self.show_open_path
             && !self.extraction.open
-            && !self.settings_block_workspace(ui.ctx())
+            && !self.forms_block_workspace(ui.ctx())
             && !self.preview_window_focused(ui.ctx())
             && !egui::Popup::is_any_open(ui.ctx())
             && consume_single_press(ui, CLOSE_ARCHIVE)
@@ -571,7 +576,7 @@ impl ArchiveWorkspace {
     /// The current menu-bar commands and checked states for the native shell.
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
-        let mut view = view(&state, self.can_open_preview_window());
+        let mut view = view(&state);
         view.extend([
             MenuEntry::Separator,
             action(
@@ -594,6 +599,10 @@ impl ArchiveWorkspace {
             true,
             Command::ToggleDesktopToolbar,
         ));
+        view.extend([
+            MenuEntry::Separator,
+            action("Activity", true, Command::ShowActivity),
+        ]);
         vec![
             submenu("File", true, self.file_menu(&state)),
             submenu("Edit", true, self.desktop_edit_menu(&state)),
@@ -726,7 +735,7 @@ impl ArchiveWorkspace {
             && self.marquee.is_none()
             && !self.show_open_path
             && !self.extraction.open
-            && !self.settings_block_workspace(ui.ctx())
+            && !self.forms_block_workspace(ui.ctx())
             && !self.preview_window_focused(ui.ctx())
             && !self.drawn_menu_open()
             && ui.input(|input| input.focused);
@@ -947,6 +956,13 @@ impl ArchiveWorkspace {
         menu_height: f32,
     ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
+        // egui's dark colors for a focused row and an open submenu are those
+        // of the menu itself. Every chosen row looks like a hovered one.
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.active.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        widgets.open.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        // A row never wraps. With a scroll bar the menu gets wider instead.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
         // because widget_info can call its closure with the context locked.
         let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
@@ -971,7 +987,7 @@ impl ArchiveWorkspace {
                 } => {
                     let mut button =
                         egui::Button::new(menu_item_content(title, mark_column, *checked, *radio));
-                    let shortcut = shortcut.map(|key| ui.ctx().format_shortcut(&key));
+                    let shortcut = shortcut.map(|key| crate::keys::shortcut_text(ui.ctx(), &key));
                     if let Some(text) = &shortcut {
                         button = button.shortcut_text(text.as_str());
                     }
@@ -1091,10 +1107,13 @@ impl ArchiveWorkspace {
             action("Open As…", state.can_open_as, Command::OpenAs),
             action("Close Archive", state.can_close, Command::CloseArchive),
             action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
+            action(
+                "Rename Archive…",
+                state.can_move_archive,
+                Command::MoveArchive(MoveTarget::Rename),
+            ),
+            submenu("Move Archive To", true, self.move_menu()),
         ];
-        menu.extend(relocation::ARCHIVE_FILE_ITEMS.map(|(title, target)| {
-            action(title, state.can_move_archive, Command::MoveArchive(target))
-        }));
         menu.extend([
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
@@ -1205,6 +1224,14 @@ impl ArchiveWorkspace {
                 state.can_cancel,
                 Command::CancelOperation,
             ),
+            MenuEntry::Separator,
+            // Alt+F4 belongs to the system, so Windows applications do not
+            // list it.
+            action(
+                if cfg!(windows) { "Exit" } else { "Quit" },
+                true,
+                Command::CloseWindow,
+            ),
         ]);
         menu
     }
@@ -1253,6 +1280,11 @@ impl ArchiveWorkspace {
             action("Delete", state.can_delete, Command::DeleteSelected),
             MenuEntry::Separator,
             action("Select All", state.can_select_all, Command::SelectAll),
+            action(
+                "Select None",
+                state.can_clear_selection,
+                Command::ClearSelection,
+            ),
             action("Search Archive", state.can_search, Command::FocusSearch),
             // Files is the pane's name and keeps its case, as in Files pane.
             super::row_menu::named_item(
@@ -1279,9 +1311,9 @@ impl ArchiveWorkspace {
             .chain([
                 MenuEntry::Separator,
                 action(
-                    "Command Availability…",
-                    self.can_show_command_catalog(),
-                    Command::ShowCommandAvailability,
+                    "Find a Command…",
+                    self.can_open_settings(),
+                    Command::FindCommand,
                 ),
             ])
             .collect()
@@ -1299,7 +1331,7 @@ pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     ]
 }
 
-pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
+pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
         ("Full Paths", ListView::List, Command::ViewFlat),
@@ -1327,7 +1359,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
         ),
         action(
             "Open Preview Window",
-            can_open_preview_window,
+            state.can_open_preview_window,
             Command::OpenPreviewWindow,
         ),
         marked(
@@ -1402,6 +1434,16 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             false,
             Command::ToggleHiddenFiles,
         ),
+        super::row_menu::named_item(
+            if cfg!(windows) {
+                "Refresh Files pane"
+            } else {
+                "Refresh Files Pane"
+            },
+            state.can_refresh_files,
+            shortcut(&Command::RefreshSelectedPlace),
+            MenuCommand::Workspace(Command::RefreshSelectedPlace),
+        ),
         submenu(
             "Appearance",
             true,
@@ -1432,6 +1474,7 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
     use egui::accesskit::{Role, Toggled};
 
     /// #689: the bar is a menu bar, each title a menu item with a pop-up,
@@ -1495,6 +1538,148 @@ mod tests {
         );
     }
 
+    /// The keyboard's row has the color of a hovered one, which differs from
+    /// the menu's in both appearances.
+    #[test]
+    fn the_row_with_the_keyboard_stands_out_in_light_and_dark() {
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let context = egui::Context::default();
+            crate::configure_style(&context);
+            context.set_theme(theme);
+            let mut workspace = ArchiveWorkspace::default();
+            // Whole seconds, so that the menu has faded in.
+            let mut seconds = 0.0;
+            let mut frame = |key: Option<Key>| {
+                seconds += 1.0;
+                let events = key
+                    .into_iter()
+                    .flat_map(|key| {
+                        [true, false].map(|pressed| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: Modifiers::NONE,
+                        })
+                    })
+                    .collect();
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(900.0, 900.0),
+                        )),
+                        time: Some(seconds),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| workspace.show_desktop_menu_bar(ui),
+                );
+                output.textures_delta.clear();
+                output.shapes
+            };
+            frame(None);
+            frame(Some(Key::F10));
+            frame(None);
+            frame(Some(Key::ArrowDown));
+            frame(None);
+            let shapes = frame(None);
+            let style = context.style_of(theme);
+            let (chosen, menu) = (
+                style.visuals.widgets.hovered.weak_bg_fill,
+                style.visuals.window_fill,
+            );
+            let rows = shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(rect)
+                        if rect.fill == chosen && rect.rect.top() > 24.0)
+                })
+                .count();
+            assert_eq!(rows, 1, "{theme:?}");
+            assert!(
+                menu.r().abs_diff(chosen.r()) >= 16,
+                "{theme:?}: {chosen:?} on {menu:?}"
+            );
+        }
+    }
+
+    /// #772: the scroll bar took its width from the longest row, which then
+    /// wrapped to two lines. No system menu wraps a row.
+    #[test]
+    fn a_menu_with_a_scroll_bar_keeps_every_row_on_one_line() {
+        fn texts(shape: &egui::Shape, output: &mut Vec<(String, usize, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => output.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rows.len(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, output)),
+                _ => {}
+            }
+        }
+        let context = egui::Context::default();
+        crate::configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        // The longest row is there only with a store for passwords.
+        workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+            MemoryStore::new(StoreKind::SecretService),
+        )));
+        let mut seconds = 0.0;
+        let mut frame = |events| {
+            seconds += 1.0;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 780.0),
+                    )),
+                    time: Some(seconds),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        frame(vec![]);
+        frame(
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: Key::F10,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+                .to_vec(),
+        );
+        frame(vec![]);
+        let shapes = frame(vec![]);
+        let mut rows = Vec::new();
+        for clipped in &shapes {
+            let before = rows.len();
+            texts(&clipped.shape, &mut rows);
+            for (title, _, rect) in &rows[before..] {
+                assert!(
+                    rect.right() <= clipped.clip_rect.right(),
+                    "{title} is cut at the scroll bar"
+                );
+            }
+        }
+        assert!(
+            rows.iter()
+                .any(|(title, ..)| title.starts_with(&platform_case("Forget All"))),
+            "{rows:?}"
+        );
+        let wrapped: Vec<_> = rows.iter().filter(|(_, lines, _)| *lines > 1).collect();
+        assert!(wrapped.is_empty(), "{wrapped:?}");
+    }
+
     #[test]
     fn a_menu_taller_than_the_window_names_its_scroll_bar() {
         let context = egui::Context::default();
@@ -1545,7 +1730,7 @@ mod tests {
             show_inspector: false,
             ..Default::default()
         };
-        let entries = view(&workspace.toolbar_state(), false);
+        let entries = view(&workspace.toolbar_state());
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
             workspace.desktop_menu_rows(ui, &entries, 400.0);
         });

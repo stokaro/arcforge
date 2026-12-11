@@ -1,0 +1,988 @@
+//! The pages of Settings and what their controls change (#142).
+//!
+//! A page is a task of the user. It shows only what this build can do, and
+//! every row has one line that says what the choice changes.
+
+use std::sync::Arc;
+
+use arcforge_core::activity::ActivityRetention;
+use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
+use arcforge_core::settings::{
+    self as stored, Appearance, DesktopToolbar, FavoritePlace, MAX_FAVORITE_PLACES, SizeUnits,
+    ToolbarItem, ToolbarLabels, ZipWriteProfile,
+};
+use arcforge_form::{Column, Control, Form, FormEvent, Page, Row, Table, TableButton, TableRow};
+
+use super::{FormWindow, formats, table_key};
+use crate::new_archive::platform_case;
+use crate::preferences::{self, Change};
+use crate::row_menu::MenuCommand;
+use crate::{ArchiveWorkspace, WorkspaceCommand, appearance, native_path};
+
+/// A page of the window, in its order.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SettingsPage {
+    #[default]
+    General,
+    /// Windows and Linux: the toolbar ArcForge draws. The macOS toolbar is
+    /// customized in its own sheet.
+    Toolbar,
+    Extracting,
+    Saving,
+    Opening,
+    Formats,
+    Places,
+    /// Only where a store for passwords is installed.
+    Passwords,
+    Advanced,
+}
+
+impl SettingsPage {
+    const ALL: [Self; 9] = [
+        Self::General,
+        Self::Toolbar,
+        Self::Extracting,
+        Self::Saving,
+        Self::Opening,
+        Self::Formats,
+        Self::Places,
+        Self::Passwords,
+        Self::Advanced,
+    ];
+}
+
+/// The rows' keys. An event names its row by key, so a page may change
+/// between the event and its handling.
+mod key {
+    pub const APPEARANCE: u16 = 1;
+    pub const HIDDEN_FILES: u16 = 2;
+    pub const EVERY_VOLUME: u16 = 3;
+    pub const SIZE_UNITS: u16 = 4;
+    pub const RELATIVE_DATES: u16 = 5;
+    pub const TOOLBAR_VISIBLE: u16 = 10;
+    pub const TOOLBAR_LABELS: u16 = 11;
+    pub const TOOLBAR_ITEMS: u16 = 12;
+    pub const DOWNLOAD_MARK: u16 = 20;
+    pub const MAC_METADATA: u16 = 21;
+    pub const WRITE_LIMITS: u16 = 30;
+    pub const ENCODING: u16 = 40;
+    pub const ENCODING_RECOVERY: u16 = 41;
+    pub const ENCODING_REVIEW: u16 = 42;
+    pub const NOT_ARCHIVES: u16 = 43;
+    pub const EDITORS: u16 = 44;
+    pub const FORMATS: u16 = 50;
+    pub const PLACES: u16 = 60;
+    pub const PLACE_NAME: u16 = 61;
+    pub const FORGET_PASSWORDS: u16 = 70;
+    pub const RETENTION: u16 = 80;
+    pub const SHOW_ACTIVITY: u16 = 81;
+    pub const RESET: u16 = 82;
+}
+
+/// The tables' buttons.
+mod button {
+    pub const UP: u16 = 1;
+    pub const DOWN: u16 = 2;
+    pub const DEFAULTS: u16 = 3;
+    pub const ADD: u16 = 4;
+    pub const REMOVE: u16 = 5;
+    pub const REMOVE_ALL: u16 = 6;
+}
+
+pub(super) struct State {
+    pub(super) page: SettingsPage,
+    /// The filename encoding chosen for the open archive and not reviewed
+    /// yet, with the document it is for.
+    encoding: Option<(u64, FilenameChoice)>,
+    toolbar_item: ToolbarItem,
+    editor: Option<u32>,
+    place: Option<u32>,
+    pub(super) formats: formats::State,
+}
+
+fn place_key(place: &FavoritePlace) -> u32 {
+    table_key(place.path.as_os_str().as_encoded_bytes().iter().copied())
+}
+
+impl State {
+    pub(super) fn new(page: SettingsPage) -> Self {
+        Self {
+            page,
+            encoding: None,
+            toolbar_item: ToolbarItem::Files,
+            editor: None,
+            place: None,
+            formats: formats::State::default(),
+        }
+    }
+}
+
+fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Row {
+    Row {
+        key,
+        label: label.into(),
+        detail: detail.into(),
+        keywords: &[],
+        enabled: true,
+        control,
+    }
+}
+
+fn choice<T: PartialEq>(options: &[T], current: &T, label: impl Fn(&T) -> String) -> Control {
+    Control::Choice {
+        options: options.iter().map(label).collect(),
+        selected: options
+            .iter()
+            .position(|option| option == current)
+            .unwrap_or(0),
+    }
+}
+
+fn press(title: &str) -> Control {
+    Control::Button {
+        title: platform_case(title),
+    }
+}
+
+pub(super) fn table_button(key: u16, title: &str, enabled: bool) -> TableButton {
+    TableButton {
+        key,
+        title: platform_case(title),
+        enabled,
+    }
+}
+
+pub(super) fn column(title: &str, width: u8) -> Column {
+    Column {
+        title: platform_case(title),
+        width,
+    }
+}
+
+const TOOLBAR_LABELS: [(ToolbarLabels, &str); 4] = [
+    (ToolbarLabels::Automatic, "Automatic"),
+    (ToolbarLabels::Icons, "Icons only"),
+    (ToolbarLabels::IconsAndText, "Icons and text"),
+    (ToolbarLabels::Text, "Text only"),
+];
+
+fn units_label(units: &SizeUnits) -> String {
+    match units {
+        SizeUnits::Binary => "KiB, MiB, GiB (1 KiB is 1,024 bytes)",
+        SizeUnits::Decimal => "KB, MB, GB (1 KB is 1,000 bytes)",
+    }
+    .into()
+}
+
+fn retention_label(retention: &ActivityRetention) -> String {
+    match retention {
+        ActivityRetention::Session => "Until ArcForge quits",
+        ActivityRetention::Last100 => "The last 100 operations",
+        ActivityRetention::Last1000 => "The last 1,000 operations",
+    }
+    .into()
+}
+
+/// The choices of the encoding row: Automatic, then every encoding.
+fn encodings() -> impl Iterator<Item = Option<FilenameEncoding>> {
+    std::iter::once(None).chain(FilenameEncoding::ALL.iter().copied().map(Some))
+}
+
+/// The application of a stored choice, whose ID is a path on macOS and
+/// Linux and the handler's name on Windows.
+fn application_name(id: &str) -> String {
+    let name = id
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(id);
+    [".app", ".desktop", ".exe"]
+        .iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .unwrap_or(name)
+        .to_owned()
+}
+
+impl ArchiveWorkspace {
+    fn settings_pages(&self) -> Vec<SettingsPage> {
+        SettingsPage::ALL
+            .into_iter()
+            .filter(|page| match page {
+                SettingsPage::Toolbar => !cfg!(target_os = "macos"),
+                SettingsPage::Passwords => self.credential_store().is_some(),
+                _ => true,
+            })
+            .collect()
+    }
+
+    pub(super) fn settings_form(&mut self, context: &egui::Context) -> Option<Form> {
+        // Taken for the frame: a page reads the state and the workspace.
+        let mut state = self.forms.settings.take()?;
+        let pages = self.settings_pages();
+        let built = pages
+            .iter()
+            .map(|page| self.settings_page(*page, &mut state, context))
+            .collect();
+        let page = pages
+            .iter()
+            .position(|page| *page == state.page)
+            .unwrap_or(0);
+        self.forms.settings = Some(state);
+        Some(Form {
+            title: if cfg!(target_os = "macos") {
+                "Settings".into()
+            } else {
+                "ArcForge Settings".into()
+            },
+            pages: built,
+            page,
+            search_hint: if cfg!(windows) {
+                "Find a setting".into()
+            } else {
+                "Search".into()
+            },
+            accept: None,
+        })
+    }
+
+    fn settings_page(
+        &mut self,
+        page: SettingsPage,
+        state: &mut State,
+        context: &egui::Context,
+    ) -> Page {
+        let (title, symbol, rows) = match page {
+            SettingsPage::General => ("General", "gearshape", self.general_rows()),
+            SettingsPage::Toolbar => ("Toolbar", "menubar.rectangle", self.toolbar_rows(state)),
+            SettingsPage::Extracting => (
+                "Extracting",
+                "square.and.arrow.down",
+                self.extracting_rows(),
+            ),
+            SettingsPage::Saving => (
+                "Creating and Saving",
+                "square.and.arrow.up",
+                self.saving_rows(),
+            ),
+            SettingsPage::Opening => ("Opening Files", "doc", self.opening_rows(state)),
+            SettingsPage::Formats => (
+                "Formats",
+                "doc.zipper",
+                vec![self.formats_row(key::FORMATS, &mut state.formats, context)],
+            ),
+            SettingsPage::Places => ("Places", "folder", self.places_rows(state)),
+            SettingsPage::Passwords => ("Passwords", "key", self.password_rows()),
+            SettingsPage::Advanced => ("Advanced", "gearshape.2", self.advanced_rows()),
+        };
+        Page {
+            title: platform_case(title),
+            symbol,
+            rows,
+        }
+    }
+
+    fn general_rows(&self) -> Vec<Row> {
+        vec![
+            Row {
+                keywords: &["theme", "night"],
+                ..row(
+                    key::APPEARANCE,
+                    "Appearance",
+                    "ArcForge can stay light or dark, whatever the system shows.",
+                    choice(&Appearance::ALL, &self.appearance, |choice| {
+                        appearance::label(*choice).into()
+                    }),
+                )
+            },
+            Row {
+                keywords: &["bytes", "KB", "MB", "decimal", "binary"],
+                ..row(
+                    key::SIZE_UNITS,
+                    "File sizes",
+                    "How lists, reports and progress write a size.",
+                    choice(&SizeUnits::ALL, &self.size_units, units_label),
+                )
+            },
+            Row {
+                keywords: &["time", "today", "yesterday"],
+                ..row(
+                    key::RELATIVE_DATES,
+                    "Use relative dates",
+                    "The list writes Today and Yesterday. The Inspector keeps the full date.",
+                    Control::Toggle(self.relative_dates),
+                )
+            },
+            Row {
+                keywords: &["invisible", "dot"],
+                ..row(
+                    key::HIDDEN_FILES,
+                    "Show hidden items in Files",
+                    "Lists the files and folders that the system hides.",
+                    Control::Toggle(self.show_hidden_files),
+                )
+            },
+            Row {
+                keywords: &["multi-volume", "split", "part"],
+                ..row(
+                    key::EVERY_VOLUME,
+                    "List every volume of a set",
+                    "Files otherwise lists only the first volume, which opens the whole archive.",
+                    Control::Toggle(self.list_every_volume),
+                )
+            },
+        ]
+    }
+
+    fn toolbar_rows(&self, state: &State) -> Vec<Row> {
+        let layout = self.desktop_toolbar_layout;
+        let names = self.desktop_toolbar_names();
+        let selected = layout
+            .items()
+            .iter()
+            .position(|(item, _)| *item == state.toolbar_item);
+        let last = layout.items().len() - 1;
+        vec![
+            row(
+                key::TOOLBAR_VISIBLE,
+                "Show the toolbar",
+                "Every command stays in the menus.",
+                Control::Toggle(self.show_desktop_toolbar),
+            ),
+            Row {
+                keywords: &["text", "icons"],
+                ..row(
+                    key::TOOLBAR_LABELS,
+                    "Button labels",
+                    "Automatic hides the text in a narrow window.",
+                    choice(
+                        &TOOLBAR_LABELS.map(|(labels, _)| labels),
+                        &layout.labels,
+                        |labels| {
+                            TOOLBAR_LABELS
+                                .iter()
+                                .find(|(candidate, _)| candidate == labels)
+                                .map_or("", |(_, title)| title)
+                                .into()
+                        },
+                    ),
+                )
+            },
+            Row {
+                keywords: &["order", "customize"],
+                ..row(
+                    key::TOOLBAR_ITEMS,
+                    "Buttons",
+                    "Choose which commands the toolbar has, and their order.",
+                    Control::Table(Table {
+                        columns: vec![Column {
+                            title: String::new(),
+                            width: 100,
+                        }],
+                        rows: layout
+                            .items()
+                            .iter()
+                            .map(|&(item, visible)| {
+                                let key = toolbar_key(item);
+                                TableRow {
+                                    key: key as u32,
+                                    cells: vec![names[key].into()],
+                                    checked: visible,
+                                    enabled: true,
+                                    ..TableRow::default()
+                                }
+                            })
+                            .collect(),
+                        selected,
+                        checkable: true,
+                        buttons: vec![
+                            table_button(
+                                button::UP,
+                                "Move Up",
+                                selected.is_some_and(|index| index > 0),
+                            ),
+                            table_button(
+                                button::DOWN,
+                                "Move Down",
+                                selected.is_some_and(|index| index < last),
+                            ),
+                            table_button(
+                                button::DEFAULTS,
+                                "Restore Defaults",
+                                layout != DesktopToolbar::default(),
+                            ),
+                        ],
+                        ..Table::default()
+                    }),
+                )
+            },
+        ]
+    }
+
+    fn extracting_rows(&self) -> Vec<Row> {
+        vec![
+            Row {
+                keywords: &["quarantine", "mark of the web", "internet", "security"],
+                ..row(
+                    key::DOWNLOAD_MARK,
+                    "Leave out the download mark",
+                    "Files from a downloaded archive then open without the system’s warning. \
+                     Use it only for archives you trust.",
+                    Control::Toggle(self.leave_out_download_mark),
+                )
+            },
+            Row {
+                keywords: &["AppleDouble", "__MACOSX", "resource fork", "._"],
+                ..row(
+                    key::MAC_METADATA,
+                    "macOS metadata in archives",
+                    "What Extract does with the ._ files that a Mac adds to an archive.",
+                    choice(
+                        AppleDoubleChoice::AVAILABLE,
+                        &self.apple_double_choice,
+                        |choice| preferences::mac_metadata_name(*choice),
+                    ),
+                )
+            },
+        ]
+    }
+
+    fn saving_rows(&self) -> Vec<Row> {
+        vec![Row {
+            keywords: &["size", "maximum", "time"],
+            ..row(
+                key::WRITE_LIMITS,
+                "ZIP write limits",
+                format!(
+                    "{}, Add and Save stop when a ZIP would pass the limit.",
+                    platform_case("New Archive")
+                ),
+                choice(&ZipWriteProfile::ALL, &self.zip_write_profile, |profile| {
+                    preferences::write_profile_summary(*profile)
+                }),
+            )
+        }]
+    }
+
+    fn opening_rows(&self, state: &State) -> Vec<Row> {
+        let can_choose = self.toolbar_state().can_filename_encoding;
+        let chosen = self.settings_encoding(state);
+        let editors: Vec<TableRow> = self
+            .preferred_editors
+            .iter()
+            .map(|(extension, id)| TableRow {
+                key: table_key(extension.bytes()),
+                cells: vec![format!(".{extension}"), application_name(id)],
+                detail: id.clone(),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect();
+        let selected = state
+            .editor
+            .and_then(|editor| editors.iter().position(|row| row.key == editor));
+        vec![
+            Row {
+                enabled: can_choose,
+                keywords: &["charset", "legacy", "fallback", "codepage"],
+                ..row(
+                    key::ENCODING,
+                    "Filename encoding",
+                    if can_choose {
+                        "For names in the open archive that do not say how they are encoded."
+                    } else {
+                        "Open an archive with such names to choose how they are read."
+                    },
+                    Control::Choice {
+                        options: encodings()
+                            .map(|encoding| {
+                                encoding
+                                    .map_or(crate::AUTOMATIC_ENCODING, FilenameEncoding::label)
+                                    .into()
+                            })
+                            .collect(),
+                        selected: encodings()
+                            .position(|encoding| encoding == chosen.encoding)
+                            .unwrap_or(0),
+                    },
+                )
+            },
+            Row {
+                enabled: can_choose && chosen.encoding.is_some(),
+                keywords: &["recovery"],
+                ..row(
+                    key::ENCODING_RECOVERY,
+                    "Use it even when the archive names another encoding",
+                    "For an archive whose own information about its names is wrong.",
+                    Control::Toggle(chosen.recovery),
+                )
+            },
+            Row {
+                enabled: can_choose,
+                ..row(
+                    key::ENCODING_REVIEW,
+                    "Names in this encoding",
+                    "Shows the names before ArcForge uses them. The archive is not changed.",
+                    press("Review…"),
+                )
+            },
+            Row {
+                keywords: &["office", "docx", "treat as archive", "extension"],
+                ..row(
+                    key::NOT_ARCHIVES,
+                    "Not archives",
+                    format!(
+                        "Opens these files as documents, though they are archives inside. \
+                         {} still shows their contents.",
+                        platform_case("Open as Archive")
+                    ),
+                    Control::Text {
+                        value: self.not_archives.join(", "),
+                        hint: "docx, xlsx".into(),
+                    },
+                )
+            },
+            Row {
+                keywords: &["application", "always open with"],
+                ..row(
+                    key::EDITORS,
+                    "Applications you chose",
+                    format!(
+                        "Open uses the application you chose for a type in {}.",
+                        platform_case("Open With")
+                    ),
+                    Control::Table(Table {
+                        columns: vec![column("Type", 30), column("Application", 70)],
+                        buttons: vec![
+                            table_button(button::REMOVE, "Remove", selected.is_some()),
+                            table_button(button::REMOVE_ALL, "Remove All", !editors.is_empty()),
+                        ],
+                        rows: editors,
+                        selected,
+                        empty: "No application is chosen for a type.".into(),
+                        ..Table::default()
+                    }),
+                )
+            },
+        ]
+    }
+
+    /// The draft of the encoding rows, or what the document uses.
+    fn settings_encoding(&self, state: &State) -> FilenameChoice {
+        match state.encoding {
+            Some((generation, choice)) if generation == self.generation => choice,
+            _ => self.policy.archive,
+        }
+    }
+
+    /// The folder a row of the list stands for. The Files pane can change
+    /// the folders while Settings is open.
+    fn place_index(&self, key: Option<u32>) -> Option<usize> {
+        let key = key?;
+        self.favorite_places
+            .iter()
+            .position(|place| place_key(place) == key)
+    }
+
+    fn places_rows(&self, state: &State) -> Vec<Row> {
+        let places = &self.favorite_places;
+        let selected = self.place_index(state.place);
+        vec![
+            Row {
+                keywords: &["favorites", "sidebar", "pin", "move"],
+                ..row(
+                    key::PLACES,
+                    "Folders in Files",
+                    "The folders you added to the Files pane and the Move menu, after the system’s own.",
+                    Control::Table(Table {
+                        columns: vec![column("Name", 35), column("Folder", 65)],
+                        rows: places
+                            .iter()
+                            .map(|place| TableRow {
+                                key: place_key(place),
+                                cells: vec![place.label.clone(), native_path::display(&place.path)],
+                                enabled: true,
+                                ..TableRow::default()
+                            })
+                            .collect(),
+                        selected,
+                        buttons: vec![
+                            table_button(
+                                button::ADD,
+                                "Add…",
+                                self.filesystem.is_some() && places.len() < MAX_FAVORITE_PLACES,
+                            ),
+                            table_button(button::REMOVE, "Remove", selected.is_some()),
+                            table_button(
+                                button::UP,
+                                "Move Up",
+                                selected.is_some_and(|index| index > 0),
+                            ),
+                            table_button(
+                                button::DOWN,
+                                "Move Down",
+                                selected.is_some_and(|index| index + 1 < places.len()),
+                            ),
+                        ],
+                        empty: "You have not added a folder.".into(),
+                        ..Table::default()
+                    }),
+                )
+            },
+            Row {
+                enabled: selected.is_some(),
+                keywords: &["rename", "label"],
+                ..row(
+                    key::PLACE_NAME,
+                    "Name in Files",
+                    "Names the selected folder in ArcForge only.",
+                    Control::Text {
+                        value: selected
+                            .map(|index| places[index].label.clone())
+                            .unwrap_or_default(),
+                        hint: String::new(),
+                    },
+                )
+            },
+        ]
+    }
+
+    fn password_rows(&self) -> Vec<Row> {
+        let store = self.credential_store().map_or("", |store| store.name());
+        vec![Row {
+            enabled: self.can_forget_all_passwords(),
+            keywords: &["keychain", "keyring", "credential", "remember"],
+            ..row(
+                key::FORGET_PASSWORDS,
+                "Remembered passwords",
+                format!("ArcForge keeps a password in {store} only when you ask it to."),
+                press("Forget All…"),
+            )
+        }]
+    }
+
+    fn advanced_rows(&self) -> Vec<Row> {
+        vec![
+            Row {
+                keywords: &["log", "history", "transcript"],
+                ..row(
+                    key::RETENTION,
+                    "Keep the activity log",
+                    "The log has what each operation did. It never has a password.",
+                    choice(
+                        &ActivityRetention::ALL,
+                        &self.activity.retention(),
+                        retention_label,
+                    ),
+                )
+            },
+            Row {
+                keywords: &["log", "history"],
+                ..row(
+                    key::SHOW_ACTIVITY,
+                    "Activity",
+                    "Lists the operations with their reports.",
+                    press("Show Activity"),
+                )
+            },
+            Row {
+                enabled: !self.file_job_active() && !self.edit_pending,
+                keywords: &["restore", "defaults"],
+                ..row(
+                    key::RESET,
+                    "Settings",
+                    "Returns every choice, the panes and the folders in Files to their defaults.",
+                    press("Reset Settings…"),
+                )
+            },
+        ]
+    }
+
+    pub(super) fn apply_settings_event(&mut self, event: FormEvent, context: &egui::Context) {
+        match event {
+            FormEvent::Page(index) => {
+                if let Some(page) = self.settings_pages().get(index).copied()
+                    && let Some(state) = &mut self.forms.settings
+                {
+                    state.page = page;
+                }
+            }
+            FormEvent::Toggle { row, on } => self.toggle_setting(row, on, context),
+            FormEvent::Choose { row, option } => self.choose_setting(row, option, context),
+            FormEvent::Edit { row, text } => self.edit_setting(row, &text, context),
+            FormEvent::Press { row } => self.press_setting(row, context),
+            FormEvent::Select { row, item } => self.select_setting(row, item),
+            FormEvent::Check {
+                row: key::TOOLBAR_ITEMS,
+                item,
+                on,
+            } => {
+                if let Some(item) = toolbar_item(item) {
+                    let mut layout = self.desktop_toolbar_layout;
+                    layout.set_visible(item, on);
+                    self.update_desktop_toolbar(layout, context);
+                }
+            }
+            FormEvent::Filter {
+                row: key::FORMATS,
+                filter,
+            } => {
+                if let Some(state) = &mut self.forms.settings {
+                    state.formats.filter(filter);
+                }
+            }
+            FormEvent::TableButton { row, button, item } => {
+                self.select_setting(row, item);
+                self.press_table_button(row, button, item, context);
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_setting(&mut self, row: u16, on: bool, context: &egui::Context) {
+        match row {
+            // Not through `dispatch_command`, which waits while Settings
+            // holds the archive window.
+            key::HIDDEN_FILES => self.change_hidden_files_shown(on, context),
+            key::EVERY_VOLUME => {
+                self.set_every_volume_listed(on);
+                self.save_setting(Change::ListEveryVolume(on), context);
+            }
+            key::RELATIVE_DATES => self.change_display(self.size_units, on, context),
+            key::TOOLBAR_VISIBLE => self.change_toolbar_shown(on, context),
+            key::DOWNLOAD_MARK => {
+                self.leave_out_download_mark = on;
+                self.save_setting(Change::LeaveOutDownloadMark(on), context);
+            }
+            key::ENCODING_RECOVERY => self.draft_encoding(|choice| choice.recovery = on),
+            _ => {}
+        }
+    }
+
+    fn choose_setting(&mut self, row: u16, option: usize, context: &egui::Context) {
+        match row {
+            key::APPEARANCE => {
+                if let Some(choice) = Appearance::ALL.get(option) {
+                    self.set_appearance(*choice, context);
+                }
+            }
+            key::SIZE_UNITS => {
+                if let Some(units) = SizeUnits::ALL.get(option) {
+                    self.change_display(*units, self.relative_dates, context);
+                }
+            }
+            key::TOOLBAR_LABELS => {
+                if let Some((labels, _)) = TOOLBAR_LABELS.get(option) {
+                    let mut layout = self.desktop_toolbar_layout;
+                    layout.labels = *labels;
+                    self.update_desktop_toolbar(layout, context);
+                }
+            }
+            key::MAC_METADATA => {
+                if let Some(choice) = AppleDoubleChoice::AVAILABLE.get(option) {
+                    self.set_apple_double_choice(*choice, context);
+                }
+            }
+            key::WRITE_LIMITS => {
+                if let Some(profile) = ZipWriteProfile::ALL.get(option) {
+                    self.set_zip_write_profile(*profile, context);
+                }
+            }
+            key::ENCODING => {
+                if let Some(encoding) = encodings().nth(option) {
+                    self.draft_encoding(|choice| {
+                        *choice = crate::filename_encoding_choice(*choice, encoding);
+                    });
+                }
+            }
+            key::RETENTION => {
+                if let Some(retention) = ActivityRetention::ALL.get(option) {
+                    self.set_activity_retention(*retention, context);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn draft_encoding(&mut self, change: impl FnOnce(&mut FilenameChoice)) {
+        let Some(mut state) = self.forms.settings.take() else {
+            return;
+        };
+        let mut choice = self.settings_encoding(&state);
+        change(&mut choice);
+        state.encoding = Some((self.generation, choice));
+        self.forms.settings = Some(state);
+    }
+
+    fn edit_setting(&mut self, row: u16, text: &str, context: &egui::Context) {
+        match row {
+            key::NOT_ARCHIVES => {
+                let list = Arc::new(stored::extension_list(text));
+                if list != self.not_archives {
+                    self.set_not_archives(list.clone());
+                    self.save_setting(Change::NotArchives(list), context);
+                }
+            }
+            key::PLACE_NAME => {
+                let selected = self.forms.settings.as_ref().and_then(|state| state.place);
+                let name = text.trim();
+                if let Some(index) = self.place_index(selected)
+                    && let place = &mut self.favorite_places[index]
+                    && place.label != name
+                    && (1..=256).contains(&name.len())
+                {
+                    place.label = name.to_owned();
+                    self.persist_favorites(context);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn press_setting(&mut self, row: u16, context: &egui::Context) {
+        match row {
+            key::ENCODING_REVIEW => {
+                let Some(state) = &self.forms.settings else {
+                    return;
+                };
+                let choice = self.settings_encoding(state);
+                let generation = self.generation;
+                // The review takes the place of the list in the archive
+                // window, so Settings must not cover it.
+                self.close_form_for(
+                    FormWindow::Settings,
+                    MenuCommand::Workspace(WorkspaceCommand::ReviewSettingsFilenameFallback {
+                        generation,
+                        choice,
+                    }),
+                    context,
+                );
+            }
+            key::FORGET_PASSWORDS => {
+                self.ask_from_settings(WorkspaceCommand::ForgetAllRememberedPasswords, context);
+            }
+            key::SHOW_ACTIVITY => {
+                self.ask_from_settings(WorkspaceCommand::ShowActivity, context);
+            }
+            key::RESET => {
+                self.ask_from_settings(WorkspaceCommand::ResetWorkspaceSettings, context);
+            }
+            _ => {}
+        }
+    }
+
+    fn select_setting(&mut self, row: u16, item: Option<u32>) {
+        let Some(state) = &mut self.forms.settings else {
+            return;
+        };
+        match row {
+            key::TOOLBAR_ITEMS => {
+                if let Some(item) = item.and_then(toolbar_item) {
+                    state.toolbar_item = item;
+                }
+            }
+            key::EDITORS => state.editor = item,
+            key::PLACES => state.place = item,
+            key::FORMATS => state.formats.select(item),
+            _ => {}
+        }
+    }
+
+    fn press_table_button(
+        &mut self,
+        row: u16,
+        pressed: u16,
+        item: Option<u32>,
+        context: &egui::Context,
+    ) {
+        match (row, pressed) {
+            (key::TOOLBAR_ITEMS, button::DEFAULTS) => {
+                self.update_desktop_toolbar(DesktopToolbar::default(), context);
+            }
+            (key::TOOLBAR_ITEMS, button::UP | button::DOWN) => {
+                let mut layout = self.desktop_toolbar_layout;
+                let moved = item.and_then(toolbar_item);
+                if let Some(from) = layout
+                    .items()
+                    .iter()
+                    .position(|(candidate, _)| Some(*candidate) == moved)
+                    && let Some(to) =
+                        from.checked_add_signed(if pressed == button::UP { -1 } else { 1 })
+                    && to < layout.items().len()
+                {
+                    layout.swap(from, to);
+                    self.update_desktop_toolbar(layout, context);
+                }
+            }
+            (key::EDITORS, button::REMOVE) => {
+                let chosen = self
+                    .preferred_editors
+                    .keys()
+                    .find(|extension| Some(table_key(extension.bytes())) == item)
+                    .cloned();
+                if let Some(extension) = chosen {
+                    self.forget_editor(extension, context);
+                }
+            }
+            (key::EDITORS, button::REMOVE_ALL) => {
+                while let Some(extension) = self.preferred_editors.keys().next().cloned() {
+                    self.forget_editor(extension, context);
+                }
+            }
+            (key::PLACES, button::ADD) => {
+                // The folder panel belongs to Settings where that window
+                // stays open, and to the archive window otherwise.
+                if self.forms.is_modal(FormWindow::Settings) {
+                    self.forms.return_to = self.forms.settings.take();
+                }
+                self.request_add_favorite();
+                self.forms.asked_from_settings = self.forms.host == crate::FormHost::Modeless;
+            }
+            (key::PLACES, button::REMOVE) => {
+                if let Some(index) = self.place_index(item) {
+                    self.remove_favorite(index, context);
+                    self.select_setting(key::PLACES, None);
+                }
+            }
+            (key::PLACES, button::UP | button::DOWN) => {
+                let Some(from) = self.place_index(item) else {
+                    return;
+                };
+                let to = from.checked_add_signed(if pressed == button::UP { -1 } else { 1 });
+                if let Some(to) = to.filter(|to| *to < self.favorite_places.len()) {
+                    self.favorite_places.swap(from, to);
+                    self.persist_favorites(context);
+                    self.select_setting(key::PLACES, item);
+                }
+            }
+            (key::FORMATS, formats::MAKE_DEFAULT) => self.make_default_for(item, context),
+            _ => {}
+        }
+    }
+
+    fn forget_editor(&mut self, extension: String, context: &egui::Context) {
+        self.preferred_editors.remove(&extension);
+        self.save_setting(
+            Change::PreferredEditor {
+                extension,
+                id: None,
+            },
+            context,
+        );
+        if let Some(state) = &mut self.forms.settings {
+            state.editor = None;
+        }
+    }
+}
+
+fn toolbar_key(item: ToolbarItem) -> usize {
+    ToolbarItem::DEFAULT_ORDER
+        .iter()
+        .position(|candidate| *candidate == item)
+        .unwrap_or(0)
+}
+
+fn toolbar_item(key: u32) -> Option<ToolbarItem> {
+    ToolbarItem::DEFAULT_ORDER
+        .get(usize::try_from(key).ok()?)
+        .copied()
+}

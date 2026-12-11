@@ -1,5 +1,6 @@
 //! Shared application commands and truthful capabilities, independent of the UI.
 
+pub mod activity;
 pub mod archive;
 mod durable;
 pub mod quicklook;

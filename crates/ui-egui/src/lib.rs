@@ -1,6 +1,7 @@
 //! Desktop presentation over shared archive operations.
 
 mod accessible_bounds;
+mod activity_log;
 mod add_inputs;
 #[cfg(test)]
 mod alert_inventory;
@@ -9,10 +10,10 @@ mod appearance;
 mod apple_double_view;
 mod changes;
 mod columns;
-mod command_catalog;
 mod comment;
 mod credentials;
 mod disk_drop;
+mod display;
 mod edits;
 mod entry_views;
 mod extract_into;
@@ -26,6 +27,7 @@ mod file_picker;
 mod filename_review;
 mod filesystem;
 mod folder_list;
+mod forms;
 pub mod gtk_alert;
 mod held_extraction;
 mod help;
@@ -75,18 +77,13 @@ pub mod typography;
 pub mod zenity;
 
 mod desktop_menu;
-mod desktop_settings;
 mod desktop_toolbar;
 
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
+use arcforge_core::settings::DesktopToolbar;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
-use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
-pub use command_catalog::command_catalog_text;
-pub use desktop_settings::{
-    DesktopSettingsExit, DesktopSettingsView, SettingsPage, ToolbarSetting,
-};
 pub use extract_into::ExtractionPolicy;
 pub use extraction_conflicts::{
     ExtractionConflictAction, ExtractionConflictReview, ExtractionConflictRow,
@@ -98,13 +95,17 @@ pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
+pub use forms::{FormHost, FormUpdate, FormWindow, SettingsPage};
 pub use help::{Desktop, HelpItem, TrashFile};
+pub use keys::shortcut_text;
 pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };
-pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
+pub use open_with::{
+    Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
+};
 pub use preferences::settings_path;
-pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
+pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
 
@@ -137,6 +138,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
+use arcforge_core::VERSION;
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
@@ -145,7 +147,7 @@ use arcforge_core::archive::{
     FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance,
     NameState, Placement, UpdateMode, escape_display,
 };
-use arcforge_core::{Availability, COMMANDS, VERSION};
+use display::format_bytes;
 use edits::EditAction;
 use filesystem::FilesystemBrowser;
 use jobs::{
@@ -190,7 +192,11 @@ pub enum WorkspaceCommand {
     OpenAsInterpretation(String),
     OpenSettings,
     OpenToolbarSettings,
-    ShowCommandAvailability,
+    OpenPlacesSettings,
+    /// Window > Activity: the log of archive operations (#147).
+    ShowActivity,
+    /// Help > Find a Command: the menus in one searchable list (#146).
+    FindCommand,
     ReviewSettingsFilenameFallback {
         generation: u64,
         choice: FilenameChoice,
@@ -343,10 +349,14 @@ pub struct ToolbarState {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
+    pub can_open_preview_window: bool,
     pub can_select_all: bool,
+    pub can_clear_selection: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
+    /// A folder is selected in Files, whose listing can be read again.
+    pub can_refresh_files: bool,
     pub can_cycle_panes: bool,
     pub search_visible: bool,
     pub can_change_view: bool,
@@ -387,6 +397,8 @@ pub struct ToolbarState {
     /// The archive file can be moved or renamed, and moved to the Trash.
     pub can_move_archive: bool,
     pub can_trash_archive: bool,
+    /// The folders the user added to Files, which the Move menu lists too.
+    pub move_places: Vec<MovePlace>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -779,10 +791,8 @@ pub struct ArchiveWorkspace {
     sidebar_width: f32,
     inspector_width: f32,
     show_search: bool,
-    show_settings: bool,
-    desktop_settings: desktop_settings::DesktopSettings,
-    settings_toolbar_page: bool,
-    settings_toolbar_selection: ToolbarItem,
+    forms: forms::Forms,
+    clear_log: Option<forms::ClearLog>,
     desktop_toolbar_layout: DesktopToolbar,
     show_desktop_toolbar: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
@@ -836,6 +846,7 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
     /// Work that stopped for memory, asking whether it may take it.
@@ -1005,6 +1016,15 @@ pub struct ArchiveWorkspace {
     /// them.
     open_with: Option<open_with::OpenWith>,
     preferred_editors: std::collections::BTreeMap<String, String>,
+    size_units: arcforge_core::settings::SizeUnits,
+    relative_dates: bool,
+    leave_out_download_mark: bool,
+    /// Extensions of files that hold an archive but open in their own
+    /// application, such as `docx`.
+    not_archives: Arc<Vec<String>>,
+    /// Whether Files lists the second and later volumes of a set too.
+    list_every_volume: bool,
+    activity: activity_log::ActivityLog,
     /// Open With > Other… for this entry, waiting for the window to prepare
     /// the platform's chooser.
     open_with_chooser: Option<open_with::PendingChooser>,
@@ -1061,8 +1081,6 @@ pub struct ArchiveWorkspace {
     native_picker: Option<PendingNativePicker>,
     native_picker_presenter: Option<FilePickerPresenter>,
     show_inspector: bool,
-    show_commands: bool,
-    command_catalog: command_catalog::CommandCatalog,
     generation: u64,
     request: u64,
     current: Option<Ticket>,
@@ -1214,10 +1232,8 @@ impl ArchiveWorkspace {
             sidebar_width: 0.0,
             inspector_width: 0.0,
             show_search: false,
-            show_settings: false,
-            desktop_settings: desktop_settings::DesktopSettings::default(),
-            settings_toolbar_page: false,
-            settings_toolbar_selection: ToolbarItem::Files,
+            forms: forms::Forms::default(),
+            clear_log: None,
             desktop_toolbar_layout: DesktopToolbar::default(),
             show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
@@ -1267,6 +1283,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
             deferred_disk_drop: None,
@@ -1369,6 +1386,12 @@ impl ArchiveWorkspace {
             document_token: 0,
             open_with: None,
             preferred_editors: std::collections::BTreeMap::new(),
+            size_units: arcforge_core::settings::SizeUnits::default(),
+            relative_dates: false,
+            leave_out_download_mark: false,
+            not_archives: Arc::new(arcforge_core::settings::Settings::default().not_archives()),
+            list_every_volume: false,
+            activity: activity_log::ActivityLog::default(),
             open_with_chooser: None,
             open_with_context: None,
             help: help::Help::default(),
@@ -1407,8 +1430,6 @@ impl ArchiveWorkspace {
             native_picker: None,
             native_picker_presenter: None,
             show_inspector: true,
-            show_commands: false,
-            command_catalog: command_catalog::CommandCatalog::default(),
             generation: 0,
             request: 0,
             current: None,
@@ -1448,6 +1469,12 @@ impl ArchiveWorkspace {
                 .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
         };
         let can_extract = ready && supports(ArchiveCapability::Extract);
+        let can_preview = ready
+            && supports(ArchiveCapability::Preview)
+            && self
+                .selected
+                .and_then(|id| self.document.as_ref()?.entry(id))
+                .is_some_and(|entry| !entry.is_directory);
         let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -1507,7 +1534,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
             can_open: self.can_open_archive(),
-            can_open_settings: self.can_open_desktop_settings(),
+            can_open_settings: self.can_open_settings(),
             can_open_by_path: self.can_open_by_path(),
             can_choose_write_limits: self.can_choose_write_limits(),
             can_choose_mac_metadata: self.can_choose_write_limits(),
@@ -1524,13 +1551,12 @@ impl ArchiveWorkspace {
             can_forget_all_passwords: self.can_forget_all_passwords(),
             can_repair: self.can_use_recovery(ready, |data| data.record),
             can_rebuild_volumes: self.can_use_recovery(ready, |data| data.volume_set),
-            can_preview: ready
-                && supports(ArchiveCapability::Preview)
-                && self
-                    .selected
-                    .and_then(|id| self.document.as_ref()?.entry(id))
-                    .is_some_and(|entry| !entry.is_directory),
+            can_preview,
+            can_open_preview_window: can_preview
+                && self.archive_selection_count() == 1
+                && self.selected_folder.is_none(),
             can_select_all: has_archive && !self.blocks_selection && idle,
+            can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -1556,6 +1582,7 @@ impl ArchiveWorkspace {
                     )),
             can_search: has_archive && !self.source_changed && idle,
             can_search_files: idle && self.files_search_available(),
+            can_refresh_files: self.show_sidebar && self.selected_place.is_some(),
             can_cycle_panes: self.can_cycle_panes(),
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
@@ -1608,6 +1635,7 @@ impl ArchiveWorkspace {
             can_reveal_settings: self.help_item_enabled(HelpItem::RevealSettings),
             can_move_archive: self.can_move_archive(),
             can_trash_archive: self.can_trash_archive(),
+            move_places: self.move_places(),
         }
     }
 
@@ -1624,6 +1652,8 @@ impl ArchiveWorkspace {
         match FilesystemBrowser::new(context.clone()) {
             Ok(mut browser) => {
                 browser.set_show_hidden(self.show_hidden_files);
+                browser.set_list_every_volume(self.list_every_volume);
+                browser.set_not_archives(self.not_archives.clone());
                 if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                     self.filesystem_error = Some(error);
                 }
@@ -2221,6 +2251,7 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
+        self.forms.forget_question();
         // Closing the window withdraws a password prompt; an alert waits for
         // its answer.
         let under_dialog = if command == WorkspaceCommand::CloseWindow {
@@ -2242,7 +2273,7 @@ impl ArchiveWorkspace {
             command,
             WorkspaceCommand::OpenSelectedFolder | WorkspaceCommand::GoToEnclosingFolder
         ) && (!self.can_browse_folders()
-            || self.settings_block_workspace(context)
+            || self.forms_block_workspace(context)
             || self.preview_window_focused(context))
         {
             return;
@@ -2286,27 +2317,18 @@ impl ArchiveWorkspace {
                     self.reopen_as(&path, self.generation, id, context);
                 }
             }
-            WorkspaceCommand::ShowCommandAvailability if self.can_show_command_catalog() => {
-                if self.show_commands
-                    && !self.command_catalog.has_presenter()
-                    && !context.embed_viewports()
-                {
-                    context.send_viewport_cmd_to(
-                        command_catalog_window_id(),
-                        egui::ViewportCommand::Focus,
-                    );
-                }
-                self.show_commands = true;
+            WorkspaceCommand::OpenSettings if self.can_open_settings() => {
+                self.open_settings(None);
             }
-            WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
-                if self.can_open_desktop_settings() =>
-            {
-                self.settings_toolbar_page = command == WorkspaceCommand::OpenToolbarSettings;
-                self.show_settings = true;
-                if !cfg!(target_os = "macos") && !self.desktop_settings.attached {
-                    context
-                        .send_viewport_cmd_to(settings_window_id(), egui::ViewportCommand::Focus);
-                }
+            WorkspaceCommand::OpenToolbarSettings if self.can_open_settings() => {
+                self.open_settings(Some(SettingsPage::Toolbar));
+            }
+            WorkspaceCommand::OpenPlacesSettings if self.can_open_settings() => {
+                self.open_settings(Some(SettingsPage::Places));
+            }
+            WorkspaceCommand::ShowActivity => self.open_activity(None),
+            WorkspaceCommand::FindCommand if self.can_open_settings() => {
+                self.open_command_search();
             }
             WorkspaceCommand::ReviewSettingsFilenameFallback { generation, choice }
                 if generation == self.generation
@@ -2509,21 +2531,14 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
             WorkspaceCommand::ToggleDesktopToolbar => {
-                self.show_desktop_toolbar = !self.show_desktop_toolbar;
-                self.save_setting(
-                    preferences::Change::DesktopToolbarVisible(self.show_desktop_toolbar),
-                    context,
-                );
-                context.request_repaint();
+                self.change_toolbar_shown(!self.show_desktop_toolbar, context);
             }
             WorkspaceCommand::SelectInspectorTab(tab) => {
                 self.inspector_tab = tab.min(2);
                 self.show_inspector = true;
             }
             WorkspaceCommand::ToggleHiddenFiles => {
-                let show = !self.show_hidden_files;
-                self.set_hidden_files_shown(show);
-                self.save_setting(preferences::Change::ShowHiddenFiles(show), context);
+                self.change_hidden_files_shown(!self.show_hidden_files, context);
             }
             WorkspaceCommand::Help(item) => self.run_help(item, context),
             WorkspaceCommand::MoveArchive(target) => self.request_move(target, context),
@@ -2659,6 +2674,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
@@ -2674,12 +2690,12 @@ impl ArchiveWorkspace {
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
         self.service_reset_settings(parent, context);
+        self.service_clear_log(parent, context);
         self.service_extraction_metadata(parent, context);
         self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
         let window = AlertParent::of(parent);
-        self.service_command_catalog(window, context);
         self.service_open_path_dialog(window, context);
         self.service_open_with_chooser(window, context);
         if self.trash_request.is_some() {
@@ -2747,7 +2763,7 @@ impl ArchiveWorkspace {
                 .unwrap_or_default();
             let title = match purpose {
                 NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
+                NativePickerPurpose::Favorite => "Add Folder to Files".to_owned(),
                 NativePickerPurpose::CreateSources { folders: false } => {
                     "Choose Files for New Archive".into()
                 }
@@ -2928,7 +2944,12 @@ impl ArchiveWorkspace {
                         name: format!("{} {scope} listing.{extension}", stem.to_string_lossy()),
                     }
                 }
-                NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::MoveAs => {
+                    filter = save_format
+                        .filter(|_| cfg!(windows))
+                        .and_then(|format| relocation::panel_type(&format.label, &archive_name));
+                    Save { name: archive_name }
+                }
                 NativePickerPurpose::ExportAppleDoubleValue => {
                     let Some(export) = &self.apple_double.export else {
                         return;
@@ -3074,6 +3095,7 @@ impl ArchiveWorkspace {
             self.quick_look_anchor = None;
         }
         self.native_startup_controls = [None; 2];
+        accessible_bounds::name_window(ui.ctx(), &self.portable_window_title());
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -3135,7 +3157,7 @@ impl ArchiveWorkspace {
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
         if let Some(path) = self.initial_path.take() {
-            self.open(path, ui.ctx());
+            self.open_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
@@ -3161,12 +3183,41 @@ impl ArchiveWorkspace {
             self.request_open_archive();
         }
         if !cfg!(target_os = "macos")
-            && self.can_open_desktop_settings()
+            && self.can_open_settings()
             && !self.drawn_menu_open()
             && ui
                 .input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Comma))
         {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
+        }
+        // The AppKit menus have these keys on macOS.
+        if !cfg!(target_os = "macos")
+            && !self.drawn_menu_open()
+            && !self.modal_archive_alert_pending()
+            && !self.forms_block_workspace(ui.ctx())
+        {
+            let command = egui::Modifiers::COMMAND;
+            for (modifiers, key, action) in [
+                (
+                    command | egui::Modifiers::SHIFT,
+                    egui::Key::P,
+                    WorkspaceCommand::FindCommand,
+                ),
+                (command, egui::Key::J, WorkspaceCommand::ShowActivity),
+                (command, egui::Key::T, WorkspaceCommand::TestArchive),
+                // Windows has Alt+F4 for every window.
+                #[cfg(not(windows))]
+                (command, egui::Key::Q, WorkspaceCommand::CloseWindow),
+                (
+                    egui::Modifiers::NONE,
+                    egui::Key::F5,
+                    WorkspaceCommand::RefreshSelectedPlace,
+                ),
+            ] {
+                if ui.input_mut(|input| keys::consume(input, modifiers, key)) {
+                    self.dispatch_command(action, ui.ctx());
+                }
+            }
         }
         if !self.native_toolbar_attached
             && !self.modal_archive_alert_pending()
@@ -3205,7 +3256,7 @@ impl ArchiveWorkspace {
             && !self.drawn_menu_open()
         {
             if archive_receives_navigation
-                && !self.settings_block_workspace(ui.ctx())
+                && !self.forms_block_workspace(ui.ctx())
                 && !self.native_text_editing
                 && !egui::Popup::is_any_open(ui.ctx())
                 && (!ui.ctx().egui_wants_keyboard_input()
@@ -3264,7 +3315,7 @@ impl ArchiveWorkspace {
             // Keyboard Paste and RequestPaste from a menu both deliver the
             // current system clipboard through the window integration.
             if !self.native_text_editing
-                && !self.settings_block_workspace(ui.ctx())
+                && !self.forms_block_workspace(ui.ctx())
                 && !self.preview_window_focused(ui.ctx())
                 && !egui::Popup::is_any_open(ui.ctx())
                 && let Some((paste, follows_write)) = ui.input_mut(|input| {
@@ -3305,7 +3356,7 @@ impl ArchiveWorkspace {
             if !self.native_text_editing
                 && self.context_menu.is_none()
                 && !egui::Popup::is_any_open(ui.ctx())
-                && !self.settings_block_workspace(ui.ctx())
+                && !self.forms_block_workspace(ui.ctx())
                 && !self.blocks_selection
             {
                 self.desktop_go_shortcut(ui);
@@ -3397,11 +3448,7 @@ impl ArchiveWorkspace {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
-            } else if self.show_commands
-                && !self.command_catalog.has_presenter()
-                && ui.ctx().embed_viewports()
-            {
-                self.show_commands = false;
+            } else if ui.ctx().embed_viewports() && self.close_drawn_form() {
             } else if self.preview_window.is_some() {
                 self.close_preview_window();
             } else if self.filename_review.open {
@@ -3506,12 +3553,11 @@ impl ArchiveWorkspace {
             self.show_drawn_menu(ui.ctx());
             self.drag_badge(ui.ctx());
         }
-        self.finish_native_stops();
+        self.finish_native_stops(ui.ctx());
         self.finish_workspace_pane_focus(ui);
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
-        self.settings_window(ui.ctx());
-        self.commands_window(ui.ctx());
+        self.show_form_windows(ui.ctx());
         self.show_preview_window(ui.ctx());
         desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
@@ -3663,6 +3709,7 @@ impl ArchiveWorkspace {
                     self.policy = document.snapshot.policy.clone();
                 }
                 self.restore_filter();
+                self.record_lost_activity();
                 return;
             }
             None => return,
@@ -3686,14 +3733,26 @@ impl ArchiveWorkspace {
     }
 
     fn apply(&mut self, reply: Reply) {
+        let finished = self.activity.job_finished(&reply);
+        if self.apply_result(reply)
+            && let Some(finished) = finished
+        {
+            self.record_activity(finished);
+        }
+    }
+
+    /// Whether the operation is over: not when the window asks for a
+    /// password or more memory and then runs it again, and not when the
+    /// user closed the review before anything was written.
+    fn apply_result(&mut self, reply: Reply) -> bool {
         if self.current != Some(reply.ticket) {
-            return;
+            return false;
         }
         if self.end_held_extraction(reply.ticket) {
             // The review was closed, and the sheet says so already.
             self.current = None;
             self.blocks_selection = false;
-            return;
+            return false;
         }
         let extracting = self.extraction_active();
         let canceled_extraction_check = self.extraction.checking
@@ -3738,14 +3797,14 @@ impl ArchiveWorkspace {
         if canceled_extraction_check {
             self.source_changed |= matches!(reply.result, Err(ArchiveError::SourceChanged));
             self.cancel_extraction_review();
-            return;
+            return false;
         }
         let mut result = Some(reply.result);
         if self.apply_password_reply(reply.ticket, &mut result) {
-            return;
+            return false;
         }
         let Some(result) = result else {
-            return;
+            return false;
         };
         let editor_update = self
             .temporary
@@ -3778,6 +3837,7 @@ impl ArchiveWorkspace {
             };
             Some((needed, limit, resume))
         });
+        let runs_again = memory.is_some();
         if let Some((needed, limit, resume)) = memory {
             self.ask_memory(needed, limit, resume);
         }
@@ -3969,7 +4029,7 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match &report.status {
-                    ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => format!(
+                    ExtractionStatus::Completed if matches!(report.download_mark, DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut) => format!(
                         "Extracted {} · {} · Without the download mark",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
                     ),
@@ -4141,6 +4201,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        !runs_again
     }
 
     fn install_document(
@@ -4242,6 +4303,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        let running = activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
             cancel: CancellationToken::new(),
@@ -4255,6 +4317,7 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             match worker.submit(request) {
                 Ok(()) => {
+                    self.activity.running(running);
                     self.current = Some(ticket);
                     self.blocks_selection = blocks_selection;
                     self.status = status.into();
@@ -4803,9 +4866,7 @@ impl ArchiveWorkspace {
     }
 
     fn can_open_preview_window(&self) -> bool {
-        self.archive_selection_count() == 1
-            && self.selected_folder.is_none()
-            && self.toolbar_state().can_preview
+        self.toolbar_state().can_open_preview_window
     }
 
     fn open_preview_window(&mut self, context: &egui::Context) {
@@ -4889,8 +4950,9 @@ impl ArchiveWorkspace {
         if self.prepare_quick_look(context, &document, entry) {
             return;
         }
+        let title = self.preview_window_title().expect("selected preview entry");
         let builder = egui::ViewportBuilder::default()
-            .with_title(self.preview_window_title().expect("selected preview entry"))
+            .with_title(&title)
             .with_inner_size([780.0, 540.0])
             .with_min_inner_size([320.0, 240.0])
             .with_transparent(false)
@@ -4899,6 +4961,9 @@ impl ArchiveWorkspace {
         let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
             keys::drop_modified_activation(ui.ctx(), false);
             let native = class == egui::ViewportClass::Immediate;
+            if native {
+                accessible_bounds::name_window(ui.ctx(), &title);
+            }
             let close = (native && ui.input(|input| input.viewport().close_requested()))
                 || ui.input_mut(|input| {
                     keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
@@ -5420,6 +5485,7 @@ impl ArchiveWorkspace {
             || self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
+            || self.clear_log.is_some()
             || self.forget_all_dialog.is_some()
             || self.save_review.is_some()
             || self.extraction.metadata_review.is_some()
@@ -5433,14 +5499,14 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
+            || self.document_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
-            || self.command_catalog.active()
-            || self.desktop_settings.active
+            || self.forms.modal_open()
             || self.temporary.on_screen()
     }
 
@@ -5732,9 +5798,12 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
-        let options = self
-            .extraction_defaults
-            .options(self.extraction.placement, self.apple_double_choice);
+        let options = ExtractionOptions {
+            leave_out_download_mark: self.leave_out_download_mark,
+            ..self
+                .extraction_defaults
+                .options(self.extraction.placement, self.apple_double_choice)
+        };
         let policy = options.metadata_policy(&document.snapshot);
         // A TAR from macOS tar: say what happens to its `._` members and
         // where that is chosen.
@@ -7130,10 +7199,7 @@ impl ArchiveWorkspace {
             ui.close();
         }
         if ui
-            .add_enabled(
-                self.can_open_desktop_settings(),
-                egui::Button::new("Settings…"),
-            )
+            .add_enabled(self.can_open_settings(), egui::Button::new("Settings…"))
             .clicked()
         {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
@@ -7151,15 +7217,14 @@ impl ArchiveWorkspace {
                 ui.close();
             }
         });
-        if ui
-            .add_enabled(
-                self.can_show_command_catalog(),
-                egui::Button::new(new_archive::platform_case("Command Availability…")),
-            )
-            .clicked()
-        {
-            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
-            ui.close();
+        for (title, command) in [
+            ("Activity", WorkspaceCommand::ShowActivity),
+            ("Find a Command…", WorkspaceCommand::FindCommand),
+        ] {
+            if ui.button(new_archive::platform_case(title)).clicked() {
+                self.dispatch_command(command, ui.ctx());
+                ui.close();
+            }
         }
         ui.separator();
         // The Help menu of Windows and the help items of a GNOME primary
@@ -7242,9 +7307,17 @@ impl ArchiveWorkspace {
                     if matches!(
                         self.extraction.state,
                         ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
-                    ) && ui.small_button("Details…").clicked()
+                    ) {
+                        if ui.small_button("Details…").clicked() {
+                            self.extraction.open = true;
+                        }
+                    } else if let Some(entry) = self.activity.linked(&self.status)
+                        && ui
+                            .small_button("Details…")
+                            .on_hover_text("Show this operation in the activity log.")
+                            .clicked()
                     {
-                        self.extraction.open = true;
+                        self.open_activity(Some(entry));
                     }
                     ui.with_layout(
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
@@ -7384,10 +7457,7 @@ impl ArchiveWorkspace {
     }
 
     fn files_search_available(&self) -> bool {
-        !self.show_open_path
-            && !self.extraction.open
-            && !self.show_settings
-            && self.favorite_label_edit.is_none()
+        !self.show_open_path && !self.extraction.open && self.favorite_label_edit.is_none()
     }
 
     /// The native host calls this after laying out the Files controls.
@@ -7413,6 +7483,7 @@ impl ArchiveWorkspace {
     /// when nothing is selected there (#711, #728).
     pub fn leave_search(&mut self, context: &egui::Context) {
         self.files_search_focus_pending = false;
+        self.native_stops.forget_overflow();
         self.last_workspace_pane = Some(pane_focus::Pane::Archive);
         self.pane_focus_requested = Some(pane_focus::Pane::Archive);
         context.request_repaint();
@@ -7423,6 +7494,7 @@ impl ArchiveWorkspace {
         if self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
+            || self.clear_log.is_some()
         {
             return None;
         }
@@ -8010,8 +8082,22 @@ impl ArchiveWorkspace {
                                         let status_right = row_right.min(clip.right());
                                         let name_left = (icon_rect.right() + CELL_HORIZONTAL_INSET)
                                             .max(clip.left());
-                                        // Keep room for the name and fit the status in the visible row.
-                                        let status_max_width = status_right - name_left - 40.0;
+                                        // The name comes first, and the status gets the rest of
+                                        // the visible row. The tooltip has both in full.
+                                        let name_width = ui.fonts_mut(|fonts| {
+                                            fonts
+                                                .layout_no_wrap(
+                                                    favorites_display_label(row),
+                                                    typography::regular(METRICS.body),
+                                                    color,
+                                                )
+                                                .size()
+                                                .x
+                                        });
+                                        let status_max_width = status_right
+                                            - name_left
+                                            - name_width.ceil()
+                                            - STATUS_GAP;
                                         if status_max_width >= 2.0 * METRICS.small {
                                             let status_color = if contrast.is_some() {
                                                 color
@@ -8036,7 +8122,9 @@ impl ArchiveWorkspace {
                                                 galley,
                                                 status_color,
                                             );
-                                            label_right = position.x - 5.0;
+                                            // The name's cell has an inset at this end too.
+                                            label_right =
+                                                position.x - STATUS_GAP + CELL_HORIZONTAL_INSET;
                                         }
                                     }
                                 }
@@ -8407,7 +8495,7 @@ impl ArchiveWorkspace {
             && !self.blocks_selection
             && self.inline_rename.is_none()
             && !self.show_open_path
-            && !self.settings_block_workspace(context)
+            && !self.forms_block_workspace(context)
             && !self.extraction.open
             && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(context)
@@ -8799,6 +8887,7 @@ impl ArchiveWorkspace {
                 let row_scope = ui.make_persistent_id("archive-table-rows");
                 self.navigation_bar(ui, &document);
                 horizontal_hairline(ui);
+                self.toolbar_overflow_stop(ui);
                 // The list is one Tab stop, after the location bar (#703).
                 self.register_workspace_pane(ui, pane_focus::Pane::Archive);
                 // The element that takes the focus also holds the rows. As an
@@ -11154,12 +11243,7 @@ impl ArchiveWorkspace {
                     ui.heading(extraction_report::heading(report.status));
                     ui.add_space(8.0);
                     ui.label(native_path::display(&target));
-                    ui.label(extraction_report::result_counts(report));
-                    ui.label(extraction_report::planned_count(report));
-                    if let Some(counts) = extract_into::report_counts(report) {
-                        ui.label(counts);
-                    }
-                    if let Some(line) = extract_into::report_apple_double(report) {
+                    for line in extraction_report::counts_lines(report) {
                         ui.label(line);
                     }
                     let notice = extraction_report::output_notice(report);
@@ -11232,224 +11316,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// The native host consumes this before the in-window fallback is painted.
-    pub fn take_settings_request(&mut self) -> bool {
-        std::mem::take(&mut self.show_settings)
-    }
-
-    pub fn settings_filename_fallback(&self) -> (u64, FilenameChoice) {
-        (self.generation, self.policy.archive)
-    }
-
-    pub fn can_change_settings_filename_fallback(&self) -> bool {
+    fn can_change_settings_filename_fallback(&self) -> bool {
         self.toolbar_state().can_filename_encoding
     }
-
-    fn settings_block_workspace(&self, context: &egui::Context) -> bool {
-        self.show_settings && (cfg!(target_os = "macos") || context.embed_viewports())
-    }
-
-    fn settings_window(&mut self, context: &egui::Context) {
-        if !self.show_settings || self.desktop_settings.attached {
-            self.close_drawn_menu_in(settings_window_id());
-            return;
-        }
-        if cfg!(target_os = "macos") || context.embed_viewports() {
-            let mut visible = true;
-            egui::Window::new("Settings")
-                .open(&mut visible)
-                .default_width(430.0)
-                .show(context, |ui| self.settings_contents(ui));
-            self.show_settings &= visible;
-            return;
-        }
-        let builder = egui::ViewportBuilder::default()
-            .with_title("ArcForge Settings")
-            .with_inner_size([500.0, 500.0])
-            .with_min_inner_size([360.0, 300.0])
-            .with_transparent(false)
-            .with_app_id("org.stokaro.arcforge");
-        context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
-            keys::drop_modified_activation(ui.ctx(), false);
-            // The menu of a pop-up button in this window takes its keys first.
-            self.show_drawn_menu(ui.ctx());
-            let focus_archive = if ui.input(|input| input.viewport().close_requested())
-                || !egui::Popup::is_any_open(ui.ctx())
-                    && ui.input_mut(|input| {
-                        keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                    }) {
-                self.show_settings = false;
-                true
-            } else {
-                !egui::CentralPanel::default()
-                    .show(ui, |ui| self.settings_contents(ui))
-                    .inner
-            };
-            if !self.show_settings {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                if focus_archive {
-                    ui.ctx()
-                        .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
-                }
-            }
-        });
-    }
-
-    fn settings_contents(&mut self, ui: &mut egui::Ui) -> bool {
-        if !cfg!(target_os = "macos") {
-            ui.horizontal(|ui| {
-                tab_strip::tab_strip(
-                    ui,
-                    "Settings",
-                    &mut self.settings_toolbar_page,
-                    &[(false, "General"), (true, "Toolbar")],
-                );
-            });
-            ui.separator();
-            if self.settings_toolbar_page {
-                self.toolbar_settings(ui);
-                return false;
-            }
-        }
-        ui.label(appearance::strong(ui, "Archive filename fallback"));
-        ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
-        let mut policy = self.policy.clone();
-        let current = policy.archive;
-        let (button, changed) = ui
-            .add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
-                encoding_picker(ui, "Archive filename fallback", &mut policy.archive)
-            })
-            .inner;
-        if button.clicked() {
-            self.open_encoding_menu(
-                row_menu::EncodingMenu::SettingsFallback {
-                    generation: self.generation,
-                },
-                current,
-                &button,
-            );
-        }
-        if changed {
-            self.dispatch_command(
-                WorkspaceCommand::ReviewSettingsFilenameFallback {
-                    generation: self.generation,
-                    choice: policy.archive,
-                },
-                ui.ctx(),
-            );
-            self.show_settings = !self.filename_review.open;
-        }
-        ui.small("Interpretation does not rewrite the source archive.");
-        ui.separator();
-        let catalog_requested = ui
-            .add_enabled(
-                self.can_show_command_catalog(),
-                egui::Button::new(new_archive::platform_case("Command Availability…")),
-            )
-            .clicked();
-        if catalog_requested {
-            if !cfg!(target_os = "macos") {
-                self.show_settings = false;
-            }
-            self.dispatch_command(WorkspaceCommand::ShowCommandAvailability, ui.ctx());
-        }
-        ui.separator();
-        if ui.button("Reset Workspace Settings…").clicked() {
-            if !cfg!(target_os = "macos") {
-                self.show_settings = false;
-            }
-            self.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, ui.ctx());
-        }
-        catalog_requested
-    }
-
-    fn commands_window(&mut self, context: &egui::Context) {
-        if self.command_catalog.has_presenter() || !self.show_commands {
-            return;
-        }
-        if context.embed_viewports() {
-            let bounds = context.content_rect();
-            let maximum = (bounds.size() - egui::vec2(24.0, 52.0)).max(egui::Vec2::ZERO);
-            egui::Window::new("Command availability")
-                .open(&mut self.show_commands)
-                .collapsible(false)
-                .constrain_to(bounds)
-                .default_size(egui::vec2(560.0, 440.0).min(maximum))
-                .max_size(maximum)
-                .show(context, command_catalog_contents);
-            return;
-        }
-
-        let builder = egui::ViewportBuilder::default()
-            .with_title("ArcForge Command Availability")
-            .with_inner_size([640.0, 456.0])
-            .with_min_inner_size([360.0, 240.0])
-            .with_app_id("org.stokaro.arcforge");
-        let archive_window = context.viewport_id();
-        context.show_viewport_immediate(command_catalog_window_id(), builder, |ui, _| {
-            keys::drop_modified_activation(ui.ctx(), false);
-            if ui.input(|input| input.viewport().close_requested())
-                || ui.input_mut(|input| {
-                    keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
-                })
-            {
-                self.show_commands = false;
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                ui.ctx()
-                    .send_viewport_cmd_to(archive_window, egui::ViewportCommand::Focus);
-            } else {
-                egui::CentralPanel::default().show(ui, command_catalog_contents);
-            }
-        });
-    }
-}
-
-fn command_catalog_contents(ui: &mut egui::Ui) {
-    ui.label("GUI and CLI share this command catalog.");
-    ui.separator();
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            if ui.available_width() < 300.0 {
-                for command in COMMANDS {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.monospace(command.name);
-                        ui.label(command_status(command.availability));
-                    });
-                    ui.label(command.description);
-                    ui.separator();
-                }
-                return;
-            }
-
-            egui::Grid::new("command_catalog")
-                .num_columns(3)
-                .max_col_width(ui.available_width())
-                .striped(true)
-                .show(ui, |ui| {
-                    for command in COMMANDS {
-                        ui.monospace(command.name);
-                        ui.label(command_status(command.availability));
-                        ui.label(command.description);
-                        ui.end_row();
-                    }
-                });
-        });
-}
-
-fn command_status(availability: Availability) -> &'static str {
-    match availability {
-        Availability::Implemented => "Available",
-        Availability::Planned => "Planned",
-    }
-}
-
-fn command_catalog_window_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("arcforge-command-catalog")
-}
-
-fn settings_window_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("arcforge-settings")
 }
 
 fn build_favorites_rows(
@@ -11616,6 +11485,8 @@ pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
+/// Between the name of a folder in Files and its status.
+const STATUS_GAP: f32 = 11.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);
@@ -14040,18 +13911,6 @@ fn bytes_progress(done: u64, total: u64) -> String {
         format_bytes(done)
     } else {
         format!("{} of {}", format_bytes(done), format_bytes(total))
-    }
-}
-
-fn format_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else if bytes < 1024 * 1024 * 1024 {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-    } else {
-        format!("{:.2} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 

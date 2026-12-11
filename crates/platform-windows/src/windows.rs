@@ -2,14 +2,14 @@
 //! dialog, the popup menu calls, the message-only window that starts a
 //! menu, the thread timer that closes it, the uxtheme calls that choose the
 //! menus' appearance, the shell's association handlers for Open with, the
-//! common item Save dialog with its type list, and the window station and
-//! processor queries of the startup failure report.
+//! common item Save dialog with its type list, the form windows with their
+//! system controls, and the window station and processor queries of the
+//! startup failure report.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
-mod command_catalog;
 mod contrast;
 mod dialog_focus;
 mod dialog_template;
@@ -18,16 +18,15 @@ mod dialog_tests;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;
+mod form;
 mod menu_bar;
 mod open_path;
 mod password;
 mod process;
 mod save_dialog;
 mod session_end;
-mod settings;
 mod title_bar;
 
-pub use command_catalog::show_command_catalog;
 pub use contrast::system_contrast_colors;
 pub use extraction_conflicts::{
     ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
@@ -41,16 +40,13 @@ pub use extraction_form::{
 pub use extraction_progress::{
     ExtractionProgressEvent, ExtractionProgressForm, show_extraction_progress,
 };
+pub use form::FormWindow;
 pub use menu_bar::DesktopMenuBar;
 pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
 pub use session_end::SessionEnd;
-pub use settings::{
-    SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange, SettingsToolbarItem,
-    show_settings,
-};
 pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -403,6 +399,8 @@ pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
         set_mode(mode);
         flush();
     }
+    // The form windows follow the menus.
+    form::dark::set(appearance == MenuAppearance::Dark);
     true
 }
 
@@ -1272,7 +1270,9 @@ pub(super) fn open_with(
     Ok(())
 }
 
+mod default_apps;
 mod reveal;
+pub(super) use default_apps::open_default_apps;
 pub(super) use reveal::reveal;
 
 /// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the

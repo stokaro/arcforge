@@ -10,10 +10,11 @@ The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews,
 | --- | --- | --- |
 | `crates/core` | `arcforge-core` | UI-independent models, operation/capability registry, and shared command behavior |
 | `crates/ui-egui` | `arcforge-ui-egui` | Rust desktop presentation and interaction over the shared core |
+| `crates/form` | `arcforge-form` | The model of a window of settings: pages, rows, controls, events and search, without a toolkit; no dependencies |
 | `crates/platform-macos` | `arcforge-platform-macos` | macOS AppKit toolbar, menus and typed native command/state boundary |
 | `crates/platform-windows` | `arcforge-platform-windows` | Windows task dialog for document alerts, Win32 context menus and their appearance, behind typed request/answer boundaries |
 | `crates/preview-windows` | `arcforge-preview-windows` | `arcforge_preview.dll`, the File Explorer preview pane handler: a COM server that reads a lent `IStream` through `load_preview` and shows the archive's hierarchy in native Win32 controls |
-| `crates/platform-fs` | `arcforge-platform-fs` | Headless filesystem operations that require macOS or Windows system calls on an already-open handle |
+| `crates/platform-fs` | `arcforge-platform-fs` | The system calls the core and the command-line program need, without a window: filesystem operations on an already-open handle, the Windows console, the credential store and the free memory |
 | `crates/save-name` | `arcforge-save-name` | The one rule by which every platform's save panel, and ArcForge's check of its answer, gives a new file the chosen type's suffix; no dependencies |
 | `crates/platform-linux` | `arcforge-platform-linux` | The Linux desktop's light or dark preference from the XDG Settings portal over D-Bus, and the window identifier another process uses to attach a dialog to the ArcForge window, without unsafe code |
 | `crates/alert-gtk` | `arcforge-alert-gtk` | Linux-only helper executable that shows a document alert as a libadwaita message dialog, transient for the window it is given |
@@ -59,7 +60,7 @@ from the native popup. The table reads a shared immutable preview on demand.
 Only the current review can apply choices or resume extraction. Back releases
 the held worker and returns to the destination options.
 
-Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Workspace Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
+Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
 
 Normal Open and extraction-parent selection use `rfd` native asynchronous panels parented to the real application window. The UI starts and polls the future on its main thread; it retains native `PathBuf` values independently of display text. Native path labels use the UI's `native_path` formatter: Windows separators remain single, controls and invalid native units remain escaped, and labels are never reopened. Extraction result displays keep the chosen native destination, and saved completions carry the published native path even if preparing its view fails. One pending picker prevents duplicate panels. A document generation guards each result, so cancellation or a stale completion cannot replace a newer document. An extraction parent choice is followed by a compact scope/new-folder review; final placement still uses the core's exclusive new-directory contract. A deliberate advanced Open-by-path action remains secondary.
 
@@ -76,11 +77,31 @@ states while keeping metadata availability separate from provider-approved
 payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
-The command catalog reports features implemented by ArcForge. On Windows and
-Linux, **Command Availability** opens a separate window with system chrome.
-The catalog scrolls independently of the archive and stacks command details
-when space is tight. Escape or the window close button returns focus to the
-archive. The AppKit Settings panel presents the catalog in its own sheet.
+Settings, Activity and Find a Command are forms: `arcforge-form` describes a
+window as pages of rows, each with a label, one line of explanation, a control
+and search words. The workspace builds a form from its state in each frame and
+applies the events of a window by the key of a row. A host shows the form with
+the controls of the platform: AppKit in `arcforge-platform-macos`, Win32 in
+`arcforge-platform-windows`, and the workspace renderer in a separate window on
+Linux. The search is part of the model, so a query finds the same settings on
+every system. A host gets a new form when something changed and after each event
+it reported, because a control may show a text that the workspace refused or
+wrote in another way. Settings and Find a Command hold the archive window on
+Windows, as dialogs do there; a question over the archive window waits until
+such a window has closed.
+
+Every command is in a menu. A test goes through all commands and asks for a
+reason when one has no menu item, and another compares the menus with
+[commands.md](commands.md). The menus, the toolbar and the shortcuts use one
+state, `ToolbarState`.
+
+An operation that writes or checks an archive leaves an entry in the activity
+log when it ends (`arcforge_core::activity`). The entry is made from the
+operation's own report, without passwords, and without names when the archive
+keeps them secret. A thread of its own appends it to `activity.jsonl` beside
+`settings.json`, under a lock that another ArcForge window respects. The file
+is bounded by the number of entries the user keeps; a damaged file is renamed
+and its readable entries are kept.
 
 `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 

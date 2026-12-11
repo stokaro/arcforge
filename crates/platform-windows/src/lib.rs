@@ -4,6 +4,8 @@
 //! crate README for the audited Win32 boundary.
 
 #[cfg(any(windows, test))]
+mod form_sync;
+#[cfg(any(windows, test))]
 mod password_dialog;
 #[cfg(any(windows, test))]
 mod save_name;
@@ -17,10 +19,9 @@ pub use windows::{
     ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
     ExtractionConflictUpdate, ExtractionForm, ExtractionFormChange, ExtractionFormEvent,
     ExtractionFormExit, ExtractionPolicyControl, ExtractionProgressEvent, ExtractionProgressForm,
-    SessionEnd, SettingsDialog, SettingsExit, SettingsLabelMode, SettingsToolbarChange,
-    SettingsToolbarItem, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
-    open_path, reduce_motion, show_command_catalog, show_extraction_conflicts,
-    show_extraction_form, show_extraction_progress, show_settings, system_contrast_colors,
+    FormWindow, SessionEnd, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
+    open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
+    show_extraction_progress, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -144,6 +145,22 @@ pub fn open_with(
     {
         let _ = (file, listed_for, application);
         Err("Open with is only on Windows".into())
+    }
+}
+
+/// Open the page of Windows' Settings where the user chooses what
+/// `application` opens by default, as it is named in
+/// `Software\RegisteredApplications`. An application that is not installed
+/// gets the list of all of them. Off the event loop.
+pub fn open_default_apps(application: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::open_default_apps(application)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = application;
+        Err("Windows' Settings are only on Windows".into())
     }
 }
 

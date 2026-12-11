@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -14,11 +15,12 @@ use objc2_app_kit::{
     NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSCompositingOperation,
     NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
     NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
-    NSScrollView, NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView,
-    NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSMenuItem, NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton,
+    NSRectFillUsingOperation, NSScrollView, NSSearchField, NSSearchFieldDelegate,
+    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
@@ -28,8 +30,8 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
-    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSDate, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
+    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -46,18 +48,19 @@ mod extraction_form;
 mod extraction_progress;
 mod file_icons;
 mod filename_review;
+mod form;
 pub(crate) mod open_documents;
 mod open_path;
 mod password;
 mod quick_look;
 mod save_panel;
-mod settings;
 mod sidebar_surface;
 pub use alert::show_alert;
 pub use file_icons::{
     disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon,
 };
+pub use form::FormWindow;
 pub use password::ask_password;
 pub use save_panel::save_panel;
 
@@ -433,14 +436,25 @@ enum Action {
     /// A View > Inspector page; its tag is `INSPECTOR_PAGE_TAG` plus the
     /// page's index in `INSPECTOR_PAGES`.
     InspectorPage,
+    Activity,
+    DeselectAll,
+    RefreshFiles,
+    QuickLook,
+    EditPlaces,
+    /// A folder the user added, in the Move menu; its tag is
+    /// `MOVE_PLACE_TAG` plus the folder's index in `State::move_places`.
+    MovePlace,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
-/// column, and of the View > Inspector pages, above every other action's
-/// tag.
+/// column, of the View > Inspector pages, and of the user's folders in the
+/// Move menu, above every other action's tag.
 const SORT_COLUMN_TAG: isize = 1000;
 const TOGGLE_COLUMN_TAG: isize = 1100;
 const INSPECTOR_PAGE_TAG: isize = 1200;
+const MOVE_PLACE_TAG: isize = 1300;
+/// The settings keep 32 folders at most.
+const MOVE_PLACES: usize = 100;
 
 /// The Inspector's pages: the segment's symbol and the page's name.
 const INSPECTOR_PAGES: [(&str, &str); 3] = [
@@ -450,6 +464,11 @@ const INSPECTOR_PAGES: [(&str, &str); 3] = [
 ];
 
 /// The Inspector page of a View > Inspector item with this tag.
+fn move_place(tag: isize) -> Option<usize> {
+    let index = usize::try_from(tag.checked_sub(MOVE_PLACE_TAG)?).ok()?;
+    (index < MOVE_PLACES).then_some(index)
+}
+
 fn inspector_page(tag: isize) -> Option<u8> {
     let page = u8::try_from(tag.checked_sub(INSPECTOR_PAGE_TAG)?).ok()?;
     (usize::from(page) < INSPECTOR_PAGES.len()).then_some(page)
@@ -470,6 +489,7 @@ impl Action {
                 Some(Command::ToggleColumn(column_index(tag, TOGGLE_COLUMN_TAG)?))
             }
             Self::InspectorPage => Some(Command::SelectInspectorTab(inspector_page(tag)?)),
+            Self::MovePlace => Some(Command::MoveArchive(MoveItem::Added(move_place(tag)?))),
             _ => None,
         }
     }
@@ -569,6 +589,12 @@ impl Action {
             90 => Self::ToggleColumn,
             91 => Self::AutoSizeColumns,
             92 => Self::InspectorPage,
+            93 => Self::Activity,
+            94 => Self::DeselectAll,
+            95 => Self::RefreshFiles,
+            96 => Self::QuickLook,
+            97 => Self::EditPlaces,
+            tag if move_place(tag).is_some() => Self::MovePlace,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
             tag if inspector_page(tag).is_some() => Self::InspectorPage,
@@ -579,7 +605,9 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::NewArchive | Self::Open | Self::Settings => state.can_open,
+            Self::NewArchive | Self::Open => state.can_open,
+            // Windows of their own, which a running task does not block.
+            Self::Settings | Self::Activity | Self::EditPlaces => true,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
@@ -620,6 +648,7 @@ impl Action {
                 state.can_export_listing_selection
             }
             Self::Preview => state.can_preview,
+            Self::QuickLook => state.can_quick_look,
             Self::Outline | Self::Flat | Self::Columns | Self::EntryIcons | Self::FlatList => {
                 state.can_change_view
             }
@@ -638,6 +667,8 @@ impl Action {
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
+            Self::DeselectAll => state.can_clear_selection,
+            Self::RefreshFiles => state.can_refresh_files,
             Self::Back => state.can_go_back,
             Self::Forward => state.can_go_forward,
             Self::OpenSelectedFolder => state.can_open_selected_folder,
@@ -668,6 +699,7 @@ impl Action {
             Self::MoveDocuments
             | Self::MoveDesktop
             | Self::MoveDownloads
+            | Self::MovePlace
             | Self::MoveOther
             | Self::RenameArchive => state.can_move_archive,
         }
@@ -677,6 +709,9 @@ impl Action {
         Some(match self {
             Self::NewArchive => Command::NewArchive,
             Self::PortableCleanup => Command::PortableCleanup,
+            Self::Activity => Command::ShowActivity,
+            Self::DeselectAll => Command::ClearSelection,
+            Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
@@ -717,6 +752,7 @@ impl Action {
             Self::RepairArchive => Command::RepairArchive,
             Self::RebuildVolumes => Command::RebuildVolumes,
             Self::Preview => Command::PreviewSelected,
+            Self::QuickLook => Command::OpenPreviewWindow,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
             Self::Columns => Command::ViewColumns,
@@ -728,8 +764,10 @@ impl Action {
             Self::SortAscending => Command::SortDescending(false),
             Self::SortDescending => Command::SortDescending(true),
             Self::AutoSizeColumns => Command::ToggleAutoSizeColumns,
-            // The column or page comes from the item's tag; see `tagged_command`.
-            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage => return None,
+            // The item's tag says which one; see `tagged_command`.
+            Self::SortColumn | Self::ToggleColumn | Self::InspectorPage | Self::MovePlace => {
+                return None;
+            }
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::OpenSelectedFolder => Command::OpenSelectedFolder,
@@ -761,6 +799,7 @@ impl Action {
             Self::MoveDownloads => Command::MoveArchive(MoveItem::Downloads),
             Self::MoveOther => Command::MoveArchive(MoveItem::OtherFolder),
             Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
+            Self::EditPlaces => Command::EditPlaces,
             Self::Unavailable
             | Self::IconsOnly
             | Self::IconsAndLabels
@@ -793,7 +832,6 @@ struct TargetIvars {
     /// section. It is installed before the toolbar asks for default items.
     split_view: OnceCell<Retained<NSView>>,
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
-    settings: OnceCell<settings::SettingsPanel>,
     filename_review: OnceCell<filename_review::FilenameReviewSheet>,
     extraction_form: OnceCell<extraction_form::ExtractionSheet>,
     extraction_conflicts: OnceCell<extraction_conflicts::ConflictSheet>,
@@ -851,6 +889,19 @@ define_class!(
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn allowed_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
             allowed_identifiers()
+        }
+    }
+
+    // SAFETY: The signature matches pinned NSMenuItemValidation. AppKit calls
+    // it on the main thread for the items that have this target.
+    unsafe impl NSMenuItemValidation for ShellTarget {
+        /// ArcForge's own menus keep the state that `update` gives them. The
+        /// toolbar's overflow menu is AppKit's: it enables every item that
+        /// has a target, unless the target answers here.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            Action::from_tag(item.tag())
+                .is_some_and(|action| self.action_enabled(action, &self.ivars().state.borrow()))
         }
     }
 
@@ -989,6 +1040,11 @@ define_class!(
                     return;
                 }
             }
+            if let Some(window) = form::key_panel(self.mtm())
+                && self.form_window_command(&window, action, sender)
+            {
+                return;
+            }
             let conflict_sheet = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.is_key());
             let options_sheet = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key());
             let progress_sheet = self.ivars().extraction_progress.get().filter(|sheet| sheet.is_key());
@@ -1013,13 +1069,7 @@ define_class!(
             {
                 return;
             }
-            if matches!(action, Action::Close)
-                && let Some(settings) = self.ivars().settings.get()
-                && settings.close_if_key()
-            {
-                return;
-            }
-            if matches!(action, Action::SelectAll | Action::Copy | Action::Cut | Action::Paste)
+            if matches!(action, Action::SelectAll | Action::DeselectAll | Action::Copy | Action::Cut | Action::Paste)
                 && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
                     NSApplication::sharedApplication(self.mtm()).keyWindow()
                         .is_some_and(|window| window.title().to_string() == *title)
@@ -1191,29 +1241,6 @@ define_class!(
             }
         }
 
-        // SAFETY: Only controls in the retained Settings panel use these actions.
-        #[unsafe(method(settingsDraftChanged:))]
-        fn settings_draft_changed(&self, _sender: &NSControl) {
-            if let Some(panel) = self.ivars().settings.get() {
-                panel.update_recovery();
-            }
-        }
-
-        #[unsafe(method(reviewSettingsFallback:))]
-        fn review_settings_fallback(&self, _sender: &NSControl) {
-            if let Some(panel) = self.ivars().settings.get()
-                && let Some((generation, option, recovery)) = panel.draft()
-            {
-                panel.hide();
-                self.enqueue(Command::ReviewSettingsFilenameFallback { generation, option, recovery });
-            }
-        }
-
-        #[unsafe(method(resetWorkspaceSettings:))]
-        fn reset_workspace_settings(&self, _sender: &NSControl) {
-            self.enqueue(Command::ResetWorkspaceSettings);
-        }
-
         // SAFETY: These selectors are installed only on the sheet controls
         // with the given one-object sender type.
         #[unsafe(method(filenameScopeChanged:))]
@@ -1298,15 +1325,83 @@ define_class!(
             }
         }
 
-        #[unsafe(method(showSettingsCommands:))]
-        fn show_settings_commands(&self, _sender: &NSControl) {
-            self.enqueue(Command::SettingsCommandAvailability);
-        }
-
     }
 );
 
 impl ShellTarget {
+    /// The menu commands that belong to a form window while it has the
+    /// keyboard. Its text and tables must never edit the archive. False
+    /// leaves the command to the workspace.
+    fn form_window_command(
+        &self,
+        window: &form::FormPanel,
+        action: Action,
+        sender: &NSMenuItem,
+    ) -> bool {
+        match action {
+            Action::Close => window.close_from_menu(),
+            Action::Search => {
+                window.find();
+            }
+            Action::DeselectAll => {}
+            _ => {
+                let Some(selector) = action.edit_selector() else {
+                    return false;
+                };
+                let app = NSApplication::sharedApplication(self.mtm());
+                // SAFETY: These are AppKit's one-sender text-editing
+                // selectors. Nothing happens when no view takes one.
+                unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+            }
+        }
+        true
+    }
+
+    /// Tab in the toolbar's search field goes to the overflow button, as in
+    /// other toolbars, when the buttons are Tab stops (#781). AppKit has it
+    /// after the field, and after it the first button of the toolbar again.
+    fn focus_overflow_button(&self, search: &NSControl) -> bool {
+        let (Some(toolbar), Some(window)) = (self.ivars().toolbar.get(), search.window()) else {
+            return false;
+        };
+        NSApplication::sharedApplication(self.mtm()).isFullKeyboardAccessEnabled()
+            && overflow_button(toolbar, search)
+                .is_some_and(|button| window.makeFirstResponder(Some(&button)))
+    }
+
+    /// Tab on the toolbar's buttons, where AppKit has another next stop. The
+    /// order is the buttons, the search field, the overflow button and the
+    /// archive list. After the overflow button AppKit starts the toolbar again,
+    /// and in full screen it has that button before the field (#781). False
+    /// leaves the key to AppKit.
+    fn tab_in_toolbar(&self, window: &NSWindow, focused: &NSView, forward: bool) -> bool {
+        let Some(toolbar) = self.ivars().toolbar.get() else {
+            return false;
+        };
+        let on_button = is_overflow_button(toolbar, focused);
+        if on_button && forward {
+            self.enqueue(Command::LeaveControl {
+                control: WorkspaceControl::ToolbarOverflow,
+                forward,
+            });
+            return true;
+        }
+        let Some(search) = search_field(toolbar) else {
+            return false;
+        };
+        // SAFETY: AppKit returns a live view of the window, or none.
+        let next = |view: &NSView| unsafe { view.nextValidKeyView() };
+        // The button AppKit has before the field in full screen.
+        let before_both = || {
+            !focused.isDescendantOf(&search)
+                && next(focused).is_some_and(|button| {
+                    is_overflow_button(toolbar, &button)
+                        && next(&button).is_some_and(|after| after.isDescendantOf(&search))
+                })
+        };
+        (on_button || (forward && before_both())) && focus_search_field(window, &search)
+    }
+
     /// Handles Escape and Tab in the two search fields. False leaves the
     /// command to AppKit.
     fn leave_search_field(&self, control: &NSControl, command: Sel) -> bool {
@@ -1316,6 +1411,9 @@ impl ShellTarget {
             return false;
         }
         let forward = command == sel!(insertTab:);
+        if forward && !files && self.focus_overflow_button(control) {
+            return true;
+        }
         if forward || command == sel!(insertBacktab:) {
             // The workspace is one view in the key view loop, which does
             // not lead from a search field back into it (#711).
@@ -1359,7 +1457,6 @@ impl ShellTarget {
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
-            settings: OnceCell::new(),
             filename_review: OnceCell::new(),
             extraction_form: OnceCell::new(),
             extraction_conflicts: OnceCell::new(),
@@ -1670,9 +1767,42 @@ impl ShellTarget {
         item.into_super()
     }
 
+    /// List the folders the user added below Downloads (#67). The menu
+    /// belongs to the toolbar item, so AppKit is not showing it while the
+    /// workspace sends a new state.
+    fn list_move_places(&self, menu: &NSMenu, state: &State) {
+        for item in menu.itemArray() {
+            if move_place(item.tag()).is_some() {
+                menu.removeItem(&item);
+            }
+        }
+        let first = menu.indexOfItemWithTag(Action::MoveDownloads as isize) + 1;
+        for ((title, available), index) in state.move_places.iter().zip(0..) {
+            // SAFETY: runMenuCommand: takes the NSMenuItem that sends it.
+            let item = unsafe {
+                menu.insertItemWithTitle_action_keyEquivalent_atIndex(
+                    &NSString::from_str(title),
+                    Some(sel!(runMenuCommand:)),
+                    &NSString::new(),
+                    first + index,
+                )
+            };
+            item.setTag(MOVE_PLACE_TAG + index);
+            item.setEnabled(*available && Action::MovePlace.enabled(state));
+            // SAFETY: The retained ShellTarget implements this item's action.
+            unsafe { item.setTarget(Some(self)) };
+        }
+    }
+
+    fn update_move_menus(&self, toolbar: &NSToolbar, state: &State) {
+        for menu in move_menus(toolbar) {
+            self.list_move_places(&menu, state);
+        }
+    }
+
     /// Move the archive file, as BetterZip's Move menu does: the Trash,
-    /// the usual folders, or a folder from the Open panel. Clicking the
-    /// button itself opens the panel.
+    /// the usual folders, the folders the user added, or a folder from the
+    /// Open panel. Clicking the button itself opens the panel.
     fn move_item(&self) -> Retained<NSToolbarItem> {
         let item = NSMenuToolbarItem::initWithItemIdentifier(
             NSMenuToolbarItem::alloc(self.mtm()),
@@ -1692,6 +1822,8 @@ impl ShellTarget {
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         self.add_menu_item(&menu, "Other Folder…", "", Action::MoveOther);
+        self.add_menu_item(&menu, "Edit Places…", "", Action::EditPlaces);
+        self.list_move_places(&menu, &self.ivars().state.borrow());
         item.setMenu(&menu);
         item.into_super()
     }
@@ -1844,6 +1976,258 @@ fn new_menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
     menu
 }
 
+/// The items of the menu bar as [menu, title, shortcut], and how many
+/// commands have no item. A test writes `docs/commands.md` from them.
+pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+    fn walk(menu: &NSMenu, path: &str, found: &mut Vec<[String; 3]>) {
+        for item in menu.itemArray() {
+            if item.isSeparatorItem() {
+                continue;
+            }
+            let title = item.title().to_string();
+            if let Some(submenu) = item.submenu() {
+                let path = if path.is_empty() {
+                    title
+                } else {
+                    format!("{path} › {title}")
+                };
+                walk(&submenu, &path, found);
+            } else {
+                found.push([path.to_owned(), title, shortcut_text(&item)]);
+            }
+        }
+    }
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    let (main, _, _) = build_menus(&target);
+    let mut found = Vec::new();
+    walk(&main, "", &mut found);
+    let in_a_menu: Vec<isize> = target
+        .ivars()
+        .menu_items
+        .borrow()
+        .iter()
+        .map(|(action, _)| *action as isize)
+        .collect();
+    let without = (1..SORT_COLUMN_TAG)
+        .filter(|tag| Action::from_tag(*tag).is_some() && !in_a_menu.contains(tag))
+        .collect();
+    Ok((found, without))
+}
+
+/// The items of a toolbar that have a menu. The default toolbar has them in a
+/// group.
+fn menu_items(toolbar: &NSToolbar) -> Vec<Retained<NSMenuToolbarItem>> {
+    fn find(item: Retained<NSToolbarItem>, found: &mut Vec<Retained<NSMenuToolbarItem>>) {
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for item in group.subitems() {
+                find(item, found);
+            }
+        } else if let Ok(item) = item.downcast::<NSMenuToolbarItem>() {
+            found.push(item);
+        }
+    }
+    let mut found = Vec::new();
+    for item in toolbar.items() {
+        find(item, &mut found);
+    }
+    found
+}
+
+/// The Move menus of a toolbar.
+fn move_menus(toolbar: &NSToolbar) -> Vec<Retained<NSMenu>> {
+    menu_items(toolbar)
+        .into_iter()
+        .filter(|item| item.tag() == Action::MoveOther as isize)
+        .map(|item| item.menu())
+        .collect()
+}
+
+/// The toolbar's search field, unless customization removed it.
+fn search_field(toolbar: &NSToolbar) -> Option<Retained<NSSearchField>> {
+    toolbar
+        .items()
+        .into_iter()
+        .find(|item| item.tag() == Action::Search as isize)
+        .and_then(|item| item.downcast::<NSSearchToolbarItem>().ok())
+        .map(|item| item.searchField())
+}
+
+/// Begin typing in the toolbar's search field, with its text selected.
+fn focus_search_field(window: &NSWindow, field: &NSSearchField) -> bool {
+    let focused = window.makeFirstResponder(Some(field));
+    // SAFETY: NSSearchField inherits NSTextField and accepts the documented
+    // optional sender for selectText:.
+    unsafe { field.selectText(None) };
+    focused
+}
+
+/// Whether `view` is the button that AppKit adds to a toolbar with hidden
+/// buttons. No method returns that button or names it. It is the one pop-up
+/// button of the window whose menu belongs to no toolbar item.
+fn is_overflow_button(toolbar: &NSToolbar, view: &NSView) -> bool {
+    view.downcast_ref::<NSPopUpButton>().is_some_and(|button| {
+        let menu = button.menu();
+        !menu_items(toolbar)
+            .iter()
+            .any(|item| Some(item.menu()) == menu)
+    })
+}
+
+/// The visible overflow button in the window of `near`, a view of the toolbar.
+/// In full screen the toolbar is in a window of its own.
+fn overflow_button(toolbar: &NSToolbar, near: &NSView) -> Option<Retained<NSView>> {
+    let mut top = near.retain();
+    // SAFETY: Every view here is in a window, whose views own each other, and
+    // this reads them on the main thread.
+    while let Some(view) = unsafe { top.superview() } {
+        top = view;
+    }
+    let mut views = vec![top];
+    while let Some(view) = views.pop() {
+        if !view.isHidden() {
+            if is_overflow_button(toolbar, &view) {
+                return Some(view);
+            }
+            views.extend(view.subviews());
+        }
+    }
+    None
+}
+
+/// The buttons of the default toolbar's groups, as (title, whether the button
+/// is enabled, whether the overflow menu's item is). The menu here enables
+/// its items itself, as AppKit's does. Extract and Move are not in the list:
+/// a submenu can always be opened, and its items have their own state.
+pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    target.ivars().state.replace(state.clone());
+    let mut found = Vec::new();
+    for group in [ARCHIVE_GROUP, EDIT_GROUP, INSPECTOR_GROUP] {
+        let group = target
+            .make_item(group)
+            .ok_or("the toolbar has no such group")?;
+        let group = group
+            .downcast_ref::<NSToolbarItemGroup>()
+            .ok_or("the item is not a group")?;
+        for item in group.subitems() {
+            let Some(form) = item.menuFormRepresentation() else {
+                return Err(format!(
+                    "{} has no item for the overflow menu",
+                    item.label()
+                ));
+            };
+            if form.hasSubmenu() {
+                continue;
+            }
+            let menu = NSMenu::new(mtm);
+            menu.addItem(&form);
+            menu.update();
+            found.push((form.title().to_string(), item.isEnabled(), form.isEnabled()));
+            menu.removeItem(&form);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether the shell finds an overflow button in the default toolbar, for each
+/// width of a window that is never shown. AppKit takes the button away in a
+/// later turn of the run loop, so each width has some time to give the answer
+/// that `expected` has for it.
+pub(crate) fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
+    let mtm = MainThreadMarker::new().ok_or("windows are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    // SAFETY: The caller is on the main thread, and the window is not released
+    // when it closes.
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1600.0, 500.0)),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable,
+            objc2_app_kit::NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe { window.setReleasedWhenClosed(false) };
+    let toolbar =
+        NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("overflow"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
+    window.setToolbar(Some(&toolbar));
+    let content = window.contentView().ok_or("the window has no content")?;
+    Ok(expected
+        .iter()
+        .map(|(width, expected)| {
+            window.setContentSize(NSSize::new(*width, 500.0));
+            window.layoutIfNeeded();
+            window.displayIfNeeded();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let found = overflow_button(&toolbar, &content).is_some();
+                if found == *expected || Instant::now() >= deadline {
+                    break found;
+                }
+                NSRunLoop::currentRunLoop()
+                    .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+            }
+        })
+        .collect())
+}
+
+/// The Move menu of a toolbar made with `first` and then given `then`.
+pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, || {});
+    target.ivars().state.replace(first.clone());
+    // A toolbar of no window, with the items of the default one.
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
+    toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    toolbar.insertItemWithItemIdentifier_atIndex(&NSString::from_str(ARCHIVE_GROUP), 0);
+    target.update_move_menus(&toolbar, then);
+    let menus = move_menus(&toolbar);
+    let [menu] = &menus[..] else {
+        return Err(format!("the toolbar has {} Move menus", menus.len()));
+    };
+    Ok(menu
+        .itemArray()
+        .iter()
+        .filter(|item| !item.isSeparatorItem())
+        .map(|item| (item.title().to_string(), item.isEnabled()))
+        .collect())
+}
+
+/// A menu item's key as Apple's guides write it, such as Shift-Command-N.
+fn shortcut_text(item: &NSMenuItem) -> String {
+    let key = item.keyEquivalent().to_string();
+    if key.is_empty() {
+        return String::new();
+    }
+    let mask = item.keyEquivalentModifierMask();
+    let mut text = String::new();
+    for (flag, name) in [
+        (NSEventModifierFlags::Control, "Control-"),
+        (NSEventModifierFlags::Option, "Option-"),
+        (NSEventModifierFlags::Shift, "Shift-"),
+        (NSEventModifierFlags::Command, "Command-"),
+    ] {
+        if mask.contains(flag) {
+            text.push_str(name);
+        }
+    }
+    text.push_str(match key.as_str() {
+        "\u{f700}" => "Up Arrow",
+        "\u{f701}" => "Down Arrow",
+        "\u{f702}" => "Left Arrow",
+        "\u{f703}" => "Right Arrow",
+        "." => "Period",
+        "," => "Comma",
+        "?" => "Question Mark",
+        _ => return text + &key.to_uppercase(),
+    });
+    text
+}
+
 fn add_submenu(parent: &NSMenu, title: &str, submenu: &NSMenu, mtm: MainThreadMarker) {
     // SAFETY: A submenu header has no action selector.
     let item = unsafe {
@@ -1920,6 +2304,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
     // The other ways to read a file whose Info lists "Can also open as".
     target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
+    // Finder's File menu has it with the same key.
+    target.add_menu_item(&file, "Quick Look", "y", Action::QuickLook);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Extract All…", "r", Action::ExtractAll);
@@ -1990,7 +2376,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         add_submenu(&listing, title, &scope, mtm);
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
-    target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    target.add_menu_item(&file, "Test Archive", "t", Action::Test);
     target.add_menu_item(&file, "Repair Archive…", "", Action::RepairArchive);
     target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
     target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
@@ -2034,6 +2420,11 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&edit, "Rename…", "", Action::Rename);
     target.add_menu_item(&edit, "Delete Selected", "", Action::Delete);
     target.add_menu_item(&edit, "Select All", "a", Action::SelectAll);
+    // As in Finder, it takes the place of Select All while Option is down.
+    let deselect = target.add_menu_item(&edit, "Deselect All", "a", Action::DeselectAll);
+    deselect
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
+    deselect.setAlternate(true);
     edit.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&edit, "Find…", "f", Action::Search);
     let search_files = target.add_menu_item(&edit, "Search in Files", "f", Action::FilesSearch);
@@ -2047,6 +2438,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Columns", "3", Action::Columns);
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
+    target.add_menu_item(&view, "Preview Selected", "", Action::Preview);
     target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
     // The column headers are not in the key view loop, as NSTableView's
     // are not, so the keyboard sorts and picks columns here (#703).
@@ -2102,6 +2494,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let hidden = target.add_menu_item(&view, "Show Hidden Files", ".", Action::HiddenFiles);
     hidden
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&view, "Refresh Sidebar", "", Action::RefreshFiles);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);
@@ -2151,6 +2544,11 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let window = new_menu(mtm, "Window");
     add_standard(&window, "Minimize", "m", sel!(performMiniaturize:), mtm);
     add_standard(&window, "Zoom", "", sel!(performZoom:), mtm);
+    window.addItem(&NSMenuItem::separatorItem(mtm));
+    // Mail's Activity window has the same place and key.
+    let activity = target.add_menu_item(&window, "Activity", "0", Action::Activity);
+    activity
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     window.addItem(&NSMenuItem::separatorItem(mtm));
     add_standard(
         &window,
@@ -2875,22 +3273,6 @@ impl NativeShell {
         self.target.ivars().queue.borrow_mut().drain(..).collect()
     }
 
-    pub fn show_settings(
-        &self,
-        codecs: &[&str],
-        generation: u64,
-        option: usize,
-        recovery: bool,
-        enabled: bool,
-    ) {
-        let panel = self
-            .target
-            .ivars()
-            .settings
-            .get_or_init(|| settings::SettingsPanel::new(&self.target, &self.window, codecs));
-        panel.show(generation, option, recovery, enabled);
-    }
-
     /// Positions the Files controls in the reserved, top-origin content row.
     pub fn update_files_controls(&self, row: Option<([f64; 4], &str, bool)>) {
         const BUTTON_WIDTH: f64 = 28.0;
@@ -3302,38 +3684,6 @@ impl NativeShell {
         self.target.ivars().filename_review.get()?.window_number()
     }
 
-    pub fn update_settings(
-        &self,
-        generation: u64,
-        option: usize,
-        recovery: bool,
-        enabled: bool,
-        can_reset: bool,
-    ) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            panel.update(generation, option, recovery, enabled, can_reset);
-        }
-    }
-
-    pub fn show_settings_command_availability(&self, entries: &str) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            panel.show_commands(entries);
-        }
-    }
-
-    pub fn confirm_settings_reset(&self, review: InputReview<'_>) {
-        if let Some(panel) = self.target.ivars().settings.get() {
-            let target = Weak::new(&*self.target);
-            panel.show_review(review, move |answer| {
-                if answer == Some(0)
-                    && let Some(target) = target.load()
-                {
-                    target.enqueue(Command::ConfirmedSettingsReset);
-                }
-            });
-        }
-    }
-
     pub fn show_open_path(&self, draft: &str) {
         if self.target.ivars().open_path.borrow().is_some() || self.window.attachedSheet().is_some()
         {
@@ -3357,7 +3707,12 @@ impl NativeShell {
     }
 
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
-        *self.target.ivars().state.borrow_mut() = state.clone();
+        let before = self.target.ivars().state.replace(state.clone());
+        if before.move_places != state.move_places
+            || before.can_move_archive != state.can_move_archive
+        {
+            self.target.update_move_menus(&self.toolbar, state);
+        }
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
@@ -3385,13 +3740,8 @@ impl NativeShell {
             // the archive workspace itself cannot change its selection.
             let customizing = matches!(action, Action::CustomizeToolbar | Action::ToggleToolbar)
                 && self.toolbar.customizationPaletteIsRunning();
-            let closes_settings = matches!(action, Action::Close)
-                && self
-                    .target
-                    .ivars()
-                    .settings
-                    .get()
-                    .is_some_and(settings::SettingsPanel::is_visible);
+            let closes_form =
+                matches!(action, Action::Close) && form::any_visible(self.target.mtm());
             let closes_filename_review = matches!(action, Action::Close)
                 && self
                     .target
@@ -3424,7 +3774,7 @@ impl NativeShell {
                     && (!open_path_active || edits_text)
                     && (!extraction_form_active || edits_text || closes_extraction_form)
                     && (closes_extraction_form
-                        || closes_settings
+                        || closes_form
                         || closes_filename_review
                         || edits_text
                         || self.target.action_enabled(action, state)),
@@ -3448,8 +3798,6 @@ impl NativeShell {
                 Action::AutoSizeColumns => state.auto_size_columns,
                 Action::InspectorPage => inspector_page(item.tag()) == Some(state.inspector_tab),
                 Action::StagedChanges => state.showing_changes,
-                Action::Favorites => state.favorites_visible,
-                Action::Inspector => state.inspector_visible,
                 Action::IconsOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::IconOnly,
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel
@@ -3667,6 +4015,13 @@ impl NativeShell {
             WorkspaceControl::InspectorPreview => &self.inspector_preview,
             WorkspaceControl::OpenArchive => &self.startup_buttons[0],
             WorkspaceControl::NewArchive => &self.startup_buttons[1],
+            WorkspaceControl::ToolbarOverflow => {
+                let search = search_field(&self.toolbar);
+                let near: &NSView = search.as_deref().map_or(&self.render_view, |view| view);
+                return self.window.isKeyWindow()
+                    && overflow_button(&self.toolbar, near)
+                        .is_some_and(|button| self.window.makeFirstResponder(Some(&button)));
+            }
         };
         self.window.isKeyWindow()
             && !view.isHidden()
@@ -3700,26 +4055,15 @@ impl NativeShell {
         if !self.toolbar.isVisible() {
             self.toolbar.setVisible(true);
         }
-        let search = |toolbar: &NSToolbar| {
-            toolbar
-                .items()
-                .into_iter()
-                .find(|item| item.tag() == Action::Search as isize)
-                .and_then(|item| item.downcast::<NSSearchToolbarItem>().ok())
-                .map(|item| item.searchField())
-        };
-        let search = search(&self.toolbar).or_else(|| {
+        let search = search_field(&self.toolbar).or_else(|| {
             let items = self.toolbar.items();
             let index = items.len();
             self.toolbar
                 .insertItemWithItemIdentifier_atIndex(&NSString::from_str(SEARCH), index as isize);
-            search(&self.toolbar)
+            search_field(&self.toolbar)
         });
         if let Some(search) = search {
-            self.window.makeFirstResponder(Some(&search));
-            // SAFETY: NSSearchField inherits NSTextField and accepts the
-            // documented optional sender for selectText:.
-            unsafe { search.selectText(None) };
+            focus_search_field(&self.window, &search);
         }
     }
 
@@ -4236,24 +4580,28 @@ fn monitor_control_tabs(
         let others = NSEventModifierFlags::Control
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
-        let control = (key.keyCode() == TAB
+        let forward = !modifiers.contains(NSEventModifierFlags::Shift);
+        let focused = (key.keyCode() == TAB
             && !modifiers.intersects(others)
             && key
                 .window(target.mtm())
                 .is_some_and(|owner| std::ptr::eq(&*owner, &*window)))
         .then(|| window.firstResponder())
         .flatten()
-        .and_then(|responder| responder.downcast::<NSView>().ok())
-        .and_then(|focused| {
-            controls
-                .iter()
-                .find(|(_, control)| focused.isDescendantOf(control))
-        });
+        .and_then(|responder| responder.downcast::<NSView>().ok());
+        let Some(focused) = focused else {
+            return event.as_ptr();
+        };
+        let control = controls
+            .iter()
+            .find(|(_, control)| focused.isDescendantOf(control));
         if let Some((control, _)) = control {
             target.enqueue(Command::LeaveControl {
                 control: *control,
-                forward: !modifiers.contains(NSEventModifierFlags::Shift),
+                forward,
             });
+            std::ptr::null_mut()
+        } else if target.tab_in_toolbar(&window, &focused, forward) {
             std::ptr::null_mut()
         } else {
             event.as_ptr()
@@ -4421,9 +4769,172 @@ pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, St
     })
 }
 
+/// See [`crate::make_default`].
+pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+    use objc2_foundation::NSURL;
+    use objc2_uniform_type_identifiers::UTType;
+
+    if !objc2::available!(macos = 12.0) {
+        return Err("it needs macOS 12 or later".into());
+    }
+    objc2::rc::autoreleasepool(|_| {
+        let application =
+            NSURL::from_file_path(application).ok_or("the application has no file URL")?;
+        // A type that no application declares has no default to change.
+        let mut types: Vec<Retained<UTType>> = Vec::new();
+        for name in names {
+            let extension = std::path::Path::new(name).extension();
+            let Some(found) = extension
+                .and_then(std::ffi::OsStr::to_str)
+                .and_then(|extension| {
+                    UTType::typeWithFilenameExtension(&NSString::from_str(extension))
+                })
+                .filter(|found| !found.isDynamic())
+            else {
+                continue;
+            };
+            if !types.contains(&found) {
+                types.push(found);
+            }
+        }
+        if types.is_empty() {
+            return Err("macOS does not know this file type".into());
+        }
+        for_every_type(types, |content_type| {
+            let (sender, answer) = std::sync::mpsc::channel();
+            let done = RcBlock::new(move |error: *mut NSError| {
+                // SAFETY: AppKit passes null or an error that lives for the
+                // call.
+                let error = unsafe { error.as_ref() };
+                let _ = sender.send(error.map_or(Ok(()), |error| Err(Unchanged::from(error))));
+            });
+            NSWorkspace::sharedWorkspace()
+                .setDefaultApplicationAtURL_toOpenContentType_completionHandler(
+                    &application,
+                    &content_type,
+                    Some(&done),
+                );
+            answer
+                .recv()
+                .unwrap_or_else(|_| Err(Unchanged::Failed("macOS did not answer".into())))
+        })
+    })
+}
+
+/// Why a type still has another default application.
+enum Unchanged {
+    /// The user kept the other application when macOS asked.
+    Kept,
+    Failed(String),
+}
+
+impl From<&NSError> for Unchanged {
+    /// macOS 26 answers a refusal with "The file couldn't be opened" and
+    /// the reason below it.
+    fn from(error: &NSError) -> Self {
+        const USER_CANCELED: isize = -128;
+        // SAFETY: Foundation exports this immutable NSString constant.
+        let status = unsafe { NSOSStatusErrorDomain };
+        let canceled = |error: &NSError| {
+            error.code() == USER_CANCELED && error.domain().isEqualToString(status)
+        };
+        if canceled(error)
+            || error
+                .underlyingErrors()
+                .iter()
+                .any(|below| canceled(&below))
+        {
+            Self::Kept
+        } else {
+            Self::Failed(error.localizedDescription().to_string())
+        }
+    }
+}
+
+/// Change every type, also after one that failed: macOS asks the user about
+/// each on its own. A failure of the system counts before a refusal.
+fn for_every_type<T>(
+    types: Vec<T>,
+    mut change: impl FnMut(T) -> Result<(), Unchanged>,
+) -> Result<(), String> {
+    let mut kept = false;
+    let mut failed = None;
+    for content_type in types {
+        match change(content_type) {
+            Ok(()) => {}
+            Err(Unchanged::Kept) => kept = true,
+            Err(Unchanged::Failed(reason)) => {
+                failed.get_or_insert(reason);
+            }
+        }
+    }
+    match failed {
+        Some(reason) => Err(reason),
+        None if kept => Err("You kept the other application.".into()),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use objc2_foundation::NSUnderlyingErrorKey;
+
     use super::*;
+
+    /// The error of macOS 26.7.3 after "Keep", read on a hosted runner.
+    #[test]
+    fn a_kept_default_application_is_not_a_failure_of_the_system() {
+        let error = |domain: &str, code: isize, below: Option<&NSError>| -> Retained<NSError> {
+            let domain = NSString::from_str(domain);
+            // SAFETY: The methods have these signatures. The dictionary has
+            // an NSError under NSUnderlyingErrorKey, as Foundation expects.
+            unsafe {
+                let info: Option<Retained<AnyObject>> = below.map(|below| {
+                    msg_send![objc2::class!(NSDictionary), dictionaryWithObject: below, forKey: NSUnderlyingErrorKey]
+                });
+                msg_send![objc2::class!(NSError), errorWithDomain: &*domain, code: code, userInfo: info.as_deref()]
+            }
+        };
+        let canceled = error("NSOSStatusErrorDomain", -128, None);
+        let kept = error("NSCocoaErrorDomain", 256, Some(&canceled));
+        assert!(matches!(Unchanged::from(&*kept), Unchanged::Kept));
+        assert!(matches!(Unchanged::from(&*canceled), Unchanged::Kept));
+
+        let missing = error("NSOSStatusErrorDomain", -10814, None);
+        for other in [
+            error("NSCocoaErrorDomain", 256, Some(&missing)),
+            error("NSCocoaErrorDomain", 256, None),
+            error("NSPOSIXErrorDomain", -128, None),
+        ] {
+            let Unchanged::Failed(reason) = Unchanged::from(&*other) else {
+                panic!("{other:?} is not a refusal");
+            };
+            assert_eq!(reason, other.localizedDescription().to_string());
+        }
+    }
+
+    #[test]
+    fn every_type_is_asked_after_a_refusal() {
+        let mut asked = Vec::new();
+        let mut run = |answers: [Result<(), Unchanged>; 3]| {
+            asked.clear();
+            let result =
+                for_every_type(answers.into_iter().enumerate().collect(), |(at, answer)| {
+                    asked.push(at);
+                    answer
+                });
+            assert_eq!(asked, [0, 1, 2]);
+            result
+        };
+        let failed = || Err(Unchanged::Failed("no disk".into()));
+        assert_eq!(run([Ok(()), Ok(()), Ok(())]), Ok(()));
+        let kept = Err("You kept the other application.".to_owned());
+        assert_eq!(run([Err(Unchanged::Kept), Ok(()), Ok(())]), kept);
+        assert_eq!(
+            run([Err(Unchanged::Kept), failed(), Ok(())]),
+            Err("no disk".into())
+        );
+    }
 
     #[test]
     fn tagged_menu_items_name_their_column_or_inspector_page() {
@@ -4442,5 +4953,9 @@ mod tests {
             );
         }
         assert_eq!(command(INSPECTOR_PAGE_TAG + 3), None);
+        assert_eq!(
+            command(MOVE_PLACE_TAG + 31),
+            Some(Command::MoveArchive(MoveItem::Added(31)))
+        );
     }
 }

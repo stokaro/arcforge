@@ -68,9 +68,11 @@ impl ArchiveWorkspace {
         // Some window backends supply paths without coordinates. Use the
         // open folder wherever the drop lands, as in the existing Add flow.
         if self.can_add() {
-            self.plan_dropped_inputs(sources, true, context);
+            // A document is added as the file it is, without a question.
+            let check = !matches!(sources.as_slice(), [path] if self.is_document(path));
+            self.plan_dropped_inputs(sources, check, context);
         } else if let [path] = sources.as_slice() {
-            self.open(path.clone(), context);
+            self.open_from_outside(path.clone(), context);
         } else {
             self.error = Some("Drop one archive at a time.".into());
         }

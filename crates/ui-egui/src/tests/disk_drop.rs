@@ -200,3 +200,35 @@ fn an_archive_drop_waits_for_the_contents_to_finish_updating() {
         fixture.path
     );
 }
+
+#[test]
+fn a_dropped_document_is_added_as_a_file_without_a_question() {
+    let fixture = Fixture::new(b"guide.txt");
+    let incoming = Fixture::new(b"word/document.xml");
+    let path = incoming.directory.join("letter.docx");
+    fs::rename(&incoming.path, &path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let alerts = record_alerts(&mut workspace, NativeAlertAnswer::Cancel);
+
+    drop_from_disk(&mut workspace, &context, [path.clone()]);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.drop_choice.is_none());
+    assert!(
+        alerts
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|alert| !alert.question.starts_with("What would you like to do")),
+        "only the review of the added files may ask"
+    );
+
+    // With no archive open the drop asks, as a file from the file manager.
+    let mut workspace = ArchiveWorkspace::new(None);
+    let alerts = record_alerts(&mut workspace, NativeAlertAnswer::Action(0));
+    drop_from_disk(&mut workspace, &context, [path.clone()]);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert_eq!(alerts.lock().unwrap().len(), 1);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), path);
+}

@@ -1,0 +1,387 @@
+# Commands, menus and shortcuts
+
+Every command is in a menu, with its shortcut beside it. The toolbar, the context menus and the shortcuts run the same commands, and a menu item is available exactly when its command can run. The tables below are written by a test from the menus of each system, so they cannot drift from the application. To update them after a change, run the test on that system with `ARCFORGE_UPDATE_COMMAND_DOCS=1`:
+
+```sh
+# Windows and Linux
+ARCFORGE_UPDATE_COMMAND_DOCS=1 cargo test -p arcforge-ui-egui --lib commands_document
+# macOS
+ARCFORGE_UPDATE_COMMAND_DOCS=1 cargo test -p arcforge-platform-macos --test form_window commands_document
+```
+
+To look up a command by what it does, use **Help > Find a Command…** on Windows and Linux (Ctrl+Shift+P). It searches names, menus and common synonyms such as "unzip", and runs the command. On macOS the search field in the Help menu finds a command by its name.
+
+Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspector and Hide Inspector. The tables show them as a new window without an archive has them. On Windows and Linux, **File > Move Archive To** also lists Documents, Desktop, Downloads and the folders you added to Files. [Why the shortcuts are what they are](reference/betterzip-6.md#settings-activity-and-find-a-command) records where they differ from Finder, File Explorer or BetterZip.
+
+## macOS
+
+<!-- commands: macos -->
+
+| Menu | Command | Shortcut |
+| --- | --- | --- |
+| ArcForge | About ArcForge |  |
+| ArcForge | Settings… | Command-Comma |
+| ArcForge | Hide ArcForge | Command-H |
+| ArcForge | Hide Others | Option-Command-H |
+| ArcForge | Show All |  |
+| ArcForge | Quit ArcForge | Command-Q |
+| File | New Archive… | Command-N |
+| File | Open… | Command-O |
+| File | Open by Path… |  |
+| File | Open As… |  |
+| File | Quick Look | Command-Y |
+| File | Close Archive | Command-W |
+| File | Extract All… | Command-R |
+| File | Extract Selected… | Shift-Command-R |
+| File | Save | Command-S |
+| File | Save As… | Shift-Command-S |
+| File | ZIP Write Limits… |  |
+| File | macOS Metadata in Archives… |  |
+| File | Rename… |  |
+| File | Move To… |  |
+| File | Revert to Saved |  |
+| File | New Folder | Shift-Command-N |
+| File | Add Files… | Command-D |
+| File | Add Folder… |  |
+| File › Update from Disk | Update Files… |  |
+| File › Update from Disk | Update Folder… |  |
+| File › Update from Disk | Freshen Files… |  |
+| File › Update from Disk | Freshen Folder… |  |
+| File › Update from Disk | Synchronize Folder… |  |
+| File › Export Listing › Full Archive | CSV… |  |
+| File › Export Listing › Full Archive | Text… |  |
+| File › Export Listing › Current View | CSV… |  |
+| File › Export Listing › Current View | Text… |  |
+| File › Export Listing › Selection | CSV… |  |
+| File › Export Listing › Selection | Text… |  |
+| File | Test Archive | Command-T |
+| File | Repair Archive… |  |
+| File | Rebuild Volumes… |  |
+| File | Portable Cleanup… |  |
+| File | Forget Remembered Password |  |
+| File | Forget All Remembered Passwords… |  |
+| File | Filename Encoding… | Shift-Command-E |
+| File | Convert Filenames to UTF-8… |  |
+| File | Cancel Operation | Command-Period |
+| Edit | Undo | Command-Z |
+| Edit | Redo | Shift-Command-Z |
+| Edit | Cut | Command-X |
+| Edit | Copy | Command-C |
+| Edit | Paste | Command-V |
+| Edit | Rename… |  |
+| Edit | Delete Selected |  |
+| Edit | Select All | Command-A |
+| Edit | Deselect All | Option-Command-A |
+| Edit | Find… | Command-F |
+| Edit | Search in Files | Option-Command-F |
+| View | as Outline | Command-2 |
+| View | as List | Command-1 |
+| View | as Columns | Command-3 |
+| View | as Icons | Command-4 |
+| View | as Flat List | Command-5 |
+| View | Preview Selected |  |
+| View | Folders First |  |
+| View › Sort By | Archive Order |  |
+| View › Sort By | Name |  |
+| View › Sort By | Modified |  |
+| View › Sort By | Size |  |
+| View › Sort By | Kind |  |
+| View › Sort By | Packed |  |
+| View › Sort By | Ratio |  |
+| View › Sort By | Attributes |  |
+| View › Sort By | Path |  |
+| View › Sort By | CRC-32 |  |
+| View › Sort By | Comment |  |
+| View › Sort By | Index |  |
+| View › Sort By | Status |  |
+| View › Sort By | Total Size |  |
+| View › Sort By | Method |  |
+| View › Sort By | Ascending |  |
+| View › Sort By | Descending |  |
+| View › Columns | Auto Size Columns |  |
+| View › Columns | Name |  |
+| View › Columns | Modified |  |
+| View › Columns | Size |  |
+| View › Columns | Kind |  |
+| View › Columns | Packed |  |
+| View › Columns | Ratio |  |
+| View › Columns | Attributes |  |
+| View › Columns | Path |  |
+| View › Columns | CRC-32 |  |
+| View › Columns | Comment |  |
+| View › Columns | Index |  |
+| View › Columns | Status |  |
+| View › Columns | Total Size |  |
+| View › Columns | Method |  |
+| View | Large List Icons |  |
+| View | Only Staged Changes |  |
+| View | Show Sidebar | Command-B |
+| View | Show Inspector | Command-I |
+| View › Inspector | Overview |  |
+| View › Inspector | Information |  |
+| View › Inspector | Hex |  |
+| View | Focus Previous Pane | Option-Command-Left Arrow |
+| View | Focus Next Pane | Option-Command-Right Arrow |
+| View | Show Hidden Files | Shift-Command-Period |
+| View | Refresh Sidebar |  |
+| View | Toolbar Icons Only |  |
+| View | Toolbar Icons and Text |  |
+| View | Toolbar Text Only |  |
+| View | Hide Toolbar | Option-Command-T |
+| View | Customize Toolbar… |  |
+| View › Appearance | System |  |
+| View › Appearance | Light |  |
+| View › Appearance | Dark |  |
+| View | Enter Full Screen | Control-Command-F |
+| Go | Back | Command-[ |
+| Go | Forward | Command-] |
+| Go | Open | Command-Down Arrow |
+| Go | Enclosing Folder | Command-Up Arrow |
+| Window | Minimize | Command-M |
+| Window | Zoom |  |
+| Window | Activity | Option-Command-0 |
+| Window | Bring All to Front |  |
+| Help | ArcForge Help | Command-Question Mark |
+| Help | Release Notes |  |
+| Help | License and Notices |  |
+| Help | Report an Issue… |  |
+| Help | Copy Diagnostics |  |
+| Help | Show Settings File in Finder |  |
+
+<!-- end -->
+
+## Windows
+
+<!-- commands: windows -->
+
+| Menu | Command | Shortcut |
+| --- | --- | --- |
+| File | New archive… | Ctrl+N |
+| File | Open archive… | Ctrl+O |
+| File | Open by path… |  |
+| File | Open as… |  |
+| File | Close archive | Ctrl+W |
+| File | Revert to saved |  |
+| File | Rename archive… |  |
+| File › Move archive to | Move to Recycle Bin |  |
+| File › Move archive to | Other folder… |  |
+| File › Move archive to | Edit places… |  |
+| File | Save | Ctrl+S |
+| File | Save as… | Ctrl+Shift+S |
+| File › Extract | Extract selected… |  |
+| File › Extract | Extract all… |  |
+| File | Test archive | Ctrl+T |
+| File | Repair archive… |  |
+| File | Rebuild volumes… |  |
+| File › Export listing › Full archive | CSV… |  |
+| File › Export listing › Full archive | Text… |  |
+| File › Export listing › Current view | CSV… |  |
+| File › Export listing › Current view | Text… |  |
+| File › Export listing › Selection | CSV… |  |
+| File › Export listing › Selection | Text… |  |
+| File | Add folder… |  |
+| File | Add files… | Ctrl+D |
+| File › Update from disk | Update files… |  |
+| File › Update from disk | Update folder… |  |
+| File › Update from disk | Freshen files… |  |
+| File › Update from disk | Freshen folder… |  |
+| File › Update from disk | Synchronize folder… |  |
+| File | New folder | Ctrl+Shift+N |
+| File | Portable cleanup… |  |
+| File | Filename encoding… |  |
+| File | Convert filenames to UTF-8… |  |
+| File | ZIP write limits… |  |
+| File | macOS metadata in archives… |  |
+| File | Settings… | Ctrl+, |
+| File | Cancel operation |  |
+| File | Exit |  |
+| Edit | Undo | Ctrl+Z |
+| Edit | Redo | Ctrl+Y |
+| Edit | Cut | Ctrl+X |
+| Edit | Copy | Ctrl+C |
+| Edit | Paste | Ctrl+V |
+| Edit | Rename… | F2 |
+| Edit | Delete | Delete |
+| Edit | Select all | Ctrl+A |
+| Edit | Select none |  |
+| Edit | Search archive | Ctrl+F |
+| Edit | Search in Files | Ctrl+Shift+F |
+| View | Outline | Ctrl+2 |
+| View | Full paths | Ctrl+1 |
+| View | Flat list | Ctrl+5 |
+| View | Columns | Ctrl+3 |
+| View | Icons | Ctrl+4 |
+| View | Preview selected |  |
+| View | Open preview window | Space |
+| View | Large list icons |  |
+| View | Folders first |  |
+| View › Sort by | Archive order |  |
+| View › Sort by | Name |  |
+| View › Sort by | Modified |  |
+| View › Sort by | Size |  |
+| View › Sort by | Kind |  |
+| View › Sort by | Ratio |  |
+| View › Sort by | Ascending |  |
+| View › Sort by | Descending |  |
+| View › Visible columns | Auto size columns |  |
+| View › Visible columns | Name |  |
+| View › Visible columns | Modified |  |
+| View › Visible columns | Size |  |
+| View › Visible columns | Kind |  |
+| View › Visible columns | Packed |  |
+| View › Visible columns | Ratio |  |
+| View › Visible columns | Attributes |  |
+| View › Visible columns | Path |  |
+| View › Visible columns | CRC-32 |  |
+| View › Visible columns | Comment |  |
+| View › Visible columns | Index |  |
+| View › Visible columns | Status |  |
+| View › Visible columns | Total size |  |
+| View › Visible columns | Method |  |
+| View | Only staged changes |  |
+| View | Files pane | Ctrl+B |
+| View | Info and preview |  |
+| View › Inspector tab | File |  |
+| View › Inspector tab | Info |  |
+| View › Inspector tab | Hex |  |
+| View | Hidden items |  |
+| View | Refresh Files pane | F5 |
+| View › Appearance | Use system setting |  |
+| View › Appearance | Light |  |
+| View › Appearance | Dark |  |
+| View | Customize toolbar… |  |
+| View | Focus previous pane | Shift+F6 |
+| View | Focus next pane | F6 |
+| View | Hide toolbar |  |
+| View | Activity | Ctrl+J |
+| Go | Back | Alt+Left |
+| Go | Forward | Alt+Right |
+| Go | Open | Enter |
+| Go | Enclosing folder | Alt+Up |
+| Help | View help | F1 |
+| Help | Release notes |  |
+| Help | License and notices |  |
+| Help | Report an issue… |  |
+| Help | Copy diagnostics |  |
+| Help | Open settings file location |  |
+| Help | Find a command… | Ctrl+Shift+P |
+
+<!-- end -->
+
+## Linux
+
+<!-- commands: linux -->
+
+| Menu | Command | Shortcut |
+| --- | --- | --- |
+| File | New Archive… | Ctrl+N |
+| File | Open Archive… | Ctrl+O |
+| File | Open by Path… |  |
+| File | Open As… |  |
+| File | Close Archive | Ctrl+W |
+| File | Revert to Saved |  |
+| File | Rename Archive… |  |
+| File › Move Archive To | Move to Trash |  |
+| File › Move Archive To | Other Folder… |  |
+| File › Move Archive To | Edit Places… |  |
+| File | Save | Ctrl+S |
+| File | Save As… | Ctrl+Shift+S |
+| File › Extract | Extract Selected… |  |
+| File › Extract | Extract All… |  |
+| File | Test Archive | Ctrl+T |
+| File | Repair Archive… |  |
+| File | Rebuild Volumes… |  |
+| File › Export Listing › Full Archive | CSV… |  |
+| File › Export Listing › Full Archive | Text… |  |
+| File › Export Listing › Current View | CSV… |  |
+| File › Export Listing › Current View | Text… |  |
+| File › Export Listing › Selection | CSV… |  |
+| File › Export Listing › Selection | Text… |  |
+| File | Add Folder… |  |
+| File | Add Files… | Ctrl+D |
+| File › Update from Disk | Update Files… |  |
+| File › Update from Disk | Update Folder… |  |
+| File › Update from Disk | Freshen Files… |  |
+| File › Update from Disk | Freshen Folder… |  |
+| File › Update from Disk | Synchronize Folder… |  |
+| File | New Folder | Ctrl+Shift+N |
+| File | Portable Cleanup… |  |
+| File | Filename Encoding… |  |
+| File | Convert Filenames to UTF-8… |  |
+| File | ZIP Write Limits… |  |
+| File | macOS Metadata in Archives… |  |
+| File | Settings… | Ctrl+, |
+| File | Cancel Operation |  |
+| File | Quit | Ctrl+Q |
+| Edit | Undo | Ctrl+Z |
+| Edit | Redo | Ctrl+Shift+Z |
+| Edit | Cut | Ctrl+X |
+| Edit | Copy | Ctrl+C |
+| Edit | Paste | Ctrl+V |
+| Edit | Rename… | F2 |
+| Edit | Delete | Delete |
+| Edit | Select All | Ctrl+A |
+| Edit | Select None |  |
+| Edit | Search Archive | Ctrl+F |
+| Edit | Search in Files | Ctrl+Shift+F |
+| View | Outline | Ctrl+2 |
+| View | Full Paths | Ctrl+1 |
+| View | Flat List | Ctrl+5 |
+| View | Columns | Ctrl+3 |
+| View | Icons | Ctrl+4 |
+| View | Preview Selected |  |
+| View | Open Preview Window | Space |
+| View | Large List Icons |  |
+| View | Folders First |  |
+| View › Sort By | Archive Order |  |
+| View › Sort By | Name |  |
+| View › Sort By | Modified |  |
+| View › Sort By | Size |  |
+| View › Sort By | Kind |  |
+| View › Sort By | Ratio |  |
+| View › Sort By | Ascending |  |
+| View › Sort By | Descending |  |
+| View › Visible Columns | Auto Size Columns |  |
+| View › Visible Columns | Name |  |
+| View › Visible Columns | Modified |  |
+| View › Visible Columns | Size |  |
+| View › Visible Columns | Kind |  |
+| View › Visible Columns | Packed |  |
+| View › Visible Columns | Ratio |  |
+| View › Visible Columns | Attributes |  |
+| View › Visible Columns | Path |  |
+| View › Visible Columns | CRC-32 |  |
+| View › Visible Columns | Comment |  |
+| View › Visible Columns | Index |  |
+| View › Visible Columns | Status |  |
+| View › Visible Columns | Total Size |  |
+| View › Visible Columns | Method |  |
+| View | Only Staged Changes |  |
+| View | Files Pane | Ctrl+B |
+| View | Info and Preview |  |
+| View › Inspector Tab | File |  |
+| View › Inspector Tab | Info |  |
+| View › Inspector Tab | Hex |  |
+| View | Hidden Items | Ctrl+H |
+| View | Refresh Files Pane | F5 |
+| View › Appearance | Follow System Style |  |
+| View › Appearance | Light |  |
+| View › Appearance | Dark |  |
+| View | Customize Toolbar… |  |
+| View | Focus Previous Pane | Shift+F6 |
+| View | Focus Next Pane | F6 |
+| View | Hide Toolbar |  |
+| View | Activity | Ctrl+J |
+| Go | Back | Alt+Left |
+| Go | Forward | Alt+Right |
+| Go | Open | Enter |
+| Go | Enclosing Folder | Alt+Up |
+| Help | Help | F1 |
+| Help | Release Notes |  |
+| Help | License and Notices |  |
+| Help | Report an Issue… |  |
+| Help | Copy Diagnostics |  |
+| Help | Show Settings File |  |
+| Help | Find a Command… | Ctrl+Shift+P |
+
+<!-- end -->

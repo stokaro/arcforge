@@ -7,7 +7,7 @@ Status: owner-decided, 11 December 2026.
 | Component | License |
 | --- | --- |
 | `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/preview-windows` | [PolyForm Strict 1.0.0](../../licenses/PolyForm-Strict-1.0.0.txt) |
-| Everything else: the core, the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
+| Everything else: the core, the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/form`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
 
 The core and the command-line program stay open source without limits. The
 native parts of the Windows and macOS applications can be read, built and used
@@ -34,10 +34,14 @@ or macOS on the MIT parts; the owner accepted that.
 - Code that Linux also uses goes into an MIT crate. Put only what belongs to
   Windows or macOS into the four crates.
 - Nothing under MIT depends on the four crates, except the desktop program
-  `apps/arcforge`, which starts the platform's shell.
+  `apps/arcforge`, which starts the platform's shell. Nothing under MIT
+  compiles one of their files either, with `#[path]` or an `include` macro.
+- Calls to Windows and macOS that the core or the command-line program needs
+  (files, the console, the credential store, free memory) go into
+  `crates/platform-fs`.
 - Adapted third-party source keeps its own license and notices in every folder.
-- `cargo xtask layers` checks the license of each crate, its license file and
-  these dependencies.
+- `cargo xtask layers` checks the license of each crate, its license file,
+  these dependencies and the files an MIT crate compiles in.
 
 The manifests say `LicenseRef-PolyForm-Strict-1.0.0`, because the SPDX list has
 no identifier for this license.

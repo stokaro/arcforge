@@ -640,7 +640,8 @@ func exerciseAuxiliaryWindows(app: Process, mainWindow: CGWindowID, output: URL)
     }
 
     try await key(43, modifiers: .maskCommand)  // Cmd+comma
-    let settings = try await waitForWindow { $0 == "ArcForge Settings" }
+    // The title is the name of the page that is open.
+    let settings = try await waitForWindow { $0 == "General" }
     let settingsFocus = focusedTitle() == settings.1
     try capture(settings.0, into: "native-settings.png")
     try await key(53)  // Escape

@@ -17,6 +17,7 @@ arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
 arcforge-platform-fs = { path = "crates/platform-fs" }
+arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }

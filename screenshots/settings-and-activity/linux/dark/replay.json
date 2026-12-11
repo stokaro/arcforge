@@ -1,0 +1,1233 @@
+{
+  "source": "309ac68129e25734c1e8cbcb31e21b71a40d83bd",
+  "session": "plasma",
+  "appearance": "dark",
+  "architecture": "aarch64",
+  "application_sha256": "82d2afdd8e344ab4e17b18b8ccca76e6317683d5b83039f662f510bee3f53934",
+  "frames": {
+    "01-archive-tested": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-menu-file": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-menu-edit": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-menu-view": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-menu-go": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-menu-help": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "03-settings-0-opened": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search",
+          "focused": true
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General",
+          "selected": true
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "combo box",
+          "name": "Appearance, Dark",
+          "description": "ArcForge can stay light or dark, whatever the system shows."
+        },
+        {
+          "role": "combo box",
+          "name": "File sizes, KiB, MiB, GiB (1 KiB is 1,024 bytes)",
+          "description": "How lists, reports and progress write a size."
+        },
+        {
+          "role": "check box",
+          "name": "Use relative dates",
+          "description": "The list writes Today and Yesterday. The Inspector keeps the full date."
+        },
+        {
+          "role": "check box",
+          "name": "Show hidden items in Files",
+          "description": "Lists the files and folders that the system hides."
+        },
+        {
+          "role": "check box",
+          "name": "List every volume of a set",
+          "description": "Files otherwise lists only the first volume, which opens the whole archive."
+        }
+      ]
+    },
+    "03-settings-1-general": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "combo box",
+          "name": "Appearance, Dark",
+          "description": "ArcForge can stay light or dark, whatever the system shows."
+        },
+        {
+          "role": "combo box",
+          "name": "File sizes, KiB, MiB, GiB (1 KiB is 1,024 bytes)",
+          "description": "How lists, reports and progress write a size."
+        },
+        {
+          "role": "check box",
+          "name": "Use relative dates",
+          "description": "The list writes Today and Yesterday. The Inspector keeps the full date."
+        },
+        {
+          "role": "check box",
+          "name": "Show hidden items in Files",
+          "description": "Lists the files and folders that the system hides."
+        },
+        {
+          "role": "check box",
+          "name": "List every volume of a set",
+          "description": "Files otherwise lists only the first volume, which opens the whole archive."
+        }
+      ]
+    },
+    "03-settings-2-toolbar": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "check box",
+          "name": "Show the toolbar",
+          "description": "Every command stays in the menus.",
+          "checked": true
+        },
+        {
+          "role": "combo box",
+          "name": "Button labels, Automatic",
+          "description": "Automatic hides the text in a narrow window."
+        },
+        {
+          "role": "list box",
+          "name": "Buttons",
+          "description": "Choose which commands the toolbar has, and their order."
+        },
+        {
+          "role": "list item",
+          "name": "Files",
+          "checked": true,
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "Open",
+          "checked": true
+        },
+        {
+          "role": "list item",
+          "name": "Add files",
+          "checked": true
+        },
+        {
+          "role": "list item",
+          "name": "Extract",
+          "checked": true
+        },
+        {
+          "role": "list item",
+          "name": "Save changes",
+          "checked": true
+        },
+        {
+          "role": "list item",
+          "name": "Delete selected",
+          "checked": true
+        },
+        {
+          "role": "list item",
+          "name": "View",
+          "checked": true
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Move Up",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Down"
+        },
+        {
+          "role": "button",
+          "name": "Restore Defaults",
+          "disabled": true
+        }
+      ]
+    },
+    "03-settings-3-extracting": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "check box",
+          "name": "Leave out the download mark",
+          "description": "Files from a downloaded archive then open without the system’s warning. Use it only for archives you trust."
+        },
+        {
+          "role": "combo box",
+          "name": "macOS metadata in archives, Leave Out",
+          "description": "What Extract does with the ._ files that a Mac adds to an archive."
+        }
+      ]
+    },
+    "03-settings-4-creating-and-saving": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "combo box",
+          "name": "ZIP write limits, No Limits",
+          "description": "New Archive, Add and Save stop when a ZIP would pass the limit."
+        }
+      ]
+    },
+    "03-settings-5-opening-files": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "combo box",
+          "name": "Filename encoding, Automatic (use filename evidence)",
+          "description": "For names in the open archive that do not say how they are encoded."
+        },
+        {
+          "role": "check box",
+          "name": "Use it even when the archive names another encoding",
+          "description": "For an archive whose own information about its names is wrong.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Review…",
+          "description": "Shows the names before ArcForge uses them. The archive is not changed."
+        },
+        {
+          "role": "entry",
+          "name": "Not archives",
+          "description": "Opens these files as documents, though they are archives inside. Open as Archive still shows their contents."
+        },
+        {
+          "role": "list box",
+          "name": "Applications you chose",
+          "description": "Open uses the application you chose for a type in Open With."
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Remove All",
+          "disabled": true
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        }
+      ]
+    },
+    "03-settings-6-formats": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "toggle button",
+          "name": "All formats"
+        },
+        {
+          "role": "toggle button",
+          "name": "Can create"
+        },
+        {
+          "role": "toggle button",
+          "name": "Can edit"
+        },
+        {
+          "role": "toggle button",
+          "name": "Opened by ArcForge"
+        },
+        {
+          "role": "list box",
+          "name": "Formats",
+          "description": "What ArcForge can do with each format."
+        },
+        {
+          "role": "list item",
+          "name": "ZIP, .zip, Extract, create, edit, None"
+        },
+        {
+          "role": "list item",
+          "name": "ZIP64, Extract, create, edit"
+        },
+        {
+          "role": "list item",
+          "name": "ZIP (recovered entries), Extract"
+        },
+        {
+          "role": "list item",
+          "name": "7z, .7z, Extract, create, None"
+        },
+        {
+          "role": "list item",
+          "name": "TAR (USTAR), .tar, .tgz, .tbz, .tbz2, .tb2, .txz, .tzst, .taz, Extract, create, edit, None"
+        },
+        {
+          "role": "list item",
+          "name": "TAR (PAX), Extract, create, edit"
+        },
+        {
+          "role": "list item",
+          "name": "TAR (GNU), Extract, create, edit"
+        },
+        {
+          "role": "list item",
+          "name": "gzip stream, .gz, Extract, create, None"
+        },
+        {
+          "role": "list item",
+          "name": "zlib stream, .zz, Extract, create, None"
+        },
+        {
+          "role": "list item",
+          "name": "bzip2 stream, .bz2, .bz, Extract, create, None"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "entry",
+          "name": "Details",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Always Open with ArcForge",
+          "disabled": true
+        }
+      ]
+    },
+    "03-settings-7-places": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "list box",
+          "name": "Folders in Files",
+          "description": "The folders you added to the Files pane and the Move menu, after the system’s own."
+        },
+        {
+          "role": "list item",
+          "name": "Trip archives, /work/cap3-dark/flow/home/Trip archives"
+        },
+        {
+          "role": "list item",
+          "name": "Backup drive, /work/cap3-dark/flow/home/Backup drive"
+        },
+        {
+          "role": "button",
+          "name": "Add…"
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Up",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Down",
+          "disabled": true
+        },
+        {
+          "role": "entry",
+          "name": "Name in Files",
+          "description": "Names the selected folder in ArcForge only.",
+          "disabled": true
+        }
+      ]
+    },
+    "03-settings-8-passwords": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "button",
+          "name": "Forget All…",
+          "description": "ArcForge keeps a password in the keyring only when you ask it to."
+        }
+      ]
+    },
+    "03-settings-9-advanced": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "combo box",
+          "name": "Keep the activity log, The last 1,000 operations",
+          "description": "The log has what each operation did. It never has a password."
+        },
+        {
+          "role": "button",
+          "name": "Show Activity",
+          "description": "Lists the operations with their reports."
+        },
+        {
+          "role": "button",
+          "name": "Reset Settings…",
+          "description": "Returns every choice, the panes and the folders in Files to their defaults."
+        }
+      ]
+    },
+    "04-settings-search": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search",
+          "focused": true
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "check box",
+          "name": "Leave out the download mark",
+          "description": "Files from a downloaded archive then open without the system’s warning. Use it only for archives you trust."
+        }
+      ]
+    },
+    "05-find-a-command": {
+      "window": "Find a Command",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "Find a Command": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Find a Command"
+        },
+        {
+          "role": "entry",
+          "name": "Type what you want to do",
+          "focused": true
+        },
+        {
+          "role": "list box",
+          "name": "Commands"
+        },
+        {
+          "role": "list item",
+          "name": "Extract Selected…, File › Extract",
+          "disabled": true
+        },
+        {
+          "role": "list item",
+          "name": "Extract All…, File › Extract",
+          "selected": true
+        },
+        {
+          "role": "button",
+          "name": "Run"
+        }
+      ]
+    },
+    "09-move-archive-to": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "10-archive-moved": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "06-test-failed": {
+      "window": null,
+      "windows": {
+        "Damaged notes.zip — ArcForge": true
+      }
+    },
+    "07-activity": {
+      "window": "Activity",
+      "windows": {
+        "Damaged notes.zip — ArcForge": true,
+        "Activity": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Activity"
+        },
+        {
+          "role": "entry",
+          "name": "Search",
+          "focused": true
+        },
+        {
+          "role": "toggle button",
+          "name": "All"
+        },
+        {
+          "role": "toggle button",
+          "name": "Problems"
+        },
+        {
+          "role": "toggle button",
+          "name": "Extract"
+        },
+        {
+          "role": "toggle button",
+          "name": "Create and save"
+        },
+        {
+          "role": "toggle button",
+          "name": "Test and repair"
+        },
+        {
+          "role": "list box",
+          "name": "Activity"
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 10:26, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 10:25, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
+        },
+        {
+          "role": "entry",
+          "name": "Details",
+          "disabled": true
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Copy"
+        },
+        {
+          "role": "button",
+          "name": "Copy All"
+        },
+        {
+          "role": "button",
+          "name": "Show in Folder"
+        },
+        {
+          "role": "button",
+          "name": "Clear Log…"
+        }
+      ]
+    },
+    "08-activity-report": {
+      "window": "Activity",
+      "windows": {
+        "Damaged notes.zip — ArcForge": true,
+        "Activity": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Activity"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "toggle button",
+          "name": "All"
+        },
+        {
+          "role": "toggle button",
+          "name": "Problems"
+        },
+        {
+          "role": "toggle button",
+          "name": "Extract"
+        },
+        {
+          "role": "toggle button",
+          "name": "Create and save"
+        },
+        {
+          "role": "toggle button",
+          "name": "Test and repair"
+        },
+        {
+          "role": "list box",
+          "name": "Activity"
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 10:26, Test, Damaged notes.zip, Tested “Damaged notes.zip”: 1 damaged entry · 2 intact",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 10:25, Test, Field notes.zip, Tested “Field notes.zip”: all 3 entries are intact."
+        },
+        {
+          "role": "entry",
+          "name": "Details",
+          "disabled": true
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Copy"
+        },
+        {
+          "role": "button",
+          "name": "Copy All"
+        },
+        {
+          "role": "button",
+          "name": "Show in Folder"
+        },
+        {
+          "role": "button",
+          "name": "Clear Log…"
+        }
+      ]
+    }
+  },
+  "findings": [],
+  "status": "passed",
+  "exits": [
+    0,
+    0
+  ],
+  "unsettled_frames": [
+    "07-activity"
+  ],
+  "activity": [
+    {
+      "kind": "test",
+      "outcome": "completed",
+      "summary": "Tested “Field notes.zip”: all 3 entries are intact."
+    },
+    {
+      "kind": "test",
+      "outcome": "warnings",
+      "summary": "Tested “Damaged notes.zip”: 1 damaged entry · 2 intact"
+    }
+  ]
+}

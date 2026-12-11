@@ -5,7 +5,6 @@ use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::{DesktopToolbar, ToolbarItem, ToolbarLabels};
 use egui::{Align, Button, Color32, Frame, Layout, Margin, Rect, Response, Ui, pos2, vec2};
 
-use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, LineIcon, MenuCommand, MenuEntry, ToolbarState, WorkspaceCommand as Command,
     appearance, chrome_color, desktop_menu, horizontal_hairline, paint_icon, selection_color,
@@ -76,78 +75,6 @@ impl ArchiveWorkspace {
                 }
                 horizontal_hairline(ui);
             });
-    }
-
-    pub(super) fn toolbar_settings(&mut self, ui: &mut Ui) {
-        let mut layout = self.desktop_toolbar_layout;
-        let state = self.toolbar_state();
-        egui::Panel::bottom("toolbar_settings_actions")
-            .frame(Frame::NONE.inner_margin(Margin {
-                top: 6,
-                ..Margin::ZERO
-            }))
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let index = layout
-                        .items()
-                        .iter()
-                        .position(|(item, _)| *item == self.settings_toolbar_selection)
-                        .expect("the toolbar contains each known command");
-                    if ui.add_enabled(index > 0, Button::new("Move up")).clicked() {
-                        layout.swap(index, index - 1);
-                    }
-                    if ui
-                        .add_enabled(index + 1 < layout.items().len(), Button::new("Move down"))
-                        .clicked()
-                    {
-                        layout.swap(index, index + 1);
-                    }
-                    if ui.button("Restore defaults").clicked() {
-                        layout = DesktopToolbar::default();
-                    }
-                });
-            });
-        ui.label("Button labels");
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                (ToolbarLabels::Automatic, "Automatic"),
-                (ToolbarLabels::Icons, "Icons only"),
-                (ToolbarLabels::IconsAndText, "Icons and text"),
-                (ToolbarLabels::Text, "Text only"),
-            ] {
-                ui.radio_value(&mut layout.labels, mode, appearance::window_text(ui, label));
-            }
-        });
-        ui.add_space(12.0);
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show_contrasted(ui, |ui| {
-                egui::Grid::new("desktop_toolbar_order")
-                    .min_col_width(82.0)
-                    .show(ui, |ui| {
-                        ui.label(appearance::strong(ui, "Command"));
-                        ui.label(appearance::strong(ui, "Show"));
-                        ui.end_row();
-                        for &(item, mut visible) in self.desktop_toolbar_layout.items() {
-                            let label = tool(item, &state).label;
-                            ui.selectable_value(&mut self.settings_toolbar_selection, item, label);
-                            let response = ui.checkbox(&mut visible, "");
-                            response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::CheckBox,
-                                    true,
-                                    visible,
-                                    format!("Show {label}"),
-                                )
-                            });
-                            if response.changed() {
-                                layout.set_visible(item, visible);
-                            }
-                            ui.end_row();
-                        }
-                    });
-            });
-        self.update_desktop_toolbar(layout, ui.ctx());
     }
 
     pub(super) fn desktop_toolbar_names(&self) -> [&'static str; ToolbarItem::DEFAULT_ORDER.len()] {
@@ -308,7 +235,7 @@ impl ArchiveWorkspace {
     fn toolbar_submenu(&self, item: ToolbarItem, state: &ToolbarState) -> Vec<MenuEntry> {
         match item {
             ToolbarItem::Extract => desktop_menu::extract(state),
-            ToolbarItem::View => desktop_menu::view(state, self.can_open_preview_window()),
+            ToolbarItem::View => desktop_menu::view(state),
             _ => Vec::new(),
         }
     }

@@ -1,0 +1,404 @@
+//! The views around the page of a form window: the list of pages with its
+//! search field, or the page alone.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use arcforge_form::{Form, Page};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::ProtocolObject;
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSAutoresizingMaskOptions, NSBorderType, NSImage, NSImageView,
+    NSLineBreakMode, NSScrollView, NSSearchField, NSSplitViewController, NSSplitViewItem,
+    NSTableCellView, NSTableColumn, NSTableView, NSTableViewRowSizeStyle, NSTableViewStyle,
+    NSTextField, NSToolbar, NSToolbarDisplayMode, NSToolbarItemIdentifier,
+    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSView, NSViewController, NSWindowStyleMask,
+    NSWindowToolbarStyle,
+};
+use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize};
+
+use super::host::FormHost;
+use super::parts::{FormTable, add_scroller};
+use super::{PAGES_TAG, rect, select_row, text};
+
+const SIDEBAR_WIDTH: f64 = 208.0;
+const SIDEBAR_MARGIN: f64 = 10.0;
+
+/// The part of the window a view lays out.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Area {
+    /// The search field over the list of pages.
+    Sidebar,
+    /// The scroll view with the page.
+    Content,
+    /// The page itself. The content area lays it out.
+    Document,
+}
+
+define_class!(
+    // SAFETY: NSView allows subclasses. This one is initialized with
+    // initWithFrame:, has no custom Drop, and changes only its layout.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = (Weak<FormHost>, Area)]
+    pub(super) struct AreaView;
+
+    impl AreaView {
+        // SAFETY: The signature matches NSView's property getter.
+        #[unsafe(method(isFlipped))]
+        fn flipped(&self) -> bool {
+            true
+        }
+
+        // SAFETY: The signature matches NSView's method.
+        #[unsafe(method(layout))]
+        fn lay_out(&self) {
+            // SAFETY: NSView requires its subclasses to call this method.
+            let _: () = unsafe { msg_send![super(self), layout] };
+            let (host, area) = self.ivars();
+            if let Some(host) = host.load() {
+                match area {
+                    Area::Sidebar => host.lay_out_sidebar(),
+                    Area::Content => host.lay_out_content(),
+                    Area::Document => {}
+                }
+            }
+        }
+
+        // SAFETY: The signature matches NSView's method.
+        #[unsafe(method(setFrameSize:))]
+        fn resize(&self, size: NSSize) {
+            // SAFETY: NSView implements the overridden method.
+            let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
+            if self.ivars().1 != Area::Document {
+                self.setNeedsLayout(true);
+            }
+        }
+    }
+);
+
+impl AreaView {
+    fn new(host: &FormHost, area: Area) -> Retained<Self> {
+        let allocated = Self::alloc(host.mtm()).set_ivars((Weak::new(host), area));
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 400.0));
+        // SAFETY: This is NSView's designated initializer.
+        unsafe { msg_send![super(allocated), initWithFrame: frame] }
+    }
+}
+
+/// What the form needs: a list of pages, one page, or one table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Kind {
+    Pages,
+    Page,
+    Table,
+}
+
+impl Kind {
+    pub(super) fn of(form: &Form) -> Self {
+        if form.pages.len() > 1 {
+            Self::Pages
+        } else if form.is_table() {
+            Self::Table
+        } else {
+            Self::Page
+        }
+    }
+
+    /// The window's first size and its smallest one.
+    fn sizes(self) -> (NSSize, NSSize) {
+        match self {
+            Self::Pages => (NSSize::new(800.0, 540.0), NSSize::new(680.0, 400.0)),
+            Self::Page => (NSSize::new(540.0, 420.0), NSSize::new(420.0, 240.0)),
+            Self::Table => (NSSize::new(720.0, 480.0), NSSize::new(480.0, 320.0)),
+        }
+    }
+}
+
+/// The views that stay while pages come and go.
+pub(super) struct Root {
+    pub(super) kind: Kind,
+    pub(super) search: Option<Retained<NSSearchField>>,
+    pub(super) sidebar: Option<Sidebar>,
+    pub(super) content: Retained<AreaView>,
+    pub(super) scroll: Retained<NSScrollView>,
+    pub(super) document: Retained<AreaView>,
+    /// Keeps the two view controllers of a window with pages.
+    _split: Option<Retained<NSSplitViewController>>,
+}
+
+pub(super) struct Sidebar {
+    pub(super) view: Retained<AreaView>,
+    pub(super) scroll: Retained<NSScrollView>,
+    pub(super) table: Retained<FormTable>,
+    /// The titles and symbols in the list.
+    pub(super) pages: RefCell<Vec<(String, &'static str)>>,
+}
+
+impl FormHost {
+    /// The title, the search hint and the list of pages.
+    pub(super) fn refresh_frame(&self, root: &Root, form: &Form, page: &Page, searching: bool) {
+        let window = self.window();
+        // A window with pages is named after its page, as System Settings is.
+        let title = match root.kind {
+            Kind::Pages => &page.title,
+            Kind::Page | Kind::Table => &form.title,
+        };
+        if window.title().to_string() != *title {
+            window.setTitle(&text(title));
+        }
+        if let Some(field) = &root.search
+            && field
+                .placeholderString()
+                .is_none_or(|hint| hint.to_string() != form.search_hint)
+        {
+            let hint = text(&form.search_hint);
+            field.setPlaceholderString(Some(&hint));
+            field.setAccessibilityLabel(Some(&hint));
+        }
+        let Some(sidebar) = &root.sidebar else {
+            return;
+        };
+        let pages: Vec<_> = form
+            .pages
+            .iter()
+            .map(|page| (page.title.clone(), page.symbol))
+            .collect();
+        if *sidebar.pages.borrow() != pages {
+            sidebar.pages.replace(pages);
+            sidebar.table.reloadData();
+        }
+        // No page is selected beside the results, so a click on any page
+        // goes there.
+        sidebar.table.setAllowsEmptySelection(searching);
+        if searching {
+            // SAFETY: nil is a valid sender.
+            unsafe { sidebar.table.deselectAll(None) };
+        } else if sidebar.table.selectedRow() != form.page as isize {
+            select_row(&sidebar.table, Some(form.page));
+            sidebar.table.scrollRowToVisible(form.page as isize);
+        }
+    }
+
+    /// Lay the page out for the size of its scroll view.
+    pub(super) fn lay_out_content(&self) {
+        let (Some(root), Some(shown)) = (self.root(), self.shown()) else {
+            return;
+        };
+        let bounds = root.content.bounds();
+        let top = root.content.safeAreaInsets().top;
+        if root.scroll.frame() != bounds {
+            root.scroll.setFrame(bounds);
+        }
+        let height = (bounds.size.height - top).max(0.0);
+        // A scroller that takes space appears or goes with the height of
+        // the page, which follows its width.
+        for _ in 0..2 {
+            let width = root.scroll.contentSize().width;
+            let used = shown.lay_out(width, height, root.kind == Kind::Pages);
+            let size = NSSize::new(width, used.max(height));
+            if root.document.frame().size != size {
+                root.document.setFrameSize(size);
+            }
+            if root.scroll.contentSize().width == width {
+                break;
+            }
+        }
+    }
+
+    fn lay_out_sidebar(&self) {
+        let Some(root) = self.root() else {
+            return;
+        };
+        let (Some(sidebar), Some(search)) = (&root.sidebar, &root.search) else {
+            return;
+        };
+        let bounds = sidebar.view.bounds();
+        let top = sidebar.view.safeAreaInsets().top;
+        let height = search.intrinsicContentSize().height;
+        let width = (bounds.size.width - 2.0 * SIDEBAR_MARGIN).max(0.0);
+        search.setFrame(rect(SIDEBAR_MARGIN, top, width, height));
+        let list = top + height + SIDEBAR_MARGIN;
+        sidebar.scroll.setFrame(rect(
+            0.0,
+            list,
+            bounds.size.width,
+            (bounds.size.height - list).max(0.0),
+        ));
+        sidebar.table.sizeLastColumnToFit();
+    }
+
+    /// The views around the page, for the kind of the current form.
+    pub(super) fn build_root(&self) {
+        let mtm = self.mtm();
+        let window = self.window();
+        let kind = Kind::of(&self.form());
+        let (first, least) = kind.sizes();
+        let size = if self.root().is_some() {
+            window.contentRectForFrameRect(window.frame()).size
+        } else {
+            first
+        };
+        if let Some(old) = window.contentView() {
+            self.ivars().retired.borrow_mut().push(old);
+        }
+
+        let content = AreaView::new(self, Area::Content);
+        let document = AreaView::new(self, Area::Document);
+        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), content.bounds());
+        add_scroller(&scroll);
+        scroll.setDrawsBackground(false);
+        scroll.setBorderType(NSBorderType::NoBorder);
+        scroll.setDocumentView(Some(&document));
+        content.addSubview(&scroll);
+
+        let search = (kind != Kind::Page).then(|| self.search_field());
+        let (sidebar, split) = if kind == Kind::Pages {
+            let sidebar = self.sidebar(search.as_deref());
+            let split = split_controller(mtm, &sidebar.view, &content, size);
+            window.setStyleMask(window.styleMask() | NSWindowStyleMask::FullSizeContentView);
+            window.setContentViewController(Some(&split));
+            let toolbar = NSToolbar::initWithIdentifier(
+                NSToolbar::alloc(mtm),
+                &text("org.stokaro.arcforge.form"),
+            );
+            toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
+            toolbar.setAllowsUserCustomization(false);
+            toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+            window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+            window.setToolbar(Some(&toolbar));
+            (Some(sidebar), Some(split))
+        } else {
+            window.setToolbar(None);
+            window.setContentViewController(None);
+            window.setStyleMask(window.styleMask() & !NSWindowStyleMask::FullSizeContentView);
+            window.setContentView(Some(&content));
+            (None, None)
+        };
+        window.setExcludedFromWindowsMenu(kind == Kind::Pages);
+        window.setContentMinSize(least);
+        window.setContentSize(size);
+        self.ivars().root.replace(Some(Rc::new(Root {
+            kind,
+            search,
+            sidebar,
+            content,
+            scroll,
+            document,
+            _split: split,
+        })));
+    }
+
+    fn search_field(&self) -> Retained<NSSearchField> {
+        let field = NSSearchField::new(self.mtm());
+        field.setSendsSearchStringImmediately(true);
+        field.setAccessibilityIdentifier(Some(&text("search")));
+        // SAFETY: The host outlives the window's use of the field, AppKit
+        // holds both weakly, and the action takes one NSSearchField sender.
+        unsafe {
+            NSSearchField::setDelegate(&field, Some(ProtocolObject::from_ref(self)));
+            field.setTarget(Some(self));
+            field.setAction(Some(sel!(formSearch:)));
+        }
+        field
+    }
+
+    /// The list of pages, as a source list.
+    fn sidebar(&self, search: Option<&NSSearchField>) -> Sidebar {
+        let mtm = self.mtm();
+        let view = AreaView::new(self, Area::Sidebar);
+        let frame = rect(0.0, 0.0, SIDEBAR_WIDTH, 300.0);
+        let table = FormTable::new(self, frame);
+        table.setTag(PAGES_TAG);
+        table.setHeaderView(None);
+        table.setStyle(NSTableViewStyle::SourceList);
+        table.setRowSizeStyle(NSTableViewRowSizeStyle::Default);
+        table.setAllowsMultipleSelection(false);
+        table.setAccessibilityLabel(Some(&text("Pages")));
+        table.setAccessibilityIdentifier(Some(&text("pages")));
+        let column = NSTableColumn::initWithIdentifier(NSTableColumn::alloc(mtm), &text("page"));
+        table.addTableColumn(&column);
+        // SAFETY: The host implements both protocols for this table and
+        // outlives the window's use of it; AppKit holds it weakly.
+        unsafe {
+            table.setDataSource(Some(ProtocolObject::from_ref(self)));
+            table.setDelegate(Some(ProtocolObject::from_ref(self)));
+        }
+        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
+        add_scroller(&scroll);
+        scroll.setDrawsBackground(false);
+        scroll.setBorderType(NSBorderType::NoBorder);
+        scroll.setDocumentView(Some(&table));
+        if let Some(search) = search {
+            view.addSubview(search);
+        }
+        view.addSubview(&scroll);
+        Sidebar {
+            view,
+            scroll,
+            table,
+            pages: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// A row of the list of pages: its symbol and its title.
+    pub(super) fn page_cell(&self, table: &NSTableView, row: usize) -> Option<Retained<NSView>> {
+        let mtm = self.mtm();
+        let form = self.form();
+        let page = form.pages.get(row)?;
+        let cell = NSTableCellView::initWithFrame(
+            NSTableCellView::alloc(mtm),
+            rect(0.0, 0.0, SIDEBAR_WIDTH, table.rowHeight()),
+        );
+        let title = NSTextField::labelWithString(&text(&page.title), mtm);
+        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        title.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+        let image =
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(page.symbol), None)
+                .map(|image| NSImageView::imageViewWithImage(&image, mtm));
+        // SAFETY: The cell retains both views as its subviews and lays them
+        // out for the list's row size.
+        unsafe {
+            if let Some(image) = &image {
+                image.setFrame(rect(2.0, 4.0, 20.0, 20.0));
+                cell.addSubview(image);
+                cell.setImageView(Some(image));
+            }
+            title.setFrame(rect(28.0, 5.0, SIDEBAR_WIDTH - 32.0, 17.0));
+            cell.addSubview(&title);
+            cell.setTextField(Some(&title));
+        }
+        Some(Retained::into_super(cell))
+    }
+}
+
+/// A split view with the source list at its fixed width beside the page.
+fn split_controller(
+    mtm: MainThreadMarker,
+    sidebar: &NSView,
+    content: &NSView,
+    size: NSSize,
+) -> Retained<NSSplitViewController> {
+    let controller = |view: &NSView| {
+        let controller = NSViewController::new(mtm);
+        controller.setView(view);
+        controller
+    };
+    let list = NSSplitViewItem::sidebarWithViewController(&controller(sidebar));
+    list.setMinimumThickness(SIDEBAR_WIDTH);
+    list.setMaximumThickness(SIDEBAR_WIDTH);
+    list.setCanCollapse(false);
+    let page = NSSplitViewItem::splitViewItemWithViewController(&controller(content));
+    let split = NSSplitViewController::new(mtm);
+    split.addSplitViewItem(&list);
+    split.addSplitViewItem(&page);
+    split.view().setFrameSize(size);
+    split
+}
+
+pub(super) fn toolbar_items() -> Retained<NSArray<NSToolbarItemIdentifier>> {
+    // SAFETY: AppKit exports this constant from macOS 11.
+    let separator = unsafe { NSToolbarSidebarTrackingSeparatorItemIdentifier };
+    NSArray::from_slice(&[separator])
+}

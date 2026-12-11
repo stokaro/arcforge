@@ -346,7 +346,9 @@ public static class ArcForgeDesktop
     {
         var text = new StringBuilder(256);
         GetMenuStringW(menu, position, text, text.Capacity, 0x400);
-        return text.ToString().Split('\t')[0].Replace("&", "").TrimEnd('.', '…').Trim();
+        // A doubled ampersand is a literal one; a single one marks the access key.
+        string title = text.ToString().Split('\t')[0].Replace("&&", "\0").Replace("&", "").Replace("\0", "&");
+        return title.TrimEnd('.', '…').Trim();
     }
 
     // Each open native popup as one line; the highlighted item in brackets
@@ -655,6 +657,118 @@ public static class ArcForgeUiaSet
     }
 }
 '@
+
+# The managed UI Automation client calls the controls of a Win32 dialog panes
+# without a name. Microsoft Active Accessibility has the name, role and value
+# that a screen reader gets for them. IAccessible is used through IDispatch.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class ArcForgeNativeFocus
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRect CaretBounds;
+    }
+
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid type,
+        [MarshalAs(UnmanagedType.IDispatch)] out object accessible);
+    [DllImport("oleacc.dll", CharSet = CharSet.Unicode)] static extern uint GetRoleTextW(uint role, StringBuilder text, uint size);
+
+    static object Read(object accessible, string property, params object[] child)
+    {
+        try { return accessible.GetType().InvokeMember(property, BindingFlags.GetProperty, null, accessible, child); }
+        // A control without the property answers with an error.
+        catch (TargetInvocationException) { return null; }
+        catch (COMException) { return null; }
+        catch (MissingMemberException) { return null; }
+    }
+
+    static string Role(object role)
+    {
+        if (role == null) return null;
+        if (role is string) return (string)role;
+        var text = new StringBuilder(128);
+        GetRoleTextW(Convert.ToUInt32(role), text, (uint)text.Capacity);
+        return text.ToString();
+    }
+
+    static string ClassOf(IntPtr hwnd)
+    {
+        var name = new StringBuilder(128);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
+    static object Accessible(IntPtr hwnd)
+    {
+        var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
+        return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref dispatch, out object accessible) == 0 ? accessible : null;
+    }
+
+    // The selected row of the first visible list in the window.
+    public static string SelectedRow(IntPtr window)
+    {
+        IntPtr list = IntPtr.Zero;
+        EnumChildWindows(window, (child, data) => {
+            if (IsWindowVisible(child) && ClassOf(child) == "SysListView32") list = child;
+            return list == IntPtr.Zero;
+        }, IntPtr.Zero);
+        object accessible = list == IntPtr.Zero ? null : Accessible(list);
+        // A number is one row. Several rows come as an enumerator.
+        object row = accessible == null ? null : Read(accessible, "accSelection");
+        return row is int && (int)row != 0 ? Read(accessible, "accName", row) as string : null;
+    }
+
+    // The control of this window's thread that has the keyboard focus, and
+    // the focused item when it is a list.
+    public static Dictionary<string, object> Describe(IntPtr window)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), ref info) || info.Focus == IntPtr.Zero) return null;
+        var result = new Dictionary<string, object>();
+        result["class"] = ClassOf(info.Focus);
+        object accessible = Accessible(info.Focus);
+        if (accessible == null) return result;
+        result["role"] = Role(Read(accessible, "accRole", 0));
+        result["name"] = Read(accessible, "accName", 0) as string;
+        result["value"] = Read(accessible, "accValue", 0) as string;
+        object item = Read(accessible, "accFocus");
+        if (item is int && (int)item != 0)
+            result["item"] = Read(accessible, "accName", item) as string;
+        return result;
+    }
+}
+'@
+
+# What has the focus in a window of Win32 controls, such as Settings.
+function Get-NativeFocus([IntPtr]$Window) {
+    $focus = [ArcForgeNativeFocus]::Describe($Window)
+    if (-not $focus) { return $null }
+    $result = [ordered]@{}
+    foreach ($key in 'class', 'role', 'name', 'value', 'item') {
+        if ($focus.ContainsKey($key) -and $focus[$key]) { $result[$key] = $focus[$key] }
+    }
+    $result
+}
 
 function ConvertFrom-UiaSet($Set) {
     if (-not $Set) { return $null }
@@ -1197,6 +1311,31 @@ function Test-TabCycle([object[]]$Stops, [string]$ArchiveName) {
     $views = @(& $at { param($stop) $stop.control_type -eq 'Button' -and $stop.name -ceq 'View' })
     if ($views.Count -gt 1) { $problems.Add('The menu heading View is a Tab stop.') }
     $problems.ToArray()
+}
+
+# The File name or Folder box of a system file dialog, when it has the focus.
+function Get-FileNameBox {
+    $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+    if ($focus -and $focus.class -ceq 'Edit' -and $focus.Contains('name') -and $focus.name -in @('File name:', 'Folder:')) { $focus }
+}
+
+# Put the path in the dialog's File name or Folder box with the keyboard.
+function Enter-DialogPath([int]$AppId, [string]$Path) {
+    $trail = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt 16 -and -not (Get-FileNameBox); $i++) {
+        $trail.Add((Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())))
+        Send-Chord $AppId 'Tab'
+        Start-Sleep -Milliseconds 120
+    }
+    $field = Get-FileNameBox
+    if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
+    Send-Chord $AppId 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($AppId, $Path)
+    $typed = Wait-For 'the typed path in the dialog' {
+        $box = Get-FileNameBox
+        if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { $box.value }
+    } 6
+    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed }
 }
 
 # Open popup items with the arrow keys until the label is highlighted.

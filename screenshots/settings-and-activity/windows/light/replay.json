@@ -1,0 +1,924 @@
+{
+  "status": "captured",
+  "stage": "done",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "fb87c2caa168b6bdb2f3a93dd2a6254899c95562809efbc1896ba3cce7ce1baa",
+    "driver_commit": "4417a55a8a3edef1d06c68962fdd63de2a64c766",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": {
+    "Field report.zip": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+    "Damaged report.zip": "fc471c22896da19a37a6158de4e678c43dc23b79c0428d7c419d8088d4c3cb58"
+  },
+  "steps": [
+    {
+      "step": "test a damaged archive",
+      "keys": [
+        "Ctrl+T",
+        "Escape"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": "ArcForge"
+    },
+    {
+      "step": "test an intact archive",
+      "keys": [
+        "Ctrl+T"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "extract the archive",
+      "keys": [
+        "Ctrl+Shift+P",
+        "type extract all",
+        "Enter",
+        "answer the questions"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "open the File menu",
+      "keys": [
+        "Alt+F"
+      ],
+      "focus": null,
+      "observed": [
+        "New archive Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive Move archive to -Save -Save as Extract Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation Exit"
+      ]
+    },
+    {
+      "step": "open the Edit menu",
+      "keys": [
+        "Alt+E"
+      ],
+      "focus": null,
+      "observed": [
+        "-Undo -Redo -Cut -Copy -Paste -Rename -Delete Select all -Select none Search archive Search in Files"
+      ]
+    },
+    {
+      "step": "open the View menu",
+      "keys": [
+        "Alt+V"
+      ],
+      "focus": null,
+      "observed": [
+        "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+      ]
+    },
+    {
+      "step": "open the Go menu",
+      "keys": [
+        "Alt+G"
+      ],
+      "focus": null,
+      "observed": [
+        "-Back -Forward -Open -Enclosing folder"
+      ]
+    },
+    {
+      "step": "open the Help menu",
+      "keys": [
+        "Alt+H"
+      ],
+      "focus": null,
+      "observed": [
+        "View help Release notes License and notices Report an issue Copy diagnostics Open settings file location Find a command"
+      ]
+    },
+    {
+      "step": "open Settings",
+      "keys": [
+        "Ctrl+Comma"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "General"
+      }
+    },
+    {
+      "step": "go once around General",
+      "keys": [
+        "Tab, 8 times"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "General"
+      },
+      "observed": [
+        {
+          "class": "SysListView32",
+          "role": "list",
+          "name": "Pages",
+          "item": "General"
+        },
+        {
+          "class": "ComboBox",
+          "role": "combo box",
+          "name": "Appearance",
+          "value": "Light"
+        },
+        {
+          "class": "ComboBox",
+          "role": "combo box",
+          "name": "File sizes",
+          "value": "KiB, MiB, GiB (1 KiB is 1,024 bytes)"
+        },
+        {
+          "class": "Button",
+          "role": "check box",
+          "name": "Use relative dates"
+        },
+        {
+          "class": "Button",
+          "role": "check box",
+          "name": "Show hidden items in Files"
+        },
+        {
+          "class": "Button",
+          "role": "check box",
+          "name": "List every volume of a set"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Close"
+        },
+        {
+          "class": "Edit",
+          "role": "editable text",
+          "name": "Find a setting"
+        }
+      ]
+    },
+    {
+      "step": "open General",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until General"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "General"
+      }
+    },
+    {
+      "step": "open Toolbar",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Toolbar"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Toolbar"
+      }
+    },
+    {
+      "step": "open Extracting",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Extracting"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Extracting"
+      }
+    },
+    {
+      "step": "open Creating and saving",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Creating and saving"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Creating and saving"
+      }
+    },
+    {
+      "step": "open Opening files",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Opening files"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Opening files"
+      }
+    },
+    {
+      "step": "go to Not archives",
+      "keys": [
+        "Tab until Not archives"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Not archives",
+        "value": "docx, docm, xlsx, xlsm, pptx, pptm, odt, ods, odp, pages, numbers, key, epub"
+      }
+    },
+    {
+      "step": "open Formats",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Formats"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Formats"
+      }
+    },
+    {
+      "step": "select a format",
+      "keys": [
+        "Tab until the list",
+        "Down until 7z"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Formats",
+        "item": "7z"
+      }
+    },
+    {
+      "step": "open Places",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Places"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Places"
+      }
+    },
+    {
+      "step": "open Passwords",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Passwords"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Passwords"
+      }
+    },
+    {
+      "step": "open Advanced",
+      "keys": [
+        "Shift+Tab until Pages",
+        "Home",
+        "Down until Advanced"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Advanced"
+      }
+    },
+    {
+      "step": "go to the search field",
+      "keys": [
+        "Ctrl+F"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Find a setting"
+      }
+    },
+    {
+      "step": "search",
+      "keys": [
+        "type quarantine"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Find a setting",
+        "value": "quarantine"
+      }
+    },
+    {
+      "step": "go to the result",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Button",
+        "role": "check box",
+        "name": "Leave out the download mark"
+      }
+    },
+    {
+      "step": "clear the search",
+      "keys": [
+        "Escape"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Pages",
+        "item": "Advanced"
+      }
+    },
+    {
+      "step": "close Settings",
+      "keys": [
+        "Escape"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "open Find a Command",
+      "keys": [
+        "Ctrl+Shift+P"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Type what you want to do"
+      }
+    },
+    {
+      "step": "search",
+      "keys": [
+        "type unzip"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Type what you want to do",
+        "value": "unzip"
+      },
+      "observed": [
+        "the selected command is Extract all…"
+      ]
+    },
+    {
+      "step": "run the selected command",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Folder:"
+      },
+      "observed": [
+        "Choose a folder for extraction"
+      ]
+    },
+    {
+      "step": "search again and close Find a Command",
+      "keys": [
+        "Ctrl+Shift+P",
+        "type unzip",
+        "Escape",
+        "Escape"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "open Activity",
+      "keys": [
+        "Ctrl+J"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Activity",
+        "item": "2026-12-11 10:24"
+      },
+      "observed": [
+        "the selected operation is 2026-12-11 10:24"
+      ]
+    },
+    {
+      "step": "select the failed test",
+      "keys": [
+        "End"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Activity",
+        "item": "2026-12-11 10:24"
+      }
+    },
+    {
+      "step": "go once around Activity",
+      "keys": [
+        "Tab, 9 times"
+      ],
+      "focus": {
+        "class": "SysListView32",
+        "role": "list",
+        "name": "Activity",
+        "item": "2026-12-11 10:24"
+      },
+      "observed": [
+        {
+          "class": "SysListView32",
+          "role": "list",
+          "name": "Activity",
+          "item": "2026-12-11 10:24"
+        },
+        {
+          "class": "Edit",
+          "role": "editable text",
+          "name": "Details",
+          "value": "Test · Completed with warnings\r\nStarted: 2026-12-11 10:24:03\r\nDuration: 0.0 s\r\nSource: D:\\a\\_temp\\evidence\\light\\files\\Damaged report.zip\r\nResult: Tested “Damaged report.zip”: 1 damaged entry · 2 intact\r\n\r\n2 intact · 1 damaged · 0 not checked · 0 not tested\r\nPhotos/Harbor.txt: Damaged: Invalid checksum\r\n"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Copy"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Copy all"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Open file location"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Clear log…"
+        },
+        {
+          "class": "Button",
+          "role": "push button",
+          "name": "Close"
+        },
+        {
+          "class": "Edit",
+          "role": "editable text",
+          "name": "Search"
+        },
+        {
+          "class": "ComboBox",
+          "role": "combo box",
+          "name": "Filter",
+          "value": "All"
+        }
+      ]
+    },
+    {
+      "step": "close Activity",
+      "keys": [
+        "Escape"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "edit the places",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Edit places…",
+        "Enter",
+        "Escape"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        {
+          "class": "SysListView32",
+          "role": "list",
+          "name": "Pages",
+          "item": "Places"
+        }
+      ]
+    },
+    {
+      "step": "go to R&D archives in File > Move archive to",
+      "keys": [
+        "Alt+F",
+        "Down until Move archive to",
+        "Right",
+        "Down until R&D archives"
+      ],
+      "focus": null,
+      "observed": [
+        "Move to Recycle Bin Documents Desktop Downloads [R&D archives] -Old server Archive (D:\\a\\_temp\\evidence\\light\\files\\Clients\\Archive) Archive (D:\\a\\_temp\\evidence\\light\\files\\Personal\\Archive) Other folder Edit places",
+        "New archive Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive [Move archive to] -Save -Save as Extract Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation Exit"
+      ]
+    },
+    {
+      "step": "move the archive to R&D archives",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the file is in the folder with the same bytes"
+      ]
+    },
+    {
+      "step": "move the archive to a folder with a file of the same name",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Down until the first Archive",
+        "Enter"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "File name:",
+        "value": "Field report"
+      },
+      "observed": [
+        "Move to Recycle Bin Documents Desktop Downloads R&D archives -Old server [Archive (D:\\a\\_temp\\evidence\\light\\files\\Clients\\Archive)] Archive (D:\\a\\_temp\\evidence\\light\\files\\Personal\\Archive) Other folder Edit places",
+        "New archive Open archive Open recent Open by path -Open as Close archive -Revert to saved Rename archive [Move archive to] -Save -Save as Extract Test archive -Repair archive -Rebuild volumes Export listing Add folder Add files Update from disk New folder Portable cleanup Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives Forget remembered password Forget all remembered passwords Settings -Cancel operation Exit",
+        "Archive already has Field report.zip."
+      ]
+    },
+    {
+      "step": "give it another name",
+      "keys": [
+        "type Field report 2",
+        "Enter"
+      ],
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the archive is in the folder with the new name, and the file that was there is the same"
+      ]
+    },
+    {
+      "step": "move the archive to the Recycle Bin",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Move to Recycle Bin",
+        "Enter"
+      ],
+      "focus": {
+        "name": "ArcForge",
+        "control_type": "Window",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the Recycle Bin has the file from D:\\a\\_temp\\evidence\\light\\files\\Clients\\Archive"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "name": "06-test-failed.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Damaged report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "01-archive-tested.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-menu-file.png",
+      "pixels": [
+        962,
+        702
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-menu-edit.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-menu-view.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-menu-go.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-menu-help.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-0-opened.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-1-general.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-2-toolbar.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-3-extracting.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-4-creating-and-saving.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-5-opening-files.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-6-formats.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-7-places.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-8-passwords.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "03-settings-9-advanced.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "04-settings-search.png",
+      "pixels": [
+        755,
+        538
+      ],
+      "title": "ArcForge Settings",
+      "dpi": 96
+    },
+    {
+      "name": "05-find-a-command.png",
+      "pixels": [
+        825,
+        557
+      ],
+      "title": "Find a Command",
+      "dpi": 96
+    },
+    {
+      "name": "07-activity.png",
+      "pixels": [
+        825,
+        557
+      ],
+      "title": "Activity",
+      "dpi": 96
+    },
+    {
+      "name": "08-activity-report.png",
+      "pixels": [
+        825,
+        557
+      ],
+      "title": "Activity",
+      "dpi": 96
+    },
+    {
+      "name": "09-move-archive-to.png",
+      "pixels": [
+        962,
+        702
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "10-archive-moved.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "11-name-taken.png",
+      "pixels": [
+        611,
+        473
+      ],
+      "title": "Rename “Field report.zip”",
+      "dpi": 96
+    }
+  ],
+  "archive_window": {
+    "dpi": 96,
+    "client_pixels": [
+      960,
+      620
+    ]
+  },
+  "log": [
+    {
+      "kind": "test",
+      "outcome": "warnings",
+      "summary": "Tested “Damaged report.zip”: 1 damaged entry · 2 intact"
+    },
+    {
+      "kind": "test",
+      "outcome": "completed",
+      "summary": "Tested “Field report.zip”: all 3 entries are intact."
+    },
+    {
+      "kind": "extract",
+      "outcome": "completed",
+      "summary": "Extracted 3 files · 95 B · Source archive unchanged"
+    }
+  ]
+}

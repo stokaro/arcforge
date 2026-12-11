@@ -19,7 +19,7 @@ pub use macos::ask_password;
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
+    FormWindow, NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
     review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
@@ -399,6 +399,96 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
     }
 }
 
+/// The items of the menu bar as [menu, title, shortcut], and the tags of
+/// the commands without an item. For the test of `docs/commands.md`, on the
+/// main thread.
+#[doc(hidden)]
+pub fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::menu_bar_items()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The buttons of the toolbar's groups that have no menu: the title, whether
+/// the button is enabled, and whether its item in the overflow menu is. For a
+/// test, on the main thread.
+#[doc(hidden)]
+pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::overflow_items(state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// Whether the shell finds an overflow button in the default toolbar, for each
+/// width of a window that is never shown. Each width has some seconds to give
+/// the answer in `expected`. For a test, on the main thread.
+#[doc(hidden)]
+pub fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::overflow_button_found(expected)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = expected;
+        Err("AppKit toolbars are only on macOS".into())
+    }
+}
+
+/// The titles of the toolbar's Move menu and whether each is enabled, as
+/// `first` made it and `then` changed it. For a test, on the main thread.
+#[doc(hidden)]
+pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::move_menu_items(first, then)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (first, then);
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The application bundle this process runs from, if it runs from one.
+pub fn own_bundle() -> Option<std::path::PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    bundle_of(&program).map(std::path::Path::to_owned)
+}
+
+fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
+    program
+        .ancestors()
+        .find(|folder| folder.extension().is_some_and(|name| name == "app"))
+}
+
+/// Make the application bundle at `application` the default for files named
+/// as one of `names`. It needs macOS 12 or later. macOS may ask the user
+/// about each type, so this waits for the answers, off the event loop. After
+/// an error some types can have changed.
+pub fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::make_default(application, names)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (application, names);
+        Err("Launch Services is only on macOS".into())
+    }
+}
+
 /// Open `file` with the application bundle at `application`, as
 /// `open -a` does. The file keeps its own quarantine mark.
 pub fn open_with(file: &std::path::Path, application: &std::path::Path) -> Result<(), String> {
@@ -631,11 +721,16 @@ pub enum WorkspaceControl {
     InspectorPreview,
     OpenArchive,
     NewArchive,
+    /// The button AppKit adds to a toolbar with hidden buttons. It is in the
+    /// title bar and not over the workspace.
+    ToolbarOverflow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
+    /// Window > Activity: the log of archive operations (#147).
+    ShowActivity,
     NewArchive,
     OpenArchive,
     OpenByPath,
@@ -650,14 +745,6 @@ pub enum Command {
         accepted: bool,
     },
     OpenSettings,
-    ReviewSettingsFilenameFallback {
-        generation: u64,
-        option: usize,
-        recovery: bool,
-    },
-    SettingsCommandAvailability,
-    ResetWorkspaceSettings,
-    ConfirmedSettingsReset,
     ZipWriteLimits,
     /// File > macOS Metadata in Archives… (#494).
     MacMetadata,
@@ -751,6 +838,7 @@ pub enum Command {
     },
     RefreshSelectedPlace,
     SelectAll,
+    ClearSelection,
     Cut,
     Copy,
     Paste,
@@ -768,6 +856,8 @@ pub enum Command {
     /// Move the archive file: the toolbar's Move menu, File > Rename… and
     /// File > Move To….
     MoveArchive(MoveItem),
+    /// Edit Places… in the Move menu: the folders it lists.
+    EditPlaces,
 }
 
 /// An item of the Help menu, which AppKit gives its search field.
@@ -789,6 +879,8 @@ pub enum MoveItem {
     Documents,
     Desktop,
     Downloads,
+    /// A folder the user added, by its position in `State::move_places`.
+    Added(usize),
     /// Other Folder… and File > Move To….
     OtherFolder,
     /// File > Rename….
@@ -900,10 +992,14 @@ pub struct State {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
+    /// One file is selected, so Quick Look can show it.
+    pub can_quick_look: bool,
     pub can_select_all: bool,
+    pub can_clear_selection: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
+    pub can_refresh_files: bool,
     pub can_cycle_panes: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
@@ -942,6 +1038,8 @@ pub struct State {
     /// The archive file can be moved or renamed.
     pub can_move_archive: bool,
     pub can_trash_archive: bool,
+    /// The folders the user added, with whether each is there.
+    pub move_places: Vec<(String, bool)>,
 }
 
 /// The window's subtitle under its title: "Edited" while changes are
@@ -990,10 +1088,13 @@ impl Default for State {
             can_repair: false,
             can_rebuild_volumes: false,
             can_preview: false,
+            can_quick_look: false,
             can_select_all: false,
+            can_clear_selection: false,
             can_cancel: false,
             can_search: false,
             can_search_files: true,
+            can_refresh_files: false,
             can_cycle_panes: false,
             can_change_view: false,
             can_go_back: false,
@@ -1025,6 +1126,7 @@ impl Default for State {
             can_reveal_settings: false,
             can_move_archive: false,
             can_trash_archive: false,
+            move_places: Vec::new(),
         }
     }
 }
@@ -1318,6 +1420,19 @@ mod tests {
         assert!(!debug.contains("sentinel"), "{debug}");
         assert!(debug.contains("remember: true"), "{debug}");
         assert_eq!(format!("{:?}", PasswordReply::Cancel), "Cancel");
+    }
+
+    #[test]
+    fn the_bundle_is_the_folder_named_app_above_the_program() {
+        let bundle = |path: &str| {
+            super::bundle_of(std::path::Path::new(path))
+                .map(|found| found.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            bundle("/Applications/ArcForge.app/Contents/MacOS/arcforge").as_deref(),
+            Some("/Applications/ArcForge.app")
+        );
+        assert_eq!(bundle("/usr/local/bin/arcforge"), None);
     }
 
     #[test]

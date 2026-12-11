@@ -115,7 +115,7 @@ impl ArchiveWorkspace {
             && !self.inline_filename_review()
             && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(context)
-            && !self.settings_block_workspace(context)
+            && !self.forms_block_workspace(context)
             && !self.preview_window_focused(context)
         {
             context.memory_mut(|memory| memory.request_focus(pane.id()));
@@ -193,7 +193,7 @@ impl ArchiveWorkspace {
 
     pub(super) fn cycle_pane_focus(&mut self, forward: bool, context: &Context) {
         if !self.can_cycle_panes()
-            || self.settings_block_workspace(context)
+            || self.forms_block_workspace(context)
             || self.preview_window_focused(context)
         {
             return;

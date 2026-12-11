@@ -65,7 +65,7 @@ fn panel(request: &FilePickerRequest, _: AlertParent) -> Option<FilePickerFuture
 
 /// Native alerts that record each one and give the queued answers, then
 /// Cancel.
-fn script_alerts(
+pub(super) fn script_alerts(
     workspace: &mut ArchiveWorkspace,
     answers: &[NativeAlertAnswer],
 ) -> Arc<Mutex<Vec<NativeAlert>>> {
@@ -83,7 +83,7 @@ fn script_alerts(
 
 /// Run the worker, the background file work and the prompts until nothing
 /// is left to do.
-fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     for _ in 0..32 {
         finish_job(workspace);
         workspace.finish_temporary_work();
@@ -1471,7 +1471,7 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
 /// A RAR of `inner.zip`, which holds `notes.txt` in the plain, encrypted
 /// with the password "password"; `encrypt_names` encrypts its list of
 /// files too.
-fn encrypted_outer(encrypt_names: bool) -> Fixture {
+pub(super) fn encrypted_outer(encrypt_names: bool) -> Fixture {
     use arcforge_core::archive::rar::RarWriteOptions;
     use arcforge_core::archive::{
         CreateFormat, CreateOptions, InputLimits, NewArchiveEncryption, StreamLimits,

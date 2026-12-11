@@ -7,6 +7,7 @@ use arcforge_core::archive::{ArchiveLimits, EntryPreviewPayload, open_archive, r
 use super::jobs::{FolderTotals, SaveDestination};
 use super::lifecycle::{Decision, PendingTransition, Prompt, Transition};
 use super::*;
+use arcforge_core::settings::ToolbarItem;
 
 /// The transition waiting for an answer, and the alert it needs.
 fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
@@ -3933,156 +3934,6 @@ fn native_open_path_keeps_the_draft_on_cancel_and_opens_it_on_accept() {
 }
 
 #[test]
-fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() {
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.set_native_toolbar_attached(true);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    let text = frame(&mut workspace);
-    assert!(text.contains("Settings"));
-    // The appearance moved to View > Appearance, a native menu on macOS.
-    assert!(!text.contains("Theme:"));
-    assert!(text.contains("Archive filename fallback"));
-    assert!(workspace.document.is_none());
-    assert!(workspace.worker.is_none());
-    assert!(
-        workspace.take_settings_request(),
-        "native host receives the Settings request"
-    );
-    assert!(
-        !workspace.take_settings_request(),
-        "one menu action opens one window"
-    );
-    assert!(!frame(&mut workspace).contains("Archive filename fallback"));
-
-    workspace.show_settings = false;
-    workspace.request_open_archive();
-    assert!(!workspace.toolbar_state().can_open);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(!workspace.show_settings, "wait for a queued native chooser");
-
-    workspace.native_picker_request = None;
-    let (picker, result) = controlled_picker(workspace.generation, &context);
-    workspace.native_picker = Some(picker);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(
-        !workspace.show_settings,
-        "wait for an active native chooser"
-    );
-    result.send(None).expect("cancel native chooser");
-    workspace.poll_native_picker(&context);
-
-    workspace.extraction.state = ExtractionState::Running {
-        progress: None,
-        cancel_requested: false,
-    };
-    assert!(!workspace.toolbar_state().can_open);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(!workspace.show_settings, "wait for extraction to finish");
-    workspace.extraction.state = ExtractionState::Running {
-        progress: None,
-        cancel_requested: true,
-    };
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(
-        !workspace.show_settings,
-        "cancellation is not a terminal result"
-    );
-
-    workspace.extraction.state = ExtractionState::Finished(Err(ArchiveError::Cancelled));
-    assert!(workspace.toolbar_state().can_open);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(frame(&mut workspace).contains("Archive filename fallback"));
-    assert!(workspace.worker.is_none());
-}
-
-#[test]
-fn command_catalog_scrolls_to_the_last_command_and_escape_returns_to_the_archive() {
-    for width in [375.0, 180.0] {
-        let context = egui::Context::default();
-        configure_style(&context);
-        let mut workspace = ArchiveWorkspace::default();
-        let fixture = Fixture::new(b"guide.txt");
-        workspace.document = Some(fixture.document());
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 275.0));
-        let render = |workspace: &mut ArchiveWorkspace, events| {
-            let mut output = context.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    events,
-                    ..Default::default()
-                },
-                |ui| workspace.show(ui),
-            );
-            output.textures_delta.clear();
-            output
-        };
-        let visible_text = |output, text| {
-            painted_text_rect(output, text)
-                .filter(|(rect, clip)| {
-                    // Clip rectangles and glyph bounds can snap to neighboring pixels.
-                    screen
-                        .intersect(clip.expand(1.0 / context.pixels_per_point()))
-                        .contains_rect(*rect)
-                })
-                .map(|(rect, _)| rect.center())
-        };
-
-        workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-        let first = COMMANDS.first().unwrap().name;
-        let last = COMMANDS.last().unwrap();
-        let mut initial = render(&mut workspace, vec![]);
-        for _ in 0..3 {
-            initial = render(&mut workspace, vec![]);
-        }
-        let pointer = visible_text(&initial, first).unwrap_or_else(|| {
-            panic!(
-                "the first command fits at width {width}: {:?}",
-                painted_text_rect(&initial, first)
-            );
-        });
-        assert!(visible_text(&initial, last.name).is_none());
-        render(&mut workspace, vec![egui::Event::PointerMoved(pointer)]);
-        render(
-            &mut workspace,
-            vec![egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -4000.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: egui::Modifiers::NONE,
-                source: egui::MouseWheelSource::Wheel,
-            }],
-        );
-        let mut last_frame = render(&mut workspace, vec![]);
-        for _ in 0..12 {
-            last_frame = render(&mut workspace, vec![]);
-        }
-        assert!(
-            visible_text(&last_frame, last.description).is_some(),
-            "the final command description fits at width {width}, name {:?}, description {:?}",
-            painted_text_rect(&last_frame, last.name),
-            painted_text_rect(&last_frame, last.description),
-        );
-
-        render(
-            &mut workspace,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: Some(egui::Key::Escape),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        assert!(!workspace.show_commands, "Escape closed the catalog");
-        assert_eq!(
-            workspace.document.as_ref().unwrap().snapshot.path(),
-            fixture.path,
-        );
-    }
-}
-
-#[test]
 fn settings_actions_gate_filename_review_and_request_native_reset_confirmation() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
@@ -6973,7 +6824,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
             }],
         );
     }
-    assert!(workspace.show_settings);
+    assert!(workspace.form_window_open(FormWindow::Settings));
     assert!(!egui::Popup::is_any_open(&context));
 
     let mut workspace = ArchiveWorkspace::new(None);
@@ -6997,7 +6848,9 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     assert!(visible(&reopened, &new_archive).is_some());
     assert!(visible(&reopened, "Settings…").is_none());
 
-    // Up from the File heading wraps to the last enabled command and reveals it.
+    // Up from the File heading wraps to the last enabled command and reveals
+    // it: Quit, and Settings above it.
+    render(&mut workspace, tap(Key::ArrowUp));
     render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
     render(&mut workspace, tap(Key::ArrowRight));
@@ -7008,9 +6861,10 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     assert!(visible(&restored, &new_archive).is_some());
     assert!(visible(&restored, "Settings…").is_none());
     render(&mut workspace, tap(Key::ArrowUp));
+    render(&mut workspace, tap(Key::ArrowUp));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
     render(&mut workspace, tap(Key::Enter));
-    assert!(workspace.show_settings);
+    assert!(workspace.form_window_open(FormWindow::Settings));
     assert!(!egui::Popup::is_any_open(&context));
 }
 
@@ -8077,216 +7931,6 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     assert!(!egui::Popup::is_any_open(&context));
     render(&mut workspace, vec![Event::Text("x".into())]);
     assert_eq!(workspace.query, "guidex");
-}
-
-#[test]
-fn native_desktop_settings_updates_and_persists_toolbar_without_a_drawn_window() {
-    use arcforge_core::settings::ToolbarLabels;
-
-    let fixture = Fixture::new(b"unused.txt");
-    let settings = fixture.path.with_file_name("native-toolbar-settings.json");
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::new(None);
-    workspace.load_settings(settings.clone(), &context);
-    workspace.set_native_desktop_settings_attached(true);
-
-    workspace.extraction.open = true;
-    assert!(!workspace.toolbar_state().can_open_settings);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    assert!(!workspace.show_settings);
-    workspace.extraction.open = false;
-
-    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
-    assert!(!frame(&mut workspace).contains("Button labels"));
-    let request = workspace
-        .take_native_desktop_settings()
-        .expect("native window request");
-    assert_eq!(request.page, SettingsPage::Toolbar);
-    assert!(!request.can_choose_filename);
-    assert!(workspace.modal_archive_alert_pending());
-
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-    workspace.request_open_archive();
-    assert!(workspace.take_native_desktop_settings().is_none());
-    assert!(!workspace.native_picker_pending());
-
-    for change in [
-        ToolbarSetting::Move {
-            item: ToolbarItem::Files,
-            earlier: true,
-        },
-        ToolbarSetting::Move {
-            item: ToolbarItem::Open,
-            earlier: true,
-        },
-        ToolbarSetting::Show(ToolbarItem::Files, false),
-        ToolbarSetting::Labels(ToolbarLabels::Text),
-        ToolbarSetting::Select(ToolbarItem::Inspector),
-    ] {
-        workspace.apply_native_toolbar_setting(change, &context);
-    }
-    assert_eq!(
-        workspace.desktop_toolbar_layout.items()[..2],
-        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
-    );
-    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
-    workspace.finish_native_desktop_settings(Ok(DesktopSettingsExit::Close), &context);
-    assert!(!workspace.modal_archive_alert_pending());
-
-    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
-    assert_eq!(
-        workspace.desktop_toolbar_layout.labels,
-        ToolbarLabels::Text,
-        "a late event is ignored"
-    );
-    drop(workspace);
-
-    let mut workspace = ArchiveWorkspace::new(None);
-    workspace.load_settings(settings, &context);
-    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
-    assert_eq!(
-        workspace.desktop_toolbar_layout.items()[..2],
-        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
-    );
-    workspace.set_native_desktop_settings_attached(true);
-    workspace.dispatch_command(WorkspaceCommand::OpenToolbarSettings, &context);
-    workspace.take_native_desktop_settings().unwrap();
-    workspace.apply_native_toolbar_setting(ToolbarSetting::RestoreDefaults, &context);
-    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
-}
-
-#[test]
-fn native_desktop_settings_reuses_the_generation_bound_filename_review() {
-    let fixture = Fixture::new(b"unused");
-    let original = stored_zip_entries(&[(b"S\x9bren.txt", b"legacy")]);
-    fs::write(&fixture.path, &original).unwrap();
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::new(None);
-    workspace.open(fixture.path.clone(), &context);
-    finish_job(&mut workspace);
-    workspace.set_native_desktop_settings_attached(true);
-
-    let generation = workspace.generation;
-    for selected_generation in [generation.wrapping_add(1), generation] {
-        workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
-        let request = workspace
-            .take_native_desktop_settings()
-            .expect("native Settings");
-        assert_eq!(request.page, SettingsPage::General);
-        assert!(request.can_choose_filename);
-        assert_eq!(request.generation, generation);
-        workspace.finish_native_desktop_settings(
-            Ok(DesktopSettingsExit::ReviewFilename {
-                generation: selected_generation,
-                encoding: Some(FilenameEncoding::Cp850),
-                recovery: false,
-            }),
-            &context,
-        );
-        assert_eq!(
-            workspace.filename_review.open,
-            generation == selected_generation
-        );
-        assert_eq!(workspace.policy, FilenamePolicy::default());
-    }
-    finish_job(&mut workspace);
-    assert_eq!(
-        workspace.filename_review.choice.encoding,
-        Some(FilenameEncoding::Cp850)
-    );
-    workspace.cancel_filename_review();
-    assert_eq!(fs::read(&fixture.path).unwrap(), original);
-    assert_eq!(workspace.policy, FilenamePolicy::default());
-}
-
-#[test]
-fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
-    use arcforge_core::settings::ToolbarLabels;
-
-    let fixture = Fixture::new(b"Guide.txt");
-    let settings = fixture.path.with_file_name("toolbar-settings.json");
-    let context = egui::Context::default();
-    configure_style(&context);
-    let mut workspace = ArchiveWorkspace::new(None);
-    workspace.load_settings(settings.clone(), &context);
-    let settings_frame = |workspace: &mut ArchiveWorkspace, events| {
-        let mut output = context.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(360.0, 300.0),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| workspace.toolbar_settings(ui),
-        );
-        output.textures_delta.clear();
-        output
-    };
-    let click = |workspace: &mut ArchiveWorkspace, pos| {
-        settings_frame(workspace, vec![egui::Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            settings_frame(
-                workspace,
-                vec![egui::Event::PointerButton {
-                    pos,
-                    pressed,
-                    button: egui::PointerButton::Primary,
-                    modifiers: egui::Modifiers::NONE,
-                }],
-            );
-        }
-    };
-    for label in ["Open", "Move up", "Text only"] {
-        let frame = settings_frame(&mut workspace, vec![]);
-        click(
-            &mut workspace,
-            painted_text_rect(&frame, label).expect(label).0.center(),
-        );
-    }
-    let frame = settings_frame(&mut workspace, vec![]);
-    let show = painted_text_rect(&frame, "Show").unwrap().0;
-    let files = painted_text_rect(&frame, "Files").unwrap().0;
-    click(
-        &mut workspace,
-        egui::pos2(show.left() + 8.0, files.center().y),
-    );
-    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
-    assert_eq!(
-        workspace.desktop_toolbar_layout.items()[..2],
-        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
-    );
-    drop(workspace);
-
-    let mut workspace = ArchiveWorkspace::new(None);
-    workspace.load_settings(settings, &context);
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(920.0, 620.0),
-            )),
-            ..Default::default()
-        },
-        |ui| workspace.desktop_toolbar(ui),
-    );
-    output.textures_delta.clear();
-    let open = painted_text_rect(&output, "Open")
-        .expect("first toolbar button")
-        .0;
-    let add = painted_text_rect(&output, "Add files")
-        .expect("next visible toolbar button")
-        .0;
-    assert!(open.right() < add.left());
-    assert!(painted_text_rect(&output, "Files").is_none());
-    let frame = settings_frame(&mut workspace, vec![]);
-    let restore = painted_text_rect(&frame, "Restore defaults")
-        .unwrap()
-        .0
-        .center();
-    click(&mut workspace, restore);
-    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
 }
 
 #[test]
@@ -11365,14 +11009,18 @@ fn files_lists_its_start_place_unless_macos_protects_it() {
     }
 }
 
+mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
+mod commands;
 mod context_menus;
 mod copying;
 mod disk_drop;
 mod drag_targets;
+mod drawn_forms;
 mod extraction_sheet;
+mod forms;
 mod help;
 mod hit_test;
 mod inline_rename;
@@ -11836,195 +11484,6 @@ fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
 }
 
 #[test]
-fn command_catalog_drawn_window_scrolls_to_the_last_command_and_closes_with_escape() {
-    let fixture = Fixture::new(b"guide.txt");
-    let context = egui::Context::default();
-    configure_style(&context);
-    let mut workspace = moving_workspace(&fixture, &context);
-    workspace.select_row(0, egui::Modifiers::NONE);
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    let size = egui::vec2(1100.0, 620.0);
-    for index in 0..3 {
-        native_workspace_frame(&context, &mut workspace, size, index, vec![]);
-    }
-
-    let first = arcforge_core::COMMANDS.first().unwrap().name;
-    let last = arcforge_core::COMMANDS.last().unwrap().name;
-    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
-    let (label, clip) = painted_text_rect(&output, first).expect("the first catalog command");
-    assert!(clip.contains_rect(label));
-    let shows_last_command = |frame: &egui::FullOutput| {
-        painted_text_rect(frame, last).is_some_and(|(label, clip)| clip.contains_rect(label))
-    };
-    assert!(!shows_last_command(&output));
-    let hover = label.center();
-    for index in 4..12 {
-        native_workspace_frame(
-            &context,
-            &mut workspace,
-            size,
-            index,
-            vec![
-                egui::Event::PointerMoved(hover),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, -180.0),
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Wheel,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-    }
-    let scrolled = native_workspace_frame(&context, &mut workspace, size, 12, vec![]);
-    assert!(
-        shows_last_command(&scrolled),
-        "scrolling shows the last command"
-    );
-
-    native_workspace_frame(
-        &context,
-        &mut workspace,
-        size,
-        13,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    assert!(
-        !workspace.show_commands,
-        "Escape closes the workspace catalog"
-    );
-    assert_eq!(workspace.selection_count(), 1);
-}
-
-#[test]
-fn detached_command_catalog_does_not_close_on_escape_in_the_archive_window() {
-    let fixture = Fixture::new(b"guide.txt");
-    let context = egui::Context::default();
-    context.set_embed_viewports(false);
-    let mut workspace = moving_workspace(&fixture, &context);
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    workspace.dispatch_command(WorkspaceCommand::OpenByPath, &context);
-    assert!(workspace.show_commands && workspace.show_open_path);
-
-    native_workspace_frame(
-        &context,
-        &mut workspace,
-        egui::vec2(1100.0, 620.0),
-        0,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-
-    assert!(
-        !workspace.show_open_path,
-        "Escape cancels the archive path prompt"
-    );
-    assert!(workspace.show_commands, "the detached catalog remains open");
-}
-
-#[test]
-fn command_catalog_uses_one_owned_window_and_never_draws_the_fallback() {
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    let calls = Rc::new(Cell::new(0));
-    let finished = Arc::new(AtomicBool::new(false));
-    workspace.set_command_catalog_presenter({
-        let calls = calls.clone();
-        let finished = finished.clone();
-        move |_| {
-            calls.set(calls.get() + 1);
-            let finished = finished.clone();
-            Box::pin(std::future::poll_fn(move |_| {
-                if finished.load(Ordering::Relaxed) {
-                    Poll::Ready(NativeAlertAnswer::Cancel)
-                } else {
-                    Poll::Pending
-                }
-            }))
-        }
-    });
-
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
-    workspace.service_native_picker(&NoNativeParent, &context);
-    assert_eq!(calls.get(), 1);
-    assert!(workspace.modal_archive_alert_pending());
-
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    workspace.service_native_picker(&NoNativeParent, &context);
-    assert_eq!(calls.get(), 1);
-
-    finished.store(true, Ordering::Relaxed);
-    workspace.service_native_picker(&NoNativeParent, &context);
-    assert!(!workspace.modal_archive_alert_pending());
-    assert!(workspace.error.is_none());
-
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    workspace.service_native_picker(&NoNativeParent, &context);
-    assert_eq!(calls.get(), 2);
-}
-
-#[test]
-fn command_catalog_yields_to_an_archive_owner_dialog() {
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.set_command_catalog_presenter(|_| panic!("the picker already owns the window"));
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    assert!(workspace.show_commands, "the menu queued the catalog");
-
-    workspace.request_open_archive();
-    assert!(!workspace.can_show_command_catalog());
-    workspace.service_command_catalog(AlertParent::default(), &context);
-    assert!(
-        !workspace.show_commands,
-        "don't reopen later without a request"
-    );
-    assert!(!workspace.command_catalog.active());
-
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    assert!(
-        !workspace.show_commands,
-        "Settings can't queue a second dialog"
-    );
-}
-
-#[test]
-fn command_catalog_reports_an_unavailable_native_window() {
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.set_command_catalog_presenter(|_| {
-        Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(
-            "the archive window is unavailable".into(),
-        )))
-    });
-
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
-    workspace.service_native_picker(&NoNativeParent, &context);
-
-    assert!(!workspace.modal_archive_alert_pending());
-    assert_eq!(
-        workspace.error.as_deref(),
-        Some("Could not open Command availability: the archive window is unavailable")
-    );
-    assert!(!frame(&mut workspace).contains("GUI and CLI share this command catalog."));
-}
-
-#[test]
 fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
@@ -12447,8 +11906,6 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
 
 #[test]
 fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
-    let context = egui::Context::default();
-    configure_style(&context);
     let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
     let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
     let folder = |label: &str, status: &str| FavoritesRow {
@@ -12462,12 +11919,13 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         },
         status: Some(status.to_owned()),
     };
-    let mut workspace = ArchiveWorkspace {
+    let workspace_at = |width: f32| ArchiveWorkspace {
         show_sidebar: true,
-        sidebar_width: 170.0,
+        sidebar_width: width,
         favorites_rows: vec![
             folder("Atlas", checking),
             folder("Birch", missing),
+            folder("Backup drive", missing),
             FavoritesRow {
                 root_id: egui::Id::NULL,
                 path: PathBuf::from("Long example archive.zip"),
@@ -12479,17 +11937,34 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         ],
         ..Default::default()
     };
-    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
-    let size = egui::vec2(1280.0, 650.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(workspace.favorites_content_width > 170.0);
+    let frame = |width: f32| {
+        // The pane keeps the width it was first shown with.
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = workspace_at(width);
+        workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+        let size = egui::vec2(1280.0, 650.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        let shown = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(workspace.favorites_content_width > 170.0);
+        shown
+    };
+    let narrow = frame(170.0);
     for (name, status) in [("Atlas", checking), ("Birch", missing)] {
         let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
         let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
         assert!(
             text.width() > 0.0 && text.left() >= label.right() && text.right() <= clip.right(),
             "{status}: {text:?} overlaps {label:?} or extends past {clip:?}"
+        );
+    }
+    // At every width the name is whole, and the status has what is left.
+    for width in (170..=300).step_by(5) {
+        let shown = frame(width as f32);
+        let (name, clip) = painted_text_rect(&shown, "Backup drive").expect("pinned folder name");
+        assert!(
+            name.right() <= clip.right(),
+            "{width}: {name:?} is cut by {clip:?}"
         );
     }
 }
@@ -14051,6 +13526,95 @@ fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
     // From a control that is no longer in the window, Tab goes to the list.
     workspace.leave_native_control(NativeControl::OpenArchive, true, &context);
     assert_eq!(settle(&mut workspace), drawn("Archive list"));
+}
+
+/// Tab goes from the toolbar's overflow button to the archive list, and
+/// Shift-Tab goes back while the keyboard is still on the list (#781).
+#[cfg(target_os = "macos")]
+#[test]
+fn shift_tab_returns_from_the_list_to_the_overflow_button() {
+    use super::pane_focus::Pane;
+    use NativeControl::{ArchivePath, ToolbarOverflow};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_keyboard_navigation(true);
+    let size = egui::vec2(1100.0, 700.0);
+    let frame = |workspace: &mut ArchiveWorkspace, events| {
+        native_workspace_frame(&context, workspace, size, 1, events);
+    };
+    // The AppKit control that has the keyboard after `events`, if any.
+    let press = |workspace: &mut ArchiveWorkspace, events, takes_it: bool| {
+        let mut native = None;
+        for events in [events, vec![], vec![], vec![]] {
+            frame(workspace, events);
+            workspace.enter_native_control(&context, |control| {
+                native = Some(control);
+                takes_it
+            });
+        }
+        native
+    };
+    let on_the_list = || context.memory(|memory| memory.has_focus(Pane::Archive.id()));
+    let tab = |modifiers| archive_key(egui::Key::Tab, modifiers);
+    let back = || tab(egui::Modifiers::SHIFT);
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+    press(&mut workspace, vec![], true);
+
+    // The stop before the list when the keyboard did not come from the button.
+    assert_eq!(press(&mut workspace, back(), true), None);
+    let before_the_list = context.memory(|memory| memory.focused());
+    assert!(before_the_list.is_some() && !on_the_list());
+
+    // Twice: the way back does not depend on where the focus was before.
+    for _ in 0..2 {
+        workspace.leave_native_control(ToolbarOverflow, true, &context);
+        assert_eq!(press(&mut workspace, vec![], true), None);
+        assert!(on_the_list());
+        // The keyboard stays on the list while it moves in it.
+        let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+        press(&mut workspace, down, true);
+        assert!(on_the_list());
+        assert_eq!(press(&mut workspace, back(), true), Some(ToolbarOverflow));
+        assert!(!on_the_list());
+    }
+
+    // When the button is gone, Shift-Tab goes on to the stop before the list.
+    workspace.leave_native_control(ToolbarOverflow, true, &context);
+    press(&mut workspace, vec![], true);
+    assert_eq!(press(&mut workspace, back(), false), Some(ToolbarOverflow));
+    assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
+
+    // After the keyboard has left the list, or has come to it from the search
+    // field, Shift-Tab does not lead to the toolbar.
+    for through_the_path in [true, false] {
+        workspace.leave_native_control(ToolbarOverflow, true, &context);
+        press(&mut workspace, vec![], true);
+        if through_the_path {
+            let next = press(&mut workspace, tab(egui::Modifiers::NONE), true);
+            assert_eq!(next, Some(ArchivePath));
+            workspace.leave_native_control(ArchivePath, false, &context);
+        } else {
+            workspace.leave_search(&context);
+        }
+        press(&mut workspace, vec![], true);
+        assert!(on_the_list());
+        assert_eq!(press(&mut workspace, back(), true), None);
+        assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
+    }
+
+    // Without "Keyboard navigation" the button is not a stop.
+    workspace.set_native_keyboard_navigation(false);
+    workspace.leave_native_control(ToolbarOverflow, true, &context);
+    press(&mut workspace, vec![], true);
+    assert!(on_the_list());
+    assert_eq!(press(&mut workspace, back(), true), None);
+    assert_eq!(context.memory(|memory| memory.focused()), before_the_list);
 }
 
 /// The window can lose the keyboard just after Tab. No control takes it then,

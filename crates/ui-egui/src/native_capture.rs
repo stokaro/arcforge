@@ -2136,8 +2136,7 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if scene.entry_name().is_empty() {
-            if self.show_settings {
-                self.show_settings = false;
+            if self.close_every_form() {
                 return Ok(None);
             }
             if self.document.is_some() || self.initial_path.is_some() {
@@ -3101,8 +3100,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        if self.show_settings {
-            self.show_settings = false;
+        if self.close_every_form() {
             context.request_repaint();
             return Ok(None);
         }

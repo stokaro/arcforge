@@ -1,6 +1,7 @@
-//! Moving, renaming and trashing the opened archive file (#141), from the
-//! toolbar's Move menu and File > Rename… and Move To…. Entries inside the
-//! archive move with drag and drop instead.
+//! Moving, renaming and trashing the opened archive file (#141): the Move
+//! menu of the macOS toolbar, and File > Rename Archive… and Move Archive To
+//! on Windows and Linux. Entries inside the archive move with drag and drop
+//! instead.
 //!
 //! Staged edits are asked about first through the document lifecycle. The
 //! file moves on a thread of its own; the window then shows the archive at
@@ -13,9 +14,10 @@ use std::sync::mpsc;
 use arcforge_core::archive::{ArchiveError, CancellationToken, MovedFile, move_file};
 use raw_window_handle::RawWindowHandle;
 
+use super::filesystem::PlaceStatus;
 use super::lifecycle::Transition;
 use super::row_menu::{MenuCommand, MenuEntry};
-use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label};
+use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label, native_path};
 
 /// A folder the Move menu offers, as BetterZip's default places are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,9 +54,21 @@ pub enum MoveTarget {
     /// The system Trash, or the Recycle Bin on Windows.
     Trash,
     Place(Place),
+    /// A folder the user added to Files, by its position in that list.
+    Favorite(usize),
     /// Other Folder… and File > Move To…: the native folder panel.
     ChooseFolder,
     /// File > Rename…: the native save panel in the archive's folder.
+    Rename,
+}
+
+/// A [`MoveTarget`] as it was when the user chose it. Saving the edits can
+/// take a while, and the list of folders may change meanwhile.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Move {
+    Trash,
+    Into(PathBuf),
+    ChooseFolder,
     Rename,
 }
 
@@ -68,18 +82,25 @@ pub const MOVE_TO_TRASH: &str = if cfg!(windows) {
 /// Choose a folder from the Move menu; Windows writes it in sentence case.
 const OTHER_FOLDER: &str = "Other Folder…";
 
-/// The archive menu's items for the file itself, beside Close.
-pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = if cfg!(windows) {
-    [
-        ("Rename archive…", MoveTarget::Rename),
-        ("Move archive to…", MoveTarget::ChooseFolder),
-    ]
-} else {
-    [
-        ("Rename Archive…", MoveTarget::Rename),
-        ("Move Archive To…", MoveTarget::ChooseFolder),
-    ]
-};
+/// Opens Settings at the folders the menu lists.
+const EDIT_PLACES: &str = "Edit Places…";
+
+/// A folder the user added to Files, as the Move menu lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MovePlace {
+    /// The name in Files, and the folder's path too where another folder of
+    /// the menu has the same name.
+    pub label: String,
+    /// The folder was there when the Files pane last looked.
+    pub available: bool,
+}
+
+/// The items for the file itself in the archive menu of the drawn toolbar,
+/// which macOS has when the AppKit shell could not attach.
+pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = [
+    ("Rename Archive…", MoveTarget::Rename),
+    ("Move Archive To…", MoveTarget::ChooseFolder),
+];
 
 pub(super) const TRASH_NAME: &str = if cfg!(windows) {
     "the Recycle Bin"
@@ -89,6 +110,8 @@ pub(super) const TRASH_NAME: &str = if cfg!(windows) {
 
 enum Outcome {
     Moved(MovedFile),
+    /// The folder has a file or folder of the archive's name.
+    NameTaken(PathBuf),
     Trashed,
 }
 
@@ -97,6 +120,45 @@ pub(super) struct Relocating {
     source: PathBuf,
     cancel: CancellationToken,
     result: mpsc::Receiver<Result<Outcome, String>>,
+}
+
+/// The file type of the rename panel on Windows, for an archive of the format
+/// `label`. Explorer hides the suffix unless the user wants to see it, and
+/// then the panel does too. Only with a type does it put the suffix back on
+/// the name that the user types.
+pub(super) fn panel_type(label: &str, name: &str) -> Option<(String, String)> {
+    let suffix = Path::new(name).extension()?.to_string_lossy();
+    Some((format!("{label} archive"), suffix.into_owned()))
+}
+
+/// `chosen` with the whole suffix of `source`, for a TAR in a stream. The
+/// panel of Windows hides and adds only the last part of a suffix, so a new
+/// name for `Notes.tar.gz` comes back as `Trip.gz`.
+pub(super) fn with_tar_suffix(source: &Path, chosen: &Path) -> Option<PathBuf> {
+    let parts = |path: &Path| {
+        let tar = path
+            .file_stem()
+            .map(Path::new)
+            .and_then(Path::extension)
+            .filter(|inner| inner.eq_ignore_ascii_case("tar"))
+            .map(ToOwned::to_owned);
+        (tar, path.extension().map(ToOwned::to_owned))
+    };
+    let (Some(tar), Some(outer)) = parts(source) else {
+        return None;
+    };
+    let (None, Some(last)) = parts(chosen) else {
+        return None;
+    };
+    if !last.eq_ignore_ascii_case(&outer) {
+        return None;
+    }
+    let mut name = chosen.file_stem()?.to_owned();
+    for part in [tar, last] {
+        name.push(".");
+        name.push(part);
+    }
+    Some(chosen.with_file_name(name))
 }
 
 impl ArchiveWorkspace {
@@ -120,9 +182,43 @@ impl ArchiveWorkspace {
         self.can_move_archive() && self.help.desktop.is_some()
     }
 
-    /// The toolbar's Move menu on Windows and Linux, as macOS builds it
-    /// natively: the Trash, the usual folders that exist here, and a folder
-    /// from the panel.
+    /// The folders of Settings > Places for the Move menu (#67). Their state
+    /// is the one the Files pane keeps, so a menu never waits for a network
+    /// folder.
+    pub(super) fn move_places(&self) -> Vec<MovePlace> {
+        let roots = self
+            .filesystem
+            .as_ref()
+            .map_or(&[][..], |files| files.roots());
+        let others = |label: &str| {
+            let places = self.favorite_places.iter().map(|place| &*place.label);
+            places
+                .chain(Place::ALL.map(Place::title))
+                .filter(|other| *other == label)
+                .count()
+        };
+        self.favorite_places
+            .iter()
+            .map(|place| MovePlace {
+                label: if others(&place.label) > 1 {
+                    format!("{} ({})", place.label, native_path::display(&place.path))
+                } else {
+                    place.label.clone()
+                },
+                available: !roots.iter().any(|root| {
+                    root.path == place.path
+                        && matches!(
+                            root.status,
+                            PlaceStatus::Missing | PlaceStatus::Unavailable(_)
+                        )
+                }),
+            })
+            .collect()
+    }
+
+    /// File > Move Archive To on Windows and Linux, as the toolbar's Move
+    /// menu on macOS: the Trash, the usual folders that exist here, the
+    /// folders the user added to Files, and a folder from the panel.
     pub(super) fn move_menu(&self) -> Vec<MenuEntry> {
         let movable = self.can_move_archive();
         let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {
@@ -144,12 +240,27 @@ impl ArchiveWorkspace {
                 .filter(|place| place.path().is_some())
                 .map(|place| item(place.title(), movable, MoveTarget::Place(place))),
         );
+        entries.extend(self.move_places().iter().enumerate().map(|(index, place)| {
+            item(
+                &place.label,
+                movable && place.available,
+                MoveTarget::Favorite(index),
+            )
+        }));
         entries.push(MenuEntry::Separator);
         entries.push(item(
             &super::new_archive::platform_case(OTHER_FOLDER),
             movable,
             MoveTarget::ChooseFolder,
         ));
+        entries.push(MenuEntry::Item {
+            title: super::new_archive::platform_case(EDIT_PLACES),
+            enabled: self.can_open_settings(),
+            checked: None,
+            radio: false,
+            shortcut: None,
+            command: MenuCommand::Workspace(WorkspaceCommand::OpenPlacesSettings),
+        });
         entries
     }
 
@@ -158,14 +269,31 @@ impl ArchiveWorkspace {
             MoveTarget::Trash => self.can_trash_archive(),
             _ => self.can_move_archive(),
         };
-        if allowed {
-            // Staged edits are asked about first: Save, Don't Save, Cancel.
-            self.request_transition(Transition::Move(target), context);
+        if !allowed {
+            return;
         }
+        let target = match target {
+            MoveTarget::Trash => Move::Trash,
+            MoveTarget::Place(place) => match place.path() {
+                Some(folder) => Move::Into(folder),
+                None => {
+                    self.error = Some(format!("The {} folder is not there.", place.title()));
+                    return;
+                }
+            },
+            MoveTarget::Favorite(index) => match self.favorite_places.get(index) {
+                Some(place) => Move::Into(place.path.clone()),
+                None => return,
+            },
+            MoveTarget::ChooseFolder => Move::ChooseFolder,
+            MoveTarget::Rename => Move::Rename,
+        };
+        // Staged edits are asked about first: Save, Don't Save, Cancel.
+        self.request_transition(Transition::Move(target), context);
     }
 
     /// Run a move once the edits are saved or the user chose not to save.
-    pub(super) fn start_move(&mut self, target: MoveTarget, context: &egui::Context) {
+    pub(super) fn start_move(&mut self, target: Move, context: &egui::Context) {
         let Some(source) = self
             .document
             .as_ref()
@@ -174,23 +302,18 @@ impl ArchiveWorkspace {
             return;
         };
         match target {
-            MoveTarget::Trash => {
+            Move::Trash => {
                 // Prepared with the window on the next frame, so a system
                 // confirmation belongs to it.
                 self.status = format!("Moving {} to {TRASH_NAME}…", archive_label(&source));
                 self.trash_request = Some(source);
                 context.request_repaint();
             }
-            MoveTarget::Place(place) => match place.path() {
-                Some(folder) => self.move_into(folder, context),
-                None => {
-                    self.error = Some(format!("The {} folder is not there.", place.title()));
-                }
-            },
-            MoveTarget::ChooseFolder => {
+            Move::Into(folder) => self.move_into(folder, context),
+            Move::ChooseFolder => {
                 self.native_picker_request = Some(NativePickerPurpose::MoveFolder);
             }
-            MoveTarget::Rename => {
+            Move::Rename => {
                 self.move_panel_folder = source.parent().map(Path::to_owned);
                 self.native_picker_request = Some(NativePickerPurpose::MoveAs);
             }
@@ -219,11 +342,8 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        if std::fs::symlink_metadata(&destination).is_ok() {
-            self.move_panel_folder = Some(folder);
-            self.native_picker_request = Some(NativePickerPurpose::MoveAs);
-            return;
-        }
+        // Looking for that file is left to the thread: the folder can be on
+        // a server that does not answer.
         self.spawn_move(source, destination, false, context);
     }
 
@@ -239,6 +359,15 @@ impl ArchiveWorkspace {
         if destination == source {
             return;
         }
+        // The panel asked about another name, so a file of this one stays.
+        if cfg!(windows)
+            && let Some(whole) = with_tar_suffix(&source, &destination)
+        {
+            if whole != source {
+                self.spawn_move(source, whole, false, context);
+            }
+            return;
+        }
         self.spawn_move(source, destination, true, context);
     }
 
@@ -251,9 +380,13 @@ impl ArchiveWorkspace {
     ) {
         self.status = format!("Moving {}…", archive_label(&source));
         self.spawn_relocation(source, context, move |source, cancel| {
-            move_file(source, &destination, replace, cancel)
-                .map(Outcome::Moved)
-                .map_err(|error| move_error(&error))
+            match move_file(source, &destination, replace, cancel) {
+                Ok(moved) => Ok(Outcome::Moved(moved)),
+                Err(ArchiveError::DestinationExists(_)) if !replace => Ok(Outcome::NameTaken(
+                    destination.parent().map(Path::to_owned).unwrap_or_default(),
+                )),
+                Err(error) => Err(move_error(&error)),
+            }
         });
     }
 
@@ -356,6 +489,11 @@ impl ArchiveWorkspace {
                 // The window shows the archive at its new path; edits the
                 // user chose not to save are gone with the old document.
                 self.open_document(moved.path, context);
+            }
+            Ok(Outcome::NameTaken(folder)) => {
+                self.status = format!("{} already has {label}.", archive_label(&folder));
+                self.move_panel_folder = Some(folder);
+                self.native_picker_request = Some(NativePickerPurpose::MoveAs);
             }
             Ok(Outcome::Trashed) => {
                 self.recent_archives

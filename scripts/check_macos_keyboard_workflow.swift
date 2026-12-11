@@ -9,9 +9,10 @@
 // report) the separate check_macos_accessibility_tree tool records the AX tree.
 //
 // Then ArcForge starts again with Full Keyboard Access, and Tab must reach
-// each enabled control of Settings, the filename review, Open by Path, the
-// extraction options, conflicts and progress, New Archive and its password
-// sheet. Open by Path has no shortcut, so that one command is chosen with AXPress.
+// each enabled control of every page of Settings, the filename review, Open by
+// Path, the extraction options, conflicts and progress, New Archive and its
+// password sheet. Open by Path has no shortcut, so that one command is chosen
+// with AXPress.
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
@@ -323,22 +324,36 @@ defer { NSPasteboard.general.clearContents() }
 var appElement: AXUIElement!
 var stage = "launch"
 
-func mainWindow() -> AXUIElement? {
-    if let window = element(appElement, "AXMainWindow") { return window }
-    return children(appElement, "AXWindows").first { text($0, "AXSubrole") == "AXStandardWindow" }
+var knownArchiveWindow: AXUIElement?
+
+/// The window of the archive: the one with Extract in its toolbar. Settings is
+/// a window with a toolbar too, and the main window while it has the keyboard
+/// (#789).
+func archiveWindow() -> AXUIElement? {
+    let windows = children(appElement, "AXWindows")
+    if let known = knownArchiveWindow, windows.contains(where: { CFEqual($0, known) }) { return known }
+    knownArchiveWindow = windows.first { window in
+        guard let toolbar = children(window).first(where: { text($0, "AXRole") == "AXToolbar" }) else { return false }
+        return descendants(toolbar).contains { label($0) == "Extract" }
+    }
+    return knownArchiveWindow
 }
 
-func windowTitle() -> String { mainWindow().flatMap { text($0, "AXTitle") } ?? "" }
+func settingsWindow() -> AXUIElement? {
+    children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeSettings" }
+}
+
+func windowTitle() -> String { archiveWindow().flatMap { text($0, "AXTitle") } ?? "" }
 
 func focused() -> AXUIElement? { element(appElement, "AXFocusedUIElement") }
 
-func focusedWindowIsMain() -> Bool {
-    guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return false }
-    return foreground() && CFEqual(window, main)
+func archiveHasKeyboard() -> Bool {
+    guard let window = element(appElement, "AXFocusedWindow"), let archive = archiveWindow() else { return false }
+    return foreground() && CFEqual(window, archive)
 }
 
 func sheets() -> [AXUIElement] {
-    guard let window = mainWindow() else { return [] }
+    guard let window = archiveWindow() else { return [] }
     let attached = children(window, "AXSheets")
     if !attached.isEmpty { return attached }
     return children(window).filter { text($0, "AXRole") == "AXSheet" }
@@ -380,7 +395,7 @@ func shown(_ name: String) -> Bool { rowNamed(name, in: rows()) != nil }
 /// The pop-up buttons in the archive window, such as the Inspector's
 /// checksum algorithm, with the name and value VoiceOver reads.
 func popUps() -> [[String: Any]] {
-    guard let window = mainWindow() else { return [] }
+    guard let window = archiveWindow() else { return [] }
     return descendants(window).filter { text($0, "AXRole") == "AXPopUpButton" }.map { node in
         var entry = describe(node)
         entry["title"] = text(node, "AXTitle") ?? ""
@@ -424,7 +439,7 @@ func archiveContents(containing node: AXUIElement) -> AXUIElement? {
 }
 
 func nodesNamed(_ name: String) -> [AXUIElement] {
-    guard let window = mainWindow() else { return [] }
+    guard let window = archiveWindow() else { return [] }
     return descendants(window).filter { label($0) == name }
 }
 
@@ -734,7 +749,7 @@ func chooseInspectorPage(_ page: String) throws -> [String: Any] {
 /// The AppKit controls over the workspace (#705), found by walking
 /// AXChildren from the window.
 func appKitControls() -> [String: Any] {
-    guard let window = mainWindow() else { return [:] }
+    guard let window = archiveWindow() else { return [:] }
     let nodes = descendants(window)
     func entry(_ node: AXUIElement) -> [String: Any] {
         var found = describe(node)
@@ -789,7 +804,7 @@ func selectedPage(_ controls: [String: Any]) -> String? {
 }
 
 func checksumPopUp() -> [String: Any]? {
-    guard let window = mainWindow() else { return nil }
+    guard let window = archiveWindow() else { return nil }
     guard let node = descendants(window).first(where: {
         text($0, "AXRole") == "AXPopUpButton" && (label($0) ?? "").hasPrefix("Checksum algorithm")
     }) else { return nil }
@@ -806,7 +821,7 @@ func closeMenus() throws {
         pause(0.2)
     }
     _ = try awaitState("The menus did not close") {
-        highlighted(menuBarItems()) == nil && focusedWindowIsMain() ? true : nil
+        highlighted(menuBarItems()) == nil && archiveHasKeyboard() ? true : nil
     }
 }
 
@@ -846,8 +861,65 @@ func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [Stri
     let enabled = descendants(root, limit: 1500).filter {
         controls.contains(text($0, "AXRole") ?? "") && text($0, "AXEnabled") == "true"
             && !ofTheWindow.contains(text($0, "AXSubrole") ?? "") && label($0) != nil
-    }.map(name)
-    return (visited, enabled.filter { !visited.contains($0) })
+            // The magnifier in a search field, which is a button of its own.
+            && element($0, "AXParent").flatMap({ text($0, "AXRole") }) != "AXTextField"
+    }
+    // Tab stops at the selected button of a radio group, and the arrow keys
+    // move in the group.
+    func group(_ node: AXUIElement) -> [AXUIElement] {
+        guard text(node, "AXRole") == "AXRadioButton", let parent = element(node, "AXParent") else { return [node] }
+        return children(parent).filter { text($0, "AXRole") == "AXRadioButton" }
+    }
+    let missed = enabled.filter { node in !group(node).contains { visited.contains(name($0)) } }
+    return (visited, missed.map(name))
+}
+
+/// Open Settings with Command-Comma. The list of pages has the keyboard then.
+func openSettings() throws -> (window: AXUIElement, pages: AXUIElement) {
+    try key(Key.comma, .maskCommand, name: "Command-Comma")
+    let window = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
+        guard let settings = settingsWindow(), let focus = element(appElement, "AXFocusedWindow") else { return nil }
+        return foreground() && CFEqual(settings, focus) ? settings : nil
+    }
+    let pages = try awaitState("The list of pages does not have the keyboard in Settings") {
+        focused().flatMap { text($0, "AXIdentifier") == "pages" ? $0 : nil }
+    }
+    pause(0.4)
+    return (window, pages)
+}
+
+/// Close Settings with Command-W. The archive stays open, and its list has the
+/// keyboard again.
+func closeSettings(showing name: String) throws {
+    try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
+    _ = try awaitState("Command-W did not close Settings") { settingsWindow() == nil ? true : nil }
+    _ = try awaitState("The keyboard did not return to the archive list from Settings") {
+        archiveHasKeyboard() && sheets().isEmpty && shown(name) && focusPlace() == "archive list" ? true : nil
+    }
+}
+
+/// After a failed step.
+func leaveSettings() throws {
+    for _ in 0..<2 where settingsWindow() != nil { try key(Key.w, .maskCommand, name: "Command-W (recover)") }
+}
+
+/// The pages of Settings, and the one that is selected in their list.
+func settingsPages(_ list: AXUIElement) -> (titles: [String], selected: Int?) {
+    let rows = children(list, "AXRows")
+    let titles = rows.map { row in
+        descendants(row).filter { text($0, "AXRole") == "AXStaticText" }.compactMap { text($0, "AXValue") }.first ?? ""
+    }
+    return (titles, rows.firstIndex { text($0, "AXSelected") == "true" })
+}
+
+/// Select a page of Settings with the arrow keys.
+func showSettingsPage(_ index: Int, in list: AXUIElement) throws {
+    for _ in 0..<20 {
+        guard let selected = settingsPages(list).selected else { throw Failure("No page of Settings is selected") }
+        if selected == index { pause(0.4); return }
+        try key(selected < index ? Key.down : Key.up, name: selected < index ? "Down" : "Up")
+    }
+    throw Failure("The arrow keys did not reach page \(index) of \(settingsPages(list).titles)")
 }
 
 /// The pop-up buttons below an element, with the name and the value that an
@@ -898,28 +970,6 @@ func requireClear(_ areas: [[String: Any]], of place: String) throws {
     try require(covered.isEmpty, "\(place): a text lies under its scroll bar: \(covered) (#769)")
 }
 
-/// The lines of a text area on which a phrase starts and ends, and the right
-/// edge of its end.
-func lines(of phrase: String, in area: AXUIElement) -> [String: Any]? {
-    guard let value = text(area, "AXValue") else { return nil }
-    let range = (value as NSString).range(of: phrase)
-    guard range.location != NSNotFound else { return nil }
-    func line(_ index: Int) -> Int? {
-        var result: CFTypeRef?
-        AXUIElementCopyParameterizedAttributeValue(area, "AXLineForIndex" as CFString, index as CFNumber, &result)
-        return result as? Int
-    }
-    var end = CFRange(location: range.upperBound - 1, length: 1)
-    var result: CFTypeRef?
-    var box = CGRect.zero
-    guard let first = line(range.location), let last = line(range.upperBound - 1),
-          let parameter = AXValueCreate(.cfRange, &end),
-          AXUIElementCopyParameterizedAttributeValue(area, "AXBoundsForRange" as CFString, parameter, &result) == .success,
-          let result, CFGetTypeID(result) == AXValueGetTypeID(), AXValueGetValue(result as! AXValue, .cgRect, &box)
-    else { return nil }
-    return ["first_line": first, "last_line": last, "end_x": box.maxX]
-}
-
 func requireNamed(_ names: Set<String>, in found: [String], of place: String) throws {
     let missing = names.subtracting(found).sorted()
     let unnamed = found.filter { $0.hasSuffix(": ") }
@@ -928,7 +978,7 @@ func requireNamed(_ names: Set<String>, in found: [String], of place: String) th
 }
 
 func capture(_ name: String, frame: CGRect? = nil) {
-    let area = (frame ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
+    let area = (frame ?? archiveWindow().flatMap(bounds) ?? display).integral.intersection(display)
     guard !area.isNull, area.width > 0 else { return }
     let rect = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
     let command = Process()
@@ -1034,14 +1084,14 @@ do {
     AXUIElementSetMessagingTimeout(appElement, 0.8)
 
     try step("empty start") {
-        let window = try awaitState("ArcForge did not expose a main window") { mainWindow() }
+        let window = try awaitState("ArcForge did not expose a main window") { archiveWindow() }
         _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
         _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
         let frame = try awaitState("The window did not fit the display") {
             bounds(window).flatMap { display.contains($0.integral) ? $0 : nil }
         }
         report["window_points"] = [frame.width, frame.height]
-        _ = try awaitState("The empty workspace did not take keyboard focus") { focusedWindowIsMain() ? true : nil }
+        _ = try awaitState("The empty workspace did not take keyboard focus") { archiveHasKeyboard() ? true : nil }
         pause(0.5)
         capture("01-empty-start")
         return ["title": windowTitle()]
@@ -1057,7 +1107,7 @@ do {
         let path = try goTo(original.path, name: "archive path", then: "go to the file")
         try key(Key.returnKey, name: "Return (Open)")
         _ = try awaitState("The Open panel did not open the ZIP") {
-            focusedWindowIsMain() && sheets().isEmpty && windowTitle().contains(archiveName)
+            archiveHasKeyboard() && sheets().isEmpty && windowTitle().contains(archiveName)
                 && shown(guide) && shown(notes) ? true : nil
         }
         pause(0.4)
@@ -1224,7 +1274,7 @@ do {
         }
         try require(current()?.hasPrefix("Downloads") == true, "Down did not reach Downloads: \(detail)")
         func notice() -> Bool { filesTree().map { tree in
-            descendants(mainWindow() ?? tree).contains {
+            descendants(archiveWindow() ?? tree).contains {
                 label($0)?.hasPrefix("No archives") == true && text($0, "AXRole") == "AXStaticText"
             } } ?? false }
         let controlStart = trace.lines(naming: folders).count
@@ -1407,7 +1457,7 @@ do {
         try key(Key.o, .maskCommand, name: "Command-O")
         let panel = (try? awaitState("Open panel", timeout: 6) { sheet(withButton: ["Open"]) }) != nil
         try key(Key.escape, name: "Escape (close the panel)")
-        _ = try awaitState("The Open panel did not close") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        _ = try awaitState("The Open panel did not close") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
         // The rename that follows starts from Notes.txt.
         for _ in 0..<3 where !isSelected(notes) { try key(Key.down, name: "Down") }
         let detail: [String: Any] = ["rows_before": before, "keys": seen, "delete": deleted, "undo": restored, "command_o_opens_the_panel": panel]
@@ -1443,27 +1493,19 @@ do {
     }
     audit("workspace-staged-rename")
 
-    try step("Settings with Command-Comma", recover: {
-        try key(Key.escape, name: "Escape (recover)")
-    }) {
-        try key(Key.comma, .maskCommand, name: "Command-Comma")
-        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
-            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow(),
-                  !CFEqual(window, main) else { return nil }
-            return window
-        }
+    try step("Settings with Command-Comma", recover: leaveSettings) {
+        let (settings, pages) = try openSettings()
         let title = text(settings, "AXTitle") ?? ""
-        pause(0.4)
         let settingsButtons = buttons(settings)
         let popUps = popUpButtons(settings)
+        let list = settingsPages(pages)
         audit("settings")
         capture("11-settings", frame: bounds(settings))
-        try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
-        _ = try awaitState("Command-W did not close Settings and return to the archive") {
-            focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
-        }
+        try closeSettings(showing: renamed)
+        try require(list.titles.first == "General" && title == "General", "Settings opened with \(title), and has the pages \(list.titles)")
+        try require(!popUps.isEmpty, "Settings has no pop-up button")
         try requireNames(popUps, in: "Settings")
-        return ["settings_title": title, "settings_buttons": settingsButtons, "settings_pop_up_buttons": popUps]
+        return ["settings_title": title, "pages": list.titles, "settings_buttons": settingsButtons, "settings_pop_up_buttons": popUps]
     }
 
     try step("unsaved-changes alert from Command-W", recover: {
@@ -1479,7 +1521,7 @@ do {
         capture("12-unsaved-changes-alert")
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not keep the archive open with its staged rename") {
-            sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
+            sheets().isEmpty && archiveHasKeyboard() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
         }
         return ["alert_buttons": choices]
     }
@@ -1515,7 +1557,7 @@ do {
     var extractionRecovered = false
     try step("Extract All with Command-R", recover: {
         extractionRecovered = true
-        for _ in 0..<3 where !sheets().isEmpty || !focusedWindowIsMain() {
+        for _ in 0..<3 where !sheets().isEmpty || !archiveHasKeyboard() {
             try key(Key.escape, name: "Escape (recover)")
         }
     }) {
@@ -1534,7 +1576,7 @@ do {
             if let form = sheets().first(where: { !Set(buttons($0)).isDisjoint(with: starts) }) {
                 return (buttons(form).first { starts.contains($0) }!, true)
             }
-            guard sheets().isEmpty, let window = mainWindow() else { return nil }
+            guard sheets().isEmpty, let window = archiveWindow() else { return nil }
             return buttons(window).first { starts.contains($0) }.map { ($0, false) }
         }
         let start = options.0
@@ -1585,7 +1627,7 @@ do {
         }
         let reportButtons = try awaitState("No extraction report appeared", timeout: 20) { () -> [String]? in
             if let alert = sheets().first(where: { buttons($0).contains("Done") }) { return buttons(alert) }
-            if let window = mainWindow(), buttons(window).contains("Done") { return ["Done"] }
+            if let window = archiveWindow(), buttons(window).contains("Done") { return ["Done"] }
             return nil
         }
         pause(0.3)
@@ -1602,7 +1644,7 @@ do {
             try key(Key.returnKey, name: "Return (report default)")
         }
         _ = try awaitState("The report did not close back to the archive") {
-            sheets().isEmpty && focusedWindowIsMain() && mainWindow().map { !buttons($0).contains("Done") } == true
+            sheets().isEmpty && archiveHasKeyboard() && archiveWindow().map { !buttons($0).contains("Done") } == true
                 ? true : nil
         }
         let relative = written.mapValues { String($0.path.dropFirst(destination.path.count + 1)) }
@@ -1648,7 +1690,7 @@ do {
     try step("close with Command-W") {
         try key(Key.w, .maskCommand, name: "Command-W")
         _ = try awaitState("Command-W did not close the saved archive") {
-            sheets().isEmpty && focusedWindowIsMain() && !windowTitle().contains(savedName)
+            sheets().isEmpty && archiveHasKeyboard() && !windowTitle().contains(savedName)
                 && !shown(guide) ? true : nil
         }
         try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
@@ -1702,7 +1744,7 @@ func start(_ archive: URL, showing names: [String]) throws {
     }
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become the foreground application") {
-        foreground() && focusedWindowIsMain() ? true : nil
+        foreground() && archiveHasKeyboard() ? true : nil
     }
     pause(1)
 }
@@ -1731,7 +1773,7 @@ let keyboardAccess = defaults(["read", "-g", "AppleKeyboardUIMode"])
 _ = defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"])
 do {
     let escapeSheets: () throws -> Void = {
-        for _ in 0..<4 where !sheets().isEmpty || !focusedWindowIsMain() {
+        for _ in 0..<4 where !sheets().isEmpty || !archiveHasKeyboard() {
             try key(Key.escape, name: "Escape (recover)")
             pause(0.4)
         }
@@ -1742,84 +1784,35 @@ do {
                 "full_keyboard_access": NSApplication.shared.isFullKeyboardAccessEnabled]
     }
 
-    var reviewFromSettings = false
-    try step("Tab through Settings", recover: escapeSheets) {
-        try key(Key.comma, .maskCommand, name: "Command-Comma")
-        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
-            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return nil }
-            return CFEqual(window, main) ? nil : window
+    try step("Tab through Settings", recover: leaveSettings) {
+        let (settings, pages) = try openSettings()
+        var orders: [String: [String]] = [:]
+        var missed: [String: [String]] = [:]
+        let titles = settingsPages(pages).titles
+        for (index, title) in titles.enumerated() {
+            try showSettingsPage(index, in: pages)
+            let order = try tabOrder(in: settings)
+            orders[title] = order.visited
+            if !order.missed.isEmpty { missed[title] = order.missed }
+            try require(focused().map { CFEqual($0, pages) } == true, "Tab does not return to the list of pages from \(title): \(order.visited)")
         }
-        pause(0.4)
-        let order = try tabOrder(in: settings)
-        reviewFromSettings = order.visited.contains("AXButton: Review…")
-        try require(order.missed.isEmpty, "Tab does not reach \(order.missed) in Settings; it visits \(order.visited)")
-        return ["tab_order": order.visited]
+        try closeSettings(showing: notes)
+        try require(titles.count >= 7, "Settings has only the pages \(titles)")
+        try require(missed.isEmpty, "Tab does not reach \(missed) in Settings; it visits \(orders)")
+        return ["tab_order": orders]
     }
 
-    if reviewFromSettings {
-        try step("Command Availability alert", recover: {
-            reviewFromSettings = false
-            try escapeSheets()
-        }) {
-            // The alert belongs to the Settings window, not to the main one.
-            func alert() -> AXUIElement? {
-                let windows = children(appElement, "AXWindows") + [element(appElement, "AXFocusedWindow")].compactMap { $0 }
-                return windows.flatMap { [$0] + children($0, "AXSheets") + children($0) }
-                    .first { text($0, "AXRole") == "AXSheet" && buttons($0).contains("Done") }
-            }
-            _ = try tabTo(["Command Availability…"], maximum: 12)
-            try key(Key.space, name: "Space (Command Availability…)")
-            let form = try awaitState("Command Availability… did not show its alert") { alert() }
-            pause(0.5)
-            let areas = tablesAndTexts(form)
-            audit("command-availability")
-            capture("28-command-availability", frame: display)
-            let beside = textBesideScrollBars(form)
-            let long = "Report every tracked format's operation support and provider availability"
-            let details = descendants(form, limit: 1500).first { text($0, "AXRole") == "AXTextArea" }
-            let wrapped = details.flatMap { lines(of: long, in: $0) } ?? [:]
-            report["command_availability_text"] = ["areas": beside, "formats": wrapped] as [String: Any]
-            let order = try tabOrder(in: form)
-            let focus = describe(focused())
-            // AppKit gives Escape only to a button with the title Cancel, so
-            // this alert stays. In the text area the first Return only moves
-            // the focus to the alert, as in a plain NSAlert; the next closes it.
-            try key(Key.escape, name: "Escape (no Cancel button)")
-            pause(0.6)
-            let openAfterEscape = alert() != nil
-            var returns = 0
-            while returns < 2, alert() != nil {
-                try key(Key.returnKey, name: "Return (Done)")
-                returns += 1
-                pause(1.2)
-            }
-            _ = try awaitState("Return did not close the alert from \(focus); Tab visits \(order.visited)") { alert() == nil ? true : nil }
-            pause(0.4)
-            try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
-            try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
-            try requireClear(beside, of: "The alert")
-            let bar = beside.first?["bar_starts_at"] as? CGFloat
-            try require(bar != nil, "The alert shows no scroll bar: \(beside)")
-            try require((wrapped["last_line"] as? Int ?? 0) > (wrapped["first_line"] as? Int ?? 0)
-                            && (wrapped["end_x"] as? CGFloat ?? .infinity) <= (bar ?? 0),
-                        "The entry formats does not wrap beside the scroll bar at \(bar ?? 0): \(wrapped) (#769)")
-            try require(order.missed.isEmpty,
-                        "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
-            return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape, "returns_to_close": returns,
-                    "focus_before_return": focus]
+    try step("filename review", recover: {
+        try leaveSettings()
+        try escapeSheets()
+    }) {
+        let pages = try openSettings().pages
+        guard let opening = settingsPages(pages).titles.firstIndex(of: "Opening Files") else {
+            throw Failure("Settings has no page Opening Files: \(settingsPages(pages).titles)")
         }
-    } else {
-        failures.append("The Command Availability alert was not checked, because Tab does not reach its button")
-    }
-
-    try step("filename review", recover: escapeSheets) {
-        if reviewFromSettings {
-            _ = try tabTo(["Review…"], maximum: 12)
-            try key(Key.space, name: "Space (Review…)")
-        } else {
-            for _ in 0..<3 where !focusedWindowIsMain() { try key(Key.escape, name: "Escape (close Settings)") }
-            try key(14, [.maskCommand, .maskShift], name: "Command-Shift-E")
-        }
+        try showSettingsPage(opening, in: pages)
+        _ = try tabTo(["Review…"], maximum: 12)
+        try key(Key.space, name: "Space (Review…)")
         let form = try awaitState("The filename review did not open") { sheet(withButton: ["Apply"]) }
         pause(0.5)
         let popUps = popUpButtons(form)
@@ -1832,7 +1825,7 @@ do {
         let order = try tabOrder(in: form)
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not close the filename review") {
-            sheets().isEmpty && focusedWindowIsMain() ? true : nil
+            sheets().isEmpty && archiveHasKeyboard() ? true : nil
         }
         try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
         try requireNames(popUps, in: "The filename review")
@@ -1840,7 +1833,7 @@ do {
         try requireClear(beside, of: "The filename review")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the filename review; it visits \(order.visited)")
-        return ["opened_from": reviewFromSettings ? "Settings > Review…" : "File > Filename Encoding…",
+        return ["opened_from": "Settings > Opening Files > Review…",
                 "sheet_buttons": formButtons, "pop_up_buttons": popUps, "tables_and_text_areas": areas,
                 "focus": focus, "tab_order": order.visited, "text_and_scroll_bar": beside]
     }
@@ -1945,7 +1938,7 @@ do {
             try key(Key.escape, name: "Escape (leave New Archive)")
             pause(0.5)
         }
-        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the password sheet; it visits \(order.visited)")
         return ["tab_order": order.visited]

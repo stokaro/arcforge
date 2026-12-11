@@ -122,8 +122,6 @@ pub(super) fn popup_name(os: egui::os::OperatingSystem, name: &str, value: &str)
 /// The encoding pop-up button a [`MenuCommand::ChooseEncoding`] came from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EncodingMenu {
-    /// Settings: the filename fallback of the open archive.
-    SettingsFallback { generation: u64 },
     /// The filename review's reading of the names.
     ReviewFilename,
     /// The conversion review's reading of entry comments.
@@ -207,6 +205,12 @@ pub enum MenuCommand {
         serial: u64,
         row: usize,
         choice: arcforge_core::archive::ConflictChoice,
+    },
+    /// An option of a pop-up button in a window the workspace draws.
+    ChooseInForm {
+        window: super::forms::FormWindow,
+        row: u16,
+        option: usize,
     },
     Files(FilesAction),
     /// Copy Name, Copy Value or Export Value… on the inspector's macOS
@@ -633,7 +637,17 @@ impl ArchiveWorkspace {
     /// shell places its menus over the archive window only, so a button in
     /// another egui window, the Linux Settings window, draws its menu there.
     pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
-        let viewport = button.ctx.viewport_id();
+        self.open_choice_menu_in(button.ctx.viewport_id(), entries, button);
+    }
+
+    /// The same for a button in the egui window `viewport`. The context of
+    /// the button names that window only while it is drawn.
+    pub(super) fn open_choice_menu_in(
+        &mut self,
+        viewport: egui::ViewportId,
+        entries: Vec<MenuEntry>,
+        button: &egui::Response,
+    ) {
         let first = entries.iter().position(selectable);
         self.open_context_menu(entries, button.rect.left_bottom());
         if viewport != egui::ViewportId::ROOT
@@ -893,6 +907,15 @@ impl ArchiveWorkspace {
                     };
                 }
             }
+            MenuCommand::ChooseInForm {
+                window,
+                row,
+                option,
+            } => self.apply_form_event(
+                window,
+                arcforge_form::FormEvent::Choose { row, option },
+                context,
+            ),
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
             MenuCommand::SetInspectorFilenameEncoding {
@@ -1380,8 +1403,7 @@ impl ArchiveWorkspace {
                 // An archive by its name opens in the window first, as a
                 // double-click does; a staged change in this archive turns
                 // the command off rather than hiding it (#54).
-                let offer =
-                    arcforge_core::archive::nesting::nested_offer(&document.snapshot, entry.id);
+                let offer = self.offer_by_name(&document.snapshot, entry.id);
                 let can_open_archive = self.workspace_idle()
                     && !self.blocks_selection
                     && self.archive_offer(entry.id).available();
@@ -1389,6 +1411,7 @@ impl ArchiveWorkspace {
                 // encrypted ZIP entry, keeps the command, turned off.
                 let named = offer == arcforge_core::archive::nesting::NestedOffer::ByName
                     || (!offer.available()
+                        && !self.is_document(std::path::Path::new(&entry.name.display))
                         && arcforge_core::archive::nesting::named_as_archive(&entry.name.display));
                 let open_archive = named.then(|| {
                     item(
@@ -1986,7 +2009,7 @@ impl DrawnLayout {
                     title, shortcut, ..
                 }) => {
                     let shortcut = shortcut.filter(|_| show_shortcuts).map_or(0.0, |shortcut| {
-                        DRAWN_GAP + text_width(&context.format_shortcut(&shortcut))
+                        DRAWN_GAP + text_width(&crate::keys::shortcut_text(context, &shortcut))
                     });
                     Some(text_width(title) + shortcut)
                 }
@@ -2120,7 +2143,7 @@ impl DrawnLayout {
             ui.painter().text(
                 egui::pos2(rect.right() - DRAWN_PADDING, center),
                 egui::Align2::RIGHT_CENTER,
-                ui.ctx().format_shortcut(&shortcut),
+                crate::keys::shortcut_text(ui.ctx(), &shortcut),
                 font,
                 visuals.weak_text_color(),
             );

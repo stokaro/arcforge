@@ -1,0 +1,11 @@
+[package]
+name = "arcforge-form"
+description = "What a secondary window shows: pages of settings and tables, for each platform's native controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

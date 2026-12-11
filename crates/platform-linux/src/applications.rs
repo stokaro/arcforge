@@ -596,6 +596,60 @@ pub fn applications_for(name: &str, environment: &Environment) -> Result<Vec<App
         .collect())
 }
 
+/// Make the installed application with the desktop entry `id` the default
+/// for files named as one of `names`. `gio mime` also adds the association
+/// for a type the entry does not claim; without it `xdg-mime` asks the
+/// desktop's own tool. Every type is tried, and the first failure is
+/// returned. Blocks, so call it off the event loop.
+pub fn make_default(id: &str, names: &[String], environment: &Environment) -> Result<(), String> {
+    let types = default_types(id, names, environment)?;
+    let mut result = Ok(());
+    for mime in types {
+        let set = |program: &str, arguments: [&str; 3]| {
+            std::process::Command::new(program)
+                .args(arguments)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+        };
+        let status = match set("gio", ["mime", &mime, id]) {
+            Ok(status) if status.success() => Ok(status),
+            _ => set("xdg-mime", ["default", id, &mime]),
+        };
+        result = result.and(match status {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!("xdg-mime returned {status}")),
+            Err(error) => Err(format!("neither gio nor xdg-mime could run: {error}")),
+        });
+    }
+    result
+}
+
+/// The types of `names` whose default can become the entry `id`.
+fn default_types(
+    id: &str,
+    names: &[String],
+    environment: &Environment,
+) -> Result<Vec<String>, String> {
+    if !desktop_entries(environment)
+        .get(id)
+        .is_some_and(Option::is_some)
+    {
+        return Err(format!("its desktop entry, {id}, is not installed"));
+    }
+    let mut types = Vec::new();
+    for mime in names.iter().filter_map(|name| mime_type(name, environment)) {
+        if !types.contains(&mime) {
+            types.push(mime);
+        }
+    }
+    if types.is_empty() {
+        return Err("the desktop does not know this file type".into());
+    }
+    Ok(types)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -644,6 +698,34 @@ mod tests {
             locale: Some("de_DE.UTF-8".into()),
             path: None,
         }
+    }
+
+    #[test]
+    fn the_default_changes_only_for_known_types_and_an_installed_entry() {
+        let (home, system, config) = (Folder::new(), Folder::new(), Folder::new());
+        system.write(
+            "mime/globs2",
+            "50:application/zip:*.zip\n50:application/x-tar:*.tar\n50:application/x-tar:*.gtar\n",
+        );
+        let environment = environment(&home, &system, &config);
+        let names = ["archive.tar", "archive.gtar", "archive.zip", "archive.7z"].map(String::from);
+        let id = "org.stokaro.arcforge.desktop";
+        assert_eq!(
+            default_types(id, &names, &environment).unwrap_err(),
+            "its desktop entry, org.stokaro.arcforge.desktop, is not installed"
+        );
+        system.write(
+            &format!("applications/{id}"),
+            &desktop("ArcForge", "application/zip;", ""),
+        );
+        assert_eq!(
+            default_types(id, &names, &environment).unwrap(),
+            ["application/x-tar", "application/zip"]
+        );
+        assert_eq!(
+            default_types(id, &names[3..], &environment).unwrap_err(),
+            "the desktop does not know this file type"
+        );
     }
 
     #[test]

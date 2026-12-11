@@ -129,10 +129,10 @@ fn the_settings_filename_fallback_is_a_pop_up_button_with_a_drawn_menu() {
     let mut workspace = legacy_workspace(&fixture, &context);
     let source = fs::read(&fixture.path).unwrap();
     let size = egui::vec2(1300.0, 900.0);
-    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    workspace.open_settings(Some(crate::SettingsPage::Opening));
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let button = popup_button(&output, "Archive filename fallback", "Automatic");
+    let button = popup_button(&output, "Filename encoding", AUTOMATIC_ENCODING);
 
     click_workspace(
         &context,
@@ -158,12 +158,28 @@ fn the_settings_filename_fallback_is_a_pop_up_button_with_a_drawn_menu() {
         6,
         FilenameEncoding::Cp850.label(),
     );
-    finish_job(&mut workspace);
     assert!(workspace.drawn_menu.is_none());
     assert!(
-        workspace.filename_review.open,
-        "a fallback opens the review first"
+        !workspace.filename_review.open,
+        "the choice waits for Review"
     );
+    let output = native_workspace_frame(&context, &mut workspace, size, 40, vec![]);
+    popup_button(
+        &output,
+        "Filename encoding",
+        FilenameEncoding::Cp850.label(),
+    );
+    let review = painted_text_rect(&output, "Review…").expect("the review button");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        review.0.center(),
+        egui::PointerButton::Primary,
+        41,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
     assert_eq!(
         workspace.filename_review.choice.encoding,
         Some(FilenameEncoding::Cp850)
