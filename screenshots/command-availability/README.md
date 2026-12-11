@@ -1,5 +1,9 @@
 # Command availability
 
+This window is gone since #146. [Find a Command](../settings-and-activity/README.md)
+replaced it on Windows and Linux, and the Help menu's search field does its
+work on macOS. The captures show the state before that.
+
 [Windows x64, light appearance](windows/01-command-availability.png).
 The whole Win32 dialog is 632 × 497 pixels at 96 DPI. The frame includes
 the Windows caption, native scroll bar, and focused read-only field.

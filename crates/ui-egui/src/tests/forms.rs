@@ -576,7 +576,7 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
         assert_eq!(listed, offered, "{}", format.record.label);
     }
     assert_eq!(find("ZIP").cells[1], ".zip");
-    assert!(find("ZIP").cells[2].starts_with("Browse, extract, test, create, edit"));
+    assert!(find("ZIP").cells[2].starts_with("Extract, create, edit"));
     assert_eq!(find("ZIP").cells[3], "Other Unpacker");
     assert_eq!(find("7z").cells[3], "ArcForge");
     assert_eq!(find("RAR").cells[3], "Unknown");

@@ -28,7 +28,7 @@ from check_wayland_archive_close import active_helper
 from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
-from linux_accessibility_audit import audit, describe
+from linux_accessibility_audit import INTERACTIVE, audit, describe
 
 
 ARCHIVE = "Desktop smoke.zip"
@@ -316,6 +316,80 @@ def run(application, output, source):
         if not all({"focusable", "focused"} & set(row["states"]) for row in rows):
             findings.append(f"an archive row cannot take the focus: {rows}")
 
+    def extents(node):
+        box = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        return [box.x, box.y, box.width, box.height]
+
+    def check_hit_test(step, required):
+        """The element at the center of each control is that control or a part of it (#738).
+
+        A screen reader that follows the pointer asks for it this way. Window
+        coordinates work on every desktop: a Wayland client does not know its
+        place on the screen, and the AT-SPI bridge then counts from the window.
+        The controls in `required`, as pairs of name and roles, have to be there.
+        """
+        window = next(node for node in workspace() if node.getRoleName() in ("frame", "window"))
+
+        def is_part_of(node, control):
+            for _ in range(20):
+                if node is None or node.isEqual(control):
+                    return node is not None
+                node = node.parent
+            return False
+
+        record = {"coordinates": "window", "lists": {
+            name: [extents(node) for node in named(name, roles)]
+            for name, roles in (("Files", ("tree",)), ("Archive contents", ("tree table",)))},
+            "under_a_scroll_bar": [], "too_small": [], "controls": []}
+        report.setdefault("hit_test", {})[step] = record
+        for control in list(walk(window)):
+            node = describe(control)
+            if node["role"] not in INTERACTIVE and node["role"] not in HEADERS:
+                continue
+            if not node["actions"] and not {"focusable", "focused"} & set(node["states"]):
+                continue
+            x, y, width, height = extents(control)
+            label = [node["role"], node["name"]]
+            # A row scrolled out of view keeps a line of one point at the edge.
+            if width <= 2 or height <= 2:
+                record["too_small"].append({"control": label, "extents": [x, y, width, height]})
+                continue
+            point = x + width // 2, y + height // 2
+            found = window.queryComponent().getAccessibleAtPoint(*point, pyatspi.WINDOW_COORDS)
+            result = {
+                "control": label, "extents": [x, y, width, height], "point": point,
+                "found": found and [found.getRoleName(), found.name, extents(found)],
+                "is_control": is_part_of(found, control),
+            }
+            record["controls"].append(result)
+            if result["is_control"]:
+                continue
+            # A scroll bar is drawn over the rows at the edge of their list.
+            if found and found.getRoleName() == "scroll bar":
+                record["under_a_scroll_bar"].append(label)
+            else:
+                findings.append(f"{step}: another element is at the center of {label}: {result}")
+        reached = [result["control"] for result in record["controls"] if result["is_control"]]
+        for name, roles in required:
+            if not any(name == found and role in roles for role, found in reached):
+                findings.append(f"{step}: the hit test did not reach a {roles[0]} named {name}")
+
+    def check_direct_parents(step):
+        """A row is directly in the list and an item directly in the tree (#698, #738).
+
+        The application has plain containers between them, which AT-SPI leaves out.
+        """
+        record = report.setdefault("direct_parents", {})[step] = {}
+        for name, container, role in (("Archive contents", "tree table", "table row"), ("Files", "tree", "tree item")):
+            parents = [[node.name, node.parent.getRoleName(), node.parent.name]
+                       for node in walk(workspace()) if node.getRoleName() == role]
+            children = [[child.getRoleName(), child.name] for node in named(name, (container,)) for child in node]
+            record[name] = {"parents": parents, "children": children}
+            direct = [child for kind, child in children if kind == role]
+            if not parents or direct != [item for item, *_ in parents] or any(
+                    parent != [container, name] for _, *parent in parents):
+                findings.append(f"{step}: not every {role} is directly in the {container} {name}: {record[name]}")
+
     def check_empty_selection(step):
         """The list has the focus while nothing in it is selected (#728)."""
         def list_focused():
@@ -399,6 +473,63 @@ def run(application, output, source):
         record.update(still_staged=bool(state(ARCHIVE, staged=True)), file_unchanged=fixture.read_bytes() == original)
         if not (record["still_staged"] and record["file_unchanged"]):
             findings.append(f"Ctrl+Alt+S with a staged rename did something: {record}")
+
+    def check_open_folder():
+        """The button that opens a folder is over its row, and a reader's focus keeps several rows selected.
+
+        The first is a part of #738. The second is #733.
+        """
+        record = report["open_folder"] = {}
+        rows = [FILES_ENTRY, FILES_FOLDER, FILES_INNER]
+
+        def check_disclosure(step, title, names):
+            button, entry = extents(named(title, BUTTONS)[0]), extents(row(FILES_FOLDER))
+            record[step] = {"button": [title, button], "row": entry}
+            x, y = button[0] + button[2] // 2, button[1] + button[3] // 2
+            if not (entry[0] <= x < entry[0] + entry[2] and entry[1] <= y < entry[1] + entry[3]):
+                findings.append(f"the button {title} is not over the row {FILES_FOLDER}: {record[step]}")
+            check_hit_test(step, [(title, BUTTONS), *((name, ("table row",)) for name in names)])
+            check_direct_parents(step)
+
+        def all_selected_with(name):
+            return focused_rows() == [name] and all(selected(other) for other in rows)
+
+        grab_focus(wait(f"the {FILES_FOLDER} row", lambda: row(FILES_FOLDER)), FILES_FOLDER)
+        expect(f"AT-SPI focus selects the folder {FILES_FOLDER}",
+               lambda: selected(FILES_FOLDER) and focused_rows() == [FILES_FOLDER])
+        check_disclosure("closed folder", f"Expand {FILES_FOLDER}", rows[:2])
+        press("Right")
+        wait(f"{FILES_INNER} in the open folder", lambda: (
+            row(FILES_INNER) and named(f"Collapse {FILES_FOLDER}", BUTTONS)))
+        check_disclosure("open folder", f"Collapse {FILES_FOLDER}", rows)
+        record["rows"] = [node.name for node in walk(workspace()) if node.getRoleName() == "table row"]
+        if record["rows"] != rows:
+            findings.append(f"the rows of {FILES_ARCHIVE} are {record['rows']}, not {rows}")
+        press("ctrl+a")
+        expect("Ctrl+A selects the three rows", lambda: all(selected(name) for name in rows))
+        requests = record["several_rows_selected"] = [{"step": "Ctrl+A", "focused": focused_nodes()}]
+        # The first row is last, so that Down from there shows where the keyboard is.
+        for name in reversed(rows):
+            grab_focus(row(name), name)
+            expect(f"AT-SPI focus on the selected {name} makes it the keyboard's row and keeps the selection",
+                   lambda: all_selected_with(name))
+            # A late change of the selection has time to show.
+            time.sleep(0.5)
+            after = {"step": f"AT-SPI focus on {name}", "focused": focused_nodes(),
+                     "selected": [other for other in rows if selected(other)]}
+            requests.append(after)
+            if after["focused"] != [["table row", name]] or after["selected"] != rows:
+                findings.append(f"AT-SPI focus on one of several selected rows: {after}")
+            if name == FILES_FOLDER:
+                mark("12-several-rows-selected")
+        press("Down")
+        expect(f"Down from {FILES_ENTRY} selects only {FILES_FOLDER}", lambda: (
+            focused_rows() == [FILES_FOLDER] and [name for name in rows if selected(name)] == [FILES_FOLDER]))
+        requests.append({"step": "Down", "focused": focused_nodes(),
+                         "selected": [name for name in rows if selected(name)]})
+        time.sleep(0.5)
+        press("Left")
+        expect(f"Left closes {FILES_FOLDER}", lambda: focused_rows() == [FILES_FOLDER] and not row(FILES_INNER))
 
     def check_folder_history():
         """Alt with the arrows still goes through the folders of an archive (#729)."""
@@ -726,6 +857,11 @@ def run(application, output, source):
                 mark("12-files-empty-folder")
         mark("12-files-tree")
         record_tree("Files tree with an open folder", workspace())
+        guarded(check_direct_parents, "Files tree with an open folder")
+        guarded(check_hit_test, "Files tree with an open folder", [
+            *((title, BUTTONS) for title in FOOTER),
+            *((title, ("tree item",)) for title in ("Home", EMPTY_FOLDER, FOLDER, FILES_ARCHIVE, LAST_ARCHIVE)),
+        ])
         press("shift+F10")
         shown = expect("Shift+F10 opens the menu of the archive item", lambda: [
             SHORTCUT.sub("", node.name) for node in walk(workspace()) if "menu item" in node.getRoleName()
@@ -981,6 +1117,15 @@ def run(application, output, source):
             mark("02-keyboard-browse")
             record_tree("main window with the Inspector", workspace())
             guarded(check_list_names)
+            guarded(check_direct_parents, "main window")
+            guarded(check_hit_test, "main window", [
+                ("Search Files", ("entry",)),
+                *((title, BUTTONS) for title in ("Refresh folder", "Pin Folder to Sidebar", *FOOTER)),
+                *((title, BUTTONS) for title in ("Back", "Forward", ARCHIVE)),
+                *((title, ("page tab",)) for title in ("File", "Info", "Hex")),
+                *((title, ("tree item",)) for title in ("Home", EMPTY_FOLDER, FOLDER, LAST_ARCHIVE)),
+                *((title, ("table row",)) for title in (GUIDE, NOTES)),
+            ])
             tab_trail()
             guarded(check_row_focus)
             guarded(check_menu_bar)
@@ -1119,6 +1264,7 @@ def run(application, output, source):
 
             # Files pane
             guarded(check_files_tree, target.name)
+            guarded(check_open_folder)
             guarded(check_folder_history)
 
             # Close

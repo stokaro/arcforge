@@ -1,21 +1,26 @@
 # Japanese archive rename on Windows ARM64
 
-The native replay reopened the generated two-entry ZIP in a fresh
-ArcForge instance. It used the clean packaged build from `1daac7f2` on
-Windows 11 ARM64 (build 26200.0). The original window frames are
-902 × 661 at 96 DPI, 1× app zoom, and Light appearance. The observer
-verified foreground ownership for native key input and kept focus
-unchanged while recording the frames.
+The same [native replay](https://github.com/stokaro/arcforge/actions/runs/48715541522)
+as for [Search](../../windows-archive-search/README.md) went on with Rename in
+the same window, with Microsoft Japanese IME on Windows 11 ARM64 build
+26200.9974, at 96 DPI in light appearance. The application is a debug build
+of `feat/p1-closeout` at `e945d3403bc277c76e9cb905afda8506102ee294`; the
+probe branch commit `5efdc213` ran
+[the check](../../../scripts/check_windows_ime.ps1).
 
-| Keyboard action | Observed state |
+Down selects `Canada.txt`, F2 opens the editor and Ctrl+A selects the name.
+During a composition only the text of the editor may change: the focus, the
+title, the rows, the selected row and the ZIP are compared after every key.
+
+| Keys | Observed state |
 | --- | --- |
-| Down, F2, Ctrl+A, then Japanese input and conversion | [System candidate list](03-rename-conversion-candidates.png) highlights 日本 in the editor for Canada.txt. |
-| First Return | [Confirmed draft](04-rename-confirmed-draft.png) keeps 日本 in the editor with the original archive title and no staged rename. |
-| Second Return | [Staged rename](05-rename-staged.png) shows an edited title, the new entry name 日本, the unchanged sibling 日本-guide.txt, and one pending rename or move. |
+| n i h o n n, Left, Right, Space, Space, Down, Up, Up | `にほん`, `日本`, `二本`, the third candidate, `二本`, `日本`. The arrow keys move in the reading and in the candidate list; `Canada.txt` stays selected. |
+| Escape three times | The list closes, the reading comes back, and the composition is canceled. The editor stays open with `Canada.txt`. |
+| Ctrl+A, then the first row of keys again | [The candidate list](03-rename-conversion-candidates.png) highlights 日本. |
+| First Return | [Confirmed text](04-rename-confirmed-draft.png): the editor keeps 日本 and the focus, the title has no `*`, nothing is staged. |
+| Second Return | [Staged rename](05-rename-staged.png): the title gains `*`, the rows are 日本 and 日本-guide.txt, and the source ZIP keeps its hash. |
 
-The probe matched the exact name and title after each Return. Both the
-source ZIP and the application stayed byte-identical.
-[Search replay](../../windows-archive-search/README.md) ·
-[Capture provenance](replay.json) ·
-[Original native artifact](https://github.com/stokaro/arcforge/actions/runs/48162312189/artifacts/16220130755) ·
-[Driver and fixture](https://github.com/stokaro/arcforge/blob/f390857745d3c243eaf2a1dc6fd69fe2eb91a5cb/scripts/probe_windows_ime_search.ps1)
+The report of the replay is [beside the Search frames](../../windows-archive-search/replay.json).
+[Windows Server 2025 x64](../../windows-archive-search/windows-server-2025-x64/README.md)
+gave the same results. See the
+[original artifact](https://github.com/stokaro/arcforge/actions/runs/48715541522/artifacts/16487937437).

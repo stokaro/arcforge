@@ -29,12 +29,15 @@ impl StatusAnnouncement {
             .with(("archive-status-announcement", revision))
     }
 
+    /// A `quiet` status is in the tree, but screen readers do not say it when
+    /// it changes.
     pub(super) fn show(
         &mut self,
         ui: &egui::Ui,
         job: Option<Ticket>,
         status: &str,
         error: Option<&str>,
+        quiet: bool,
     ) {
         let now = ui.input(|input| input.time);
         let id = self.node_id(ui, error.is_some());
@@ -68,7 +71,9 @@ impl StatusAnnouncement {
                     node.set_live(Live::Assertive);
                 } else {
                     node.set_role(Role::Status);
-                    node.set_live(Live::Polite);
+                    if !quiet {
+                        node.set_live(Live::Polite);
+                    }
                 }
             }
             next_sample
@@ -111,7 +116,7 @@ mod tests {
                 },
                 |ui| {
                     id = announcement.node_id(ui, error.is_some());
-                    announcement.show(ui, job, status, error);
+                    announcement.show(ui, job, status, error, false);
                 },
             );
             output.textures_delta.clear();

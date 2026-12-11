@@ -8,6 +8,7 @@
 mod context;
 mod filters;
 mod node;
+mod outline_column;
 mod util;
 
 mod adapter;

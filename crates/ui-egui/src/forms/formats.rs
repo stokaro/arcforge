@@ -113,10 +113,16 @@ fn change_notice(provider: &dyn Applications, names: &[String], reason: &str) ->
     }
 }
 
-/// "Browse, extract, test", or why the format is unavailable here.
+/// "Extract, create, edit", or why the format is unavailable here. A format
+/// that can be extracted can nearly always be browsed and tested too, so the
+/// column names those two only when one is missing; the details have them all.
 fn abilities(format: &FormatReport) -> String {
-    let names: Vec<&str> = OPERATIONS
+    let (reading, writing) = OPERATIONS.split_at(3);
+    let reads = reading.iter().all(|(operation, _)| can(format, *operation));
+    let reading = if reads { &reading[1..2] } else { reading };
+    let names: Vec<&str> = reading
         .iter()
+        .chain(writing)
         .filter(|(operation, _)| can(format, *operation))
         .map(|(_, name)| *name)
         .collect();
@@ -360,9 +366,9 @@ impl ArchiveWorkspace {
             enabled: true,
             control: Control::Table(Table {
                 columns: vec![
-                    column("Format", 25),
-                    column("Extensions", 15),
-                    column("ArcForge Can", 40),
+                    column("Format", 30),
+                    column("Extensions", 20),
+                    column("ArcForge Can", 30),
                     column("Opens With", 20),
                 ],
                 rows,

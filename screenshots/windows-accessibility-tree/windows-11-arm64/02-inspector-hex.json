@@ -197,7 +197,12 @@
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": null,
+      "bounds": [
+        32,
+        24,
+        1024,
+        32
+      ],
       "interactive": false,
       "findings": []
     },
@@ -340,7 +345,12 @@
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": null,
+      "bounds": [
+        32,
+        56,
+        1024,
+        81
+      ],
       "interactive": false,
       "findings": []
     },
@@ -745,7 +755,12 @@
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": null,
+      "bounds": [
+        41,
+        585,
+        166,
+        79
+      ],
       "interactive": false,
       "findings": []
     },
@@ -921,10 +936,142 @@
       "bounds": [
         178,
         631,
-        29,
+        28,
         27
       ],
       "interactive": true,
+      "findings": []
+    },
+    {
+      "depth": 2,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
+      "control_type": "Tree",
+      "localized_control_type": "tree",
+      "name": "Files",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "Selection"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        41,
+        180,
+        166,
+        405
+      ],
+      "interactive": false,
+      "findings": []
+    },
+    {
+      "depth": 3,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Files”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Desktop",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        41,
+        180,
+        166,
+        28
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Files”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Documents",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        41,
+        208,
+        166,
+        28
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Files”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Downloads",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        41,
+        236,
+        166,
+        28
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": true,
+      "expand_state": "Expanded"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Files”",
+      "control_type": "Text",
+      "localized_control_type": "text",
+      "name": "No archives",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [],
+      "keyboard_focusable": false,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        41,
+        264,
+        166,
+        28
+      ],
+      "interactive": false,
       "findings": []
     },
     {
@@ -952,110 +1099,6 @@
       ],
       "interactive": false,
       "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Desktop",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        180,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Documents",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        208,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "Downloads",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        236,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "On"
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "ListItem",
-      "localized_control_type": "option",
-      "name": "No archives",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "Toggle"
-      ],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        41,
-        264,
-        166,
-        28
-      ],
-      "interactive": true,
-      "findings": [],
-      "toggle_state": "Off"
     },
     {
       "depth": 1,
@@ -1271,7 +1314,7 @@
       "bounds": [
         730,
         237,
-        536,
+        313,
         15
       ],
       "interactive": false,
@@ -1297,7 +1340,7 @@
       "bounds": [
         730,
         257,
-        536,
+        313,
         15
       ],
       "interactive": false,
@@ -1323,7 +1366,7 @@
       "bounds": [
         730,
         277,
-        464,
+        313,
         15
       ],
       "interactive": false,
@@ -1599,29 +1642,6 @@
     {
       "depth": 2,
       "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
-      "control_type": "Pane",
-      "localized_control_type": "region",
-      "name": "Archive contents",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": true,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        143,
-        489,
-        497
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 2,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane",
       "control_type": "Tree",
       "localized_control_type": "tree",
       "name": "Archive contents",
@@ -1631,11 +1651,16 @@
       "patterns": [
         "Selection"
       ],
-      "keyboard_focusable": false,
+      "keyboard_focusable": true,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
-      "bounds": null,
+      "bounds": [
+        222,
+        181,
+        489,
+        459
+      ],
       "interactive": false,
       "findings": []
     },
@@ -1658,7 +1683,7 @@
       "bounds": [
         222,
         181,
-        144,
+        143,
         27
       ],
       "interactive": true,
@@ -1767,6 +1792,34 @@
     {
       "depth": 3,
       "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
+      "control_type": "TreeItem",
+      "localized_control_type": "tree item",
+      "name": "Docs",
+      "automation_id": null,
+      "class_name": null,
+      "framework_id": "AccessKit",
+      "patterns": [
+        "SelectionItem",
+        "ExpandCollapse"
+      ],
+      "keyboard_focusable": true,
+      "enabled": true,
+      "offscreen": false,
+      "has_keyboard_focus": false,
+      "bounds": [
+        222,
+        208,
+        489,
+        24
+      ],
+      "interactive": true,
+      "findings": [],
+      "selected": false,
+      "expand_state": "Collapsed"
+    },
+    {
+      "depth": 3,
+      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
       "control_type": "Button",
       "localized_control_type": "button",
       "name": "Expand Docs",
@@ -1796,77 +1849,6 @@
       "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
       "control_type": "TreeItem",
       "localized_control_type": "tree item",
-      "name": "Docs",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [
-        "SelectionItem",
-        "ExpandCollapse"
-      ],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        222,
-        208,
-        490,
-        24
-      ],
-      "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ],
-      "selected": false,
-      "expand_state": "Collapsed"
-    },
-    {
-      "depth": 4,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents” > TreeItem “Docs”",
-      "control_type": "ToolTip",
-      "localized_control_type": "tool tip",
-      "name": "",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": null,
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 5,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents” > TreeItem “Docs” > ToolTip",
-      "control_type": "Text",
-      "localized_control_type": "text",
-      "name": "Docs/",
-      "automation_id": null,
-      "class_name": null,
-      "framework_id": "AccessKit",
-      "patterns": [],
-      "keyboard_focusable": false,
-      "enabled": true,
-      "offscreen": false,
-      "has_keyboard_focus": false,
-      "bounds": [
-        229,
-        243,
-        30,
-        16
-      ],
-      "interactive": false,
-      "findings": []
-    },
-    {
-      "depth": 3,
-      "path": "Window “Accessibility audit.zip - ArcForge” > Pane > Tree “Archive contents”",
-      "control_type": "TreeItem",
-      "localized_control_type": "tree item",
       "name": "Guide.txt",
       "automation_id": null,
       "class_name": null,
@@ -1875,20 +1857,18 @@
         "SelectionItem",
         "ExpandCollapse"
       ],
-      "keyboard_focusable": false,
+      "keyboard_focusable": true,
       "enabled": true,
       "offscreen": false,
       "has_keyboard_focus": false,
       "bounds": [
         222,
         232,
-        490,
+        489,
         24
       ],
       "interactive": true,
-      "findings": [
-        "not keyboard focusable"
-      ],
+      "findings": [],
       "selected": true,
       "expand_state": "LeafNode"
     }

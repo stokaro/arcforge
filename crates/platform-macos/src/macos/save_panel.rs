@@ -19,6 +19,7 @@ use objc2_foundation::{
 };
 use raw_window_handle::RawWindowHandle;
 
+use super::extraction_form::accessibility_label;
 use crate::{SavePanel, name_for_type};
 
 /// The space between the label and the pop-up, and around the row.
@@ -133,6 +134,7 @@ pub fn save_panel(
     popup.sizeToFit();
     let label = NSTextField::labelWithString(&NSString::from_str(request.label), mtm);
     label.sizeToFit();
+    accessibility_label(&popup, request.label.trim_end_matches(':'));
     let (label_size, popup_size) = (label.frame().size, popup.frame().size);
     let width = GAP + label_size.width + GAP + popup_size.width + GAP;
     let accessory = NSView::initWithFrame(
