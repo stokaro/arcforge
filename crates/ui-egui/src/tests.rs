@@ -11143,6 +11143,7 @@ mod temporary_copies;
 mod testing;
 mod thumbnails;
 mod user_started_work;
+mod views;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;
