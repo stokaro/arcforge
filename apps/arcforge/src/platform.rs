@@ -925,7 +925,11 @@ impl NativeShell {
                 let attached = if injected {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
-                    arcforge_platform_macos::NativeShell::attach(frame, move || {
+                    let edition = arcforge_platform_macos::Edition {
+                        name: workspace.edition().edition(),
+                        offers: &|command| offers(workspace, command),
+                    };
+                    arcforge_platform_macos::NativeShell::attach(frame, edition, move || {
                         repaint.request_repaint()
                     })
                 };
@@ -2235,6 +2239,16 @@ fn workspace_command(
     })
 }
 
+/// Whether the edition has the command of a menu item or toolbar button. The
+/// ones that the shell handles itself are in every edition.
+#[cfg(target_os = "macos")]
+fn offers(
+    workspace: &arcforge_ui_egui::ArchiveWorkspace,
+    command: &arcforge_platform_macos::Command,
+) -> bool {
+    workspace_command(command.clone()).is_none_or(|command| workspace.offers(&command))
+}
+
 #[cfg(target_os = "macos")]
 fn preset_choice(preset: Option<usize>) -> arcforge_ui_egui::PresetChoice {
     use arcforge_ui_egui::PresetChoice;
@@ -2558,6 +2572,45 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
     assert_eq!(
         shown.destructive, None,
         "Don't Save stays as AppKit draws it"
+    );
+}
+
+/// The window is the edition that was compiled, and the menu bar of the free
+/// one has the rest of the commands (#784). `cargo xtask test --variant free`
+/// runs this in that edition.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
+    use arcforge_core::BuildVariant;
+    let workspace = ArchiveWorkspace::default();
+    assert_eq!(workspace.edition(), BuildVariant::CURRENT);
+    let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
+        .iter()
+        .filter(|command| !offers(&workspace, command))
+        .map(|command| format!("{command:?}"))
+        .collect();
+    let expected: &[&str] = if cfg!(arcforge_variant = "free") {
+        &[
+            "RenameSelected",
+            "UpdateFiles",
+            "UpdateFolder",
+            "FreshenFiles",
+            "FreshenFolder",
+            "SynchronizeFolder",
+            "SelectByFilter",
+            "EditPresets",
+        ]
+    } else {
+        &[]
+    };
+    let sorted = |names: Vec<String>| {
+        let mut names = names;
+        names.sort();
+        names
+    };
+    assert_eq!(
+        sorted(left_out),
+        sorted(expected.iter().map(ToString::to_string).collect())
     );
 }
 

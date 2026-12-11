@@ -403,14 +403,44 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
 /// the commands without an item. For the test of `docs/commands.md`, on the
 /// main thread.
 #[doc(hidden)]
-pub fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+pub fn menu_bar_items(edition: Edition<'_>) -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::menu_bar_items()
+        macos::menu_bar_items(edition)
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = edition;
         Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The commands that the menu bar and the toolbar send. For a test of the
+/// editions, on any thread.
+#[doc(hidden)]
+pub fn menu_commands() -> Vec<Command> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::command_tags().map(|(_, command)| command).collect()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
+/// The toolbar items that the customization sheet offers, each with its
+/// buttons and the items of their menus. For a test, on the main thread.
+#[doc(hidden)]
+pub fn toolbar_items(edition: Edition<'_>) -> Result<Vec<(String, Vec<String>)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::toolbar_items(edition)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = edition;
+        Err("AppKit toolbars are only on macOS".into())
     }
 }
 
@@ -895,6 +925,24 @@ pub enum Command {
     MoveArchive(MoveItem),
     /// Edit Places… in the Move menu: the folders it lists.
     EditPlaces,
+}
+
+/// What the edition of the app has. The shell asks once, when it is made, and
+/// has no menu item or toolbar button for a command that is left out.
+#[derive(Clone, Copy)]
+pub struct Edition<'a> {
+    /// What About ArcForge calls it; `None` for the full one.
+    pub name: Option<&'a str>,
+    pub offers: &'a dyn Fn(&Command) -> bool,
+}
+
+impl Default for Edition<'_> {
+    fn default() -> Self {
+        Self {
+            name: None,
+            offers: &|_| true,
+        }
+    }
 }
 
 /// An item of the Help menu, which AppKit gives its search field.

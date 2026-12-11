@@ -8,18 +8,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{AnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
-    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSCompositingOperation,
-    NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton,
-    NSRectFillUsingOperation, NSScrollView, NSSearchField, NSSearchFieldDelegate,
-    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTextView,
-    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSAboutPanelOptionCredits, NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication,
+    NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace,
+    NSCompositingOperation, NSControl, NSControlSize, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSEvent, NSEventMask, NSEventModifierFlags, NSFont,
+    NSFontAttributeName, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem,
+    NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSPopUpButton, NSRectFillUsingOperation, NSScrollView,
+    NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment,
+    NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
@@ -29,16 +30,17 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSError, NSNotification, NSOSStatusErrorDomain, NSObject,
-    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSAttributedString, NSDictionary, NSError, NSNotification,
+    NSOSStatusErrorDomain, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{
-    Appearance, AttachError, Command, ExtractionForm, FilenameReviewAction, FilenameReviewForm,
-    HelpItem, InputReview, MenuItem, MoveItem, State, WorkspaceControl,
+    Appearance, AttachError, Command, Edition, ExtractionForm, FilenameReviewAction,
+    FilenameReviewForm, HelpItem, InputReview, MenuItem, MoveItem, State, WorkspaceControl,
 };
 
 mod alert;
@@ -899,6 +901,10 @@ struct TargetIvars {
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
     register_items: Cell<bool>,
+    /// What About ArcForge calls the edition; `None` for the full one.
+    edition: Option<String>,
+    /// The tags of the actions that the edition does not have.
+    left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
     /// its location in the view.
     pending_menu: RefCell<Option<PendingMenu>>,
@@ -940,12 +946,13 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn default_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            default_identifiers()
+            self.offered_identifiers(&default_identifiers())
         }
 
+        // Also what a saved layout may name: AppKit drops the rest of it.
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn allowed_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            allowed_identifiers()
+            self.offered_identifiers(&allowed_identifiers())
         }
     }
 
@@ -1068,6 +1075,13 @@ define_class!(
             if let Some(action) = tag.and_then(Action::from_tag) {
                 self.perform(action);
             }
+        }
+
+        // SAFETY: Installed only on About ArcForge of an edition with a name.
+        #[unsafe(method(showAboutPanel:))]
+        fn show_about_panel(&self, _sender: Option<&AnyObject>) {
+            let edition = self.ivars().edition.as_deref().unwrap_or_default();
+            show_about_panel(self.mtm(), edition);
         }
 
         // SAFETY: Installed only on the system Inspector/Share group.
@@ -1505,7 +1519,15 @@ impl ShellTarget {
         true
     }
 
-    fn new(mtm: MainThreadMarker, wake: impl Fn() + 'static) -> Retained<Self> {
+    fn new(
+        mtm: MainThreadMarker,
+        edition: Edition<'_>,
+        wake: impl Fn() + 'static,
+    ) -> Retained<Self> {
+        let left_out = command_tags()
+            .filter(|(_, command)| !(edition.offers)(command))
+            .map(|(tag, _)| tag)
+            .collect();
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
             state: RefCell::new(State::default()),
@@ -1522,6 +1544,8 @@ impl ShellTarget {
             menu_items: RefCell::new(Vec::new()),
             preset_menus: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
+            edition: edition.name.map(str::to_owned),
+            left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
             menu_choice: Cell::new(None),
@@ -1566,8 +1590,69 @@ impl ShellTarget {
                 .is_some_and(|window| window.isKeyWindow() && window.attachedSheet().is_none()))
     }
 
+    fn leaves_out(&self, action: Action) -> bool {
+        self.ivars().left_out.contains(&(action as isize))
+    }
+
+    /// Take the items of left-out commands out of `menu`, then the submenus
+    /// and separators that divide nothing anymore.
+    fn remove_left_out(&self, menu: &NSMenu) {
+        if self.ivars().left_out.is_empty() {
+            return;
+        }
+        for item in menu.itemArray() {
+            let left_out = if let Some(submenu) = item.submenu() {
+                self.remove_left_out(&submenu);
+                submenu.numberOfItems() == 0
+            } else {
+                self.ivars().left_out.contains(&item.tag())
+            };
+            if left_out {
+                menu.removeItem(&item);
+            }
+        }
+        let mut divided = false;
+        for item in menu.itemArray() {
+            if item.isSeparatorItem() && !divided {
+                menu.removeItem(&item);
+            } else {
+                divided = !item.isSeparatorItem();
+            }
+        }
+        if let Some(last) = menu.itemArray().lastObject()
+            && last.isSeparatorItem()
+        {
+            menu.removeItem(&last);
+        }
+    }
+
+    /// The toolbar items of `identifiers` with at least one button that the
+    /// edition has. `group` takes the single buttons out.
+    fn offered_identifiers(&self, identifiers: &NSArray<NSString>) -> Retained<NSArray<NSString>> {
+        let mut offered = identifiers.to_vec();
+        offered.retain(|identifier| {
+            let buttons: &[Action] = match &*identifier.to_string() {
+                ARCHIVE_GROUP => &[
+                    Action::ExtractAll,
+                    Action::Save,
+                    Action::Test,
+                    Action::MoveOther,
+                ],
+                EDIT_GROUP => &[
+                    Action::AddFiles,
+                    Action::Preview,
+                    Action::Delete,
+                    Action::NewFolder,
+                ],
+                _ => return true,
+            };
+            buttons.iter().any(|action| !self.leaves_out(*action))
+        });
+        NSArray::from_retained_slice(&offered)
+    }
+
     fn perform(&self, action: Action) {
-        if !self.action_enabled(action, &self.ivars().state.borrow()) {
+        if self.leaves_out(action) || !self.action_enabled(action, &self.ivars().state.borrow()) {
             return;
         }
         if let Some(toolbar) = self.ivars().toolbar.get() {
@@ -1720,7 +1805,12 @@ impl ShellTarget {
         );
         group.setLabel(&NSString::from_str(label));
         group.setPaletteLabel(&NSString::from_str(label));
-        group.setSubitems(&NSArray::from_retained_slice(items));
+        let offered: Vec<_> = items
+            .iter()
+            .filter(|item| !self.ivars().left_out.contains(&item.tag()))
+            .cloned()
+            .collect();
+        group.setSubitems(&NSArray::from_retained_slice(&offered));
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
         group.into_super()
@@ -1815,10 +1905,12 @@ impl ShellTarget {
         self.add_menu_item(&menu, "Other Folder…", "r", Action::ExtractAll);
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         self.add_menu_item(&menu, "Extract Selected…", "", Action::ExtractSelected);
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
-        self.add_menu_item(&menu, "Extract with Preset", "", Action::Unavailable);
-        self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
-        self.list_presets(&menu, PresetList::Extract, &self.ivars().state.borrow());
+        if !self.leaves_out(Action::EditPresets) {
+            menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+            self.add_menu_item(&menu, "Extract with Preset", "", Action::Unavailable);
+            self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
+            self.list_presets(&menu, PresetList::Extract, &self.ivars().state.borrow());
+        }
         item.setMenu(&menu);
         item.into_super()
     }
@@ -1826,6 +1918,10 @@ impl ShellTarget {
     /// A submenu of the File menu with the saved presets (#48).
     fn preset_menu(&self, title: &str, list: PresetList) -> Retained<NSMenu> {
         let menu = new_menu(self.mtm(), title);
+        // Empty, it is taken out of the File menu.
+        if self.leaves_out(Action::EditPresets) {
+            return menu;
+        }
         self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
         self.list_presets(&menu, list, &self.ivars().state.borrow());
         self.ivars()
@@ -1846,6 +1942,9 @@ impl ShellTarget {
             }
         }
         let first = menu.indexOfItemWithTag(Action::EditPresets as isize);
+        if first < 0 {
+            return;
+        }
         let none = presets.has_default.then_some((0, "No Preset"));
         let titles = presets.titles.iter().take(PRESETS).map(String::as_str);
         for ((offset, title), index) in (1..).zip(titles).chain(none).zip(first..) {
@@ -2000,6 +2099,34 @@ impl ShellTarget {
     }
 }
 
+/// The standard About panel with the edition below the version. AppKit reads
+/// the rest from the bundle.
+fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
+    let text = NSString::from_str(&format!("{edition} edition"));
+    let style = NSMutableParagraphStyle::new();
+    style.setAlignment(NSTextAlignment::Center);
+    let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+    // SAFETY: AppKit exports these immutable keys on every supported macOS,
+    // each value has the class that its key asks for, and the panel gives
+    // credits without a color the one of the current appearance.
+    unsafe {
+        let attributes = NSDictionary::<NSString, AnyObject>::from_slices(
+            &[NSFontAttributeName, NSParagraphStyleAttributeName],
+            &[&*font as &AnyObject, &*style as &AnyObject],
+        );
+        let credits = NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            &text,
+            Some(&attributes),
+        );
+        let options = NSDictionary::<NSString, AnyObject>::from_slices(
+            &[NSAboutPanelOptionCredits],
+            &[&*credits as &AnyObject],
+        );
+        NSApplication::sharedApplication(mtm).orderFrontStandardAboutPanelWithOptions(&options);
+    }
+}
+
 fn configure_item(item: &NSToolbarItem, title: &str, symbol: &str, action: Action) {
     let title = NSString::from_str(title);
     item.setLabel(&title);
@@ -2023,6 +2150,12 @@ fn configure_item(item: &NSToolbarItem, title: &str, symbol: &str, action: Actio
         );
         item.setTitle(&title);
     }
+}
+
+/// The tags of the actions that send a command of their own. The items for
+/// one preset, place, column or page have tags above these.
+pub(crate) fn command_tags() -> impl Iterator<Item = (isize, Command)> {
+    (1..SORT_COLUMN_TAG).filter_map(|tag| Some((tag, Action::from_tag(tag)?.command()?)))
 }
 
 fn default_identifiers() -> Retained<NSArray<NSString>> {
@@ -2081,7 +2214,9 @@ fn new_menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
 
 /// The items of the menu bar as [menu, title, shortcut], and how many
 /// commands have no item. A test writes `docs/commands.md` from them.
-pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+pub(crate) fn menu_bar_items(
+    edition: Edition<'_>,
+) -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     fn walk(menu: &NSMenu, path: &str, found: &mut Vec<[String; 3]>) {
         for item in menu.itemArray() {
             if item.isSeparatorItem() {
@@ -2101,7 +2236,7 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
         }
     }
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
-    let target = ShellTarget::new(mtm, || {});
+    let target = ShellTarget::new(mtm, edition, || {});
     let (main, _, _) = build_menus(&target);
     let mut found = Vec::new();
     walk(&main, "", &mut found);
@@ -2110,6 +2245,7 @@ pub(crate) fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String>
         .menu_items
         .borrow()
         .iter()
+        .filter(|(_, item)| unsafe { item.menu() }.is_some())
         .map(|(action, _)| *action as isize)
         .collect();
     let without = (1..SORT_COLUMN_TAG)
@@ -2135,6 +2271,38 @@ fn menu_items(toolbar: &NSToolbar) -> Vec<Retained<NSMenuToolbarItem>> {
         find(item, &mut found);
     }
     found
+}
+
+/// The items that the customization sheet of `edition` offers, each with its
+/// buttons and, after one with a menu, the items of that menu.
+pub(crate) fn toolbar_items(edition: Edition<'_>) -> Result<Vec<(String, Vec<String>)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("toolbars are built on the main thread")?;
+    let target = ShellTarget::new(mtm, edition, || {});
+    let allowed = target.offered_identifiers(&allowed_identifiers());
+    let mut found = Vec::new();
+    for identifier in allowed {
+        let identifier = identifier.to_string();
+        let Some(item) = target.make_item(&identifier) else {
+            continue;
+        };
+        let mut titles = Vec::new();
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for item in group.subitems() {
+                titles.push(item.label().to_string());
+                if let Some(item) = item.downcast_ref::<NSMenuToolbarItem>() {
+                    titles.extend(
+                        item.menu()
+                            .itemArray()
+                            .iter()
+                            .filter(|item| !item.isSeparatorItem())
+                            .map(|item| format!("› {}", item.title())),
+                    );
+                }
+            }
+        }
+        found.push((identifier, titles));
+    }
+    Ok(found)
 }
 
 /// The menus of the toolbar's buttons for `action`, such as Move.
@@ -2204,7 +2372,7 @@ fn overflow_button(toolbar: &NSToolbar, near: &NSView) -> Option<Retained<NSView
 /// a submenu can always be opened, and its items have their own state.
 pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String> {
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
-    let target = ShellTarget::new(mtm, || {});
+    let target = ShellTarget::new(mtm, Edition::default(), || {});
     target.ivars().state.replace(state.clone());
     let mut found = Vec::new();
     for group in [ARCHIVE_GROUP, EDIT_GROUP, INSPECTOR_GROUP] {
@@ -2238,7 +2406,7 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
 /// width of a window that is never shown.
 pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String> {
     let mtm = MainThreadMarker::new().ok_or("windows are built on the main thread")?;
-    let target = ShellTarget::new(mtm, || {});
+    let target = ShellTarget::new(mtm, Edition::default(), || {});
     // SAFETY: The caller is on the main thread, and the window is not released
     // when it closes.
     let window = unsafe {
@@ -2271,7 +2439,7 @@ pub(crate) fn overflow_button_found(widths: &[f64]) -> Result<Vec<bool>, String>
 /// The Move menu of a toolbar made with `first` and then given `then`.
 pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
-    let target = ShellTarget::new(mtm, || {});
+    let target = ShellTarget::new(mtm, Edition::default(), || {});
     target.ivars().state.replace(first.clone());
     // A toolbar of no window, with the items of the default one.
     let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
@@ -2360,13 +2528,21 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let mtm = target.mtm();
     let main = new_menu(mtm, "ArcForge");
     let application = new_menu(mtm, "ArcForge");
-    add_standard(
+    let about = add_standard(
         &application,
         "About ArcForge",
         "",
         sel!(orderFrontStandardAboutPanel:),
         mtm,
     );
+    if target.ivars().edition.is_some() {
+        // SAFETY: The target is retained by NativeShell and implements this
+        // action with one sender.
+        unsafe {
+            about.setTarget(Some(target));
+            about.setAction(Some(sel!(showAboutPanel:)));
+        }
+    }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&application, "Settings…", ",", Action::Settings);
     application.addItem(&NSMenuItem::separatorItem(mtm));
@@ -2685,6 +2861,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         Action::HelpSettings,
     );
     add_submenu(&main, "Help", &help, mtm);
+    target.remove_left_out(&main);
     (main, window, help)
 }
 
@@ -2864,6 +3041,7 @@ pub struct NativeShell {
 impl NativeShell {
     pub fn attach<W: HasWindowHandle + ?Sized>(
         window: &W,
+        edition: Edition<'_>,
         wake: impl Fn() + 'static,
     ) -> Result<Self, AttachError> {
         let mtm = MainThreadMarker::new().ok_or(AttachError::NotMainThread)?;
@@ -2896,7 +3074,7 @@ impl NativeShell {
         let previous_titlebar_transparent = window.titlebarAppearsTransparent();
         let previous_titlebar_separator = window.titlebarSeparatorStyle();
 
-        let target = ShellTarget::new(mtm, wake);
+        let target = ShellTarget::new(mtm, edition, wake);
         let render_view = window.contentView().ok_or(AttachError::WindowNotFound)?;
         // SAFETY: AppKit retains the frame view for at least as long as its
         // content view remains installed in this retained window.

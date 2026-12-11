@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    State, menu_bar_items, move_menu_items, overflow_button_found, overflow_items,
+    Command, Edition, State, menu_bar_items, move_menu_items, overflow_button_found,
+    overflow_items, toolbar_items,
 };
 use objc2::MainThreadMarker;
 
@@ -19,6 +20,14 @@ pub(crate) const TESTS: &[Test] = &[
         "the_overflow_button_is_told_from_the_menus_of_items",
         overflow_button,
     ),
+    (
+        "a_left_out_command_is_in_no_menu_and_on_no_button",
+        left_out_commands,
+    ),
+    (
+        "the_toolbar_keeps_the_buttons_the_edition_has",
+        left_out_buttons,
+    ),
 ];
 
 /// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
@@ -27,7 +36,7 @@ pub(crate) const TESTS: &[Test] = &[
 const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
 
 fn every_command(_: MainThreadMarker) {
-    let (_, without) = menu_bar_items().unwrap();
+    let (_, without) = menu_bar_items(Edition::default()).unwrap();
     assert_eq!(
         without, IN_THE_MOVE_MENU,
         "tags of commands without an item"
@@ -35,13 +44,108 @@ fn every_command(_: MainThreadMarker) {
 }
 
 fn shortcuts(_: MainThreadMarker) {
-    let (items, _) = menu_bar_items().unwrap();
+    let (items, _) = menu_bar_items(Edition::default()).unwrap();
     for (index, item) in items.iter().enumerate() {
         let same = items[..index]
             .iter()
             .find(|other| !item[2].is_empty() && other[2] == item[2]);
         assert_eq!(same, None, "the key of {item:?} is taken");
     }
+}
+
+/// The commands of the owner's list for the free edition (#784). Presets are
+/// one by one in `State`, which has none then.
+fn in_the_free_edition(command: &Command) -> bool {
+    !matches!(
+        command,
+        Command::EditPresets
+            | Command::SelectByFilter
+            | Command::RenameSelected
+            | Command::UpdateFiles
+            | Command::UpdateFolder
+            | Command::FreshenFiles
+            | Command::FreshenFolder
+            | Command::SynchronizeFolder
+    )
+}
+
+fn left_out_commands(_: MainThreadMarker) {
+    let edition = Edition {
+        name: Some("Free"),
+        offers: &in_the_free_edition,
+    };
+    let (full, _) = menu_bar_items(Edition::default()).unwrap();
+    let (free, _) = menu_bar_items(edition).unwrap();
+    let gone: Vec<(&str, &str)> = full
+        .iter()
+        .filter(|item| !free.contains(item))
+        .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
+        .collect();
+    assert_eq!(
+        gone,
+        [
+            ("File › New Archive with Preset", "Edit Presets…"),
+            ("File › Extract with Preset", "Edit Presets…"),
+            ("File › Update from Disk", "Update Files…"),
+            ("File › Update from Disk", "Update Folder…"),
+            ("File › Update from Disk", "Freshen Files…"),
+            ("File › Update from Disk", "Freshen Folder…"),
+            ("File › Update from Disk", "Synchronize Folder…"),
+            ("Edit", "Rename…"),
+            ("Edit", "Select by Filter…"),
+        ]
+    );
+    // The archive's own file keeps its commands.
+    for title in ["Rename…", "Move To…"] {
+        assert!(
+            free.iter()
+                .any(|item| item[0] == "File" && item[1] == title)
+        );
+    }
+    let toolbar = toolbar_items(edition).unwrap();
+    let extract: Vec<&str> = toolbar
+        .iter()
+        .flat_map(|(_, titles)| titles)
+        .filter_map(|title| title.strip_prefix("› "))
+        .filter(|title| title.contains("Preset"))
+        .collect();
+    assert!(extract.is_empty(), "{extract:?}");
+}
+
+/// A group loses the button of a left-out command, and a group without one
+/// is in neither the customization sheet nor a saved layout.
+fn left_out_buttons(_: MainThreadMarker) {
+    let buttons = |offers: &dyn Fn(&Command) -> bool| -> Vec<Vec<String>> {
+        toolbar_items(Edition { name: None, offers })
+            .unwrap()
+            .into_iter()
+            .map(|(_, titles)| {
+                titles
+                    .into_iter()
+                    .filter(|title| !title.starts_with('›'))
+                    .collect()
+            })
+            .collect()
+    };
+    let has = |found: &[Vec<String>], group: &[&str]| found.iter().any(|titles| titles == group);
+    let full = buttons(&|_| true);
+    assert!(has(&full, &["Extract", "Save", "Test", "Move"]), "{full:?}");
+    assert!(
+        has(&full, &["Add", "View", "Delete", "New Folder"]),
+        "{full:?}"
+    );
+    let reading = buttons(&|command| {
+        !matches!(
+            command,
+            Command::Save
+                | Command::AddFiles
+                | Command::PreviewSelected
+                | Command::DeleteSelected
+                | Command::NewFolder
+        )
+    });
+    assert!(has(&reading, &["Extract", "Test", "Move"]), "{reading:?}");
+    assert_eq!(reading.len() + 1, full.len(), "{reading:?}");
 }
 
 fn places(_: MainThreadMarker) {
@@ -98,7 +202,7 @@ fn overflow_button(_: MainThreadMarker) {
 }
 
 fn document(_: MainThreadMarker) {
-    let (items, _) = menu_bar_items().unwrap();
+    let (items, _) = menu_bar_items(Edition::default()).unwrap();
     let rows: String = items
         .iter()
         .map(|[menu, title, key]| format!("| {menu} | {title} | {key} |\n"))
