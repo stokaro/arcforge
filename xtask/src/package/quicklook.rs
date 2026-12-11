@@ -239,7 +239,11 @@ pub(crate) fn stage(
 /// `scripts/macos_sign.py`: the order, hardened runtime and checks of
 /// Developer ID signing, with no credentials. `--sign-macos` later
 /// replaces these signatures.
-pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
+pub(crate) fn sign_ad_hoc(
+    root: &Path,
+    staging: &Path,
+    target: &crate::release::Target,
+) -> Result<()> {
     if !cfg!(target_os = "macos") {
         return Err("a macOS bundle is signed ad hoc with codesign on a macOS host".into());
     }
@@ -251,7 +255,7 @@ pub(crate) fn sign_ad_hoc(root: &Path, staging: &Path) -> Result<()> {
             .arg("ad-hoc")
             .arg(staging),
     )?;
-    verify_signatures(staging)
+    verify_signatures(staging, target)
 }
 
 /// Check the delivered extension: its Info.plist and architecture. This
@@ -272,8 +276,10 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
 
 /// Verify the signatures of the app and the nested extension, and that the
 /// extension carries exactly the committed entitlements: the App Sandbox,
-/// and nothing that was not reviewed.
-pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
+/// and nothing that was not reviewed. Each slice of a universal file has a
+/// signature of its own: `codesign --verify` checks them all, but
+/// `--display` shows one, so every architecture's entitlements are read.
+pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Target) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
         "--deep".as_ref(),
@@ -287,13 +293,21 @@ pub(crate) fn verify_signatures(directory: &Path) -> Result<()> {
         "--verbose=2".as_ref(),
         directory.join(APPEX).as_os_str(),
     ])?;
+    for &cpu in super::macho::cpus(&target.target) {
+        verify_entitlements(&directory.join(APPEX), super::macho::architecture(cpu)?.1)?;
+    }
+    Ok(())
+}
+
+fn verify_entitlements(extension: &Path, architecture: &str) -> Result<()> {
     let output = Command::new("codesign")
-        .args(["--display", "--entitlements", "-", "--xml"])
-        .arg(directory.join(APPEX))
+        .args(["--display", "--architecture", architecture])
+        .args(["--entitlements", "-", "--xml"])
+        .arg(extension)
         .output()?;
     if !output.status.success() {
         return Err(format!(
-            "codesign could not read the extension's entitlements: {}",
+            "codesign could not read the {architecture} entitlements of the extension: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )
         .into());

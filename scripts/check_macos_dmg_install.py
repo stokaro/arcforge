@@ -169,6 +169,13 @@ def new_password() -> str:
     return "".join(secrets.choice(alphabet) for _ in range(24))
 
 
+def strays(home: Path) -> list:
+    """Copies of the app in the folders a drag that missed Applications can
+    drop it in."""
+    return [home / folder / APP_NAME for folder in ("Desktop", "Documents", "Downloads")
+            if (home / folder / APP_NAME).exists()]
+
+
 def confirm_button(buttons: list, allowed: list) -> str | None:
     """The first allowed button the window has. Anything else, Move to
     Trash above all, is never pressed."""
@@ -604,7 +611,9 @@ return "absent"''', timeout=120)
             "product_version": run("sw_vers", "-productVersion").stdout.strip(),
             "build_version": run("sw_vers", "-buildVersion").stdout.strip(),
             "machine": platform.machine(),
-            "rosetta": run("/usr/bin/arch", "-x86_64", "/usr/bin/true", check=False).returncode == 0,
+            # An Intel Mac runs x86_64 code too, without Rosetta 2.
+            "rosetta": platform.machine() == "arm64"
+            and run("/usr/bin/arch", "-x86_64", "/usr/bin/true", check=False).returncode == 0,
             "gatekeeper": run("spctl", "--status", check=False).stdout.strip(),
             "dark_mode": self.dark_mode(),
             "disk_image": self.options.dmg.name,
@@ -710,10 +719,33 @@ return "absent"''', timeout=120)
         copied = {"copied_by": "Finder drag", "icons": icons, "replacing": replacing}
         if set(icons) == {"ArcForge", "Applications"}:
             start, end = icons["ArcForge"], icons["Applications"]
-            copied["drag"] = self.query("drag", start["x"], start["y"], end["x"], end["y"])
-            if replacing:
+            # Kept only if the drag misses: the screen it started from and
+            # the one it left, and what was mounted.
+            shots = [self.output / f"{prefix}-drag-{moment}.png" for moment in ("before", "after")]
+            elsewhere = strays(Path.home())
+            windows = self.screen_windows()
+            run("screencapture", "-x", shots[0], check=False)
+            copied["drag"] = self.query("drag", finder, VOLUME, start["x"], start["y"], end["x"], end["y"])
+            run("screencapture", "-x", shots[1], check=False)
+            released = copied["drag"].get("status") == "dragged"
+            if released and replacing:
                 copied["replace"] = self.replace_dialog(finder, prefix)
-            copied["complete"] = bool(self.wait(lambda: self.copy_complete(digest), 180, interval=3))
+            copied["complete"] = released and bool(self.wait(lambda: self.copy_complete(digest), 180, interval=3))
+            if copied["complete"]:
+                for shot in shots:
+                    shot.unlink(missing_ok=True)
+            else:
+                dropped = [path for path in strays(Path.home()) if path not in elsewhere]
+                copied["missed"] = {
+                    "dropped_to": [str(path) for path in dropped],
+                    "captures": [shot.name for shot in shots if shot.exists()],
+                    "windows_before": windows,
+                    "volumes": sorted(entry.name for entry in Path("/Volumes").iterdir()),
+                }
+                # This check's own drop. Launch Services would offer it
+                # beside the installed app in every later scene.
+                for path in dropped:
+                    shutil.rmtree(path)
         else:
             copied["complete"] = False
         if not copied["complete"]:
@@ -722,7 +754,7 @@ return "absent"''', timeout=120)
                 'tell application "Finder" to duplicate '
                 f'(POSIX file "/Volumes/{VOLUME}/{APP_NAME}" as alias) '
                 'to (POSIX file "/Applications" as alias) with replacing', timeout=600)
-            copied["copied_by"] = "Finder scripting, after the drag copied nothing"
+            copied["copied_by"] = "Finder scripting, after the drag missed Applications"
             copied["scripting"] = {"status": result.returncode, "stderr": result.stderr.strip()}
             if result.returncode != 0:
                 if INSTALLED.exists():
@@ -731,7 +763,8 @@ return "absent"''', timeout=120)
                 copied["copied_by"] = "ditto, after Finder refused"
         osascript('tell application "Finder" to close every window')
         self.require(scene, copied["copied_by"] == "Finder drag",
-                     f"dragging ArcForge onto Applications did not copy it: {copied}")
+                     f"dragging ArcForge onto Applications did not copy it: icons {icons}, "
+                     f"drag {copied.get('drag')}, dropped to {copied.get('missed', {}).get('dropped_to')}")
         copied["quarantine"] = run("xattr", "-p", "com.apple.quarantine", INSTALLED, check=False).stdout.strip()
         copied["quarantined"] = bool(copied["quarantine"])
         self.require(scene, INSTALLED.exists(), "nothing was installed")

@@ -34,7 +34,9 @@ Usage: cargo xtask <command> [options]
   build    Build the workspace with the committed dependency lockfile
   test     Run workspace tests (requires a runnable target)
   package  Build development bundles and SHA-256 checksums (optional macOS signing)
+  package-universal  Merge both macOS bundles into the universal one (macOS)
   ci-matrix  Print native target/runner matrix from release/targets.json
+  ci-universal-matrix  Print the runners that check the universal macOS bundle
   verify-package  Inspect and smoke-test an unpacked native development bundle
   bench-package  Time the packaged CLI on a fixed corpus and write a report (report only)
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
@@ -52,7 +54,9 @@ verify-package: [--target TARGET] [--directory DIR] (default: dist)
                                                   TAR, stream and RAR writes; needs Python)
 bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
 verify-dmg: [--target TARGET] [--directory DIR] (default: dist; after verify-package's checks)
+package-universal: [--directory DIR] [--sign-macos] (default: dist; needs both macOS ZIPs there)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
+                [--without-universal] (a run that does not merge the universal macOS bundle)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)
 verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default: dist)
@@ -83,6 +87,7 @@ struct Options {
     report: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
+    without_universal: bool,
     msi_evidence: Option<PathBuf>,
     opengl: Option<PathBuf>,
     no_desktop: bool,
@@ -142,7 +147,9 @@ fn execute() -> Result<()> {
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
         Some("package") => package::run(&root, &options),
+        Some("package-universal") => package::universal::run(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
+        Some("ci-universal-matrix") => release::universal_matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
         Some("bench-package") => release::bench::bench_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
@@ -170,6 +177,12 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     return Err("--sign-macos may be supplied only once".into());
                 }
                 options.sign_macos = true;
+            }
+            Some("--without-universal") => {
+                if options.without_universal {
+                    return Err("--without-universal may be supplied only once".into());
+                }
+                options.without_universal = true;
             }
             Some("--directory") => {
                 if options.directory.is_some() {
@@ -315,6 +328,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "package-universal"
             | "bench-package"
             | "verify-dmg"
             | "verify-release"
@@ -328,7 +342,11 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || (options.directory.is_some() && !supports_directory)
         || (options.commit.is_some() && command != "verify-release")
         || (options.sign_macos
-            && !matches!(command, "package" | "verify-package" | "verify-release"))
+            && !matches!(
+                command,
+                "package" | "package-universal" | "verify-package" | "verify-release"
+            ))
+        || (options.without_universal && command != "verify-release")
         || ((options.zip_write_evidence.is_some()
             || options.sevenz_write_evidence.is_some()
             || options.conformance_evidence.is_some()
@@ -355,6 +373,11 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     }
     if command == "verify-release" && options.commit.is_none() {
         return Err("verify-release requires --commit FULL_SHA".into());
+    }
+    if options.sign_macos && options.without_universal {
+        return Err(
+            "a signed macOS release includes the universal bundle; drop --without-universal".into(),
+        );
     }
     if options.large_zip64 && options.zip_write_evidence.is_none() {
         return Err("--large-zip64 requires --zip-write-evidence NEW_DIR".into());
@@ -486,6 +509,7 @@ mod tests {
             vec!["--large-zip64", "--large-zip64"],
             vec!["--release", "--release"],
             vec!["--sign-macos", "--sign-macos"],
+            vec!["--without-universal", "--without-universal"],
         ] {
             assert!(parse_options(args.into_iter().map(OsString::from)).is_err());
         }
@@ -504,6 +528,22 @@ mod tests {
         assert!(validate_options("package", &signing).is_ok());
         assert!(validate_options("verify-package", &signing).is_ok());
         assert!(validate_options("check", &signing).is_err());
+        assert!(validate_options("package-universal", &signing).is_ok());
+        assert!(validate_options("package-universal", &options).is_err());
+        assert!(validate_options("ci-universal-matrix", &options).is_err());
+        // A release that includes the signed macOS bundles includes the
+        // universal one.
+        let mut without = Options {
+            commit: Some("0".repeat(40)),
+            conformance_reports: Some("reports".into()),
+            without_universal: true,
+            ..Options::default()
+        };
+        assert!(validate_options("verify-release", &without).is_ok());
+        without.sign_macos = true;
+        assert!(validate_options("verify-release", &without).is_err());
+        let without = parse_options(["--without-universal"].into_iter().map(OsString::from))?;
+        assert!(validate_options("package-universal", &without).is_err());
         // A development disk image is unsigned by definition.
         assert!(validate_options("verify-dmg", &signing).is_err());
         let large_only = parse_options(["--large-zip64"].into_iter().map(OsString::from))?;

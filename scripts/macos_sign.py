@@ -21,6 +21,7 @@ import signal
 import subprocess
 import tempfile
 import uuid
+import zipfile
 
 
 TEAM_ID = "G663WAP3L2"
@@ -118,33 +119,50 @@ def validate_report(staging):
     return report
 
 
+def architectures(path):
+    """The architectures of an executable. Each slice of a universal file is
+    signed on its own: `codesign --verify` checks them all, but `--display`
+    shows one unless it is told which."""
+    names = command("lipo", "-archs", path).stdout.split()
+    if not names:
+        raise ValueError(f"lipo found no architecture in {path.name}")
+    return names
+
+
 def verify_identity(path):
-    result = command("codesign", "--display", "--verbose=4", path)
-    details = result.stdout + result.stderr
-    if (
-        f"TeamIdentifier={TEAM_ID}" not in details
-        or "Authority=Developer ID Application:" not in details
-        or not re.search(r"^Timestamp=.+", details, re.MULTILINE)
-        or "runtime" not in details
-    ):
-        raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name}")
+    for architecture in architectures(path):
+        result = command("codesign", "--display", "--architecture", architecture, "--verbose=4", path)
+        details = result.stdout + result.stderr
+        if (
+            f"TeamIdentifier={TEAM_ID}" not in details
+            or "Authority=Developer ID Application:" not in details
+            or not re.search(r"^Timestamp=.+", details, re.MULTILINE)
+            or "runtime" not in details
+        ):
+            raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name} ({architecture})")
 
 
 def verify_extension(staging):
     """The extension's signature is valid and carries exactly the committed
-    entitlements: the App Sandbox, without which macOS does not load it, and
-    nothing that was not reviewed."""
+    entitlements in every architecture: the App Sandbox, without which macOS
+    does not load it, and nothing that was not reviewed."""
     command("codesign", "--verify", "--strict", "--verbose=2", staging / APPEX)
-    printed = command("codesign", "--display", "--entitlements", "-", "--xml", staging / APPEX).stdout
-    try:
-        signed = plistlib.loads(printed.encode())
-    except Exception as error:  # plistlib raises several parser errors
-        raise ValueError(f"codesign printed no entitlements for the Quick Look extension: {error}") from None
-    if signed != plistlib.loads(APPEX_ENTITLEMENTS.read_bytes()):
-        raise ValueError(
-            "the Quick Look extension's signed entitlements differ from "
-            "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
-        )
+    committed = plistlib.loads(APPEX_ENTITLEMENTS.read_bytes())
+    for architecture in architectures(staging / EXTENSION[0]):
+        printed = command(
+            "codesign", "--display", "--architecture", architecture, "--entitlements", "-", "--xml", staging / APPEX
+        ).stdout
+        try:
+            signed = plistlib.loads(printed.encode())
+        except Exception as error:  # plistlib raises several parser errors
+            raise ValueError(
+                f"codesign printed no {architecture} entitlements for the Quick Look extension: {error}"
+            ) from None
+        if signed != committed:
+            raise ValueError(
+                f"the Quick Look extension's signed {architecture} entitlements differ from "
+                "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+            )
 
 
 def sign_bundle(staging, identity, keychain=None):
@@ -293,28 +311,43 @@ def sign(staging, diagnostics):
                 shutil.rmtree(work)
 
 
-def smoke(directory, diagnostics):
+def probe_bundle(directory):
+    """A small bundle with every code file that `sign` requires: the app, both
+    CLIs and the Quick Look extension."""
     staging = directory / "arcforge-signing-smoke"
     app = staging / APP / "Contents"
-    (app / "MacOS").mkdir(parents=True)
-    (app / "Resources").mkdir()
+    (app / "Resources").mkdir(parents=True)
     source = directory / "probe.c"
     source.write_text('#include <stdio.h>\nint main(void) { puts("ArcForge signing probe"); return 0; }\n')
-    command("xcrun", "clang", source, "-o", app / "MacOS/arcforge")
-    shutil.copy2(app / "MacOS/arcforge", app / "MacOS/arcforge-cli")
-    shutil.copy2(app / "MacOS/arcforge", staging / "arcforge-cli")
+    program = directory / "probe"
+    command("xcrun", "clang", source, "-o", program)
+    for relative in (*PAYLOADS, EXTENSION[0]):
+        (staging / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(program, staging / relative)
+    identifier = "com.stokaro.arcforge.signing-probe"
+    versions = {"CFBundleVersion": "1", "CFBundleShortVersionString": "1.0"}
     (app / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleIdentifier": "com.stokaro.arcforge.signing-probe",
+        "CFBundleIdentifier": identifier,
         "CFBundleName": "ArcForge Signing Probe",
-        "CFBundleExecutable": "arcforge",
+        "CFBundleExecutable": Path(PAYLOADS[0]).name,
         "CFBundlePackageType": "APPL",
-        "CFBundleVersion": "1",
-        "CFBundleShortVersionString": "1.0",
+        **versions,
+    }))
+    # No NSExtension entry: the probe is signed, never loaded by Quick Look.
+    (staging / APPEX / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": f"{identifier}.quicklook",
+        "CFBundleName": "ArcForge Signing Probe Extension",
+        "CFBundleExecutable": Path(EXTENSION[0]).name,
+        "CFBundlePackageType": "XPC!",
+        **versions,
     }))
     build = {"target": "aarch64-apple-darwin", "source_commit": os.environ.get("GITHUB_SHA"), "source_dirty": False, "signing_probe": True}
     (staging / "BUILD-INFO.json").write_text(json.dumps(build))
-    sign(staging, diagnostics)
-    import zipfile
+    return staging
+
+
+def zip_round_trip(staging, directory):
+    """The bundle as a user unpacks it from a stored ZIP."""
     archive_path = directory / "signed-probe.zip"
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
         for path in sorted(staging.rglob("*")):
@@ -323,8 +356,15 @@ def smoke(directory, diagnostics):
     restored = directory / "restored"
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall(restored)
-    for relative in PAYLOADS:
+    for relative in (*PAYLOADS, EXTENSION[0]):
         (restored / relative).chmod(0o755)
+    return restored
+
+
+def smoke(directory, diagnostics):
+    staging = probe_bundle(directory)
+    sign(staging, diagnostics)
+    restored = zip_round_trip(staging, directory)
     verify(restored)
     for relative in PAYLOADS:
         command(restored / relative, "--version")

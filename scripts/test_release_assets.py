@@ -46,7 +46,11 @@ class ReleaseAssetTests(unittest.TestCase):
         direct = self.output / "macos-direct"
         # Three assets per bundle, and three more per Windows MSI.
         self.assertEqual(len(list(public.iterdir())), 18)
-        self.assertEqual(len(list(direct.iterdir())), 6)
+        # Three assets per macOS architecture, and the universal bundle with
+        # its checksum and the native evidence of each architecture.
+        self.assertEqual(len(list(direct.iterdir())), 10)
+        universal = sorted(file.name.split("-apple-darwin.")[1] for file in direct.iterdir() if "-universal-" in file.name)
+        self.assertEqual(universal, ["aarch64.evidence.json", "x86_64.evidence.json", "zip", "zip.sha256"])
         installers = sorted(file.name for file in public.iterdir() if ".msi" in file.name)
         self.assertEqual(len(installers), 6)
         self.assertTrue(all("-pc-windows-msvc.msi" in name for name in installers))
@@ -166,6 +170,24 @@ class ReleaseAssetTests(unittest.TestCase):
                     manifest["targets"][index]["disk_image"] = "dmg"
                 (configuration / "release/targets.json").write_text(json.dumps(manifest))
                 with self.assertRaisesRegex(ValueError, "only macOS rows name a disk image"):
+                    release_assets.inventory(configuration)
+
+    def test_the_universal_bundle_joins_exactly_the_two_macos_targets(self):
+        configuration = self.root / "configuration"
+        (configuration / "release").mkdir(parents=True)
+        shutil.copyfile(self.repository / "Cargo.toml", configuration / "Cargo.toml")
+        source_manifest = json.loads((self.repository / "release/targets.json").read_text())
+        for change in ("missing", "name", "slice"):
+            with self.subTest(change=change):
+                manifest = json.loads(json.dumps(source_manifest))
+                if change == "missing":
+                    del manifest["universal"]
+                elif change == "name":
+                    manifest["universal"]["target"] = "x86_64-unknown-linux-gnu"
+                else:
+                    manifest["universal"]["slices"].pop()
+                (configuration / "release/targets.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "exactly the two macOS targets"):
                     release_assets.inventory(configuration)
 
     def test_cli_prepare_and_compare_use_repository_manifest(self):

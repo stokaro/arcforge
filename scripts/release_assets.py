@@ -24,8 +24,8 @@ def inventory(root):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise ValueError("unsupported workspace version for release filenames")
     rows = manifest.get("targets", [])
-    if manifest.get("schema_version") != 2 or len(rows) != 6:
-        raise ValueError("release routing requires the six-target version 2 manifest")
+    if manifest.get("schema_version") != 3 or len(rows) != 6:
+        raise ValueError("release routing requires the six-target version 3 manifest")
     groups = {"github": set(), "macos-direct": set()}
     seen = set()
     for row in rows:
@@ -53,6 +53,15 @@ def inventory(root):
         if installer:
             package = f"{stem}.{installer}"
             groups[group].update((package, f"{package}.sha256", f"{package}.evidence.json"))
+    # The universal bundle holds both macOS architectures and has native
+    # evidence from each. It is delivered like them, never on GitHub.
+    universal = manifest.get("universal", {})
+    slices = sorted(entry.get("target", "") for entry in universal.get("slices", []))
+    if universal.get("target") != "universal-apple-darwin" or slices != ["aarch64-apple-darwin", "x86_64-apple-darwin"]:
+        raise ValueError("the universal macOS bundle must join exactly the two macOS targets")
+    stem = f"arcforge-{version}-universal-apple-darwin"
+    groups["macos-direct"].update((f"{stem}.zip", f"{stem}.zip.sha256"))
+    groups["macos-direct"].update(f"{stem}.{target.split('-')[0]}.evidence.json" for target in slices)
     return groups
 
 

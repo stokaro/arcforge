@@ -8,7 +8,8 @@ The [owner's distribution decision](decisions/macos-distribution.md) keeps the
 full direct edition for a separate website channel. Public GitHub Releases
 contain Windows/Linux assets only. All six targets, including both macOS
 architectures, still build and pass the complete verification gate; macOS
-outputs remain Actions artifacts for testing and direct-delivery preparation.
+outputs, the [universal bundle](#universal-macos-bundle) included, remain
+Actions artifacts for testing and direct-delivery preparation.
 Website publication is not implemented by this routing change (#641).
 
 Mac App Store adaptation is a separate, explicitly selected flavor under
@@ -23,7 +24,7 @@ See [credential setup](mac-app-store-setup.md) and
 
 ## One target manifest
 
-[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. Each Windows row names its installer (`"installer": "msi"`), and each macOS row its disk image (`"disk_image": "dmg"`) and its minimum macOS (`"minimum_macos"`); no row carries another platform's keys. The packager and release verifier read the same file, schema version 2. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
+[`release/targets.json`](../release/targets.json) is the source of target triples, GitHub native runner labels, archive types, and executable locations. Each Windows row names its installer (`"installer": "msi"`), and each macOS row its disk image (`"disk_image": "dmg"`) and its minimum macOS (`"minimum_macos"`); no row carries another platform's keys. Beside the six rows, `"universal"` names the macOS bundle that is merged from the two macOS rows, with the GitHub runner that checks each architecture natively; its layout and minimum macOS are those of the rows, which must agree. The packager and release verifier read the same file, schema version 3. `cargo xtask ci-universal-matrix` prints the runners of the universal bundle. `cargo xtask ci-matrix` emits its validated CI matrix as a single JSON object; the CI workflow consumes that output instead of maintaining another target list.
 
 The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64. Changing target coverage requires an explicit contract change and review of the packaging layout, native prerequisites, and evidence. A missing job or artifact is a failure, not a reduced release matrix.
 
@@ -36,7 +37,7 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
-For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. Intel Mac hardware is no longer exercised in CI: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
 ### Application identity
 
@@ -99,7 +100,8 @@ Each macOS package identifies the extension as a component of its own
 `preview_extensions` record: component `quicklook-preview-extension`,
 extension point `com.apple.quicklook.preview`, the bundle and executable
 paths, the bundle ID, version and build, the architecture (from the
-executable's Mach-O CPU type), the minimum macOS, the executable's
+executable's Mach-O CPU type; `universal` for the merged bundle), the
+minimum macOS, the executable's
 SHA-256, the declared content types, the license of its own code (PolyForm Strict,
 [licensing](decisions/licensing.md)) and the notices that cover it (the app's
 `Contents/Resources/LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses`
@@ -109,8 +111,9 @@ evidence classes below. The record does not depend on the edition: the
 extension's identifier is the app's plus `.quicklook` in every edition,
 and the Mac App Store edition (#635) adds only its signature. Before it writes the record, the extension's
 version and build must equal the app's, its minimum macOS must equal the
-app's and the manifest's, and its executable must be a thin Mach-O file
-of the target's architecture that records that minimum. `verify-dmg`
+app's and the manifest's, and its executable must hold exactly the
+target's architectures, each with that minimum: a thin Mach-O file, or two
+slices in the universal bundle. `verify-dmg`
 checks the image's copy the same way. `verify-release` computes the record
 again from the delivered ZIP on any host and requires the evidence to name
 exactly it; the evidence of a Linux bundle names none.
@@ -605,7 +608,7 @@ image: the paid direct download's notarized image is part of
 [#61](https://github.com/stokaro/arcforge/issues/61). The free direct
 download is an ad hoc image like this one and is never notarized. The
 [decision record](decisions/macos-dmg.md) explains the layout, the format,
-the per-architecture images, the minimum macOS, the file types and the CLI
+the images per architecture, the minimum macOS, the file types and the CLI
 route, and compares them with BetterZip 6. User instructions are in
 [docs/install-macos.md](install-macos.md).
 
@@ -691,6 +694,14 @@ Finder moves the app to the Trash. A step that Finder or `hdiutil` refuses
 fails the check; where it falls back to go on, the fallback is recorded and
 the check still fails.
 
+The drag ends with a prompt drop. Finder opens a folder that a drag rests
+on, and a drop then goes to whatever the new window has under the pointer.
+So right before the drop the check requires that the image's own window is
+still at the drop point. If it is not, the check cancels the drag and fails
+with the windows it found there. It never drags twice. Whenever the app does
+not arrive in Applications, the report also says where it went, and the
+screen before and after the drag is kept.
+
 CI runs it on main only; pull requests skip it. The **Disk image install
 macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
 native leg built to a fresh Apple silicon `macos-15` runner. It runs on
@@ -705,7 +716,9 @@ and this alone never fails it. The job uploads `report.json`, the captures
 and `older.json` as `dmg-install-evidence-aarch64-apple-darwin`. Before a
 release, a probe workflow runs the same check on both images, on Apple
 silicon macOS 15 and 26 and on Intel macOS 15;
-[its evidence](../screenshots/macos-dmg/README.md) records such a run.
+[its evidence](../screenshots/macos-dmg/README.md) records such a run. The
+universal image goes through the same check on Apple silicon and on Intel,
+without the upgrade scene, in the job that checks the universal bundle.
 
 ### Quick Look extension lifecycle
 
@@ -771,6 +784,114 @@ on Intel macOS 15; [its evidence](../screenshots/quicklook-lifecycle/README.md)
 records such a run and what macOS did. What no runner or test VM can
 show has a manual test: macOS 11 to 14 (#666) and another archive app's
 extension beside ArcForge's (#669).
+
+## Universal macOS bundle
+
+The universal bundle holds the Apple silicon and the Intel code in one
+application, so a user need not know which Mac they have (#570). It is
+merged from the two macOS bundles of one revision, and the per-architecture
+bundles stay part of the release. Nothing is compiled again: the code in it
+is the code each native job built, tested and packaged.
+
+```sh
+cargo xtask package --target aarch64-apple-darwin
+cargo xtask package --target x86_64-apple-darwin
+cargo xtask package-universal
+cargo xtask verify-package --target universal-apple-darwin
+cargo xtask verify-dmg --target universal-apple-darwin
+```
+
+`package-universal` runs on a Mac, takes both ZIPs and their checksums from
+`dist` (or `--directory DIR`) and writes
+`arcforge-{version}-universal-apple-darwin.zip`, its `.sha256` and the
+unsigned disk image beside them. It needs no credentials; like every
+development bundle, the result is signed ad hoc and its image is labeled
+unsigned. The steps are:
+
+1. Both ZIPs pass the release gate's inspection against the checkout: the
+   commit, version, clean state and manifest in `BUILD-INFO.json`, the
+   exact file list, the licenses and the executables. A difference names
+   the field.
+2. `lipo -create` joins each Mach-O file: the application, the embedded and
+   the standalone CLI and the Quick Look extension. A Mach-O file is
+   recognized by its content, so a new executable is joined too.
+3. Every other file must exist in both bundles with the same bytes. Only
+   the files that name the target or belong to a signature are left out and
+   written again: `BUILD-INFO.json`, `DEPENDENCIES.json`,
+   `DEVELOPMENT-BUNDLE.txt`, the resource seals and, in a signed build, the
+   signing report and the ticket. Both package inventories must be equal
+   apart from the target they name.
+4. The bundle is signed last, because a signature seals what merging
+   changes. `--sign-macos` then signs with the Developer ID and notarizes
+   the merged application through the same helper as the per-architecture
+   bundles ([signing](#macos-developer-id-signing)).
+
+`BUILD-INFO.json` has the fields of every bundle, with the target
+`universal-apple-darwin`, and `merged_from`: the name and SHA-256 of the
+two archives. A per-architecture bundle that is packaged again makes the
+universal one stale, and the release gate refuses it.
+
+`verify-package` and `verify-release` need the two per-architecture ZIPs
+beside the universal one and compare them. Every Mach-O file must hold exactly
+one x86_64 and one arm64 slice; a missing slice, a third one, arm64e,
+overlapping slices or data after the last one fails. Each slice must be the
+file it was merged from. Signing again replaces the code signature, which ends
+the slice, and with it three numbers: the signature's size in
+`LC_CODE_SIGNATURE` and the file and memory size of the `__LINKEDIT` segment.
+The comparison leaves out the signature and these numbers, and every other
+byte must be equal. The comparison reads the files itself, so the gate runs on
+any host. The minimum macOS and the system libraries are checked for each
+slice, and the signed entitlements of the extension too: `codesign --verify`
+covers all slices, but `codesign --display` shows one unless it is told which.
+
+Both architectures have the minimum 11.0, so `LSMinimumSystemVersion`
+states it for the whole bundle. The manifest is refused if the two rows
+ever differ: the bundle would then need
+`LSMinimumSystemVersionByArchitecture`, which the packager does not write.
+Launch Services reads the key before anything runs: on macOS 15, a copy of
+the bundle that asks for a newer system fails with -10825 and the system's
+own alert on both architectures, and no process starts.
+
+The native checks run on each kind of Mac. `verify-package` and
+`verify-dmg` write one evidence file per architecture, such as
+`…-universal-apple-darwin.x86_64.evidence.json`, with the hardware and
+system in `machine`, and in the package's evidence the size and code
+digest of every slice in `slices`. An x86_64 toolchain on Apple silicon is
+refused, and so is evidence that names Rosetta 2, so Intel evidence always
+comes from an Intel Mac. The CLI must also report the architecture it was
+expected to run.
+
+In CI the **Universal macOS bundle** job merges the packages of the native
+legs on an Apple silicon runner, and **Universal bundle on {target}** checks
+the result on `macos-15` and on `macos-15-intel`: the package check with
+its archive commands and conformance cases, the disk image, and then the
+[install check](#macos-development-disk-image) without the upgrade scene.
+They wait for the native legs, so they run on main and in a signed build
+only.
+
+Times of the macOS jobs in unsigned CI runs on 2026-12-11. The run without
+the universal bundle is a pull request's,
+[48737076829](https://github.com/stokaro/arcforge/actions/runs/48737076829);
+the run with it is a rehearsal on a branch,
+[48803985968](https://github.com/stokaro/arcforge/actions/runs/48803985968).
+
+| Job | Without | With the universal bundle | Limit |
+| --- | --- | --- | --- |
+| Native aarch64-apple-darwin | 34:28 | 56:12 | 60 min |
+| Native x86_64-apple-darwin | 72:18 | 68:27 | 90 min |
+| Universal macOS bundle | | 4:02, 3:45 | 30 min |
+| Universal bundle on aarch64-apple-darwin | | 7:20, 7:36 | 45 min |
+| Universal bundle on x86_64-apple-darwin | | 11:37, 14:42 | 45 min |
+
+The universal jobs ran twice, because the Windows ARM64 leg had to be
+repeated. The merge and the slower of the two checks add 16 to 19 minutes
+between the last native leg and the complete bundle set, plus any wait for a
+macOS runner. The universal bundle adds no step to the native legs. The
+aarch64 leg was also slow without it: 50:12 in
+[48766904759](https://github.com/stokaro/arcforge/actions/runs/48766904759),
+where the tests and the release build took longer too, so its limit leaves
+little room. A signed build also waits for Apple in the merge job, whose
+limit is then 90 minutes; that wait has not been measured.
 
 ## macOS Developer ID signing
 
@@ -838,32 +959,36 @@ It also runs the existing twenty-four command checks from the extracted bundle.
 This verifies the actual shipped ZIP, including preservation of its ticket.
 
 `verify-release --sign-macos` requires this signed evidence for both macOS
-targets. Its portable metadata checks bind the report to the delivered bytes
-and source revision; Apple's cryptographic validation runs on the native Mac
-before the evidence is uploaded. The report is trusted CI evidence, not an
-independent signature. The complete build asset count remains 24 because the signing
-report is inside each macOS ZIP. Apple submission responses and logs are
-separate workflow artifacts named `notarization-{target}`.
+targets and for the universal bundle. Its portable metadata checks bind the
+report to the delivered bytes and source revision; Apple's cryptographic
+validation runs on the native Mac before the evidence is uploaded. The report
+is trusted CI evidence, not an independent signature. Signing adds no asset,
+because the signing report is inside each macOS ZIP. Apple submission
+responses and logs are separate workflow artifacts named
+`notarization-{target}`.
 
 ### Test without creating a release
 
 Run the existing **CI** workflow manually on the intended branch:
 
-- `macos_signing_smoke: true` runs only a small native probe application and CLI
-  through the production signing helper, Apple's service, stapling and a ZIP
-  extraction/verification round trip. It verifies credentials and packaging
-  mechanics; it does not build or prove ArcForge's application behavior.
+- `macos_signing_smoke: true` runs only a small native probe application, with a
+  CLI and an extension like ArcForge's, through the production signing helper,
+  Apple's service, stapling and a ZIP extraction/verification round trip. It
+  verifies credentials and packaging mechanics; it does not build or prove
+  ArcForge's application behavior.
 - `sign_macos: true`, leaving `macos_signing_smoke: false`, runs the complete
-  six-target product build and verification with signed macOS bundles. It
-  uploads normal workflow artifacts and does not create a GitHub release.
+  six-target product build and verification with signed macOS bundles, the
+  universal one included. It uploads normal workflow artifacts and does not
+  create a GitHub release.
 
 Only trusted same-repository manual runs and the version-tag caller use these
 secrets. Ordinary PR builds keep `sign_macos: false` and require no Apple
 credentials. The smoke job allows 75 minutes; signed macOS native jobs allow
-135 minutes for the build, Apple wait and final verification. An unfinished
-Apple submission remains a failed run: its ID and status are retained for
-diagnosis, and no success is claimed for `In Progress`. A wait timeout can leave
-Apple still processing the submission; it does not establish a rejection.
+135 minutes for the build, Apple wait and final verification, and the signed
+merge 90. An unfinished Apple submission remains a failed run: its ID and status
+are retained for diagnosis, and no success is claimed for `In Progress`. A wait
+timeout can leave Apple still processing the submission; it does not establish a
+rejection.
 
 References: [Apple distribution signing](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/),
 [custom notarization workflows and stapling limitations](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/),
@@ -899,30 +1024,37 @@ An unsigned build also adds, for each macOS target:
 5. The image's exact filename followed by `.sha256`.
 6. The image's exact filename followed by `.evidence.json`.
 
-The six targets therefore require **30 files** in an unsigned build and **24 files** with `--sign-macos`, which refuses any unsigned image. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command or disk image evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems and without attaching the images.
+The universal macOS bundle is one more archive with its checksum, and it has one native evidence file per architecture:
+
+1. `arcforge-{version}-universal-apple-darwin.zip` and its `.sha256`.
+2. `arcforge-{version}-universal-apple-darwin.{x86_64|aarch64}.evidence.json`.
+3. In an unsigned build, `arcforge-{version}-universal-apple-darwin-unsigned.dmg`, its `.sha256` and its `.{x86_64|aarch64}.evidence.json`.
+
+A release therefore requires **38 files** in an unsigned build, 30 of them for the six targets, and **28 files** with `--sign-macos`, 24 of them for the six targets. `--sign-macos` refuses any unsigned image. A run that does not merge the universal bundle, such as a pull request, says so with `--without-universal`; then its files are unexpected, and a signed release cannot use the option. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command or disk image evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems and without attaching the images.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
 ```
 
-The source commit is required and must identify the checkout used to produce all six bundles. PR builds may use GitHub's merge commit rather than the PR branch head; record both when reporting CI results. A version string or a passing check for an older commit is insufficient. Evidence is a consistency record from trusted native CI, not a signature or independent supply-chain attestation.
+The source commit is required and must identify the checkout used to produce all bundles. PR builds may use GitHub's merge commit rather than the PR branch head; record both when reporting CI results. A version string or a passing check for an older commit is insufficient. Evidence is a consistency record from trusted native CI, not a signature or independent supply-chain attestation.
 
-CI selects a Rust host toolchain matching each native target, runs the per-target package verification before upload, then downloads all six jobs' assets and runs the complete-set verifier. This exercises the release inventory on pull requests as well as on the main branch and tag builds.
+CI selects a Rust host toolchain matching each native target, runs the per-target package verification before upload, then downloads all six jobs' assets and runs the complete-set verifier. On main and in a signed build it waits for the universal bundle and its checks first; a pull request verifies the six targets alone. This exercises the release inventory on pull requests as well as on the main branch and tag builds.
 
 ## Draft release workflow
 
 The tag workflow requires `v{workspace-version}`, waits for native CI and
 complete-set validation (including signed and notarized macOS bundles), downloads
-the artifacts, and verifies all 24 against the checked-out tag commit again with
+the artifacts, and verifies all 28 against the checked-out tag commit again with
 `verify-release --sign-macos`.
 
-Only after that gate, [release_assets.py](../scripts/release_assets.py) partitions
-the exact manifest inventory into 18 Windows/Linux files for GitHub and six
-macOS files for the direct channel. It rejects missing, additional or symlinked
-assets and requires fresh output directories. GitHub release creation receives
-an explicit NUL-delimited public file list rather than the complete `dist/*`.
-The macOS handoff is an Actions artifact named
-`macos-direct-delivery-{tag}`, retained for 14 days; it is not a website upload.
+Only after that gate, [release_assets.py](../scripts/release_assets.py)
+partitions the exact manifest inventory into 18 Windows/Linux files for GitHub
+and ten macOS files for the direct channel, four of them for the universal
+bundle. It rejects missing, additional or symlinked assets and requires fresh
+output directories. GitHub release creation receives an explicit NUL-delimited
+public file list rather than the complete `dist/*`. The macOS handoff is an
+Actions artifact named `macos-direct-delivery-{tag}`, retained for 14 days; it
+is not a website upload.
 
 The workflow creates a **draft** GitHub release containing only the public
 subset. It downloads those files into a fresh directory, requires exactly that
@@ -933,9 +1065,9 @@ publication; it is not replaced with a reduced target matrix.
 
 ```mermaid
 flowchart TD
-    C["Verify all 24 build assets"] --> P{"Distribution destination"}
+    C["Verify all 28 build assets"] --> P{"Distribution destination"}
     P --> G["18 Windows/Linux assets"]
-    P --> M["6 signed macOS assets"]
+    P --> M["10 signed macOS assets"]
     G --> R["GitHub draft: download and compare"]
     M --> A["Actions handoff for website work"]
 ```
