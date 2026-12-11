@@ -107,13 +107,13 @@ pub fn ask_access(
     panel.setCanCreateDirectories(false);
     panel.setShowsHiddenFiles(is_hidden(request.path));
     // The panel opens in the folder it asks for, so its button allows that
-    // folder without a selection.
-    let folder = if request.folder {
-        Some(request.path)
+    // folder without a selection. It selects a file it is given the URL of.
+    let url = if request.folder {
+        NSURL::from_directory_path(request.path)
     } else {
-        request.path.parent()
+        NSURL::from_file_path(request.path)
     };
-    if let Some(url) = folder.and_then(NSURL::from_directory_path) {
+    if let Some(url) = url {
         panel.setDirectoryURL(Some(&url));
     }
     let delegate = AccessDelegate::alloc(mtm).set_ivars(Question {
