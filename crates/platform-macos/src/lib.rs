@@ -414,6 +414,21 @@ pub fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     }
 }
 
+/// The titles of the toolbar's Move menu and whether each is enabled, as
+/// `first` made it and `then` changed it. For a test, on the main thread.
+#[doc(hidden)]
+pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::move_menu_items(first, then)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (first, then);
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The application bundle this process runs from, if it runs from one.
 pub fn own_bundle() -> Option<std::path::PathBuf> {
     let program = std::env::current_exe().ok()?;
@@ -805,6 +820,8 @@ pub enum Command {
     /// Move the archive file: the toolbar's Move menu, File > Rename… and
     /// File > Move To….
     MoveArchive(MoveItem),
+    /// Edit Places… in the Move menu: the folders it lists.
+    EditPlaces,
 }
 
 /// An item of the Help menu, which AppKit gives its search field.
@@ -826,6 +843,8 @@ pub enum MoveItem {
     Documents,
     Desktop,
     Downloads,
+    /// A folder the user added, by its position in `State::move_places`.
+    Added(usize),
     /// Other Folder… and File > Move To….
     OtherFolder,
     /// File > Rename….
@@ -983,6 +1002,8 @@ pub struct State {
     /// The archive file can be moved or renamed.
     pub can_move_archive: bool,
     pub can_trash_archive: bool,
+    /// The folders the user added, with whether each is there.
+    pub move_places: Vec<(String, bool)>,
 }
 
 /// The window's subtitle under its title: "Edited" while changes are
@@ -1069,6 +1090,7 @@ impl Default for State {
             can_reveal_settings: false,
             can_move_archive: false,
             can_trash_archive: false,
+            move_places: Vec::new(),
         }
     }
 }

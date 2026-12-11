@@ -183,6 +183,73 @@ fn a_failed_move_keeps_the_file_the_document_and_its_edits() {
     assert!(error.contains("It is where it was"), "{error}");
 }
 
+/// Settings > Places is one list: Files shows it, and the Move menu offers
+/// it as a destination (#67).
+#[test]
+fn the_move_menu_offers_the_folders_the_user_added_to_files() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let shelf = fixture.directory.join("Shelf");
+    fs::create_dir(&shelf).unwrap();
+    workspace.favorite_places = [("Server", "gone"), ("My Shelf", "Shelf")]
+        .map(|(label, name)| arcforge_core::settings::FavoritePlace {
+            path: fixture.directory.join(name),
+            label: label.into(),
+        })
+        .into();
+    let items = |workspace: &ArchiveWorkspace| -> Vec<(String, bool, crate::MenuCommand)> {
+        workspace
+            .move_menu()
+            .into_iter()
+            .filter_map(|entry| match entry {
+                crate::MenuEntry::Item {
+                    title,
+                    enabled,
+                    command,
+                    ..
+                } => Some((title, enabled, command)),
+                _ => None,
+            })
+            .collect()
+    };
+    let shown = items(&workspace);
+    let (_, enabled, command) = shown
+        .iter()
+        .find(|(title, _, _)| title == "My Shelf")
+        .expect("the added folder");
+    assert!(enabled);
+    assert!(
+        shown.iter().any(|(_, enabled, command)| *enabled
+            && *command == crate::MenuCommand::Workspace(WorkspaceCommand::OpenPlacesSettings)),
+        "{shown:?}"
+    );
+    let state = workspace.toolbar_state();
+    let labels: Vec<&str> = state
+        .move_places
+        .iter()
+        .map(|place| place.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Server", "My Shelf"]);
+
+    let crate::MenuCommand::Workspace(command) = command.clone() else {
+        panic!("not a command of the workspace: {command:?}");
+    };
+    assert_eq!(
+        command,
+        WorkspaceCommand::MoveArchive(MoveTarget::Favorite(1))
+    );
+    workspace.dispatch_command(command, &context);
+    finish_relocation(&mut workspace, &context);
+    assert_eq!(document_path(&workspace), Some(shelf.join("fixture.zip")));
+
+    workspace.dispatch_command(WorkspaceCommand::OpenPlacesSettings, &context);
+    let form = workspace
+        .form(crate::FormWindow::Settings, &context)
+        .unwrap();
+    assert_eq!(form.pages[form.page].title, "Places");
+}
+
 #[test]
 fn a_file_of_the_same_name_is_replaced_only_through_the_save_panel() {
     let fixture = Fixture::new(b"entry.txt");

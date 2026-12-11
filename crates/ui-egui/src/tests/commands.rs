@@ -34,6 +34,7 @@ commands! {
     C::OpenAsInterpretation(_) => C::OpenAsInterpretation(String::new()), Some("Open As… asks for it");
     C::OpenSettings => C::OpenSettings, IN_A_MENU;
     C::OpenToolbarSettings => C::OpenToolbarSettings, IN_A_MENU;
+    C::OpenPlacesSettings => C::OpenPlacesSettings, Some("the toolbar's Move menu; Settings has the page");
     C::ShowActivity => C::ShowActivity, IN_A_MENU;
     C::FindCommand => C::FindCommand, IN_A_MENU;
     C::ReviewSettingsFilenameFallback { .. } => C::ReviewSettingsFilenameFallback {

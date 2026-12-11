@@ -365,7 +365,7 @@ Open, indexing, search, reinterpretation, and preview use one worker with bounde
 
 ### Move, rename or trash the archive file
 
-The toolbar's **Move** button moves the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. Its menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, and **Other Folder…**, which opens the platform's folder panel. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux the toolbar's menu has **Rename Archive…** and **Move Archive To…**. Rename opens the save panel in the archive's folder with its current name.
+The toolbar's **Move** button moves the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. Its menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, the folders you added to Files, **Other Folder…**, which opens the platform's folder panel, and **Edit Places…**, which opens Settings at that list of folders. A folder that was not there when Files last looked is off in the menu. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux the toolbar's menu has **Rename Archive…** and **Move Archive To…**. Rename opens the save panel in the archive's folder with its current name.
 
 On macOS the Move menu is an AppKit toolbar menu, and on Windows a Win32 pop-up menu. Linux draws it as it draws the list's context menus, since there is no system menu to show there.
 
@@ -373,7 +373,7 @@ When the archive has staged edits, ArcForge first asks Save, Don't Save or Cance
 
 A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
 
-After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it. Editing which places the menu offers (BetterZip's Edit Places…) follows with the shared places model in #67.
+After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it.
 
 ### Opening files from the system
 
@@ -630,7 +630,7 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | Creating and Saving | The ZIP write limit |
 | Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
 | Formats | What ArcForge can do with each format, what does it, and which application opens it |
-| Places | The folders you added to Files: add, remove, reorder and rename |
+| Places | The folders you added to Files and the Move menu: add, remove, reorder and rename |
 | Passwords | Forget every remembered password, where the system has a password store |
 | Advanced | How long the activity log is kept, Show Activity, Reset Settings |
 

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use arcforge_platform_macos::menu_bar_items;
+use arcforge_platform_macos::{State, menu_bar_items, move_menu_items};
 use objc2::MainThreadMarker;
 
 use super::Test;
@@ -11,11 +11,13 @@ pub(crate) const TESTS: &[Test] = &[
     ("every_command_is_in_the_menu_bar", every_command),
     ("no_two_items_share_a_shortcut", shortcuts),
     ("commands_document_lists_the_menu_bar", document),
+    ("the_move_menu_lists_the_folders_the_user_added", places),
 ];
 
-/// Move to Trash, Documents, Desktop and Downloads. The toolbar's Move menu
-/// has them; File > Move To… reaches every folder.
-const IN_THE_MOVE_MENU: [isize; 4] = [51, 52, 53, 54];
+/// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
+/// toolbar's Move menu has them; File > Move To… reaches every folder, and
+/// Settings has the Places page.
+const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
 
 fn every_command(_: MainThreadMarker) {
     let (_, without) = menu_bar_items().unwrap();
@@ -33,6 +35,38 @@ fn shortcuts(_: MainThreadMarker) {
             .find(|other| !item[2].is_empty() && other[2] == item[2]);
         assert_eq!(same, None, "the key of {item:?} is taken");
     }
+}
+
+fn places(_: MainThreadMarker) {
+    let state = |places: &[(&str, bool)]| State {
+        can_move_archive: true,
+        move_places: places
+            .iter()
+            .map(|(title, there)| ((*title).to_owned(), *there))
+            .collect(),
+        ..State::default()
+    };
+    let items = move_menu_items(
+        &state(&[("Old", true)]),
+        &state(&[("Work", true), ("Server", false)]),
+    )
+    .unwrap();
+    let items: Vec<(&str, bool)> = items
+        .iter()
+        .map(|(title, enabled)| (title.as_str(), *enabled))
+        .collect();
+    assert_eq!(
+        items[1..],
+        [
+            ("Documents", true),
+            ("Desktop", true),
+            ("Downloads", true),
+            ("Work", true),
+            ("Server", false),
+            ("Other Folder…", true),
+            ("Edit Places…", true),
+        ]
+    );
 }
 
 fn document(_: MainThreadMarker) {
