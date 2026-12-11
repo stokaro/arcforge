@@ -642,9 +642,10 @@ func question() -> (owner: String, window: AXUIElement)? {
     return nil
 }
 
-/// Press "Always Open with ArcForge" for a format, and answer each question
-/// of the system with the button that starts with `answer`.
-func changeDefault(_ picture: String, _ format: String, _ name: String, answer: String) throws {
+/// Press "Always Open with ArcForge" for a format, and answer the questions
+/// of the system in turn with the button that starts with the answer. The
+/// last answer counts for all further questions.
+func changeDefault(_ picture: String, _ format: String, _ name: String, answers: String...) throws {
     var result: [String: Any] = ["format": format, "before": handler(name)]
     defer { report["default_applications"] = (report["default_applications"] as? [[String: Any]] ?? []) + [result] }
     let window = try openSettings()
@@ -661,6 +662,7 @@ func changeDefault(_ picture: String, _ format: String, _ name: String, answer: 
             _ = shoot("\(picture)-question", area: settings.union(frame).insetBy(dx: -20, dy: -20))
         }
         let texts = descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+        let answer = answers[min(questions.count, answers.count - 1)]
         let choice = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.hasPrefix(answer) == true }
         questions.append(["owner": asked.owner, "texts": texts, "buttons": buttons(asked.window), "default_meanwhile": handler(name),
                           "answer": choice.flatMap(label).map { "AXPress \($0)" } ?? "none"])
@@ -679,7 +681,8 @@ func changeDefault(_ picture: String, _ format: String, _ name: String, answer: 
     pause(1)
     result["row"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
     result["explanation"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
-        .filter { $0.contains("default application") }
+        .filter { $0.contains("application") }
+    result["button_is_on"] = node("row.50.button.1", in: window).flatMap { text($0, "AXEnabled") } == "1"
     record("asked for ArcForge as the default", keys: "Space")
     try shoot(picture, window: window)
     try closeForm("ArcForgeSettings", archive: photos)
@@ -761,12 +764,12 @@ func highlight(_ title: String, in menu: AXUIElement) throws {
 func addPlace(_ folder: URL, in window: AXUIElement) throws {
     for _ in 0..<12 where focused().flatMap(label) != "Add…" { try press(Key.tab) }
     try require(focused().flatMap(label) == "Add…", "Tab did not reach Add…")
-    let before = elements(arcforge, "AXWindows").count
     try press(Key.space)
-    _ = try awaitState("Add… did not show the Open panel") {
-        !sheets(window).isEmpty || elements(arcforge, "AXWindows").count > before ? true : nil
+    let owner = try awaitState("Add… did not show the Open panel") {
+        elements(arcforge, "AXWindows").first { !sheets($0).isEmpty }
     }
     pause(1)
+    record("opened the panel for \(folder.lastPathComponent)", keys: "Space", ["panel_belongs_to": text(owner, "AXTitle") ?? ""])
     try press(Key.g, [.maskCommand, .maskShift])
     pause(1)
     NSPasteboard.general.clearContents()
@@ -780,7 +783,13 @@ func addPlace(_ folder: URL, in window: AXUIElement) throws {
         node("row.60", in: window).map { descendants($0).compactMap { text($0, "AXValue") } }?
             .contains { $0.contains(folder.lastPathComponent) } == true ? true : nil
     }
-    record("added \(folder.lastPathComponent)", keys: "Space, Command-Shift-G, the path, Return, Return")
+    pause(0.5)
+    record("added \(folder.lastPathComponent)", keys: "Command-Shift-G, the path, Return, Return")
+    if focusedWindow().map({ CFEqual($0, window) }) != true {
+        try press(Key.comma, .maskCommand)
+        pause(0.5)
+        record("went back to Settings", keys: "Command-Comma")
+    }
 }
 
 /// Settings must show Places.
@@ -806,7 +815,7 @@ func useMoveMenu() throws {
     var settings = try openSettings()
     _ = try select("Places", in: settings, table: "pages")
     for folder in [kept, removed] { try addPlace(folder, in: settings) }
-    try shoot("21-places-added", window: settings)
+    try shoot("22-places-added", window: settings)
     try closeForm("ArcForgeSettings", archive: archive)
     try files.removeItem(at: removed)
     pause(3)
@@ -829,7 +838,7 @@ func useMoveMenu() throws {
     }
     let frame = bounds(menu) ?? display
     let window = archiveWindow().flatMap(bounds) ?? display
-    _ = shoot("22-move-menu", area: CGRect(x: frame.minX - 420, y: window.minY - 10, width: 760, height: max(420, frame.maxY - window.minY + 40)))
+    _ = shoot("23-move-menu", area: CGRect(x: frame.minX - 420, y: window.minY - 10, width: 760, height: max(420, frame.maxY - window.minY + 40)))
     try highlight("Client Work", in: menu)
     try press(Key.enter)
     let moved = kept.appendingPathComponent(archive.lastPathComponent)
@@ -873,7 +882,7 @@ func useMoveMenu() throws {
     pause(0.5)
     record("opened Move in the overflow menu", keys: "Down, Right", ["items": lines(submenu)])
     let area = [bounds(narrow), bounds(overflow), bounds(submenu)].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
-    _ = shoot("23-move-menu-in-overflow", area: area.insetBy(dx: -20, dy: -20))
+    _ = shoot("24-move-menu-in-overflow", area: area.insetBy(dx: -20, dy: -20))
     try highlight("Edit Places…", in: submenu)
     try press(Key.enter)
     try checkPlaces("Down, Return")
@@ -913,9 +922,15 @@ stage("system appearance") { try setDark(false) }
 defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
 stage("start") { try start(photos) }
 stage("keyboard navigation") { try walkPages() }
-stage("default application of ZIP, kept") { try changeDefault("18-default-zip-kept", "ZIP", "zip", answer: "Keep") }
-stage("default application of ZIP") { try changeDefault("19-default-zip-changed", "ZIP", "zip", answer: "Use") }
-stage("default application of TAR") { try changeDefault("20-default-tar-changed", "TAR", "tar", answer: "Use") }
+// macOS 15 changes the default without a question.
+if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 {
+    stage("default application of ZIP, kept") { try changeDefault("18-default-zip-kept", "ZIP", "zip", answers: "Keep") }
+    stage("default application of TAR, one type kept") {
+        try changeDefault("19-default-tar-partly-changed", "TAR", "tar", answers: "Use", "Keep", "Use")
+    }
+}
+stage("default application of ZIP") { try changeDefault("20-default-zip-changed", "ZIP", "zip", answers: "Use") }
+stage("default application of TAR") { try changeDefault("21-default-tar-changed", "TAR", "tar", answers: "Use") }
 quit()
 stage("Move menu") { try useMoveMenu() }
 quit()
