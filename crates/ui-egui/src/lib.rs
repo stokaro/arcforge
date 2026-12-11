@@ -2242,6 +2242,8 @@ impl ArchiveWorkspace {
             egui::pos2(pointer.x - dragged.grip, header.top()),
             rect.size(),
         );
+        // The heading below must not show through the text of this one.
+        ui.painter().rect_filled(ghost, 3, ui.visuals().window_fill);
         ui.painter()
             .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
         paint_header_cell(ui, ghost, dragged.column, None);
