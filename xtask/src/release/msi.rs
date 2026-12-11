@@ -21,6 +21,7 @@ pub(crate) const EVIDENCE_CLASS: &str = "windows-msi-lifecycle";
 pub(crate) const REQUIRED: &[&str] = &[
     "package-contents",
     "competing-default-handler",
+    "portable-copy-registers-nothing",
     "failed-install-rollback",
     "per-user-install",
     "open-with-lists-arcforge",

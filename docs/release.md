@@ -497,6 +497,8 @@ first, and ArcForge's own per-user state (its settings and its recovery
 folder `%TEMP%\arcforge-sessions`) is set aside, so an earlier ArcForge on
 the machine cannot change what a first launch shows. Both are put back at
 the end, also after a failure.
+ArcForge itself starts with a `PATH` of the Windows folder alone, so no
+developer tool or archiver of the runner can help it.
 `--opengl` places a software OpenGL 2.0 driver beside the installed
 application for the window checks; without it they use the machine's own
 driver. `--no-desktop` skips the window checks, for a machine without an
@@ -509,71 +511,72 @@ In order, the checks are:
    per user, writes no extension default, `UserChoice` or `FileExts` key, no
    open command under `Applications\arcforge.exe`, makes no property that
    chooses the folder Secure, and targets this architecture.
-2. A competing application becomes the user's handler for `.zip`, beside
-   the `.zip` entries already there.
-3. A failing installation rolls back completely.
-4. A per-user installation, at the full UI level a double click uses,
+2. A competing application becomes the user's handler for `.zip`, beside the
+   `.zip` entries already there.
+3. The unpacked ZIP runs from a folder with spaces and Cyrillic: its CLI
+   passes check 7 and its desktop opens an archive. Afterward no registry
+   entry, association, shortcut or PATH entry is left.
+4. A failing installation rolls back completely.
+5. A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
    and changes no default or user choice. Every type that had a program
    keeps it with its type name and icon; the types without one open in
    ArcForge, and the report lists them.
-5. Open with lists ArcForge for every registered extension. A default that
+6. Open with lists ArcForge for every registered extension. A default that
    `.lz` gets later survives a repair, which takes ArcForge out of that
    type's list, and the next repair without it puts ArcForge back.
-6. The installed CLI creates, lists, tests and extracts an archive with a
+7. The installed CLI creates, lists, tests and extracts an archive with a
    non-ASCII name and returns 2 for a usage error and 4 for a missing file.
-7. Without OpenGL 2.0 the installed application shows its startup failure
+8. Without OpenGL 2.0 the installed application shows its startup failure
    dialog; a machine with OpenGL 2.0 records this check as skipped.
-8. The Start menu shortcut starts ArcForge without a console window, and
-   the unchanged window lets a logoff go on.
-9. The registered open command opens an archive.
-10. The Open with dialog offers ArcForge, read through UI Automation, and is
+9. The Start menu shortcut starts ArcForge without a console window, and the
+   unchanged window lets a logoff go on.
+10. The registered open command opens an archive.
+11. The Open with dialog offers ArcForge, read through UI Automation, and is
     captured.
-11. Uninstallation removes everything and keeps the competitor, the archives
+12. Uninstallation removes everything and keeps the competitor, the archives
     and the settings.
-12. The Explorer preview handler the package registers is the one
-    `regsvr32` registers: the same class, the same list entry and the same
-    extensions.
-13. `REMOVE=ExplorerPreview` and `ADDLOCAL=ExplorerPreview` turn the
+13. The Explorer preview handler the package registers is the one `regsvr32`
+    registers: the same class, the same list entry and the same extensions.
+14. `REMOVE=ExplorerPreview` and `ADDLOCAL=ExplorerPreview` turn the
     previews off and on, an upgrade and a repair keep them off, and the DLL
     stays installed.
-14. Another program's preview handler keeps its extension through an
+15. Another program's preview handler keeps its extension through an
     installation, an upgrade, a repair and the uninstallation, for the user
     and for the machine, also when it took the extension from ArcForge.
-15. File Explorer previews the fixtures with the installed handler, loaded
+16. File Explorer previews the fixtures with the installed handler, loaded
     in `prevhost.exe`, and goes on after an upgrade that arrives while a
     preview is on the screen.
-16. An older version is refused.
-17. A failing upgrade rolls back to the older version.
-18. An upgrade closes the running older version through Restart Manager,
+17. An older version is refused.
+18. A failing upgrade rolls back to the older version.
+19. An upgrade closes the running older version through Restart Manager,
     removes its obsolete file, keeps settings and starts ArcForge again.
-19. `ADD_CLI_TO_PATH=1` and `ADD_CLI_TO_PATH=0` with a reinstallation add
+20. `ADD_CLI_TO_PATH=1` and `ADD_CLI_TO_PATH=0` with a reinstallation add
     and remove the PATH entry.
-20. Uninstallation removes a PATH entry.
-21. The older version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII
+21. Uninstallation removes a PATH entry.
+22. The older version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII
     `INSTALLFOLDER` upgrades without properties; the new version keeps the
     folder and a single PATH entry.
-22. The same per machine, with `MSIINSTALLPERUSER=""` on both command
-    lines.
-23. A portable copy's `Applications\arcforge.exe` open command survives
+23. The same per machine, with `MSIINSTALLPERUSER=""` on both command lines.
+24. A portable copy's `Applications\arcforge.exe` open command survives
     installation and uninstallation.
-24. A per-machine installation uses Program Files, HKLM and the all-users
+25. A per-machine installation uses Program Files, HKLM and the all-users
     shortcut, and nothing of the user's, and File Explorer previews with it.
-25. Beside the older version installed per machine, a per-user
-    installation of this version stops with a message that names
-    `MSIINSTALLPERUSER=""`, and leaves nothing.
-26. An installation folder with spaces, Cyrillic and Chinese works.
-27. A standard account installs and removes the package without elevation.
+26. Beside the older version installed per machine, a per-user installation
+    of this version stops with a message that names `MSIINSTALLPERUSER=""`,
+    and leaves nothing.
+27. An installation folder with spaces, Cyrillic and Chinese works.
+28. A standard account installs and removes the package without elevation.
     Windows Server refuses that by default (`DisableMSI`); on a server the
     check applies the Windows client rule and restores the policy.
-28. Every type opens as it did with the competitor in place; then the saved
+29. Every type opens as it did with the competitor in place; then the saved
     keys are restored and every type opens as before the run.
 
 The command writes `arcforge-{version}-{target}.msi.evidence.json` beside the
 MSI. It records the MSI and bundle digests, the build metadata, WiX version,
 package platform, the operating system and the result of each check, and the
 installed inventory. `verify-release` requires every check to pass, except
-check 7 with its single accepted reason, and the inventory to match the
+check 8 with its single accepted reason, and the inventory to match the
 bundle. The full report, logs, registry states and screenshots go to
 `NEW_DIR`, which CI uploads as `msi-lifecycle-{target}`.
 
