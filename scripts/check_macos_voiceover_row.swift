@@ -699,6 +699,11 @@ main: do {
         result["heard_on_the_file"] = log.last?["heard"] ?? []
         result["button"] = cursorTo("Load Full Preview", "AXButton", phase: phase)
         result["heard_after_the_request"] = press(49, vo, "VO-Space (Load Full Preview)", phase: phase, listening: 9)
+        // The button goes away. Something must have the keyboard after that.
+        let focus = focusDescription(target)
+        result["focus_after_the_request"] = focus
+        result["down"] = ["heard": press(125, [], "Down", phase: phase, listening: 2), "selected": selection(target), "focus": focusDescription(target)] as [String: Any]
+        if focus["role"] == "none" { problems.append("\(phase): no element has the focus after the request") }
         if (result["button"] as? [String: Any])?["found"] as? Bool != true { problems.append("\(phase): the check found no Load Full Preview") }
         return result
     }
