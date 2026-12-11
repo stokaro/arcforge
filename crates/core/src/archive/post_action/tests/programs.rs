@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::archive::{ExtractionOptions, ExtractionSelection, Placement};
+use crate::archive::{ExtractionOptions, ExtractionSelection};
 
 /// A script of the test that can be run directly.
 fn script(folder: &Folder, name: &str, body: &str) -> PathBuf {
@@ -388,15 +388,10 @@ fn a_program_that_changed_during_the_work_does_not_run() {
     assert_eq!(census(&folder.at("in")), before);
 }
 
-/// An archive that brings a script with the name the plan's program reads,
-/// and one with the name of the program itself.
-#[test]
-fn an_archive_cannot_bring_the_program_or_its_script() {
-    let folder = Folder::new();
-    let host = FakeHost::new(&folder);
-    let ran = folder.at("ran");
+/// A ZIP at `in/data.zip` with one script that leaves a file at `ran`.
+fn archive_with_script(folder: &Folder, ran: &Path) -> PathBuf {
     script(
-        &folder,
+        folder,
         "made/setup.sh",
         &format!("touch '{}'", ran.display()),
     );
@@ -407,57 +402,189 @@ fn an_archive_cannot_bring_the_program_or_its_script() {
         &CreateOptions::default(),
         None,
     );
-    let before = census(&folder.at("in"));
+    archive
+}
+
+/// An archive that brings a script with the name the plan's program reads,
+/// and one with the name of the program itself.
+#[test]
+fn an_archive_cannot_bring_the_program_or_its_script() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let archive = archive_with_script(&folder, &folder.at("ran"));
     let destination = folder.at("out/data");
     let snapshot = open(&archive);
-    let prepare = |program: ProgramAction| {
+    let refusal = |program: ProgramAction| {
         PreparedPostActions::for_extraction(&program_plan(program), &snapshot, &destination, &host)
+            .map(drop)
+            .unwrap_err()
+            .to_string()
     };
-
-    // The script is not there before the extraction.
-    let shell = ProgramAction {
-        arguments: text(&[destination.join("setup.sh").to_str().unwrap()]),
-        ..ProgramAction::new("/bin/sh")
-    };
+    let inside = destination.join("setup.sh");
+    let inside = inside.to_str().unwrap();
+    let around = folder.at("out").join("more/../data/setup.sh");
+    let mine = folder.write("mine.sh", b"exit 0");
+    let mine = mine.to_str().unwrap();
     for exists in [false, true] {
-        let options = if exists {
-            ExtractionOptions {
-                placement: Placement::ExistingDirectory,
-                files: crate::archive::ConflictChoice::Replace,
-                ..ExtractionOptions::default()
-            }
-        } else {
-            ExtractionOptions::default()
-        };
         if exists {
             script(&folder, "out/data/setup.sh", "exit 0");
         }
-        let prepared = prepare(shell.clone()).unwrap();
-        let extraction = crate::archive::extract_archive_with(
-            &snapshot,
-            &ExtractionSelection::All,
-            &destination,
-            &options,
-            &extraction_limits(),
-            &CancellationToken::new(),
-            &mut |_| {},
-        )
-        .unwrap();
-        let mut actions = prepared.after_extraction(&snapshot, &extraction);
-        let report = run(&mut actions, &host);
-        assert!(
-            matches!(&report.steps[0].outcome, StepOutcome::Failed { reason } if reason.contains("written by the extraction")),
-            "{report:?}"
-        );
-        assert!(!ran.exists());
-        assert_eq!(census(&folder.at("in")), before);
+        for argument in [
+            inside.to_owned(),
+            destination.to_str().unwrap().to_owned(),
+            around.to_str().unwrap().to_owned(),
+            format!("--require={inside}"),
+            format!("-I{inside}"),
+        ] {
+            // For every program, not only for a known interpreter.
+            for program in [PathBuf::from("/bin/sh"), PathBuf::from("/bin/cat")] {
+                let error = refusal(ProgramAction {
+                    arguments: text(&[&argument, mine]),
+                    ..ProgramAction::new(program)
+                });
+                assert!(
+                    error.contains("the folder the archive is extracted to"),
+                    "{argument}: {error}"
+                );
+            }
+        }
     }
-
-    // A program in the folder is refused before anything is extracted.
-    script(&folder, "out/data/setup.sh", "exit 0");
-    let error = prepare(ProgramAction::new(destination.join("setup.sh")))
-        .map(drop)
-        .unwrap_err()
-        .to_string();
+    // A program in the folder is refused before anything is extracted too.
+    let error = refusal(ProgramAction::new(destination.join("setup.sh")));
     assert!(error.contains("could replace it"), "{error}");
+    assert!(!folder.at("ran").exists());
 }
+
+/// The path leads into the folder only once the extraction has made it, for
+/// example through a link that was put there meanwhile.
+#[test]
+fn a_path_that_leads_into_the_extraction_later_is_refused_then() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let ran = folder.at("ran");
+    let archive = archive_with_script(&folder, &ran);
+    let destination = folder.at("out/data");
+    let snapshot = open(&archive);
+    let mine = script(&folder, "mine/setup.sh", "exit 0");
+    let prepared = PreparedPostActions::for_extraction(
+        &program_plan(ProgramAction {
+            arguments: text(&[mine.to_str().unwrap()]),
+            ..ProgramAction::new("/bin/sh")
+        }),
+        &snapshot,
+        &destination,
+        &host,
+    )
+    .unwrap();
+    let extraction = crate::archive::extract_archive_with(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionOptions::default(),
+        &extraction_limits(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    fs::rename(folder.at("mine"), folder.at("away")).unwrap();
+    std::os::unix::fs::symlink(&destination, folder.at("mine")).unwrap();
+    let report = run(
+        &mut prepared.after_extraction(&snapshot, &extraction),
+        &host,
+    );
+    assert!(
+        matches!(report.steps[0].outcome, StepOutcome::Failed { .. }),
+        "{report:?}"
+    );
+    assert!(!ran.exists());
+    assert!(archive.exists());
+}
+
+/// An interpreter runs a script that is a file of the user, before anything
+/// the archive has a part in. The interpreters here are scripts of the test.
+#[test]
+fn an_interpreter_needs_a_script_that_is_there_before() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let archive = archive_with_script(&folder, &folder.at("ran"));
+    let destination = folder.at("out/data");
+    let snapshot = open(&archive);
+    let mine = folder.write("tools/mine", b"a script");
+    let mine = mine.to_str().unwrap();
+    let inner = script(&folder, "bin/python3", "exit 0");
+    let inner = inner.to_str().unwrap();
+    let prepare = |name: &str, arguments: &[&str]| {
+        let program = script(&folder, &format!("bin/{name}"), "exit 0");
+        let arguments = arguments
+            .iter()
+            .map(|argument| ProgramArgument::parse(argument).unwrap())
+            .collect();
+        PreparedPostActions::for_extraction(
+            &program_plan(ProgramAction {
+                arguments,
+                ..ProgramAction::new(program)
+            }),
+            &snapshot,
+            &destination,
+            &host,
+        )
+        .map(drop)
+    };
+    for (name, arguments) in [
+        ("python3", vec!["-W", "ignore", "{archive}"]),
+        ("python3", vec!["-W", mine, "{result}"]),
+        ("python3", vec!["-m", "http.server", "{result}"]),
+        ("python3", vec!["-c", "import this", "{archive}"]),
+        ("python3", vec!["missing.py", "{archive}"]),
+        ("python3", vec!["/", "{archive}"]),
+        ("python3", vec!["-X", "dev", "-u"]),
+        ("python3", vec![]),
+        ("perl", vec!["-I", mine, "{archive}"]),
+        ("perl", vec!["-e", "print", "{archive}"]),
+        ("ruby", vec!["-r", mine, "{archive}"]),
+        ("node", vec!["--require=./hook.js", "{archive}"]),
+        ("node", vec!["--require", mine, "{archive}"]),
+        ("node", vec!["--eval", "0", "{archive}"]),
+        ("bash", vec!["-o", mine, "{archive}"]),
+        ("bash", vec!["--rcfile", mine, "{archive}"]),
+        ("sh", vec!["-c", "cat", "{archive}"]),
+        ("sh", vec!["-s", mine, "{archive}"]),
+        ("env", vec!["A=b", "{archive}"]),
+        ("env", vec![inner, "{archive}"]),
+        ("env", vec!["-S", inner, "{archive}"]),
+        ("env", vec!["A=b", inner, "-W", "ignore", "{archive}"]),
+        ("env", vec!["python3", mine, "{archive}"]),
+        ("pwsh", vec!["-Command", mine, "{archive}"]),
+        ("pwsh", vec!["-ExecutionPolicy", mine, "{archive}"]),
+        ("pwsh", vec!["-WorkingDirectory", "{result}", "-File", mine]),
+        ("java", vec!["-cp", mine, "{archive}"]),
+        ("java", vec!["-jar", "{archive}"]),
+    ] {
+        assert!(
+            prepare(name, &arguments).is_err(),
+            "{name} {arguments:?} was accepted"
+        );
+    }
+    for (name, arguments) in [
+        ("python3", vec![mine, "{archive}"]),
+        ("python3", vec!["-W", "ignore", mine, "{archive}"]),
+        ("python3.12", vec!["-Wignore", "-u", mine, "{result}"]),
+        ("perl", vec!["-w", mine, "--out", "{result}"]),
+        ("ruby", vec!["-W0", mine, "{archive}"]),
+        ("bash", vec!["-eu", "-o", "pipefail", mine, "{archive}"]),
+        ("sh", vec!["--", mine, "{archive}"]),
+        ("sh", vec!["-c", "true"]),
+        ("node", vec!["--no-warnings", mine, "{archive}"]),
+        ("env", vec!["-i", "A=b", inner, mine, "{archive}"]),
+        ("env", vec!["/bin/cat", "{archive}"]),
+        (
+            "pwsh",
+            vec!["-NoProfile", "-File", mine, "-Path", "{archive}"],
+        ),
+        ("java", vec!["-Xmx1g", "-jar", mine, "{archive}"]),
+        ("rsync", vec!["-a", "{archive}", "host:"]),
+    ] {
+        assert_eq!(prepare(name, &arguments), Ok(()), "{name} {arguments:?}");
+    }
+}
+

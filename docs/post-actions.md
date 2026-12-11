@@ -157,14 +157,35 @@ uses `native_path`, which holds every name exactly, also one with a newline. The
 document never has a password or a name from inside an archive. A program need
 not read it.
 
-An archive cannot choose or change what runs:
+ArcForge never takes the program, its script or the place of either from the
+archive. What the user's program does with the files it is given is up to that
+program: one that runs what it finds in the folder runs what the archive brought.
 
 - nothing in an archive is read as a plan, an option or an argument
 - a program inside the folder of the extraction is refused
 - the program's file must be the same after the archive work as before it
-- a file that an argument names, such as a script, must not be one the extraction
-  wrote or replaced
+- an argument that names something inside the folder of the extraction is refused
+  for every program, also as a part of it (`--require=FILE`, `-IFOLDER`, a class
+  path). It is checked before the work and again right before the program starts.
+  `{archive}` and `{result}` are the way to pass these paths
+- an interpreter that is given a placeholder needs a script of the user before it:
+  an existing file, which is not an option or the value of one
 - the program starts in the home folder, not where the files were extracted
+
+The last rule but one is for the shells, Python, Perl, Ruby, Node.js, Deno, Bun,
+PHP, Lua, Tcl, Java, `osascript`, the script hosts of Windows and PowerShell, also
+through `env`, `nohup`, `nice`, `time`, `timeout`, `sudo`, `busybox` and `toybox`.
+Program text in an argument (`-c`, `-e`, `-Command`) and a module name (`-m`) are
+refused together with a placeholder, and so is an option ArcForge does not know,
+since it cannot tell then which argument is the script. `cmd`, `wsl`, `ssh`,
+`xargs`, `rundll32`, `regsvr32` and `msiexec` take no placeholder at all. An
+interpreter that would read its program from the standard input is always refused,
+because the document above is there.
+
+```sh
+--after-run /usr/bin/python3 --after-run-argument /Users/me/bin/upload.py \
+  --after-run-argument '{archive}'
+```
 
 The limits of a program:
 
