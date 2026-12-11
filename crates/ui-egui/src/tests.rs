@@ -13470,6 +13470,108 @@ fn tab_into_the_files_tree_shows_the_item_it_lands_on() {
     assert_eq!(landed_on(output).as_ref(), Some(&places[0].label));
 }
 
+/// A workspace with two folders in Files, two files in the archive and the
+/// Inspector.
+fn workspace_with_three_panes(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"one"), (b"second.txt", b"two")]),
+    )
+    .unwrap();
+    configure_style(context);
+    let mut workspace = opened_workspace(fixture, context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let home = fixture.path.parent().unwrap();
+    let folder = |label: &str| {
+        let kind = FavoritesRowKind::Directory {
+            expanded: false,
+            count: None,
+        };
+        files_row(&home.join(label), label, 0, kind)
+    };
+    workspace.favorites_rows = vec![folder("Desktop"), folder("Downloads")];
+    workspace
+}
+
+#[test]
+fn a_click_in_the_files_tree_gives_it_the_keyboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    let size = egui::vec2(1100.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let desktop = painted_text_rect(&output, "Desktop").unwrap().0.center();
+    let primary = egui::PointerButton::Primary;
+    click_workspace(&context, &mut workspace, size, desktop, primary, 3);
+    let files = super::pane_focus::Pane::Files.id();
+    assert_eq!(context.memory(|memory| memory.focused()), Some(files));
+    let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+    native_workspace_frame(&context, &mut workspace, size, 10, down);
+    let cursor = workspace.files_cursor.clone();
+    assert!(cursor == Some(FilesCursor::of(&workspace.favorites_rows[1])));
+    assert_eq!(workspace.selection_count(), 0);
+}
+
+#[test]
+fn a_click_on_a_row_takes_the_keyboard_from_another_pane() {
+    use super::pane_focus::Pane;
+
+    for pane in [Pane::Files, Pane::Inspector] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_with_three_panes(&fixture, &context);
+        let size = egui::vec2(1100.0, 700.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        context.memory_mut(|memory| memory.request_focus(pane.id()));
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        assert!(!workspace.archive_receives_navigation(&context));
+        let row = painted_text_rect(&output, "first.txt").unwrap().0.center();
+        let primary = egui::PointerButton::Primary;
+        click_workspace(&context, &mut workspace, size, row, primary, 4);
+        finish_job(&mut workspace);
+        assert!(workspace.row_selected(&RowKey::Entry(0)));
+        assert!(workspace.archive_receives_navigation(&context));
+        let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
+        native_workspace_frame(&context, &mut workspace, size, 10, down);
+        finish_job(&mut workspace);
+        assert!(workspace.row_selected(&RowKey::Entry(1)));
+    }
+}
+
+#[test]
+fn the_arrow_keys_stay_in_the_menu_bar_while_a_heading_has_the_focus() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    // On macOS the window draws the menu bar only without its AppKit shell.
+    #[cfg(target_os = "macos")]
+    workspace.report_native_shell_failure("no shell in this test", 0.0);
+    let size = egui::vec2(1100.0, 700.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let headings = workspace.menu_headings.clone();
+    assert!(headings.len() > 3);
+    let focused = || context.memory(|memory| memory.focused());
+    context.memory_mut(|memory| memory.request_focus(headings[0]));
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert_eq!(focused(), Some(headings[0]));
+    let key = |key| archive_key(key, egui::Modifiers::NONE);
+    for (frame, arrow, heading) in [
+        (3, egui::Key::ArrowRight, headings[1]),
+        (5, egui::Key::ArrowLeft, headings[0]),
+        (7, egui::Key::ArrowRight, headings[1]),
+    ] {
+        native_workspace_frame(&context, &mut workspace, size, frame, key(arrow));
+        native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        assert_eq!(focused(), Some(heading), "{arrow:?}");
+    }
+    native_workspace_frame(&context, &mut workspace, size, 9, key(egui::Key::ArrowDown));
+    assert!(workspace.row_selected(&RowKey::Entry(0)));
+}
 
 #[test]
 fn the_files_tree_moves_with_the_keyboard_and_lists_a_folder_only_when_opened() {

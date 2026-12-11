@@ -127,7 +127,9 @@ that holds the rows, in the archive list and in Files. It is named "Archive
 contents" or "Files", and no second pane or list has that name.
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
-native menu bar. F10 and Alt with an access key reach them (#710).
+native menu bar. F10 and Alt with an access key reach them (#710). While a
+heading has the keyboard, Left and Right move between the headings, not in the
+archive list (#721).
 
 On macOS, Escape in the toolbar's search field clears the search and returns
 the keyboard to the archive list. Tab reaches **Search Files** before the

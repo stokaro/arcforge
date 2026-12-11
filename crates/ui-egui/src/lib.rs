@@ -720,6 +720,10 @@ pub struct ArchiveWorkspace {
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
     last_workspace_pane: Option<pane_focus::Pane>,
+    /// The focused widget at the end of the last frame.
+    workspace_focus: Option<egui::Id>,
+    /// The headings of the drawn menu bar.
+    menu_headings: Vec<egui::Id>,
     native_files_search_focused: bool,
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
@@ -1142,6 +1146,8 @@ impl ArchiveWorkspace {
             files_search_focus_pending: false,
             pane_focus_requested: None,
             last_workspace_pane: None,
+            workspace_focus: None,
+            menu_headings: Vec::new(),
             native_files_search_focused: false,
             favorite_places: Vec::new(),
             favorite_label_edit: None,
