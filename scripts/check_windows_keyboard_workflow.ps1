@@ -1,6 +1,7 @@
 # Replay the primary archive workflow with the keyboard only on Windows (#41).
-# Every action is a SendInput keyboard event. UI Automation, Win32 window
-# queries and the files on disk observe each step; nothing is invoked.
+# Every action is a SendInput keyboard event, except two UI Automation focus
+# requests. UI Automation, Win32 window queries and the files on disk observe
+# each step; nothing is invoked.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -34,7 +35,8 @@ $originalHash = (Get-FileHash -LiteralPath $fixture).Hash
 $filesFolder = (New-Item -ItemType Directory -Path (
     Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ArcForge replay')).FullName
 $null = New-Item -ItemType Directory -Path (Join-Path $filesFolder 'Inner')
-New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n" })
+New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n"
+        'Folder/Inside.txt' = "Reached through the folder.`n" })
 
 $report = [ordered]@{
     status = 'failed'
@@ -105,6 +107,65 @@ function Get-UnselectedList([string]$When) {
     }
     if ($seen.selected_rows.Count) { $report.problems.Add("${When}: selected $($seen.selected_rows -join ', '), expected nothing.") }
     $seen
+}
+
+# Everything that a key without a meaning must leave as it is.
+function Get-ReplayState {
+    [ordered]@{
+        title = [ArcForgeDesktop]::Title($workspace)
+        windows = @([ArcForgeDesktop]::Describe($app.Id)).Count
+        popups = [ArcForgeDesktop]::Popups($app.Id).Count
+        rows = @(Get-RowOrder)
+        focused = Describe-Element (Get-Focused $app.Id)
+        source_sha256 = (Get-FileHash -LiteralPath $fixture).Hash.ToLowerInvariant()
+    }
+}
+
+# Press a key with a modifier it is not meant for (#729).
+function Test-NoEffect([string]$Chord) {
+    $before = Get-ReplayState
+    Press $Chord
+    Start-Sleep -Milliseconds 900
+    $after = Get-ReplayState
+    $changed = @($before.Keys | Where-Object {
+        (ConvertTo-Json -Compress -Depth 4 @($before[$_])) -cne (ConvertTo-Json -Compress -Depth 4 @($after[$_])) })
+    if ($changed.Count) { $report.problems.Add("$Chord changed the $($changed -join ', ').") }
+    [ordered]@{ keys = $Chord; changed = $changed; before = $before; after = $after }
+}
+
+# Choose a folder in a folder panel. Returns the typed path and the way out.
+function Complete-FolderDialog([string]$Title, [string]$Path, [string]$Frame) {
+    $dialog = Wait-OwnedDialog $Title 'Select Folder'
+    $entered = Enter-DialogPath $dialog $Path
+    if ($Frame) { Save-Frame $workspace $Frame }
+    Press 'Enter'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 4) {
+        if ([ArcForgeDesktop]::Find($app.Id, $Title, $true) -eq [IntPtr]::Zero) {
+            return [ordered]@{ path = $entered; route = 'Enter in the Folder box' }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    # The panel went into the folder; choose it with its own button.
+    $null = Move-FocusTo $app.Id @('Select Folder')
+    Press 'Enter'
+    [ordered]@{ path = $entered; route = 'Tab to Select Folder, Enter' }
+}
+
+# Pin a folder from the button below the Files tree, which has the focus. The
+# tree then shows the folder once more, at the top level.
+function Add-Pin([string]$Path, [string]$Frame) {
+    $name = [IO.Path]::GetFileName($Path)
+    $shown = @(Get-FilesItems $workspace | Where-Object { Test-RowName $_.Current.Name $name }).Count
+    Press 'Enter'
+    $panel = Complete-FolderDialog 'Pin Folder to Sidebar' $Path $Frame
+    $null = Wait-For "$name pinned and selected in the Files tree" {
+        $items = @(Get-FilesItems $workspace | Where-Object { Test-RowName $_.Current.Name $name })
+        (Title-Is 'Files pane.zip - ArcForge') -and $items.Count -eq $shown + 1 -and
+            @($items | Where-Object { (Describe-Element $_).selected }).Count -eq 1
+    }
+    Start-Sleep -Milliseconds 400
+    $panel
 }
 
 # Archive row names from top to bottom.
@@ -273,6 +334,37 @@ try {
         'Backspace', 'Escape') ([ordered]@{ search_field = $search.Current.Name; filtered_rows = $filtered
         clipboard = $clipboard; after_escape = $afterEscape })
 
+    # Enter in Search goes to the list too, and the text stays (#728).
+    $report.stage = 'leave Search with Enter'
+    $searchName = $search.Current.Name
+    Press 'Ctrl+F'
+    $null = Wait-For 'the focused Search field again' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'notes')
+    $null = Wait-For 'only Notes.txt before Enter' {
+        $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
+        $names.Count -eq 1 -and $names[0] -ceq 'Notes.txt'
+    }
+    Press 'Enter'
+    $afterEnter = Get-UnselectedList 'Enter in Search'
+    $kept = Get-ElementValue (Find-Typed $workspace $searchName ([System.Windows.Automation.ControlType]::Edit))
+    if ($kept -cne 'notes') { $report.problems.Add("Enter in Search: the field holds '$kept', not notes.") }
+    Save-Frame $workspace '03-search-left'
+    Press 'Ctrl+F'
+    $null = Wait-For 'the Search field with its text' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'notes' }
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-For 'both rows after clearing Search again' { (Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt')).Count -eq 2 }
+    Press 'Escape'
+    $null = Wait-For 'focus leaving the Search field again' {
+        $focused = Get-Focused $app.Id
+        $focused -and $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit
+    }
+    Add-Step 'leave search with Enter' @('Ctrl+F', 'type notes', 'Enter', 'Ctrl+F', 'Ctrl+A', 'Backspace', 'Escape') ([ordered]@{
+        after_enter = $afterEnter; kept_text = $kept })
+
     $report.stage = 'rename with F2'
     for ($i = 0; $i -lt 3 -and -not (Test-Selected $workspace 'Notes.txt'); $i++) {
         Press 'Down'
@@ -301,6 +393,17 @@ try {
     Add-Step 'rename' @('Down', 'F2', 'Ctrl+A', 'type Notes renamed.txt', 'Enter') ([ordered]@{
         editor = $editor; draft = $draft; title = [ArcForgeDesktop]::Title($workspace); source_unchanged = $true })
     Save-Frame $workspace '04-rename-staged'
+
+    # The renamed row has the keyboard and a change is staged, so each of
+    # these keys would act if it ignored its extra Alt (#729).
+    $report.stage = 'keys with an extra Alt'
+    Start-Sleep -Milliseconds 400
+    $renamed = Describe-Element (Get-Focused $app.Id)
+    if (-not $renamed -or -not (Test-RowName $renamed.name 'Notes renamed.txt') -or -not $renamed.selected) {
+        $report.problems.Add("After the rename the focus is on $(if ($renamed) { $renamed.name } else { 'no element' }), not on the renamed row.")
+    }
+    $extra = @('Alt+Delete', 'Alt+Backspace', 'Alt+F2', 'Ctrl+Alt+S' | ForEach-Object { Test-NoEffect $_ })
+    Add-Step 'keys with an extra Alt' @('Alt+Delete', 'Alt+Backspace', 'Alt+F2', 'Ctrl+Alt+S') ([ordered]@{ keys = $extra })
 
     $report.stage = 'save as with Ctrl+Shift+S'
     Press 'Ctrl+Shift+S'
@@ -337,25 +440,9 @@ try {
     $menus = [ArcForgeDesktop]::Popups($app.Id)
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
-    $dialog = Wait-OwnedDialog 'Choose a folder for extraction' 'Select Folder'
-    $entered = Enter-DialogPath $dialog $destination
-    Save-Frame $workspace '08-extraction-folder'
-    Press 'Enter'
-    $folderRoute = 'Enter in the Folder box'
-    $closed = $false
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 4) {
-        if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -eq [IntPtr]::Zero) { $closed = $true; break }
-        Start-Sleep -Milliseconds 100
-    }
-    if (-not $closed) {
-        # The picker navigated into the folder; choose it with its own button.
-        $folderRoute = 'Tab to Select Folder, Enter'
-        $null = Move-FocusTo $app.Id @('Select Folder')
-        Press 'Enter'
-    }
+    $panel = Complete-FolderDialog 'Choose a folder for extraction' $destination '08-extraction-folder'
     Add-Step 'extract menu and folder' @('Alt+F', 'Down until Extract', 'Right', 'Down until Extract all', 'Enter',
-        'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $entered; route = $folderRoute })
+        'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $panel.path; route = $panel.route })
 
     $report.stage = 'extraction options by keyboard'
     # Newer products show the options in a native Win32 dialog owned by the
@@ -509,6 +596,24 @@ try {
     Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'Down', 'Escape') ([ordered]@{
         focused = $headings; file_menu = $fileMenu; focused_after_escape = $afterMenu })
 
+    # Alt with a letter opens each menu (#729).
+    $report.stage = 'menu access keys'
+    $access = [ordered]@{}
+    foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'),
+            @('Alt+G', 'Enclosing folder'), @('Alt+H', 'Command availability'))) {
+        Press $menu[0]
+        $seen = try {
+            Wait-For "the menu with $($menu[1])" { if ([ArcForgeDesktop]::PopupContains($app.Id, $menu[1])) { [ArcForgeDesktop]::Popups($app.Id) } } 5
+        } catch { $null }
+        $access[$menu[0]] = $seen
+        if (-not $seen) { $report.problems.Add("$($menu[0]) did not open the menu with $($menu[1]).") }
+        for ($i = 0; $i -lt 3 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
+            Press 'Escape'
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    Add-Step 'menu access keys' @('Alt+F', 'Alt+E', 'Alt+V', 'Alt+G', 'Alt+H', 'Escape after each') ([ordered]@{ menus = $access })
+
     # The Files pane is one Tab stop, a tree as in File Explorer (#707).
     $report.stage = 'walk the Files tree'
     $tree = [ordered]@{}
@@ -558,7 +663,9 @@ try {
     $tree.archive = Wait-FilesItem 'Files pane.zip'
     if ($tree.archive.control_type -ne 'TreeItem' -or $tree.archive.level -ne 3) { throw 'The archive is not a tree item at level 3.' }
     $tree.raw_archive = Get-FilesRaw $workspace $app.Id
-    foreach ($problem in Test-FilesRaw $tree.raw_archive 'Files pane.zip') { $report.problems.Add("Files, on an archive: $problem") }
+    foreach ($problem in @(Test-FilesRaw $tree.raw_archive 'Files pane.zip') + @(Test-OpenMark $tree.raw_archive '')) {
+        $report.problems.Add("Files, on an archive: $problem")
+    }
     Save-Frame $workspace '13-files-tree'
     Press 'Shift+F10'
     $null = Wait-For 'the menu of the archive item' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
@@ -586,17 +693,94 @@ try {
         (Title-Is 'Files pane.zip - ArcForge') -and (Find-Row $workspace 'From Files.txt')
     }
     $tree.raw_opened = Get-FilesRaw $workspace $app.Id
-    foreach ($problem in Test-FilesRaw $tree.raw_opened 'Files pane.zip') { $report.problems.Add("Files, archive opened: $problem") }
+    foreach ($problem in @(Test-FilesRaw $tree.raw_opened 'Files pane.zip') + @(Test-OpenMark $tree.raw_opened 'Files pane.zip')) {
+        $report.problems.Add("Files, archive opened: $problem")
+    }
     Save-Frame $workspace '13-files-opened'
-    # The open archive may look different, but only the keyboard's item is selected.
+    # The open archive keeps its mark, but only the keyboard's item is selected.
     Press 'Up'
     $null = Wait-FilesItem 'Inner'
     $tree.raw_moved_on = Get-FilesRaw $workspace $app.Id
-    foreach ($problem in Test-FilesRaw $tree.raw_moved_on 'Inner') { $report.problems.Add("Files, moved off the open archive: $problem") }
+    foreach ($problem in @(Test-FilesRaw $tree.raw_moved_on 'Inner') + @(Test-OpenMark $tree.raw_moved_on 'Files pane.zip')) {
+        $report.problems.Add("Files, moved off the open archive: $problem")
+    }
     Save-Frame $workspace '13-files-moved-on'
     Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
         'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter', 'Up') $tree
+
+    # Unpin, Rename and Move work on a selected pinned folder only (#727).
+    $report.stage = 'pin folders'
+    # Closed, the folder leaves room for the pinned ones.
+    Press 'Left'
+    $null = Wait-FilesItem 'ArcForge replay' 'Expanded'
+    Press 'Left'
+    $null = Wait-FilesItem 'ArcForge replay' 'Collapsed'
+    $pins = [ordered]@{ on_other_folder = @(Get-FilesCommands $workspace) }
+    foreach ($problem in Test-FilesCommands $pins.on_other_folder @() $true) { $report.problems.Add("A folder that is not pinned is selected: $problem") }
+    $pins.trail = Move-FocusTo $app.Id @('Pin Folder to Sidebar') -Chord 'Shift+Tab' -Maximum 6
+    # Enter presses this button, Alt+Enter does not (#729).
+    $pins.alt_enter = Test-NoEffect 'Alt+Enter'
+    $pins.first_panel = Add-Pin $filesFolder '13-pin-folder'
+    $pins.on_one_pin = @(Get-FilesCommands $workspace)
+    foreach ($problem in Test-FilesCommands $pins.on_one_pin @('Unpin Folder', 'Rename Pinned Folder')) {
+        $report.problems.Add("The only pinned folder is selected: $problem")
+    }
+    $null = Move-FocusTo $app.Id @('Pin Folder to Sidebar') -Maximum 60
+    $pins.second_panel = Add-Pin (Join-Path $filesFolder 'Inner') ''
+    $pins.on_last_pin = @(Get-FilesCommands $workspace)
+    foreach ($problem in Test-FilesCommands $pins.on_last_pin @('Unpin Folder', 'Rename Pinned Folder', 'Move Location Up')) {
+        $report.problems.Add("The second of two pinned folders is selected: $problem")
+    }
+    Save-Frame $workspace '13-pinned-folders'
+    $pins.stop = (Move-FocusToList $app.Id 'files' -Maximum 60).stop
+    Press 'Home'
+    $null = Wait-FilesItem 'Desktop'
+    Move-FilesTo 'ArcForge replay'
+    Press 'Right'
+    $null = Wait-For 'the archive in ArcForge replay' {
+        @(Get-FilesItems $workspace | Where-Object { Test-RowName $_.Current.Name 'Files pane.zip' }).Count
+    }
+    Move-FilesTo 'Files pane.zip'
+    Start-Sleep -Milliseconds 300
+    $pins.on_archive = @(Get-FilesCommands $workspace)
+    foreach ($problem in Test-FilesCommands $pins.on_archive @() $true) { $report.problems.Add("An archive is selected, with folders pinned: $problem") }
+    Save-Frame $workspace '13-archive-with-pins'
+    Add-Step 'pin folders' @('Left', 'Left', 'Shift+Tab until Pin Folder to Sidebar', 'Alt+Enter', 'Enter', 'choose ArcForge replay',
+        'Tab until Pin Folder to Sidebar', 'Enter', 'choose Inner', 'Tab until the Files tree', 'Home',
+        'Down until ArcForge replay', 'Right', 'Down until Files pane.zip') $pins
+
+    # Escape in Search Files goes to the tree, at the item it was on (#728).
+    $report.stage = 'leave Search Files with Escape'
+    Press 'Ctrl+Shift+F'
+    $field = Wait-For 'the focused Search Files field' {
+        $item = Describe-Element (Get-Focused $app.Id)
+        if ($item -and $item.control_type -eq 'Edit' -and $item.name -ceq 'Search Files') { $item }
+    }
+    Press 'Escape'
+    Start-Sleep -Milliseconds 500
+    $afterField = Get-FocusedFilesItem $app.Id
+    if (-not $afterField -or -not (Test-RowName $afterField.name 'Files pane.zip')) {
+        $where = Describe-Element (Get-Focused $app.Id)
+        $report.problems.Add("Escape in Search Files: the focus is on $(if ($where) { "$($where.control_type) $($where.name)" } else { 'no element' }), not on Files pane.zip.")
+    }
+    Add-Step 'leave search files' @('Ctrl+Shift+F', 'Escape') ([ordered]@{ field = $field; after_escape = $afterField })
+
+    # Alt with the arrow keys goes through the history and to the enclosing
+    # folder (#729).
+    $report.stage = 'history with Alt and the arrow keys'
+    $history = [Collections.Generic.List[object]]::new()
+    $null = Select-ArchiveRow $app.Id 'Folder'
+    foreach ($move in @(@('Enter', 'Inside.txt', 'From Files.txt'), @('Alt+Up', 'From Files.txt', 'Inside.txt'),
+            @('Alt+Left', 'Inside.txt', 'From Files.txt'), @('Alt+Right', 'From Files.txt', 'Inside.txt'))) {
+        Press $move[0]
+        $arrived = try {
+            Wait-For "$($move[1]) after $($move[0])" { (Find-Row $workspace $move[1]) -and -not (Find-Row $workspace $move[2]) } 6
+        } catch { $false }
+        $history.Add([ordered]@{ keys = $move[0]; rows = @(Get-RowOrder) })
+        if (-not $arrived) { $report.problems.Add("$($move[0]) did not show $($move[1]). Rows: $(@(Get-RowOrder) -join ', ').") }
+    }
+    Add-Step 'history' @('Tab until the archive list', 'Enter on Folder', 'Alt+Up', 'Alt+Left', 'Alt+Right') ([ordered]@{ moves = $history })
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'

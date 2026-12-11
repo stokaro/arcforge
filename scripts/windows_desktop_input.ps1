@@ -184,6 +184,23 @@ public static class ArcForgeDesktop
         return layout.ToInt64();
     }
 
+    [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int count, IntPtr[] layouts);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UnloadKeyboardLayout(IntPtr layout);
+
+    // The keyboard layouts loaded for the session.
+    public static string[] Layouts()
+    {
+        var layouts = new IntPtr[64];
+        int count = GetKeyboardLayoutList(layouts.Length, layouts);
+        var names = new List<string>();
+        for (int i = 0; i < count; i++) names.Add(((uint)layouts[i].ToInt64()).ToString("X8"));
+        return names.ToArray();
+    }
+
+    public static void ReturnToLayout(IntPtr hwnd, long layout) { PostMessage(hwnd, 0x0050, IntPtr.Zero, new IntPtr(layout)); }
+
+    public static bool UnloadLayout(long layout) { return UnloadKeyboardLayout(new IntPtr(layout)); }
+
     static bool Extended(ushort key)
     {
         return (key >= 0x21 && key <= 0x28) || key == 0x2D || key == 0x2E || key == 0x5B || key == 0x5C;
@@ -504,6 +521,8 @@ public static class ArcForgeUiaSet
         result["position_in_set"] = element.GetCurrentPropertyValue(30152);
         result["size_of_set"] = element.GetCurrentPropertyValue(30153);
         result["level"] = element.GetCurrentPropertyValue(30154);
+        result["help_text"] = element.GetCurrentPropertyValue(30013);
+        result["full_description"] = element.GetCurrentPropertyValue(30159);
         return result;
     }
 
@@ -541,6 +560,18 @@ function Get-RowSet($Row) {
     $set
 }
 
+# What UI Automation says about an element besides its name. The .NET client
+# has no FullDescription property, so both texts come from the COM interface at
+# a point of the element.
+function Get-UiaTexts([int]$X, [int]$Y, [string]$Name) {
+    $found = [ArcForgeUiaSet]::AtPoint($X, $Y)
+    $same = $found -and $found['name'] -ceq $Name
+    [ordered]@{
+        full_description = if ($same) { [string]$found['full_description'] }
+        help_text = if ($same) { [string]$found['help_text'] }
+    }
+}
+
 # The "Archive contents" element, which takes the focus and holds the rows:
 # a Tree in the Outline, a List in the List view, a Pane in Icons and
 # Columns (#688, #703). A second element of that name would hide the rows
@@ -576,6 +607,7 @@ function Get-VirtualKey([string]$Name) {
 
 # Send one chord such as 'Ctrl+Shift+S', 'Alt+F', 'Down' or 'F2' to the
 # foreground window, which must belong to process $AppId (0 skips the check).
+# AltGr is the right Alt key. Windows adds Ctrl to it on layouts that have it.
 function Send-Chord([int]$AppId, [string]$Chord) {
     $parts = @($Chord -split '\+')
     $modifiers = [Collections.Generic.List[uint16]]::new()
@@ -585,6 +617,7 @@ function Send-Chord([int]$AppId, [string]$Chord) {
             'Ctrl' { $modifiers.Add(0x11) }
             'Shift' { $modifiers.Add(0x10) }
             'Alt' { $modifiers.Add(0x12) }
+            'AltGr' { $modifiers.Add(0xA5) }
             'Win' { $modifiers.Add(0x5B) }
             'Insert' { $modifiers.Add(0x2D) }
             default { throw "Unknown modifier $part." }
@@ -840,6 +873,7 @@ function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
         $current = $item.Current
         $rect = $current.BoundingRectangle
         $shown = [int]([Math]::Min($rect.Right, $edge) - $rect.X)
+        $texts = Get-UiaTexts ([int]($rect.X + $shown / 2)) ([int]($rect.Y + $rect.Height / 2)) $current.Name
         [ordered]@{
             name = $current.Name
             is_selected = (Describe-Element $item).selected
@@ -849,6 +883,8 @@ function Get-FilesRaw([IntPtr]$Window, [int]$AppId) {
             rectangle = "$([int]$rect.X - $origin[0]), $([int]$rect.Y - $origin[1]), $([int]$rect.Width), $([int]$rect.Height)"
             ring_pixels = [ArcForgeDesktop]::BluePixels([int]$rect.X, [int]$rect.Y, $shown, [int]$rect.Height)
             fill = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, [int]($rect.Y + $rect.Height / 2))
+            full_description = $texts.full_description
+            help_text = $texts.help_text
         }
     }
     [ordered]@{ focused = Describe-Element (Get-Focused $AppId); rows = @($rows) }
@@ -874,6 +910,45 @@ function Test-FilesRaw($Raw, [string]$Name, [bool]$Ring = $true) {
     if ($Ring) {
         $ringed = @($rows | Where-Object { $_.ring_pixels -ge 150 } | ForEach-Object { $_.name })
         if ($ringed.Count -ne 1 -or $ringed[0] -cne $item.name) { "focus ring on: $($ringed -join ', '), expected only $Name." }
+    }
+}
+
+# The archive that is open in the window has the text "Open in this window",
+# selected or not, and no other item has it (#727). $Name is empty when the
+# tree does not show the open archive. Returns what is wrong.
+function Test-OpenMark($Raw, [string]$Name) {
+    foreach ($row in @($Raw.rows)) {
+        $marked = @($row.full_description, $row.help_text) -ccontains 'Open in this window'
+        $open = $Name -and (Test-RowName $row.name $Name)
+        if ($open -and -not $marked) {
+            "$($row.name) is open in the window, but its texts are '$($row.full_description)' and '$($row.help_text)'."
+        }
+        if ($marked -and -not $open) { "$($row.name) is marked as open in this window." }
+    }
+}
+
+# The buttons below the Files tree that work on the selected pinned folder.
+function Get-FilesCommands([IntPtr]$Window) {
+    foreach ($name in 'Unpin Folder', 'Rename Pinned Folder', 'Move Location Up', 'Move Location Down') {
+        $button = Find-Typed $Window $name ([System.Windows.Automation.ControlType]::Button)
+        if (-not $button) { [ordered]@{ name = $name; enabled = $null; full_description = $null; help_text = $null }; continue }
+        $rect = $button.Current.BoundingRectangle
+        $texts = Get-UiaTexts ([int]($rect.X + $rect.Width / 2)) ([int]($rect.Y + $rect.Height / 2)) $name
+        [ordered]@{ name = $name; enabled = $button.Current.IsEnabled
+            full_description = $texts.full_description; help_text = $texts.help_text }
+    }
+}
+
+# Only the buttons in $Enabled are on. With $NeedsPin no pinned folder is
+# selected, and the others say so (#727). Returns what is wrong.
+function Test-FilesCommands($Commands, [string[]]$Enabled = @(), [bool]$NeedsPin = $false) {
+    foreach ($command in @($Commands)) {
+        if ($null -eq $command.enabled) { "there is no button $($command.name)."; continue }
+        $expected = $command.name -cin $Enabled
+        if ($command.enabled -ne $expected) { "$($command.name) is $(if ($expected) { 'off' } else { 'on' })." }
+        $texts = @($command.full_description, $command.help_text)
+        $says = $texts -ccontains 'Select a pinned folder first.'
+        if ($says -ne ($NeedsPin -and -not $expected)) { "the texts of $($command.name) are '$($texts -join "', '")'." }
     }
 }
 
