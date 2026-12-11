@@ -131,7 +131,7 @@ rows and controls are in three groups, "Files sidebar", "Archive" and
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
 heading has the keyboard, Left and Right move between the headings, not in the
-archive list (#721).
+archive list, and Down opens the menu (#721).
 
 On macOS, Escape in the toolbar's search field clears the search and returns
 the keyboard to the archive list. Tab reaches **Search Files** before the

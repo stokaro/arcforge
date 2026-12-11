@@ -7185,6 +7185,127 @@ fn tab_passes_over_the_drawn_menu_bar_and_a_focus_request_reaches_it() {
     }
 }
 
+/// A menu gives the keyboard back as soon as an item is chosen. The key that
+/// chose the item must not also reach the control that had the keyboard (#724).
+#[test]
+fn the_key_that_chooses_a_menu_item_does_nothing_else() {
+    use egui::{Event, Key, Modifiers};
+
+    for (key, text_field) in [
+        (Key::Enter, false),
+        (Key::Space, false),
+        (Key::Enter, true),
+        (Key::Space, true),
+    ] {
+        let context = egui::Context::default();
+        context.set_os(egui::os::OperatingSystem::Nix);
+        configure_style(&context);
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::new(None);
+        let mut presses = 0;
+        let mut text = "draft".to_owned();
+        let mut controls = [egui::Id::NULL; 2];
+        let mut render = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                let button = ui.button("After the menu bar");
+                presses += usize::from(button.clicked());
+                let field = ui.text_edit_singleline(&mut text);
+                controls = [button.id, field.id];
+            });
+            output.textures_delta.clear();
+            let update = output.platform_output.accesskit_update.unwrap();
+            let focused = update.nodes.iter().find(|(id, _)| *id == update.focus);
+            let name = focused.and_then(|(_, node)| node.label().map(str::to_owned));
+            (name.unwrap_or_default(), controls)
+        };
+        let (_, controls) = render(vec![]);
+        let control = controls[usize::from(text_field)];
+        context.memory_mut(|memory| memory.request_focus(control));
+        render(vec![]);
+        render(archive_key(Key::V, Modifiers::ALT));
+        let toolbar = crate::new_archive::platform_case("Hide Toolbar");
+        for step in 0.. {
+            assert!(step < 60, "the arrow keys reach {toolbar}");
+            render(vec![]);
+            if render(vec![]).0 == toolbar {
+                break;
+            }
+            render(archive_key(Key::ArrowDown, Modifiers::NONE));
+        }
+        let mut events = archive_key(key, Modifiers::NONE);
+        if key == Key::Space {
+            events.insert(1, Event::Text(" ".into()));
+        }
+        render(events);
+        render(vec![]);
+        assert!(!egui::Popup::is_any_open(&context));
+        assert_eq!(context.memory(|memory| memory.focused()), Some(control));
+        assert_eq!(presses, 0, "{key:?}");
+        assert_eq!(text, "draft", "{key:?}");
+        assert!(!workspace.show_desktop_toolbar);
+        context.memory_mut(|memory| memory.stop_text_input());
+    }
+}
+
+/// Down opens the menu of a focused heading, as in a native menu bar, and the
+/// keyboard does not also move to the control below the bar.
+#[test]
+fn down_on_a_menu_heading_opens_its_menu() {
+    use egui::{Key, Modifiers};
+
+    for caption in [true, false] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.set_native_context_menus(caption);
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                if caption {
+                    workspace.show_windows_title_bar(ui, 32.0, 144.0);
+                } else {
+                    workspace.show_desktop_menu_bar(ui);
+                }
+                let _ = ui.button("After the menu bar");
+            });
+            output.textures_delta.clear();
+        };
+        render(&mut workspace, vec![]);
+        let view = workspace.menu_headings[2];
+        context.memory_mut(|memory| memory.request_focus(view));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, archive_key(Key::ArrowDown, Modifiers::NONE));
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![]);
+        assert_eq!(
+            context.memory(|memory| memory.focused()),
+            Some(view),
+            "caption: {caption}"
+        );
+        if caption {
+            assert!(workspace.take_context_menu().is_some());
+        } else {
+            assert!(egui::Popup::is_any_open(&context));
+        }
+    }
+}
+
 #[test]
 fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
     use egui::{Event, Key, Modifiers};
@@ -13574,11 +13695,26 @@ fn a_click_in_the_files_tree_gives_it_the_keyboard() {
     click_workspace(&context, &mut workspace, size, desktop, primary, 3);
     let files = super::pane_focus::Pane::Files.id();
     assert_eq!(context.memory(|memory| memory.focused()), Some(files));
+    let ring = |output: &egui::FullOutput, name: &str| {
+        let row = painted_text_rect(output, name).unwrap().0.center();
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => {
+                shape.stroke.width > 0.0 && shape.rect.contains(row) && shape.rect.height() < 40.0
+            }
+            _ => false,
+        })
+    };
+    let clicked = native_workspace_frame(&context, &mut workspace, size, 9, vec![]);
+    assert!(!ring(&clicked, "Desktop"));
     let down = archive_key(egui::Key::ArrowDown, egui::Modifiers::NONE);
     native_workspace_frame(&context, &mut workspace, size, 10, down);
     let cursor = workspace.files_cursor.clone();
     assert!(cursor == Some(FilesCursor::of(&workspace.favorites_rows[1])));
     assert_eq!(workspace.selection_count(), 0);
+    // The first key after the click brings the focus ring back (#725).
+    let moved = native_workspace_frame(&context, &mut workspace, size, 11, vec![]);
+    let name = workspace.favorites_rows[1].label.clone();
+    assert!(ring(&moved, &name));
 }
 
 #[test]
