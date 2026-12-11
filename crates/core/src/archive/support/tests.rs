@@ -168,6 +168,13 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
          #[test]\n\
          #[cfg(any(\n    target_os = \"linux\",\n    target_os = \"macos\",\n))]\n\
          fn gated_over_several_lines() {}\n\
+         #[ignore = \"slow\"]\n\
+         // It takes a minute.\n\
+         #[test]\n\
+         fn ignored_above_the_test_attribute() {}\n\
+         #[cfg(any(\n    target_os = \"linux\",\n    target_os = \"macos\",\n))]\n\
+         #[test]\n\
+         fn gated_above_the_test_attribute() {}\n\
          #[test]\n\
          #[cfg_attr(windows, ignore)]\n\
          fn ignored_on_one_system() {}\n\
@@ -197,6 +204,8 @@ fn a_gated_or_ignored_test_is_refused_however_it_is_written() {
         ("src/plain.rs::deep_in_one", "#[cfg(all(test, not("),
         ("src/plain.rs::ignored_above_a_comment", "#[ignore"),
         ("src/plain.rs::gated_over_several_lines", "#[cfg(any("),
+        ("src/plain.rs::ignored_above_the_test_attribute", "#[ignore"),
+        ("src/plain.rs::gated_above_the_test_attribute", "#[cfg(any("),
         ("src/plain.rs::ignored_on_one_system", "#[cfg_attr(windows"),
         ("src/system.rs::on_one_system", "#[cfg(windows)]"),
         ("src/one_system.rs::in_a_gated_file", "#[cfg(unix)]"),
