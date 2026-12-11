@@ -14,6 +14,8 @@ mod formats;
 mod settings;
 
 pub(super) use activity::ClearLog;
+#[cfg(test)]
+pub(super) use activity::clear_alert;
 use arcforge_form::{Form, FormEvent};
 #[cfg(test)]
 pub(super) use commands::find_commands;

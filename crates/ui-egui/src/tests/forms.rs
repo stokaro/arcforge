@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use arcforge_core::activity::{ActivityEntry, ActivityKind, ActivityOutcome, ActivityRetention};
+use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::AppleDoubleChoice;
 use arcforge_core::settings::{Settings, SizeUnits, ToolbarItem, ToolbarLabels, ZipWriteProfile};
 use arcforge_form::{Control, Form, FormEvent, Row, Table};
@@ -708,54 +708,4 @@ fn the_command_list_has_every_command_of_the_menus_and_runs_one() {
     );
     workspace.take_form_updates(&context);
     assert!(workspace.form_window_open(ACTIVITY), "the command ran");
-}
-
-fn logged(workspace: &ArchiveWorkspace) -> Vec<Arc<ActivityEntry>> {
-    let entries = workspace.activity.entries().iter();
-    entries.map(|(_, entry)| entry.clone()).collect()
-}
-
-/// Wait until the writer thread has loaded the log.
-fn poll_log(workspace: &mut ArchiveWorkspace, entries: usize) {
-    let started = std::time::Instant::now();
-    while workspace.activity.entries().len() < entries {
-        assert!(started.elapsed() < std::time::Duration::from_secs(60));
-        workspace.poll_activity();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-}
-
-#[test]
-fn an_extraction_adds_one_entry_with_the_counts_of_its_report_and_survives_a_restart() {
-    let fixture = Fixture::new(b"unused.txt");
-    let settings = fixture.path.with_file_name("activity-settings.json");
-    let context = egui::Context::default();
-    let mut workspace = moving_workspace(&fixture, &context);
-    workspace.load_settings(settings.clone(), &context);
-    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
-    workspace.extraction.placement = Placement::NewDirectory;
-    workspace.extraction.name_input = "out".into();
-    start_default_extraction(&mut workspace, &context);
-    finish_job(&mut workspace);
-    let ExtractionState::Finished(Ok(report)) = &workspace.extraction.state else {
-        panic!("the extraction did not finish");
-    };
-    let counts = crate::extraction_report::counts_lines(report);
-    let entries = logged(&workspace);
-    assert_eq!(entries.len(), 1);
-    let entry = &entries[0];
-    assert_eq!(entry.kind, ActivityKind::Extract);
-    assert_eq!(entry.outcome, ActivityOutcome::Completed);
-    assert_eq!(entry.source.as_deref(), Some(fixture.path.as_path()));
-    for line in counts {
-        assert!(entry.report.contains(&line), "{line:?} in {}", entry.report);
-    }
-    assert!(entry.finished >= entry.started);
-    let entry = entry.clone();
-    drop(workspace);
-
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.load_settings(settings, &context);
-    poll_log(&mut workspace, 1);
-    assert_eq!(logged(&workspace), [entry]);
 }

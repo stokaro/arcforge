@@ -10943,6 +10943,7 @@ fn files_lists_its_start_place_unless_macos_protects_it() {
     }
 }
 
+mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
