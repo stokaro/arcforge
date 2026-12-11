@@ -116,4 +116,11 @@ egui/eframe is the initial GUI toolkit. Native integration, broader format suppo
 
 ## License
 
-ArcForge's original source is licensed under the [MIT License](LICENSE). Adapted ArtCraft source retains its MIT notices. Rust dependencies and embedded assets retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses/). No OpenZip application source is included.
+ArcForge's original source has two licenses, by folder:
+
+- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
+- Everything else, which includes the core, the command-line program, the shared interface and the Linux integration, is open source under the [MIT License](LICENSE).
+
+The Windows and macOS applications contain code under both licenses. The command-line program and the Linux application contain ArcForge code under MIT only. Versions published before this change were released under MIT and stay under it. This summary helps you read the licenses; their texts are what applies. The [licensing decision](docs/decisions/licensing.md) has the reasons and the rules for new code.
+
+Adapted ArtCraft source retains its MIT notices. Rust dependencies and embedded assets retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses/). No OpenZip application source is included.

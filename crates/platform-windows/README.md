@@ -1,5 +1,8 @@
 # Windows presentation boundary
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 This crate shows Windows' own task dialog for questions that need a native
 answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
@@ -22,9 +25,8 @@ file that did not open or a test that found damaged entries (#191).
 
 All unsafe code is confined to the private `windows` module, compiled only on Windows.
 Other modules deny unsafe code; other workspace crates continue to forbid it.
-`src/filesystem.rs`, `src/console.rs`, `src/credentials.rs` and `src/memory.rs` are
-compiled into `arcforge-platform-fs` instead, as its private Windows modules; their
-audit is in that crate's README.
+The Windows calls of the core and the command-line program are in
+[`arcforge-platform-fs`](../platform-fs/README.md).
 
 File-type icons call `SHGetFileInfoW` with `SHGFI_USEFILEATTRIBUTES` on a worker.
 The input is a generated suffix or directory hint. The Shell does not need an

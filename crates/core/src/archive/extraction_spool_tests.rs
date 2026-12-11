@@ -1038,6 +1038,22 @@ fn a_folder_that_passes_other_access_is_decoded_as_before() {
     }
 }
 
+/// Sweep until `expected` stages are gone, and return how many went. A child
+/// that another test of this process starts shares the locks closed here until
+/// it runs its program, and a sweep leaves a stage whose lock is held (#782).
+#[cfg(unix)]
+fn sweep_until(holder: &cap_std::fs::Dir, expected: usize) -> usize {
+    let mut removed = 0;
+    for _ in 0..100 {
+        removed += super::super::stage::sweep(holder);
+        if removed >= expected {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    removed
+}
+
 /// A stage that a run left when it ended is removed by the next run that
 /// stages in the same folder, with the files it held. One whose lock a run
 /// holds, one that others may open, and one that holds anything else stay.
@@ -1067,7 +1083,7 @@ fn a_spool_left_by_an_ended_run_is_swept() {
     fs::write(other.join("notes.txt"), b"mine").unwrap();
     let holder =
         cap_std::fs::Dir::open_ambient_dir(&folder.0, cap_std::ambient_authority()).unwrap();
-    assert_eq!(super::super::stage::sweep(&holder), 1);
+    assert_eq!(sweep_until(&holder, 1), 1);
     assert!(!left.exists());
     assert_eq!(listed(&held).len(), 7);
     assert_eq!(listed(&open).len(), 7);
@@ -1075,7 +1091,7 @@ fn a_spool_left_by_an_ended_run_is_swept() {
     drop(lock);
     fs::set_permissions(&open, fs::Permissions::from_mode(0o700)).unwrap();
     fs::remove_file(other.join("notes.txt")).unwrap();
-    assert_eq!(super::super::stage::sweep(&holder), 3);
+    assert_eq!(sweep_until(&holder, 3), 3);
     assert_eq!(listed(&folder.0), Vec::<String>::new());
 }
 

@@ -14,7 +14,7 @@ The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews,
 | `crates/platform-macos` | `arcforge-platform-macos` | macOS AppKit toolbar, menus and typed native command/state boundary |
 | `crates/platform-windows` | `arcforge-platform-windows` | Windows task dialog for document alerts, Win32 context menus and their appearance, behind typed request/answer boundaries |
 | `crates/preview-windows` | `arcforge-preview-windows` | `arcforge_preview.dll`, the File Explorer preview pane handler: a COM server that reads a lent `IStream` through `load_preview` and shows the archive's hierarchy in native Win32 controls |
-| `crates/platform-fs` | `arcforge-platform-fs` | Headless filesystem operations that require macOS or Windows system calls on an already-open handle |
+| `crates/platform-fs` | `arcforge-platform-fs` | The system calls the core and the command-line program need, without a window: filesystem operations on an already-open handle, the Windows console, the credential store and the free memory |
 | `crates/save-name` | `arcforge-save-name` | The one rule by which every platform's save panel, and ArcForge's check of its answer, gives a new file the chosen type's suffix; no dependencies |
 | `crates/platform-linux` | `arcforge-platform-linux` | The Linux desktop's light or dark preference from the XDG Settings portal over D-Bus, and the window identifier another process uses to attach a dialog to the ArcForge window, without unsafe code |
 | `crates/alert-gtk` | `arcforge-alert-gtk` | Linux-only helper executable that shows a document alert as a libadwaita message dialog, transient for the window it is given |
