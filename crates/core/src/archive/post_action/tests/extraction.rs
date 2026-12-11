@@ -484,6 +484,53 @@ fn an_archive_replaced_after_its_extraction_is_kept() {
     assert_eq!(actions.retryable(), [PostActionStep::Sources]);
 }
 
+/// The file at the archive's path is another one, or none, before the
+/// extraction starts. What is extracted is not what would be moved.
+#[test]
+fn an_archive_gone_or_replaced_before_its_extraction_is_not_moved() {
+    for (name, format) in every_format() {
+        for gone in [true, false] {
+            let folder = Folder::new();
+            let host = FakeHost::new(&folder);
+            let sources = inputs_of(&folder, &format);
+            let path = folder.at("out").join(&name);
+            let options = CreateOptions {
+                format,
+                ..CreateOptions::default()
+            };
+            write_archive(&plan_inputs(&sources), &path, &options, None);
+            let snapshot = open(&path);
+            if gone {
+                fs::remove_file(&path).unwrap();
+            } else {
+                fs::write(&path, b"another file").unwrap();
+                replace(&path);
+            }
+            let destination = folder.at("out/data");
+            let prepared =
+                PreparedPostActions::for_extraction(&trash_plan(), &snapshot, &destination, &host);
+            let extraction = extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::All,
+                &destination,
+                &ExtractionOptions::default(),
+                &extraction_limits(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            );
+            if let (Ok(prepared), Ok(extraction)) = (prepared, extraction) {
+                let report = run(
+                    &mut prepared.after_extraction(&snapshot, &extraction),
+                    &host,
+                );
+                assert!(!report.succeeded(), "{name} gone: {gone}");
+            }
+            assert_eq!(host.trashed.get(), 0, "{name} gone: {gone}");
+            assert_eq!(path.exists(), !gone);
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_archive_opened_through_a_link_is_not_moved() {
