@@ -3,13 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use super::plan::{
     Placeholder, PostActionOperation, PostActionPlan, PostActionStep, ProgramAction,
     ProgramArgument, SourceAction, SourceKind, shown,
 };
 
 /// The Trash as the platform names it, inside a sentence.
-pub(super) const TRASH: &str = if cfg!(windows) {
+pub const TRASH: &str = if cfg!(windows) {
     "the Recycle Bin"
 } else {
     "the Trash"
@@ -34,8 +36,9 @@ pub struct PlanSubject<'a> {
 
 /// One sentence of a description. `step` lets a window mark the actions
 /// that move the user's files or run a program.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PlanLine {
+    #[serde(flatten)]
     pub step: PostActionStep,
     pub text: String,
 }

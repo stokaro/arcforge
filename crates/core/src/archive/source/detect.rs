@@ -102,6 +102,11 @@ impl Interpretation {
         self.offset == 0 && self.length == source_length
     }
 
+    /// Whether the source has a program or other data before the archive.
+    pub(in crate::archive) fn starts_after_program(&self) -> bool {
+        self.offset != 0 || matches!(self.route, Route::AfterProgram { .. })
+    }
+
     /// A short phrase for menus and alerts: "ZIP archive after the
     /// program".
     /// The format family the ID starts with: the part before the first `-`
