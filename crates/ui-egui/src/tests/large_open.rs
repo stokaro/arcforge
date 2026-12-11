@@ -801,25 +801,12 @@ fn timeline(
     seen
 }
 
-/// Measurements for #544 of the desktop's side of an open: how its status
-/// line moves, how long the list takes to prepare after the archive is
-/// read, and how soon another open runs after Stop. Ignored by default;
-/// run with `cargo test -p arcforge-ui-egui --release --lib
-/// measure_desktop_open -- --ignored --nocapture --test-threads=1`.
-#[test]
-#[ignore = "measurement: writes a large fixture"]
-fn measure_desktop_open() {
-    let fixture = Fixture::new(b"unused.txt");
-    let count = 200_000;
-    write_many_entries(&fixture.path, count, 300).unwrap();
-    let small = fixture.directory.join("small.zip");
-    fs::write(&small, stored_zip(b"small.txt", b"small")).unwrap();
-    let context = egui::Context::default();
-
-    // A whole open, status by status.
+/// Open the ZIP64 of `count` entries at `path` and print how its status
+/// moved until the document showed.
+fn measure_whole_open(path: &Path, count: u32, context: &egui::Context) {
     let mut workspace = ArchiveWorkspace::default();
     let start = Instant::now();
-    workspace.open(fixture.path.clone(), &context);
+    workspace.open(path.to_path_buf(), context);
     let seen = timeline(&mut workspace, start, |workspace| {
         workspace.current.is_none()
     });
@@ -851,7 +838,24 @@ fn measure_desktop_open() {
         gap.1.chars().take(40).collect::<String>(),
         millis(total),
     );
-    drop(workspace);
+}
+
+/// Measurements for #544 of the desktop's side of an open: how its status
+/// line moves, how long the list takes to prepare after the archive is
+/// read, and how soon another open runs after Stop. Ignored by default;
+/// run with `cargo test -p arcforge-ui-egui --release --lib
+/// measure_desktop_open -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore = "measurement: writes a large fixture"]
+fn measure_desktop_open() {
+    let fixture = Fixture::new(b"unused.txt");
+    let count = 200_000;
+    write_many_entries(&fixture.path, count, 300).unwrap();
+    let small = fixture.directory.join("small.zip");
+    fs::write(&small, stored_zip(b"small.txt", b"small")).unwrap();
+    let context = egui::Context::default();
+
+    measure_whole_open(&fixture.path, count, &context);
 
     // Stop at each stage, then open a small archive beside the canceled
     // open.
@@ -903,4 +907,9 @@ fn measure_desktop_open() {
         millis(stopped.elapsed()),
     );
     hold.release();
+
+    // The same open with a million entries.
+    let count = 1_000_000;
+    write_many_entries(&fixture.path, count, 0).unwrap();
+    measure_whole_open(&fixture.path, count, &context);
 }

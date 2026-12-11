@@ -36,7 +36,7 @@ pub(super) use rewrite::{
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
@@ -1734,8 +1734,8 @@ fn add_collision_warnings(
     started: Instant,
     timeout: std::time::Duration,
 ) -> Result<(), ArchiveError> {
-    let mut raw_names = BTreeMap::new();
-    let mut display_names = BTreeMap::new();
+    let mut raw_names = HashMap::with_capacity(entries.len());
+    let mut display_names = HashMap::with_capacity(entries.len());
     let mut collisions = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         cancel.check()?;
