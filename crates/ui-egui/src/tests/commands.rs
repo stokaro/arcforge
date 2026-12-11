@@ -71,6 +71,7 @@ commands! {
     C::ExtractAll => C::ExtractAll, IN_A_MENU;
     C::ExtractSelected => C::ExtractSelected, IN_A_MENU;
     C::TestArchive => C::TestArchive, IN_A_MENU;
+    C::ArchivePassword => C::ArchivePassword, IN_A_MENU;
     C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU;
     C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU;
     C::RepairArchive => C::RepairArchive, IN_A_MENU;

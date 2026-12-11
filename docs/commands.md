@@ -60,6 +60,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Repair Archive… |  |
 | File | Rebuild Volumes… |  |
 | File | Portable Cleanup… |  |
+| File | Set Password… |  |
 | File | Forget Remembered Password |  |
 | File | Forget All Remembered Passwords… |  |
 | File | Filename Encoding… | Shift-Command-E |
@@ -195,6 +196,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Portable cleanup… |  |
 | File | Filename encoding… |  |
 | File | Convert filenames to UTF-8… |  |
+| File | Set password… |  |
 | File | ZIP write limits… |  |
 | File | macOS metadata in archives… |  |
 | File | Settings… | Ctrl+, |
@@ -316,6 +318,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Portable Cleanup… |  |
 | File | Filename Encoding… |  |
 | File | Convert Filenames to UTF-8… |  |
+| File | Set Password… |  |
 | File | ZIP Write Limits… |  |
 | File | macOS Metadata in Archives… |  |
 | File | Settings… | Ctrl+, |

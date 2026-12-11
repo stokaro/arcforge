@@ -698,6 +698,10 @@ impl ArchiveWorkspace {
                 .new_archive
                 .as_ref()
                 .is_some_and(super::new_archive::NewArchive::password_prompt_open)
+            || self
+                .archive_password
+                .as_ref()
+                .is_some_and(super::archive_password::Dialog::on_screen)
             || self.preset_work.asking()
     }
 

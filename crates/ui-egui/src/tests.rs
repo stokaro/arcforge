@@ -11117,6 +11117,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
+mod archive_passwords;
 mod commands;
 mod context_menus;
 mod copying;
