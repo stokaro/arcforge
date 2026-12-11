@@ -16,15 +16,15 @@ use arcforge_core::archive::{
     ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
-    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget,
-    ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, archive_properties, check_create_batch_options, check_creation_options,
-    check_staged_files, create_archive_batch, export_listing_with_progress,
-    extract_archive_reviewed, plan_copy, plan_create_batch, plan_filtered_archive_inputs,
-    plan_inputs, plan_move, plan_new_folder, plan_portable_cleanup_with_progress,
-    plan_rename_with_edits, preview_entry_payload, project_names, reinterpret,
-    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
-    validate_archive_comment,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary,
+    RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase,
+    WorkProgress, WorkProgressSink, archive_properties, check_create_batch_options,
+    check_creation_options, check_staged_files, create_archive_batch_encrypted,
+    export_listing_with_progress, extract_archive_reviewed, plan_copy, plan_create_batch,
+    plan_filtered_archive_inputs, plan_inputs, plan_move, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
+    project_names, reinterpret, revalidate_archive_with_progress,
+    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -2258,10 +2258,11 @@ pub(super) fn execute(
                         .as_ref()
                         .map(|after| after.before_each(batch, destination))
                         .transpose()?;
-                    let created = create_archive_batch(
+                    let created = create_archive_batch_encrypted(
                         batch,
                         destination,
                         options,
+                        encryption.as_deref(),
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),

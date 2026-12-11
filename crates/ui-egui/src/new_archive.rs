@@ -24,7 +24,7 @@ use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputSkip,
     MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode,
-    escape_display,
+    escape_display, password_formats,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -76,8 +76,9 @@ enum Step {
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
     RarSolid(RarVersion, u8),
-    /// Whether the RAR archive takes a password, and for its names too.
-    RarPassword,
+    /// Whether the archive takes a password, and for its names too where
+    /// the type can hide them.
+    PasswordChoice,
     /// PAX, GNU or USTAR, for a TAR in this compression, which the save
     /// panel's type chose.
     TarFormat(Option<StreamFormat>),
@@ -260,7 +261,7 @@ pub(super) struct NewArchive {
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
-    /// The password for a RAR archive, kept until the archive is written,
+    /// The password of the new archive, kept until the archive is written,
     /// No Password is chosen or New Archive closes. A type without
     /// passwords in between leaves it here and is not written. It is never
     /// shown or written anywhere else.
@@ -662,39 +663,65 @@ impl NewArchive {
 
     /// The preset wants a password, and the archive has none yet.
     fn lacks_password(&self) -> bool {
-        self.rar().is_some()
+        self.options.format.encrypts()
             && self.encryption.is_none()
             && self.wanted_password != PasswordPolicy::None
     }
 
+    /// The archive is to hide the names of its files too.
+    fn wants_hidden_names(&self) -> bool {
+        self.wanted_password != PasswordPolicy::None
+            && match &self.encryption {
+                Some(encryption) => encryption.encrypt_names,
+                None => self
+                    .preset
+                    .as_ref()
+                    .is_some_and(|preset| preset.values.encrypt_names == Some(true)),
+            }
+    }
+
     /// Why this archive is not written as it is: it is to have a password,
-    /// and its type has none. Without this the files would be readable for
-    /// everyone who gets the archive, and the user thinks they are not.
+    /// and its type has none, or cannot hide the names it is to hide.
+    /// Without this the files or their names would be readable for everyone
+    /// who gets the archive, and the user thinks they are not.
     fn password_problem(&self) -> Option<String> {
-        if self.rar().is_some() || self.wanted_password == PasswordPolicy::None {
+        if self.wanted_password == PasswordPolicy::None {
             return None;
         }
-        let no_password = platform_case("No Password");
-        // One archive per item is never a RAR archive.
-        Some(if self.separate {
-            format!(
-                "ArcForge writes a password in RAR archives only. Choose {no_password} in Options… to create these files without one."
-            )
+        let format = self.options.format;
+        let destination = platform_case("Choose Destination…");
+        if !format.encrypts() {
+            let no_password = platform_case("No Password");
+            let formats = password_formats();
+            Some(if self.separate {
+                format!(
+                    "ArcForge writes a password in {formats} archives only. Choose {} in Options…, Format…, or {no_password} in Options… to create these files without one.",
+                    platform_case(separate_format_action(BatchOutput::Zip).0)
+                )
+            } else {
+                format!(
+                    "ArcForge writes a password in {formats} archives only. Choose one of these types in {destination}, or {no_password} in Options…."
+                )
+            })
+        } else if self.wants_hidden_names() && !format.encrypts_names() {
+            let files_only = platform_case("Encrypt Files…");
+            Some(if self.separate {
+                format!(
+                    "A ZIP archive cannot hide the names of its files. Choose {files_only} in Options…, Password… to leave them readable."
+                )
+            } else {
+                format!(
+                    "A ZIP archive cannot hide the names of its files. Choose RAR as the type in {destination}, or {files_only} in Options…, Password… to leave them readable."
+                )
+            })
         } else {
-            format!(
-                "ArcForge writes a password in RAR archives only. Choose RAR as the type in {}, or {no_password} in Options….",
-                platform_case("Choose Destination…")
-            )
-        })
+            None
+        }
     }
 
     fn password_step(&self) -> Step {
         Step::Password {
-            names: self
-                .preset
-                .as_ref()
-                .and_then(|preset| preset.values.encrypt_names)
-                .unwrap_or(false),
+            names: self.wants_hidden_names(),
             retry: None,
         }
     }
@@ -788,13 +815,15 @@ impl NewArchive {
 
     /// Whether the archive is written with a password, as the review says.
     fn encryption_line(&self) -> &'static str {
-        match (self.rar(), &self.encryption) {
-            (None, _) => "Encryption is unavailable.",
-            (Some(_), None) => "No password.",
-            (Some(_), Some(encryption)) if encryption.encrypt_names => {
+        match (self.options.format.encrypts(), &self.encryption) {
+            (false, _) => "Encryption is unavailable.",
+            (true, None) => "No password.",
+            (true, Some(encryption))
+                if encryption.encrypt_names && self.options.format.encrypts_names() =>
+            {
                 "Password protected; file names are encrypted too."
             }
-            (Some(_), Some(_)) => "Password protected; file names stay visible.",
+            (true, Some(_)) => "Password protected; file names stay visible.",
         }
     }
 
@@ -813,8 +842,8 @@ impl NewArchive {
 
     /// The settings of the reviewed type behind the review's Options…, in
     /// order: for Separate Outputs the type of each output, then the
-    /// method and level, then a RAR archive's password, volumes and
-    /// recovery, or a ZIP's layout and write limits. Where the review's
+    /// method and level, then the password, then a RAR archive's volumes
+    /// and recovery, or a ZIP's layout and write limits. Where the review's
     /// rows are `paged`, Next Page takes the place of Add More Inputs…,
     /// which comes first here instead. The review keeps three actions at
     /// most, and so does each page of these (#502).
@@ -840,14 +869,15 @@ impl NewArchive {
         if (can_choose_destination || !rar) && self.options_step().is_some() {
             items.push(("Compression…", 'C', Choice::Compression));
         }
-        // Only a RAR archive is written with a password.
+        if can_choose_destination && self.options.format.encrypts() {
+            items.push(("Password…", 'P', Choice::Passwords));
+        }
         if can_choose_destination && rar {
-            items.push(("Password…", 'P', Choice::RarPasswords));
             items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
         }
-        if self.password_problem().is_some() {
-            items.push(("No Password", 'P', Choice::RarPassword(None)));
+        if !self.options.format.encrypts() && self.password_problem().is_some() {
+            items.push(("No Password", 'P', Choice::Password(None)));
         }
         // One ZIP per Input starts with ZIPs, and Format… then chooses
         // another type; combining always writes one ZIP. The write limits
@@ -1491,15 +1521,25 @@ impl NewArchive {
                     actions,
                 )
             }
-            Step::RarPassword => (
-                "Password Protection",
-                "A password encrypts the files' contents. Encrypting the names as well hides the list of files, so the archive opens only with the password. ArcForge does not keep the password, and a forgotten one cannot be recovered.".into(),
-                vec![
-                    ("No Password", 'N', Choice::RarPassword(None)),
-                    ("Encrypt Files…", 'F', Choice::RarPassword(Some(false))),
-                    ("Encrypt Files and Names…", 'a', Choice::RarPassword(Some(true))),
-                ],
-            ),
+            Step::PasswordChoice => {
+                let mut actions = vec![
+                    ("No Password", 'N', Choice::Password(None)),
+                    ("Encrypt Files…", 'F', Choice::Password(Some(false))),
+                ];
+                let names = if self.options.format.encrypts_names() {
+                    actions.push(("Encrypt Files and Names…", 'a', Choice::Password(Some(true))));
+                    "Encrypting the names as well hides the list of files, so the archive opens only with the password."
+                } else {
+                    "Their names, sizes and dates stay readable, because a ZIP archive cannot hide them."
+                };
+                (
+                    "Password Protection",
+                    format!(
+                        "A password encrypts the files' contents. {names} ArcForge does not keep the password, and a forgotten one cannot be recovered."
+                    ),
+                    actions,
+                )
+            }
             Step::TarFormat(compression) => {
                 // A compressed TAR asks for its level next.
                 let more = compression
@@ -1620,10 +1660,10 @@ enum Choice {
     RarLevels(RarVersion, u8),
     RarLevel(RarVersion, u8),
     RarSolid(RarVersion, u8, bool),
-    /// Password Protection, from the review of a RAR archive.
-    RarPasswords,
+    /// Password Protection, from the review of a type that has passwords.
+    Passwords,
     /// No password, or one for the files and, when `true`, their names.
-    RarPassword(Option<bool>),
+    Password(Option<bool>),
     TarVariant(TarVariant, Option<StreamFormat>),
     TarLevels(TarVariant, StreamFormat, u32),
     TarLevel(TarVariant, StreamFormat, u32),
@@ -2068,10 +2108,15 @@ impl ArchiveWorkspace {
                 cancel: CANCEL,
                 appearance: self.appearance,
                 close_requested: None,
-                remember: self.credentials.as_ref().map(|store| RememberChoice {
-                    label: store.kind().remember_label(),
-                    checked: retry.is_some() && creation.remember_password,
-                }),
+                // A remembered password belongs to one archive.
+                remember: self
+                    .credentials
+                    .as_ref()
+                    .filter(|_| !creation.separate)
+                    .map(|store| RememberChoice {
+                        label: store.kind().remember_label(),
+                        checked: retry.is_some() && creation.remember_password,
+                    }),
                 aids: Some(new_password_aids()),
             };
             creation.password_prompt = Some((
@@ -2117,7 +2162,7 @@ impl ArchiveWorkspace {
                 names,
                 retry: Some(Retry::Mismatch),
             },
-            None => Step::RarPassword,
+            None => Step::PasswordChoice,
         };
         context.request_repaint();
     }
@@ -2168,7 +2213,7 @@ impl ArchiveWorkspace {
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
-                    | Step::RarPassword
+                    | Step::PasswordChoice
                     | Step::TarFormat(_)
                     | Step::TarLevel(..)
                     | Step::RarVolumes(_)
@@ -2313,7 +2358,7 @@ impl ArchiveWorkspace {
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
-            Choice::RarPasswords => creation.step = Step::RarPassword,
+            Choice::Passwords => creation.step = Step::PasswordChoice,
             Choice::RarVolumeSizes(first) => creation.step = Step::RarVolumes(first),
             Choice::RarVolumeSize(size) => {
                 if let CreateFormat::Rar(rar) = &mut creation.options.format {
@@ -2348,13 +2393,13 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
-            Choice::RarPassword(None) => {
+            Choice::Password(None) => {
                 creation.encryption = None;
                 creation.wanted_password = PasswordPolicy::None;
                 creation.remember_password = false;
                 creation.step = Step::Review;
             }
-            Choice::RarPassword(Some(names)) => {
+            Choice::Password(Some(names)) => {
                 creation.step = Step::Password { names, retry: None };
             }
             Choice::TarVariant(variant, format) => {
@@ -2394,7 +2439,9 @@ impl ArchiveWorkspace {
             Choice::Destination | Choice::Create if creation.needs_new_plan() => {
                 self.start_creation_plan(false, context);
             }
-            Choice::Destination | Choice::Create if creation.lacks_password() => {
+            Choice::Destination | Choice::Create
+                if creation.lacks_password() && creation.password_problem().is_none() =>
+            {
                 creation.step = creation.password_step();
             }
             // The save panel has the types, so it may still solve this. The
@@ -2420,7 +2467,7 @@ impl ArchiveWorkspace {
                 let task = Task::CheckCreation {
                     inputs: inputs.clone(),
                     options: creation.options.clone(),
-                    encrypted: creation.rar().is_some() && creation.encryption.is_some(),
+                    encrypted: creation.options.format.encrypts() && creation.encryption.is_some(),
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
@@ -2441,7 +2488,8 @@ impl ArchiveWorkspace {
     }
 
     /// Back to the review when the archive is to have a password and its
-    /// type has none. The review says what to choose.
+    /// type has none, or cannot hide the names. The review says what to
+    /// choose.
     fn refuse_without_password(&mut self) {
         if let Some(creation) = &mut self.new_archive {
             creation.step = Step::Review;
@@ -2566,7 +2614,7 @@ impl ArchiveWorkspace {
                     stream.format.name()
                 ));
             }
-            creation.step = if creation.lacks_password() {
+            creation.step = if creation.lacks_password() && creation.password_problem().is_none() {
                 creation.password_step()
             } else {
                 Step::Review
@@ -2731,9 +2779,9 @@ impl ArchiveWorkspace {
         }
         let options = creation.options.clone();
         let encryption = creation
-            .rar()
-            .and(creation.encryption.clone())
-            .filter(|_| !creation.separate);
+            .encryption
+            .clone()
+            .filter(|_| options.format.encrypts());
         let message = match creation.options.format {
             CreateFormat::Stream(_) => "Compressing file…",
             CreateFormat::Rar(_) => "Creating RAR archive…",
@@ -3494,7 +3542,10 @@ mod tests {
         let mut workspace = ArchiveWorkspace::default();
         plan(&mut workspace, &context, vec![file.clone()]);
         let review = (shown(&workspace).detail, names(&workspace));
-        for path in [&["Options…"][..], &["Options…", "ZIP Write Limits…"]] {
+        for path in [
+            &["Options…"][..],
+            &["Options…", "More Options…", "ZIP Write Limits…"],
+        ] {
             for label in path {
                 choose(&mut workspace, &context, label);
             }
@@ -4309,7 +4360,7 @@ mod tests {
             Step::SevenZipCompression,
             Step::RarFormat,
             Step::RarSolid(RarVersion::Rar4, 3),
-            Step::RarPassword,
+            Step::PasswordChoice,
         ];
         steps.extend((0..9).map(Step::Level));
         steps.extend(
@@ -5091,7 +5142,6 @@ mod tests {
         workspace.creation_sources_picked(Some(vec![source]));
         choose(&mut workspace, &context, "Review Contents…");
         finish_job(&mut workspace);
-        // A ZIP review offers no password; ZIP encryption is #77.
         let names = |workspace: &ArchiveWorkspace| {
             let (alert, _) = workspace
                 .new_archive
@@ -5105,7 +5155,6 @@ mod tests {
                 .map(|action| action.label.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(!settings(&workspace).contains(&platform_case("Password…")));
         panel_type(
             &mut workspace,
             &context,
@@ -5184,6 +5233,110 @@ mod tests {
             .unwrap_err(),
             ArchiveError::PasswordRequired { entry_id: None }
         );
+    }
+
+    /// A ZIP takes a password for its files, and the question says that
+    /// their names stay readable; one ZIP per input has it in each (#77).
+    #[test]
+    fn a_new_zip_archive_takes_a_password_for_its_files_only() {
+        use crate::{PasswordAnswer, PasswordRequest, Zeroizing};
+        use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+        use arcforge_core::archive::{
+            ArchiveLimits, CancellationToken, FilenamePolicy, PasswordStatus, open_archive,
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("readings.csv"), b"time,depth\n".repeat(30)).unwrap();
+        let more = folder.path().join("More Notes");
+        std::fs::create_dir(&more).unwrap();
+        std::fs::write(more.join("plan.txt"), b"Survey the bay.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
+            StoreKind::Keychain,
+        ))));
+        let asked = Arc::new(std::sync::Mutex::new(Vec::<PasswordRequest>::new()));
+        let recorder = asked.clone();
+        workspace.set_native_password_prompt(Box::new(move |request, _| {
+            recorder.lock().unwrap().push(request);
+            Box::pin(std::future::ready(PasswordAnswer::Typed {
+                password: Zeroizing::new("sentinel-new".into()),
+                confirmation: Some(Zeroizing::new("sentinel-new".into())),
+                remember: false,
+            }))
+        }));
+        let status = |path: &Path| {
+            let opened = open_archive(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert!(!opened.entries.is_empty(), "the names are readable");
+            assert!(opened.entries.iter().any(|entry| entry.encrypted));
+            opened.password_status()
+        };
+        for separate in [false, true] {
+            plan(&mut workspace, &context, vec![source.clone(), more.clone()]);
+            if separate {
+                choose_setting(&mut workspace, &context, "One ZIP per Input…");
+                finish_job(&mut workspace);
+            }
+            assert!(shown(&workspace).detail.contains("No password."));
+            choose_setting(&mut workspace, &context, "Password…");
+            let question = shown(&workspace);
+            assert!(
+                question
+                    .detail
+                    .contains("names, sizes and dates stay readable"),
+                "{}",
+                question.detail
+            );
+            assert_eq!(names(&workspace), cased(&["No Password", "Encrypt Files…"]));
+            choose(&mut workspace, &context, "Encrypt Files…");
+            workspace.service_creation_alert(&NoNativeParent, &context);
+            {
+                let asked = asked.lock().unwrap();
+                let request = asked.last().unwrap();
+                assert!(request.detail.contains("their names stay visible"));
+                // A remembered password belongs to one archive.
+                assert_eq!(request.remember.is_some(), !separate);
+            }
+            let review = shown(&workspace);
+            assert!(
+                review
+                    .detail
+                    .contains("Password protected; file names stay visible."),
+                "{}",
+                review.detail
+            );
+            assert!(!format!("{review:?}").contains("sentinel"));
+            if separate {
+                let output = folder.path().join("output");
+                std::fs::create_dir(&output).unwrap();
+                choose(&mut workspace, &context, "Choose Destination Folder…");
+                finish_job(&mut workspace);
+                save_as_reviewed(&mut workspace, output.clone(), &context);
+                finish_job(&mut workspace);
+                for name in ["Field Notes.zip", "More Notes.zip"] {
+                    assert_eq!(status(&output.join(name)), PasswordStatus::Missing);
+                }
+                assert!(!shown(&workspace).detail.contains("sentinel"));
+            } else {
+                choose_destination(&mut workspace, &context);
+                let destination = folder.path().join("Field Notes.zip");
+                save_as_reviewed(&mut workspace, destination.clone(), &context);
+                finish_job(&mut workspace);
+                assert!(workspace.error.is_none(), "{:?}", workspace.error);
+                assert!(!workspace.status.contains("sentinel"));
+                // The window reads the files; another program asks.
+                let document = workspace.document.as_ref().unwrap();
+                assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+                assert_eq!(status(&destination), PasswordStatus::Missing);
+            }
+        }
     }
 
     /// The new-password prompt offers a suggestion and the choice to
@@ -5379,6 +5532,7 @@ mod tests {
             cased(&[
                 "Format…",
                 "Compression…",
+                "Password…",
                 "Combine in One ZIP…",
                 ZIP_WRITE_LIMITS
             ])

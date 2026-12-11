@@ -19,7 +19,9 @@ use arcforge_core::archive::rar::{
     RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
 };
 use arcforge_core::archive::tar::TarVariant;
-use arcforge_core::archive::{AppleDoubleChoice, FilterRules, Placement, escape_display};
+use arcforge_core::archive::{
+    AppleDoubleChoice, FilterRules, Placement, escape_display, password_formats,
+};
 use arcforge_core::settings::saved::Saved;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 
@@ -315,6 +317,8 @@ fn set_format(values: &mut CreatePreset, format: Option<PresetFormat>) {
     }
     if !takes(PresetSetting::Password) {
         values.password = None;
+    }
+    if !takes(PresetSetting::EncryptNames) {
         values.encrypt_names = None;
     }
     if values.outputs == Some(CreateOutputs::Each) && !format.writes_each() {
@@ -605,10 +609,10 @@ impl ArchiveWorkspace {
         };
         let takes = format.is_none_or(|format| format.takes(PresetSetting::Password));
         let detail = match (takes, store) {
-            (false, _) => {
-                "ArcForge encrypts only RAR archives. Choose RAR on the Format page first."
-                    .to_owned()
-            }
+            (false, _) => format!(
+                "ArcForge encrypts only {} archives. Choose one of them on the Format page first.",
+                password_formats()
+            ),
             (true, Some(store)) => format!(
                 "The password itself is never in the preset. A remembered one is in {}.",
                 store.name()
@@ -657,13 +661,18 @@ impl ArchiveWorkspace {
                 wrap: Preset::Create,
                 problems: values.problems,
             };
+            let hides = format.is_some_and(|format| format.takes(PresetSetting::EncryptNames));
             let mut names = create.on_off(
                 key::ENCRYPT_NAMES,
                 PresetSetting::EncryptNames,
-                "Without the password nobody can list the files.",
+                if takes && !hides {
+                    "A ZIP archive cannot hide the names of its files. Choose RAR on the Format page for that."
+                } else {
+                    "Without the password nobody can list the files."
+                },
                 |values| &mut values.encrypt_names,
             );
-            names.row.enabled = takes || create.values.encrypt_names == Some(true);
+            names.row.enabled = hides || create.values.encrypt_names == Some(true);
             lines.push(names);
         }
         lines
