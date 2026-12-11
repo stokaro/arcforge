@@ -905,15 +905,11 @@ fn filters_are_saved_and_changed_only_by_the_rows_that_say_so() {
     workspace.finish_filter(&context);
     assert_eq!(saved(&workspace), first);
     assert_eq!(workspace.query, "guide");
-    let changed = row(&mut workspace, FILTER, "Changes", &context);
-    assert!(changed.enabled);
-    assert_eq!(changed.detail, "“Raw photos” still has the old rules.");
-    workspace.apply_form_event(FILTER, FormEvent::Press { row: changed.key }, &context);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    press(&mut workspace, FILTER, &rules, "Save Changes", &context);
     assert_ne!(saved(&workspace), first);
-    // The row stays, so that no control moves when the next change comes.
-    let same = row(&mut workspace, FILTER, "Changes", &context);
-    assert!(!same.enabled);
-    assert_eq!(same.detail, "“Raw photos” has the rules below.");
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(!button_enabled(&rules, "Save Changes"));
 
     // A name belongs to one filter, and the refused one stays to correct.
     edit(&mut workspace, FILTER, "Save as", "raw photos", &context);
@@ -971,7 +967,8 @@ fn rules_that_are_not_saved_come_back_with_their_filter() {
     edit(&mut workspace, FILTER, "Value", "docs", &context);
     choose(&mut workspace, "Filter", "Raw photos", &context);
     assert_eq!(value(&mut workspace), "jpg");
-    assert!(row(&mut workspace, FILTER, "Changes", &context).enabled);
+    let rules = row(&mut workspace, FILTER, "Rules", &context);
+    assert!(button_enabled(&rules, "Save Changes"));
     choose(
         &mut workspace,
         "Filter",

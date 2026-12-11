@@ -1,5 +1,6 @@
 //! The keyboard in the windows the workspace draws on Linux.
 
+use arcforge_form::FormEvent;
 use egui::{Event, Key, Modifiers};
 
 use super::*;
@@ -516,6 +517,101 @@ fn the_page_of_the_filter_window_does_not_scroll() {
     assert_eq!(page_bars(780.0), []);
     assert_eq!(page_bars(900.0), []);
     assert_eq!(page_bars(500.0).len(), 1, "a low window scrolls");
+}
+
+/// With every rule and every note, and for a saved filter before and after a
+/// change, the whole page is in view. No row comes or goes with a letter.
+#[test]
+fn the_page_of_the_filter_window_fits_in_every_state() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"docs/guide.txt", b"guide"),
+            (b"docs/plan.txt", b"plan"),
+            (b"readme.txt", b"readme"),
+        ]),
+    )
+    .unwrap();
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::New),
+        &drawn.context,
+    );
+    drawn.give_windows(egui::vec2(680.0, 780.0));
+    let context = drawn.context.clone();
+    let row = |drawn: &mut Drawn, label: &str| {
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let mut rows = form.pages.into_iter().flat_map(|page| page.rows);
+        rows.find(|row| row.label == label)
+    };
+    let act = |drawn: &mut Drawn, event: FormEvent| {
+        drawn
+            .workspace
+            .apply_form_event(FormWindow::Filter, event, &context);
+        drawn.workspace.finish_filter(&context);
+    };
+    let type_in = |drawn: &mut Drawn, label: &str, text: &str| {
+        let row = row(drawn, label).expect(label).key;
+        let text = text.into();
+        act(drawn, FormEvent::Edit { row, text });
+    };
+    let labels = |drawn: &mut Drawn| {
+        let form = drawn.workspace.form(FormWindow::Filter, &context).unwrap();
+        let rows = form.pages[0].rows.iter();
+        rows.map(|row| row.key).collect::<Vec<_>>()
+    };
+    let mut scrolls = Vec::new();
+    let mut check = |drawn: &mut Drawn, state: String| {
+        for _ in 0..3 {
+            drawn.window_frame(Vec::new());
+        }
+        let tree = drawn.window_frame(Vec::new());
+        let bars = (tree.nodes.iter())
+            .filter(|(_, node)| node.label() == Some("Vertical scroll bar"))
+            .filter_map(|(_, node)| node.bounds());
+        if bars.into_iter().any(|bar| bar.y1 - bar.y0 > 390.0) {
+            scrolls.push(state);
+        }
+    };
+
+    check(&mut drawn, "new".into());
+    type_in(&mut drawn, "Value", "guide");
+    type_in(&mut drawn, "Save as", "Guides");
+    check(&mut drawn, "saved".into());
+    let before = labels(&mut drawn);
+    type_in(&mut drawn, "Value", "guides");
+    check(&mut drawn, "changed".into());
+    assert_eq!(labels(&mut drawn), before, "no row moves the field away");
+    type_in(&mut drawn, "Save as", "Guides");
+    let refused = row(&mut drawn, "Save as").unwrap();
+    assert_eq!(refused.detail, "This name is in use. Choose another one.");
+    check(&mut drawn, "refused name".into());
+
+    let rule = row(&mut drawn, "Rule").unwrap();
+    let arcforge_form::Control::Choice { options, .. } = rule.control else {
+        panic!("the rule is a choice")
+    };
+    for (option, name) in options.into_iter().enumerate() {
+        act(
+            &mut drawn,
+            FormEvent::Choose {
+                row: rule.key,
+                option,
+            },
+        );
+        check(&mut drawn, name.clone());
+        for value in ["", "docs", "docs/**", "2020-01-01", "7"] {
+            if row(&mut drawn, "Value").is_some() {
+                type_in(&mut drawn, "Value", value);
+                check(&mut drawn, format!("{name} {value:?}"));
+            }
+        }
+    }
+    assert!(scrolls.is_empty(), "{scrolls:#?}");
 }
 
 /// Each window of the workspace is a window of the system in the app, and a
