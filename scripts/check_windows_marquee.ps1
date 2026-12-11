@@ -821,13 +821,17 @@ public sealed class ArcForgeMarquee
         var evidence = new FindCommandEvidence {
             SearchHadFocus = true, OwnerBlocked = true, Commands = dialog.Rows(), Dpi = (int)GetDpiForWindow(dialog.Window)
         };
-        TypeText("extract");
-        evidence.Matches = Until(() =>
+        Rectangle bounds;
+        TypeText("archive");
+        try
         {
-            int rows = dialog.Rows();
-            return rows > 0 && rows < evidence.Commands && IsWindowEnabled(dialog.Run) ? Tuple.Create(rows) : null;
-        }, "typing to narrow the list of commands and enable Run").Item1;
-        var bounds = CaptureDialog(dialog.Window, "find-a-command-windows.png");
+            evidence.Matches = Until(() =>
+            {
+                int rows = dialog.Rows();
+                return rows > 0 && rows < evidence.Commands && IsWindowEnabled(dialog.Run) ? Tuple.Create(rows) : null;
+            }, "typing to narrow the list of commands and enable Run").Item1;
+        }
+        finally { bounds = CaptureDialog(dialog.Window, "find-a-command-windows.png"); }
         evidence.Width = bounds.Width;
         evidence.Height = bounds.Height;
         Press(Escape);

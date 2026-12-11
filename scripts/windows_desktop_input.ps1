@@ -915,32 +915,29 @@ function Test-TabCycle([object[]]$Stops, [string]$ArchiveName) {
     $problems.ToArray()
 }
 
-# The File name or Folder box of a system file dialog.
-function Test-FileNameEdit($Element) {
-    if (-not $Element -or $Element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return $false }
-    $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($Element)
-    $Element.Current.AutomationId -eq '1148' -or $Element.Current.Name -in @('File name:', 'Folder:') -or
-        ($parent -and $parent.Current.AutomationId -eq '1148')
+# The File name or Folder box of a system file dialog, when it has the focus.
+function Get-FileNameBox {
+    $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+    if ($focus -and $focus.class -ceq 'Edit' -and $focus.Contains('name') -and $focus.name -in @('File name:', 'Folder:')) { $focus }
 }
 
 # Put the path in the dialog's File name or Folder box with the keyboard.
 function Enter-DialogPath([int]$AppId, [string]$Path) {
-    $trail = [Collections.Generic.List[string]]::new()
-    for ($i = 0; $i -lt 16 -and -not (Test-FileNameEdit (Get-Focused $AppId)); $i++) {
-        $focused = Get-Focused $AppId
-        $trail.Add($(if ($focused) { "$($focused.Current.ControlType.ProgrammaticName):$($focused.Current.Name)" } else { '' }))
+    $trail = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt 16 -and -not (Get-FileNameBox); $i++) {
+        $trail.Add((Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())))
         Send-Chord $AppId 'Tab'
         Start-Sleep -Milliseconds 120
     }
-    $field = Get-Focused $AppId
-    if (-not (Test-FileNameEdit $field)) { throw "The dialog name box never took focus. Trail: $($trail -join ' > ')" }
+    $field = Get-FileNameBox
+    if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
     Send-Chord $AppId 'Ctrl+A'
     [ArcForgeDesktop]::TypeText($AppId, $Path)
     $typed = Wait-For 'the typed path in the dialog' {
-        $value = Get-ElementValue (Get-Focused $AppId)
-        if ($value -ceq $Path) { $value }
+        $box = Get-FileNameBox
+        if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { $box.value }
     } 6
-    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.Current.Name; value = $typed }
+    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed }
 }
 
 # Open popup items with the arrow keys until the label is highlighted.
