@@ -7,7 +7,7 @@ Status: the owner set the [four products](macos-distribution.md) on 11 December
 | Variant | Product | State | What it leaves out |
 | --- | --- | --- | --- |
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
-| `app-store` | ArcForge in the Mac App Store, paid | Built, not yet usable: file access is [#634](https://github.com/stokaro/arcforge/issues/634) | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
+| `app-store` | ArcForge in the Mac App Store, paid | Built. The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635) | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
 | `free` | The macOS build on GitHub | Planned, [#784](https://github.com/stokaro/arcforge/issues/784) | [The owner's list](macos-distribution.md#what-the-free-github-build-leaves-out) |
 | `unpacker-free` | ArcForge Unpacker Free in the Mac App Store | Planned, [#643](https://github.com/stokaro/arcforge/issues/643) | All but reading ZIP and TAR.GZ |
 
@@ -102,6 +102,10 @@ The core and the CLI stay complete in every variant, except in the binary of
 - **What only one version of macOS refuses.** Not a variant. Always Open with
   ArcForge works in the sandbox on macOS 26 and not on macOS 15, so the App Store
   variant keeps it.
+- **What the sandbox takes from a part of a command.** A method of `BuildVariant`
+  with the reason. `runs_programs` leaves the program step out of the presets of
+  the sandboxed editions; everything else of a preset stays. `is_sandboxed` turns
+  on the [questions for file access](../architecture.md#file-access-in-the-app-sandbox).
 
 The two types with the variants are `BuildVariant` in
 `crates/core/src/build_variant.rs` and `Variant` in `xtask/src/variant.rs`. Their
