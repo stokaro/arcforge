@@ -37,9 +37,16 @@ use crate::package::quicklook;
 /// The component name of the macOS Quick Look preview extension.
 pub(crate) const QUICK_LOOK: &str = "quicklook-preview-extension";
 /// The app's notices, which also cover the extension inside it.
-const NOTICES: [&str; 4] = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "licenses"];
-/// The license of every ArcForge package, the extension's included.
-pub(crate) const LICENSE: &str = "MIT";
+const NOTICES: [&str; 5] = [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses",
+    crate::licensing::POLYFORM_STRICT_TEXT,
+];
+/// The license of the extension's own code; it contains MIT code of ArcForge
+/// too.
+pub(crate) const LICENSE: &str = crate::licensing::POLYFORM_STRICT;
 const APP_PLIST: &str = "ArcForge.app/Contents/Info.plist";
 const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
@@ -254,7 +261,12 @@ mod tests {
         let root = &directory.0;
         let resources = root.join(RESOURCES);
         fs::create_dir_all(resources.join("licenses"))?;
-        for name in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"] {
+        for name in [
+            "LICENSE",
+            "NOTICE",
+            "THIRD_PARTY_NOTICES.md",
+            crate::licensing::POLYFORM_STRICT_TEXT,
+        ] {
             fs::write(resources.join(name), "notice")?;
         }
         let minimum = target.minimum_macos()?;
@@ -306,8 +318,8 @@ mod tests {
             assert_eq!(record["version"], numeric);
             assert_eq!(record["build"], numeric);
             assert_eq!(record["signature"], "ad-hoc");
-            assert_eq!(record["license"], "MIT");
-            assert_eq!(record["notices"].as_array().map(Vec::len), Some(4));
+            assert_eq!(record["notices"].as_array().map(Vec::len), Some(5));
+            assert_eq!(record["license"], "LicenseRef-PolyForm-Strict-1.0.0");
             for edition in ["developer-id", "app-store"] {
                 assert_eq!(
                     record["evidence_classes"]["activation"][edition],
@@ -404,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn a_signed_bundle_says_so_and_the_license_is_the_workspace_one() -> Result<()> {
+    fn a_signed_bundle_says_so_and_the_license_is_the_crate_s() -> Result<()> {
         let manifest = manifest()?;
         let target = manifest.target("x86_64-apple-darwin")?;
         let directory = bundle(target)?;
@@ -413,7 +425,8 @@ mod tests {
             records(&directory.0, target)?[0]["signature"],
             "developer-id"
         );
-        let cargo = fs::read_to_string(crate::workspace_root()?.join("Cargo.toml"))?;
+        let cargo =
+            fs::read_to_string(crate::workspace_root()?.join("crates/quicklook-macos/Cargo.toml"))?;
         assert!(cargo.contains(&format!("license = \"{LICENSE}\"")));
         Ok(())
     }

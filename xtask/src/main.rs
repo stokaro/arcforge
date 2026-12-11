@@ -6,6 +6,7 @@ mod baselines;
 mod cargo_env;
 mod gui_capture;
 mod layers;
+mod licensing;
 mod notices;
 mod package;
 mod rars_pin;
@@ -115,6 +116,7 @@ fn execute() -> Result<()> {
             run(cargo(&root).args(["fmt", "--all", "--", "--check"]))?;
             skills::check(&root)?;
             layers::run(&root)?;
+            licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
             let mut clippy = cargo(&root);
@@ -131,7 +133,7 @@ fn execute() -> Result<()> {
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
         }
-        Some("layers") => layers::run(&root),
+        Some("layers") => layers::run(&root).and_then(|()| licensing::run(&root)),
         Some("notices") => notices::run(&root),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),

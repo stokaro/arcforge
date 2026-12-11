@@ -1,6 +1,6 @@
 # Third-party notices
 
-ArcForge's original source is licensed under the MIT license in [LICENSE](LICENSE). Third-party source and dependencies retain their own licenses.
+ArcForge's original source is licensed under the MIT license in [LICENSE](LICENSE). The code that only the Windows and macOS applications use is licensed under the PolyForm Strict License 1.0.0 in [licenses/PolyForm-Strict-1.0.0.txt](licenses/PolyForm-Strict-1.0.0.txt); [NOTICE](NOTICE) names its folders. Third-party source and dependencies retain their own licenses.
 
 ## PhotoCraft source adaptations
 
