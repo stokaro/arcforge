@@ -1,7 +1,7 @@
 name: App Store file access probe (#634)
 
-# Temporary: asks the App Sandbox of hosted runners what it allows. Deleted
-# with the branch.
+# Temporary: packages the App Store variant and works in it on hosted runners.
+# Deleted with the branch.
 on:
   push:
     branches: [probe/app-store-634]
@@ -10,22 +10,80 @@ permissions:
   contents: read
 
 jobs:
-  rules:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: probe-app-store-634
+          cache-on-failure: true
+          save-if: true
+      - run: cargo xtask package --target "$TARGET" --variant app-store
+      - run: cargo xtask verify-package --target "$TARGET" --variant app-store
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-store-bundle
+          path: dist-app-store/
+          if-no-files-found: error
+          retention-days: 3
+  probe:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: probe/app-store-634
           persist-credentials: false
-      - run: probe/rules/run.sh "$RUNNER_TEMP/rules"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: app-store-bundle
+          path: ${{ runner.temp }}/package
+      - name: Install the package
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/evidence"; mkdir -p "$out" "$RUNNER_TEMP/unpacked"
+          ditto -x -k "$RUNNER_TEMP"/package/*.zip "$RUNNER_TEMP/unpacked"
+          find "$RUNNER_TEMP/unpacked" -name BUILD-INFO.json -exec cp {} "$out/" \;
+          app=$(find "$RUNNER_TEMP/unpacked" -maxdepth 3 -name ArcForge.app | head -1)
+          ditto "$app" /Applications/ArcForge.app
+          codesign --display --entitlements - --xml /Applications/ArcForge.app > "$out/entitlements.xml"
+          { sw_vers; uname -m; echo "runner=$ImageOS $ImageVersion"; } | tee "$out/versions.txt"
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics probe/retina_display.m -o "$RUNNER_TEMP/display"
+          xcrun swiftc -O -o "$RUNNER_TEMP/driver" probe/app/main.swift
+      - name: Work in the application
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/evidence"
+          "$RUNNER_TEMP/display" "$out/display.json" > "$out/display.log" 2>&1 &
+          display=$!
+          trap 'kill "$display" 2>/dev/null || true' EXIT
+          for _ in {1..150}; do
+            if [[ -s "$out/display.json" ]]; then break; fi
+            kill -0 "$display" 2>/dev/null || { cat "$out/display.log"; exit 1; }
+            sleep 0.1
+          done
+          sleep 2
+          PROBE_ONLY="$(cat probe/app/only.txt 2>/dev/null || true)" "$RUNNER_TEMP/driver" "$out" "$HOME/arcforge-fixtures"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: rules-${{ matrix.runner }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/rules/
+          name: access-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          compression-level: 6
           retention-days: 3
