@@ -146,7 +146,10 @@ of their pane, and a row that a scroll area cuts off reports only the part that
 shows (#738). A reader that moves to one row of a larger selection gives that
 row the keyboard, and all rows stay selected (#733). On an open folder,
 VoiceOver says how many items are directly in it, also when most of them are
-out of view (#739).
+out of view (#739). The VoiceOver cursor goes into the list or the tree while
+nothing is selected, and it selects and opens nothing on its way (#746). The
+tooltip of a control is no element of its own, so VoiceOver names the control
+and then says its help (#747).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a

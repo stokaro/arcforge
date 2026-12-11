@@ -27,9 +27,12 @@ use objc2_foundation::{
     NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSString,
     NSUInteger, NSURL, ns_string,
 };
-use std::rc::{Rc, Weak};
+use std::{
+    cell::OnceCell,
+    rc::{Rc, Weak},
+};
 
-use crate::{context::Context, filters::filter, util::*};
+use crate::{context::Context, filters::filter, outline_column::OutlineColumn, util::*};
 
 const SCROLL_TO_VISIBLE_ACTION: &str = "AXScrollToVisible";
 
@@ -382,6 +385,11 @@ impl NodeWrapper<'_> {
         self.0.is_item_like() && self.0.role() != Role::Tab
     }
 
+    // ArcForge addition: an outline whose rows have no cells has one column.
+    fn has_column(&self) -> bool {
+        self.0.role() == Role::Tree && self.is_container_with_selectable_children()
+    }
+
     // ArcForge addition: the number of rows directly in an open outline row.
     // A file, a closed row and a row without a number have none.
     fn disclosed_row_count(&self) -> Option<usize> {
@@ -422,6 +430,7 @@ fn downcast_ref<T: ClassType>(obj: &NSObject) -> Option<&T> {
 pub(crate) struct PlatformNodeIvars {
     context: Weak<Context>,
     node_id: FullNodeId,
+    column: OnceCell<Id<OutlineColumn>>,
 }
 
 declare_class!(
@@ -1278,6 +1287,18 @@ declare_class!(
             .flatten()
         }
 
+        // An outline always has a column in AppKit. The rows have no cells, so
+        // it is one column of rows.
+        #[method_id(accessibilityColumns)]
+        fn columns(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+            self.columns_internal()
+        }
+
+        #[method_id(accessibilityVisibleColumns)]
+        fn visible_columns(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+            self.columns_internal()
+        }
+
         #[method(accessibilityPerformPick)]
         fn pick(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
@@ -1437,6 +1458,11 @@ declare_class!(
                     let wrapper = NodeWrapper(node);
                     return wrapper.is_container_with_selectable_children()
                 }
+                if selector == sel!(accessibilityColumns)
+                    || selector == sel!(accessibilityVisibleColumns)
+                {
+                    return NodeWrapper(node).has_column();
+                }
                 if selector == sel!(setAccessibilitySelected:)
                     || selector == sel!(accessibilityPerformPick)
                 {
@@ -1494,7 +1520,11 @@ declare_class!(
 
 impl PlatformNode {
     pub(crate) fn new(context: Weak<Context>, node_id: FullNodeId) -> Id<Self> {
-        let this = Self::alloc().set_ivars(PlatformNodeIvars { context, node_id });
+        let this = Self::alloc().set_ivars(PlatformNodeIvars {
+            context,
+            node_id,
+            column: OnceCell::new(),
+        });
 
         unsafe { msg_send_id![super(this), init] }
     }
@@ -1515,6 +1545,31 @@ impl PlatformNode {
         F: FnOnce(&NodeRef) -> T,
     {
         self.resolve_with_context(|node, _, _| f(node))
+    }
+
+    /// Tell clients that the element is gone, and its column if a client has
+    /// asked for it.
+    pub(crate) fn post_destroyed(&self) {
+        unsafe {
+            if let Some(column) = self.ivars().column.get() {
+                NSAccessibilityPostNotification(
+                    column,
+                    NSAccessibilityUIElementDestroyedNotification,
+                );
+            }
+            NSAccessibilityPostNotification(self, NSAccessibilityUIElementDestroyedNotification);
+        }
+    }
+
+    fn columns_internal(&self) -> Option<Id<NSArray<OutlineColumn>>> {
+        self.resolve(|node| NodeWrapper(node).has_column())?
+            .then(|| {
+                let column = self
+                    .ivars()
+                    .column
+                    .get_or_init(|| OutlineColumn::new(self));
+                NSArray::from_vec(vec![column.clone()])
+            })
     }
 
     fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {
