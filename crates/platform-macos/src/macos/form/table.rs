@@ -18,8 +18,8 @@ use objc2_foundation::{NSIndexSet, NSMutableIndexSet, NSPoint, NSRange, NSRect};
 use super::host::FormHost;
 use super::page::{INSET, Labels, place, text_size};
 use super::parts::{
-    Filter, FormTable, ROW_HEIGHT, apply_filter, bordered, detail_view, new_cell, new_filter,
-    text_cell,
+    Filter, FormTable, ROW_HEIGHT, apply_filter, bordered, detail_view, lay_out_text, new_cell,
+    new_filter, text_cell, whole_lines,
 };
 use super::{rect, select_row, tag_of, text};
 
@@ -482,8 +482,8 @@ impl TablePane {
                 view.setSelectedRange(selection);
             }
             let clip = scroll.contentView();
-            view.layoutSubtreeIfNeeded();
             let bounds = NSRect::new(place, clip.bounds().size);
+            lay_out_text(view, bounds.origin.y + bounds.size.height);
             clip.scrollToPoint(clip.constrainBoundsRect(bounds).origin);
             scroll.reflectScrolledClipView(&clip);
         } else {
@@ -803,10 +803,9 @@ impl TablePane {
             bottom = row - GAP;
         }
 
-        if let Some((scroll, _)) = &self.detail {
-            let height = ((bottom - top) * DETAIL_SHARE)
-                .clamp(DETAIL_LEAST, DETAIL_MOST)
-                .round();
+        if let Some((scroll, view)) = &self.detail {
+            let height = ((bottom - top) * DETAIL_SHARE).clamp(DETAIL_LEAST, DETAIL_MOST);
+            let height = whole_lines(scroll, view, height);
             place(scroll, rect(left, bottom - height, width, height));
             bottom -= height + GAP;
         }

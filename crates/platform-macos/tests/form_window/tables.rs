@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use arcforge_form::{Control, FormEvent};
+use arcforge_form::{Control, Form, FormEvent};
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, sel};
@@ -10,7 +10,7 @@ use objc2_app_kit::{
     NSAccessibility, NSApplication, NSButton, NSControlStateValueOn, NSSegmentedControl,
     NSTableCellView, NSTableView, NSTextField, NSTextView,
 };
-use objc2_foundation::{NSPoint, NSRange, NSString};
+use objc2_foundation::{NSPoint, NSRange, NSSize, NSString};
 
 use super::Test;
 use super::drive::{Driven, address, send, wait};
@@ -40,6 +40,10 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "a_growing_report_keeps_the_place_in_it",
         a_growing_report_keeps_the_place,
+    ),
+    (
+        "the_report_ends_with_a_whole_line",
+        the_report_ends_with_a_whole_line,
     ),
     (
         "the_default_button_acts_on_the_selected_row",
@@ -283,15 +287,32 @@ fn an_update_keeps_the_place(_: MainThreadMarker) {
 }
 
 fn a_growing_report_keeps_the_place(_: MainThreadMarker) {
-    let report = |lines: usize| {
-        let mut form = forms::activity(3);
-        let table = forms::table(&mut form, ACTIVITY);
-        table.selected = Some(0);
-        table.rows[0].detail = (0..lines).map(|line| format!("File {line}\n")).collect();
-        form
-    };
-    let driven = Driven::new(report(100));
+    for older in [false, true] {
+        report_grows(older);
+    }
+}
+
+/// The Activity window with a report of so many lines.
+fn report(lines: usize) -> Form {
+    let mut form = forms::activity(3);
+    let table = forms::table(&mut form, ACTIVITY);
+    table.selected = Some(0);
+    table.rows[0].detail = (0..lines).map(|line| format!("File {line}\n")).collect();
+    form
+}
+
+/// `older`: with TextKit 1, which an Intel process has. It lays text out
+/// later than TextKit 2.
+fn report_grows(older: bool) {
+    let driven = Driven::new(report(1));
     let detail = driven.view::<NSTextView>(&format!("{ACTIVITY_TABLE}.detail"));
+    if older {
+        // SAFETY: The view keeps its layout manager. To ask for it is what
+        // makes the view use TextKit 1.
+        assert!(unsafe { detail.layoutManager() }.is_some());
+        assert!(detail.textLayoutManager().is_none());
+    }
+    driven.form.update(report(100));
     detail.setSelectedRange(NSRange::new(5, 10));
     let scroll = detail.enclosingScrollView().unwrap();
     let clip = scroll.contentView();
@@ -299,8 +320,27 @@ fn a_growing_report_keeps_the_place(_: MainThreadMarker) {
     scroll.reflectScrolledClipView(&clip);
     driven.form.update(report(120));
     assert_eq!(detail.string().to_string().lines().count(), 120);
-    assert_eq!(clip.bounds().origin.y, 300.0);
+    assert_eq!(clip.bounds().origin.y, 300.0, "TextKit 1: {older}");
     assert_eq!(detail.selectedRange(), NSRange::new(5, 10));
+}
+
+fn the_report_ends_with_a_whole_line(_: MainThreadMarker) {
+    let driven = Driven::new(report(100));
+    let detail = driven.view::<NSTextView>(&format!("{ACTIVITY_TABLE}.detail"));
+    let before = detail.frame().size.height;
+    driven.form.update(report(120));
+    let line = (detail.frame().size.height - before) / 20.0;
+    assert!((10.0..30.0).contains(&line), "{line}");
+    let clip = detail.enclosingScrollView().unwrap().contentView();
+    let window = driven.window.contentView().unwrap().frame().size;
+    for more in [0.0, 7.0, 22.0] {
+        let size = NSSize::new(window.width, window.height + more);
+        driven.window.setContentSize(size);
+        driven.window.layoutIfNeeded();
+        let room = clip.bounds().size.height - detail.textContainerInset().height;
+        assert!(room >= 2.0 * line, "{room}");
+        assert_eq!(room % line, 0.0, "{room} for lines of {line}");
+    }
 }
 
 fn the_default_button(_: MainThreadMarker) {
