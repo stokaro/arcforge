@@ -1022,8 +1022,6 @@ impl Settings {
     /// managers set up, is replaced where it points, and keeps its
     /// permissions on Unix.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        let resolved = fs::canonicalize(path).ok();
-        let path = resolved.as_deref().unwrap_or(path);
         let mut values = self.values.clone();
         values
             .entry(SCHEMA_VERSION)
@@ -1034,30 +1032,38 @@ impl Settings {
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(SettingsError::TooLarge);
         }
+        let resolved = fs::canonicalize(path).ok();
+        let path = resolved.as_deref().unwrap_or(path);
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .ok_or_else(|| SettingsError::Io("the settings path has no folder".into()))?;
         fs::create_dir_all(parent).map_err(|error| SettingsError::Io(error.to_string()))?;
-        let staged = Staged::new(parent)?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged.path)
-            .map_err(|error| SettingsError::Io(error.to_string()))?;
-        file.write_all(&bytes)
-            .and_then(|()| crate::durable::sync_all(&file))
-            .map_err(|error| SettingsError::Io(error.to_string()))?;
-        drop(file);
-        #[cfg(unix)]
-        if let Ok(existing) = fs::metadata(path) {
-            fs::set_permissions(&staged.path, existing.permissions())
-                .map_err(|error| SettingsError::Io(error.to_string()))?;
-        }
-        fs::rename(&staged.path, path).map_err(|error| SettingsError::Io(error.to_string()))?;
-        staged.published();
-        Ok(())
+        replace_file(path, parent, &bytes)
     }
+}
+
+/// Put `bytes` at `path`, in the folder `parent`. The complete file replaces
+/// the old one in a single rename.
+pub(crate) fn replace_file(path: &Path, parent: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    let staged = Staged::new(parent)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged.path)
+        .map_err(|error| SettingsError::Io(error.to_string()))?;
+    file.write_all(bytes)
+        .and_then(|()| crate::durable::sync_all(&file))
+        .map_err(|error| SettingsError::Io(error.to_string()))?;
+    drop(file);
+    #[cfg(unix)]
+    if let Ok(existing) = fs::metadata(path) {
+        fs::set_permissions(&staged.path, existing.permissions())
+            .map_err(|error| SettingsError::Io(error.to_string()))?;
+    }
+    fs::rename(&staged.path, path).map_err(|error| SettingsError::Io(error.to_string()))?;
+    staged.published();
+    Ok(())
 }
 
 /// Read the current file, apply `change` and write the result back, so a

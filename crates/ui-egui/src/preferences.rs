@@ -12,7 +12,9 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use arcforge_core::activity::ActivityRetention;
+use arcforge_core::archive::preset::{Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
+use arcforge_core::settings::saved::Saved;
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     SizeUnits, WindowSize, ZipWriteProfile,
@@ -73,7 +75,59 @@ pub(super) enum Change {
     ActivityRetention(ActivityRetention),
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
+    Preset(PresetChange),
     ResetOwned,
+    /// Nothing to save: the file is only read again, for what another
+    /// window or the command line changed in it.
+    Refresh,
+}
+
+/// One change of the saved presets (#48). It names the preset it is about,
+/// so it can be applied to the window's copy and to the file, where the
+/// command line may have changed another one.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PresetChange {
+    /// Save a new or a changed preset.
+    Put {
+        preset: Box<Saved<Preset>>,
+        /// The preset a new one comes after.
+        after: Option<String>,
+        /// The user approved the programs it has now.
+        approved: bool,
+    },
+    Remove(String),
+    Default(PresetKind, Option<String>),
+}
+
+impl PresetChange {
+    fn apply(&self, settings: &mut Settings) {
+        match self {
+            Self::Put {
+                preset,
+                after,
+                approved,
+            } => {
+                let mut presets = settings.presets();
+                // A full list: the next read of the file shows it.
+                if presets.put((**preset).clone(), after.as_deref()).is_err() {
+                    return;
+                }
+                settings.set_presets(&presets);
+                if *approved {
+                    settings.approve_preset_programs(&preset.id);
+                }
+            }
+            Self::Remove(id) => {
+                let _ = settings.remove_preset(id);
+            }
+            Self::Default(kind, id) => match id {
+                Some(id) => {
+                    let _ = settings.set_default_preset(id);
+                }
+                None => settings.clear_default_preset(*kind),
+            },
+        }
+    }
 }
 
 impl Change {
@@ -119,7 +173,9 @@ impl Change {
             Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
+            Self::Preset(change) => change.apply(settings),
             Self::ResetOwned => settings.reset_owned(),
+            Self::Refresh => {}
         }
     }
 
@@ -146,7 +202,9 @@ impl Change {
             Self::ActivityRetention(_) => "size of the activity log",
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
+            Self::Preset(_) => "preset",
             Self::ResetOwned => "workspace settings",
+            Self::Refresh => "list of presets",
         }
     }
 }
@@ -155,7 +213,10 @@ impl Change {
 /// runs are written together by the next one.
 pub(super) struct SettingsSaver {
     changes: mpsc::Sender<Change>,
-    results: mpsc::Receiver<Result<(), String>>,
+    /// What the file has after a save, and how many changes were in it.
+    results: mpsc::Receiver<(usize, Result<Settings, String>)>,
+    /// Changes sent and not reported yet.
+    waiting: usize,
 }
 
 impl SettingsSaver {
@@ -168,25 +229,37 @@ impl SettingsSaver {
                 while let Ok(first) = pending.recv() {
                     let batch: Vec<Change> =
                         std::iter::once(first).chain(pending.try_iter()).collect();
-                    let result = settings::update(&path, |settings| {
-                        for change in &batch {
-                            change.apply(settings);
-                        }
-                    })
-                    .map(drop)
-                    .map_err(|error| {
-                        let mut names: Vec<&str> = batch.iter().map(Change::name).collect();
-                        names.dedup();
-                        format!("The {} could not be saved: {error}", names.join(" and "))
-                    });
-                    if reply.send(result).is_err() {
+                    let mut names: Vec<&str> = batch
+                        .iter()
+                        .filter(|change| **change != Change::Refresh)
+                        .map(Change::name)
+                        .collect();
+                    names.dedup();
+                    let result = if names.is_empty() {
+                        Settings::load(&path)
+                            .map_err(|error| format!("The presets could not be read: {error}"))
+                    } else {
+                        settings::update(&path, |settings| {
+                            for change in &batch {
+                                change.apply(settings);
+                            }
+                        })
+                        .map_err(|error| {
+                            format!("The {} could not be saved: {error}", names.join(" and "))
+                        })
+                    };
+                    if reply.send((batch.len(), result)).is_err() {
                         return;
                     }
                     context.request_repaint();
                 }
             })
             .map_err(|error| error.to_string())?;
-        Ok(Self { changes, results })
+        Ok(Self {
+            changes,
+            results,
+            waiting: 0,
+        })
     }
 }
 
@@ -784,6 +857,7 @@ impl ArchiveWorkspace {
         let mut retention = ActivityRetention::default();
         match Settings::load(&path) {
             Ok(settings) => {
+                self.stored = settings.clone();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
@@ -835,8 +909,17 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Read again what the command line may have changed. The window's
+    /// other choices stay as they are.
+    pub(super) fn refresh_presets(&mut self, context: &egui::Context) {
+        if !self.settings_unreadable {
+            self.save_setting(Change::Refresh, context);
+        }
+    }
+
     /// Queue `change` for the settings file, when there is one.
     pub(super) fn save_setting(&mut self, change: Change, context: &egui::Context) {
+        change.apply(&mut self.stored);
         let Some(path) = self.settings_path.clone() else {
             return;
         };
@@ -850,9 +933,11 @@ impl ArchiveWorkspace {
             }
         }
         let name = change.name();
-        if let Some(saver) = &self.settings_saver
-            && saver.changes.send(change).is_err()
-        {
+        if let Some(saver) = &mut self.settings_saver {
+            if saver.changes.send(change).is_ok() {
+                saver.waiting += 1;
+                return;
+            }
             self.settings_saver = None;
             self.status = format!(
                 "The {} could not be saved: the settings worker stopped.",
@@ -916,11 +1001,17 @@ impl ArchiveWorkspace {
 
     pub(super) fn poll_settings(&mut self) {
         self.poll_activity();
-        let Some(saver) = &self.settings_saver else {
+        let Some(saver) = &mut self.settings_saver else {
             return;
         };
-        if let Some(error) = saver.results.try_iter().filter_map(Result::err).last() {
-            self.status = error;
+        for (changes, result) in saver.results.try_iter() {
+            saver.waiting = saver.waiting.saturating_sub(changes);
+            match result {
+                // A later change is not in this file yet.
+                Ok(settings) if saver.waiting == 0 => self.stored = settings,
+                Ok(_) => {}
+                Err(error) => self.status = error,
+            }
         }
     }
 }

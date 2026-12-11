@@ -26,9 +26,13 @@ pub const PRESET_VERSION: u32 = 1;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PresetError {
     /// Not a preset, or one with a word this version does not know.
-    Invalid { reason: String },
+    Invalid {
+        reason: String,
+    },
     /// Written by a newer ArcForge, which this one could misread.
-    NewerVersion { version: u64 },
+    NewerVersion {
+        version: u64,
+    },
     /// One preset of a file. `position` counts from 1.
     InFile {
         position: usize,
@@ -38,7 +42,12 @@ pub enum PresetError {
     /// A file larger than a preset file may be.
     TooLarge,
     /// The file could not be read.
-    Unreadable { reason: String },
+    Unreadable {
+        reason: String,
+    },
+    Unwritable {
+        reason: String,
+    },
 }
 
 impl PresetError {
@@ -72,6 +81,7 @@ impl fmt::Display for PresetError {
                 super::MAX_PRESET_FILE_BYTES / 1024
             ),
             Self::Unreadable { reason } => write!(f, "the file could not be read: {reason}"),
+            Self::Unwritable { reason } => write!(f, "the file could not be written: {reason}"),
         }
     }
 }
