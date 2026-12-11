@@ -883,8 +883,21 @@ func useMoveMenu() throws {
         return name.contains("overflow") || name.hasPrefix("more") || text(node, "AXSubrole") == "AXToolbarOverflowButton"
             || (["AXMenuButton", "AXPopUpButton"].contains(role(node)) && (name.isEmpty || name == "more"))
     }
-    let (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
+    var (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
     record("opened the overflow menu", keys: way, ["items": lines(overflow)])
+    if Set(lines(overflow)).isDisjoint(with: ["Archive", "Move"]) {
+        // The icons of macOS 15 leave room for Archive in the narrowest
+        // window. Their names need more.
+        for _ in 0..<4 where popUp() != nil { try press(Key.escape) }
+        let view = try openMenu("View")
+        try highlight("Toolbar Icons and Text", in: view.menu)
+        try press(Key.enter)
+        pause(2)
+        record("chose Toolbar Icons and Text", keys: view.how + ", Down, Return")
+        report["narrow_toolbar_with_text"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
+        (overflow, way) = try openToolbarMenu("the overflow menu", isOverflow)
+        record("opened the overflow menu again", keys: way, ["items": lines(overflow)])
+    }
     control = focused()
     // The overflow menu has a submenu for each group of the toolbar.
     var open = [overflow]
