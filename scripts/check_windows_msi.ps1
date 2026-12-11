@@ -1266,7 +1266,10 @@ Invoke-Check 'a-later-default-is-kept' {
         $steps.with_default = [ArcForgeShell]::Query('.lz', 20)
         Assert ($steps.with_default -eq 'ArcForgeProbe.Competitor') ".lz opens with '$($steps.with_default)', not its new default."
     } finally {
-        Remove-ItemProperty -LiteralPath $lz -Name '(default)' -ErrorAction SilentlyContinue
+        # Remove-ItemProperty does not find a key's default value.
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\.lz', $true)
+        $key.DeleteValue('')
+        $key.Dispose()
     }
     $steps.repair_without_default = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'repair-without-later-default'
     Assert ($steps.repair_without_default.exit_code -eq 0) "The repair returned $($steps.repair_without_default.exit_code)."
