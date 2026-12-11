@@ -25,11 +25,11 @@
     "selected_settable" : false,
     "value_settable" : false
   },
-  "interactive_count" : 53,
+  "interactive_count" : 58,
   "main_window" : "Desktop smoke edited.zip",
-  "node_count" : 78,
+  "node_count" : 84,
   "os" : "Version 26.7.2 (Build 25G332)",
-  "process_id" : 1670,
+  "process_id" : 1888,
   "state" : "extraction-report",
   "truncated" : false,
   "window_count" : 1,
@@ -63,7 +63,7 @@
           ],
           "label" : "ArcForge 0.1.0-dev",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[1]\/AXStaticText[0]",
+          "path" : "AXWindow\/AXGroup[1]\/AXStaticText[1]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -88,7 +88,7 @@
           ],
           "label" : "Details…",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[1]\/AXButton[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -113,7 +113,7 @@
           ],
           "label" : "Pin Folder to Sidebar",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXUnknown[0]\/AXButton[0]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXButton[0]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -138,7 +138,7 @@
           ],
           "label" : "Unpin Folder",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXUnknown[0]\/AXButton[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXButton[1]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -163,7 +163,7 @@
           ],
           "label" : "Rename Pinned Folder",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXUnknown[0]\/AXButton[2]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -188,7 +188,7 @@
           ],
           "label" : "Move Location Up",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXUnknown[0]\/AXButton[3]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXButton[3]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -213,7 +213,7 @@
           ],
           "label" : "Move Location Down",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXUnknown[0]\/AXButton[4]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXButton[4]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -225,7 +225,91 @@
             "AXPress"
           ],
           "context" : [
-            "ArcForge 0.1.0-dev",
+            "ArcForge 0.1.0-dev"
+          ],
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            169,
+            197,
+            212,
+            24
+          ],
+          "help" : "\/Users\/runner\/Desktop",
+          "label" : "Desktop",
+          "label_source" : "AXTitle",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXOutline[5]\/AXRow[0]",
+          "role" : "AXRow",
+          "role_description" : "outline row",
+          "selected" : false,
+          "selected_settable" : true,
+          "subrole" : "AXOutlineRow",
+          "title" : "Desktop",
+          "value_settable" : true
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "ArcForge 0.1.0-dev"
+          ],
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            169,
+            221,
+            212,
+            24
+          ],
+          "help" : "\/Users\/runner\/Documents",
+          "label" : "Documents",
+          "label_source" : "AXTitle",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXOutline[5]\/AXRow[1]",
+          "role" : "AXRow",
+          "role_description" : "outline row",
+          "selected" : false,
+          "selected_settable" : true,
+          "subrole" : "AXOutlineRow",
+          "title" : "Documents",
+          "value_settable" : true
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "ArcForge 0.1.0-dev"
+          ],
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            169,
+            245,
+            212,
+            24
+          ],
+          "help" : "\/Users\/runner\/Downloads\n0 archives in this folder",
+          "label" : "Downloads",
+          "label_source" : "AXTitle",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXOutline[5]\/AXRow[2]",
+          "role" : "AXRow",
+          "role_description" : "outline row",
+          "selected" : false,
+          "selected_settable" : true,
+          "subrole" : "AXOutlineRow",
+          "title" : "Downloads",
+          "value_settable" : true
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "No archives",
             "Files"
           ],
           "enabled" : true,
@@ -239,7 +323,7 @@
           ],
           "label" : "Files",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXStaticText[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[3]\/AXStaticText[6]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -252,118 +336,6 @@
           ],
           "context" : [
             "Files",
-            "Desktop"
-          ],
-          "enabled" : true,
-          "focusable" : true,
-          "focused" : false,
-          "frame" : [
-            169,
-            197,
-            212,
-            24
-          ],
-          "help" : "\/Users\/runner\/Desktop",
-          "label" : "Desktop",
-          "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXStaticText[2]",
-          "role" : "AXStaticText",
-          "role_description" : "text",
-          "selected" : false,
-          "selected_settable" : true,
-          "value" : "Desktop",
-          "value_settable" : true
-        },
-        {
-          "actions" : [
-            "AXPress"
-          ],
-          "context" : [
-            "Desktop",
-            "Documents"
-          ],
-          "enabled" : true,
-          "focusable" : true,
-          "focused" : false,
-          "frame" : [
-            169,
-            221,
-            212,
-            24
-          ],
-          "help" : "\/Users\/runner\/Documents",
-          "label" : "Documents",
-          "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXStaticText[3]",
-          "role" : "AXStaticText",
-          "role_description" : "text",
-          "selected" : false,
-          "selected_settable" : true,
-          "value" : "Documents",
-          "value_settable" : true
-        },
-        {
-          "actions" : [
-            "AXPress"
-          ],
-          "context" : [
-            "Documents",
-            "Downloads"
-          ],
-          "enabled" : true,
-          "focusable" : true,
-          "focused" : false,
-          "frame" : [
-            169,
-            245,
-            212,
-            24
-          ],
-          "help" : "\/Users\/runner\/Downloads\n0 archives in this folder",
-          "label" : "Downloads",
-          "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXStaticText[4]",
-          "role" : "AXStaticText",
-          "role_description" : "text",
-          "selected" : false,
-          "selected_settable" : true,
-          "value" : "Downloads",
-          "value_settable" : true
-        },
-        {
-          "actions" : [
-            "AXPress"
-          ],
-          "context" : [
-            "Downloads",
-            "No archives"
-          ],
-          "enabled" : true,
-          "focusable" : true,
-          "focused" : false,
-          "frame" : [
-            169,
-            269,
-            212,
-            24
-          ],
-          "help" : "No archives\nClick to refresh this folder.",
-          "label" : "No archives",
-          "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[2]\/AXStaticText[5]",
-          "role" : "AXStaticText",
-          "role_description" : "text",
-          "selected" : false,
-          "selected_settable" : true,
-          "value" : "No archives",
-          "value_settable" : true
-        },
-        {
-          "actions" : [
-            "AXPress"
-          ],
-          "context" : [
-            "No archives",
             "Archive info"
           ],
           "enabled" : true,
@@ -371,13 +343,13 @@
           "focused" : false,
           "frame" : [
             1191.0625,
-            220,
+            225,
             75.90625,
             15
           ],
           "label" : "Archive info",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[0]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[0]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -397,13 +369,13 @@
           "focused" : false,
           "frame" : [
             1046,
-            269.5,
+            274.5,
             35.90625,
             13
           ],
           "label" : "Entries",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[1]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -423,13 +395,13 @@
           "focused" : false,
           "frame" : [
             1405,
-            269.5,
+            274.5,
             7,
             13
           ],
           "label" : "2",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[2]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[2]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -449,13 +421,13 @@
           "focused" : false,
           "frame" : [
             1046,
-            305.5,
+            310.5,
             21.78125,
             13
           ],
           "label" : "Size",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[3]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[3]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -475,13 +447,13 @@
           "focused" : false,
           "frame" : [
             1367,
-            305.5,
+            310.5,
             45,
             13
           ],
           "label" : "62 bytes",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[4]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[4]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -501,13 +473,13 @@
           "focused" : false,
           "frame" : [
             1046,
-            341.5,
+            346.5,
             65.40625,
             13
           ],
           "label" : "Compressed",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[5]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[5]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -527,13 +499,13 @@
           "focused" : false,
           "frame" : [
             1367,
-            341.5,
+            346.5,
             45,
             13
           ],
           "label" : "62 bytes",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[6]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[6]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -553,13 +525,13 @@
           "focused" : false,
           "frame" : [
             1030,
-            389,
+            394,
             248.84375,
             13
           ],
           "label" : "Select an item to see its properties and preview.",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[7]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[7]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -579,13 +551,13 @@
           "focused" : false,
           "frame" : [
             1030,
-            439,
+            444,
             50.21875,
             13
           ],
           "label" : "Comment",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXStaticText[8]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXStaticText[8]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -605,13 +577,13 @@
           "focused" : false,
           "frame" : [
             1030,
-            457,
+            462,
             398,
             59.75
           ],
           "label" : "Comment",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXTextArea[9]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXTextArea[9]",
           "placeholder" : "No comment",
           "role" : "AXTextArea",
           "role_description" : "text entry area",
@@ -632,13 +604,13 @@
           "focused" : false,
           "frame" : [
             1030,
-            531.75,
+            536.75,
             116.71875,
             21
           ],
           "label" : "Archive metadata",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[4]\/AXButton[10]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[5]\/AXButton[10]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -665,7 +637,7 @@
           "help" : "Back",
           "label" : "Back",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXButton[0]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXButton[0]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -692,7 +664,7 @@
           "help" : "Forward",
           "label" : "Forward",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXButton[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXButton[1]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -719,7 +691,7 @@
           "help" : "Desktop smoke edited.zip",
           "label" : "Desktop smoke edited.zip",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXButton[2]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : true,
@@ -745,7 +717,7 @@
           ],
           "label" : "Outline",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXStaticText[3]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXStaticText[3]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : true,
@@ -764,14 +736,14 @@
           "focusable" : true,
           "focused" : false,
           "frame" : [
-            396,
+            396.40625,
             200,
-            196,
+            195.59375,
             27
           ],
           "label" : "Name",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXCell[0]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXCell[0]",
           "role" : "AXCell",
           "role_description" : "cell",
           "selected_settable" : true,
@@ -797,7 +769,7 @@
           ],
           "label" : "Modified",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXCell[1]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXCell[1]",
           "role" : "AXCell",
           "role_description" : "cell",
           "selected_settable" : true,
@@ -823,7 +795,7 @@
           ],
           "label" : "Size",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXCell[2]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXCell[2]",
           "role" : "AXCell",
           "role_description" : "cell",
           "selected_settable" : true,
@@ -849,7 +821,7 @@
           ],
           "label" : "Kind",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXCell[3]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXCell[3]",
           "role" : "AXCell",
           "role_description" : "cell",
           "selected_settable" : true,
@@ -875,7 +847,7 @@
           ],
           "label" : "Ratio",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXCell[4]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXCell[4]",
           "role" : "AXCell",
           "role_description" : "cell",
           "selected_settable" : true,
@@ -894,15 +866,15 @@
           "focusable" : true,
           "focused" : false,
           "frame" : [
-            396,
+            396.40625,
             227,
-            616,
+            615.1875,
             20
           ],
           "help" : "Guide.txt",
           "label" : "Guide.txt",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXRow[5]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXRow[5]",
           "role" : "AXRow",
           "role_description" : "outline row",
           "selected" : false,
@@ -923,15 +895,15 @@
           "focusable" : true,
           "focused" : false,
           "frame" : [
-            396,
+            396.40625,
             247,
-            616,
+            615.1875,
             20
           ],
           "help" : "Notes renamed.txt",
           "label" : "Notes renamed.txt",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXGroup[1]\/AXUnknown[6]\/AXOutline[4]\/AXRow[6]",
+          "path" : "AXWindow\/AXGroup[1]\/AXGroup[7]\/AXOutline[4]\/AXRow[6]",
           "role" : "AXRow",
           "role_description" : "outline row",
           "selected" : false,
@@ -939,6 +911,175 @@
           "subrole" : "AXOutlineRow",
           "title" : "Notes renamed.txt",
           "value_settable" : true
+        },
+        {
+          "actions" : [
+            "AXShowMenu",
+            "AXConfirm"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Search Files",
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            168,
+            807,
+            179.40625,
+            28
+          ],
+          "label" : "Search Files",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXTextField[2]",
+          "placeholder" : "Search Files",
+          "role" : "AXTextField",
+          "role_description" : "search text field",
+          "selected_settable" : false,
+          "subrole" : "AXSearchField",
+          "value_settable" : true
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Search",
+          "enabled" : true,
+          "focusable" : false,
+          "focused" : false,
+          "frame" : [
+            175,
+            817,
+            15,
+            9
+          ],
+          "label" : "Search",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXTextField[2]\/AXButton[0]",
+          "role" : "AXButton",
+          "role_description" : "button",
+          "selected_settable" : false,
+          "value_settable" : false
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Refresh Folder",
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            352.40625,
+            807,
+            30,
+            28
+          ],
+          "help" : "Refresh Folder",
+          "label" : "Refresh Folder",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXButton[3]",
+          "role" : "AXButton",
+          "role_description" : "button",
+          "selected_settable" : false,
+          "value_settable" : false
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Overview",
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            1027,
+            166,
+            134,
+            28
+          ],
+          "help" : "Overview",
+          "label" : "Overview",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXRadioGroup[4]\/AXRadioButton[0]",
+          "role" : "AXRadioButton",
+          "role_description" : "radio button",
+          "selected_settable" : false,
+          "subrole" : "AXSegment",
+          "value" : "1",
+          "value_settable" : false
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Information",
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            1162,
+            166,
+            134,
+            28
+          ],
+          "help" : "Information",
+          "label" : "Information",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXRadioGroup[4]\/AXRadioButton[1]",
+          "role" : "AXRadioButton",
+          "role_description" : "radio button",
+          "selected_settable" : false,
+          "subrole" : "AXSegment",
+          "value" : "0",
+          "value_settable" : false
+        },
+        {
+          "actions" : [
+            "AXPress"
+          ],
+          "context" : [
+            "Comment",
+            "Outline"
+          ],
+          "description" : "Hex",
+          "enabled" : true,
+          "focusable" : true,
+          "focused" : false,
+          "frame" : [
+            1297,
+            166,
+            134,
+            28
+          ],
+          "help" : "Hex",
+          "label" : "Hex",
+          "label_source" : "AXDescription",
+          "path" : "AXWindow\/AXRadioGroup[4]\/AXRadioButton[2]",
+          "role" : "AXRadioButton",
+          "role_description" : "radio button",
+          "selected_settable" : false,
+          "subrole" : "AXSegment",
+          "value" : "0",
+          "value_settable" : false
         },
         {
           "actions" : [
@@ -962,7 +1103,7 @@
           "help" : "Hide Sidebar",
           "label" : "Sidebar",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXButton[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXButton[0]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -989,7 +1130,7 @@
           ],
           "label" : "Extract",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[1]\/AXMenuButton[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[1]\/AXMenuButton[0]",
           "role" : "AXMenuButton",
           "role_description" : "menu button",
           "selected_settable" : false,
@@ -1015,7 +1156,7 @@
           ],
           "label" : "Save",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[1]\/AXButton[1]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[1]\/AXButton[1]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1041,7 +1182,7 @@
           ],
           "label" : "Test",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[1]\/AXButton[2]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[1]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1068,7 +1209,7 @@
           ],
           "label" : "Move",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[1]\/AXMenuButton[3]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[1]\/AXMenuButton[3]",
           "role" : "AXMenuButton",
           "role_description" : "menu button",
           "selected_settable" : false,
@@ -1094,7 +1235,7 @@
           ],
           "label" : "Add",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[2]\/AXButton[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[2]\/AXButton[0]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1120,7 +1261,7 @@
           ],
           "label" : "View",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[2]\/AXButton[1]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[2]\/AXButton[1]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1146,7 +1287,7 @@
           ],
           "label" : "Delete",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[2]\/AXButton[2]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[2]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1172,7 +1313,7 @@
           ],
           "label" : "New Folder",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[2]\/AXButton[3]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[2]\/AXButton[3]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1199,7 +1340,7 @@
           "help" : "Inspector",
           "label" : "Inspector",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[3]\/AXGroup[0]\/AXCheckBox[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[3]\/AXGroup[0]\/AXCheckBox[0]",
           "role" : "AXCheckBox",
           "role_description" : "checkbox",
           "selected_settable" : false,
@@ -1228,7 +1369,7 @@
           "help" : "Share",
           "label" : "Share",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[3]\/AXGroup[0]\/AXCheckBox[1]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[3]\/AXGroup[0]\/AXCheckBox[1]",
           "role" : "AXCheckBox",
           "role_description" : "checkbox",
           "selected_settable" : false,
@@ -1255,7 +1396,7 @@
           ],
           "label" : "Search",
           "label_source" : "AXPlaceholderValue",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[4]\/AXTextField[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[4]\/AXTextField[0]",
           "placeholder" : "Search",
           "role" : "AXTextField",
           "role_description" : "search text field",
@@ -1283,7 +1424,7 @@
           ],
           "label" : "Search",
           "label_source" : "AXDescription",
-          "path" : "AXWindow\/AXToolbar[2]\/AXGroup[4]\/AXTextField[0]\/AXButton[0]",
+          "path" : "AXWindow\/AXToolbar[5]\/AXGroup[4]\/AXTextField[0]\/AXButton[0]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1308,7 +1449,7 @@
           ],
           "label" : "close button",
           "label_source" : "AXRoleDescription",
-          "path" : "AXWindow\/AXButton[3]",
+          "path" : "AXWindow\/AXButton[6]",
           "role" : "AXButton",
           "role_description" : "close button",
           "selected_settable" : false,
@@ -1335,7 +1476,7 @@
           ],
           "label" : "zoom button",
           "label_source" : "AXRoleDescription",
-          "path" : "AXWindow\/AXButton[4]",
+          "path" : "AXWindow\/AXButton[7]",
           "role" : "AXButton",
           "role_description" : "zoom button",
           "selected_settable" : false,
@@ -1361,7 +1502,7 @@
           ],
           "label" : "minimize button",
           "label_source" : "AXRoleDescription",
-          "path" : "AXWindow\/AXButton[5]",
+          "path" : "AXWindow\/AXButton[8]",
           "role" : "AXButton",
           "role_description" : "minimize button",
           "selected_settable" : false,
@@ -1387,7 +1528,7 @@
           ],
           "label" : "Desktop smoke edited.zip",
           "label_source" : "AXValue",
-          "path" : "AXWindow\/AXStaticText[6]",
+          "path" : "AXWindow\/AXStaticText[9]",
           "role" : "AXStaticText",
           "role_description" : "text",
           "selected_settable" : false,
@@ -1414,7 +1555,7 @@
           "identifier" : "action-button-1",
           "label" : "Done",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXSheet[7]\/AXButton[2]",
+          "path" : "AXWindow\/AXSheet[10]\/AXButton[2]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1441,7 +1582,7 @@
           "identifier" : "action-button-2",
           "label" : "Copy Destination",
           "label_source" : "AXTitle",
-          "path" : "AXWindow\/AXSheet[7]\/AXButton[3]",
+          "path" : "AXWindow\/AXSheet[10]\/AXButton[3]",
           "role" : "AXButton",
           "role_description" : "button",
           "selected_settable" : false,
@@ -1449,34 +1590,32 @@
           "value_settable" : false
         }
       ],
-      "interactive_count" : 53,
+      "interactive_count" : 58,
       "role" : "AXWindow",
       "roles" : {
-        "AXButton" : 23,
+        "AXButton" : 25,
         "AXCell" : 5,
         "AXCheckBox" : 2,
-        "AXGroup" : 9,
+        "AXGroup" : 12,
         "AXMenuButton" : 2,
-        "AXOutline" : 1,
-        "AXRow" : 2,
+        "AXOutline" : 2,
+        "AXRadioButton" : 3,
+        "AXRadioGroup" : 1,
+        "AXRow" : 5,
         "AXSheet" : 1,
         "AXSplitGroup" : 1,
         "AXSplitter" : 4,
-        "AXStaticText" : 19,
+        "AXStaticText" : 16,
         "AXTextArea" : 1,
-        "AXTextField" : 1,
+        "AXTextField" : 2,
         "AXToolbar" : 1,
-        "AXUnknown" : 5,
         "AXWindow" : 1
       },
       "sheet_count" : 0,
       "static_text" : [
         "ArcForge 0.1.0-dev",
-        "Files",
-        "Desktop",
-        "Documents",
-        "Downloads",
         "No archives",
+        "Files",
         "Archive info",
         "Entries",
         "2",

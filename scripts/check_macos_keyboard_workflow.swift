@@ -870,6 +870,56 @@ func tablesAndTexts(_ root: AXUIElement) -> [String] {
         .map { "\(text($0, "AXRole") ?? ""): \(label($0) ?? "")" }
 }
 
+/// The text areas of a sheet with the frame of the text and of its vertical
+/// scroll bar. A scroll bar that is always shown, as on a runner, must not cover
+/// the text (#769). The accessibility frame of a scroll bar is larger than the
+/// bar: it goes past the right edge of its scroll area by a point, and the same on
+/// the left. `bar_starts_at` is without that.
+func textBesideScrollBars(_ root: AXUIElement) -> [[String: Any]] {
+    var found: [[String: Any]] = []
+    for area in descendants(root, limit: 1500) where text(area, "AXRole") == "AXTextArea" {
+        guard let box = bounds(area) else { continue }
+        var entry: [String: Any] = ["name": label(area) ?? "", "text": [box.minX, box.width], "scroll_bar": "none"]
+        if let scroll = element(area, "AXParent"), let visible = bounds(scroll),
+           let bar = element(scroll, "AXVerticalScrollBar").flatMap(bounds) {
+            let start = bar.minX + max(0, bar.maxX - visible.maxX)
+            entry["scroll_area"] = [visible.minX, visible.width]
+            entry["scroll_bar"] = [bar.minX, bar.width]
+            entry["bar_starts_at"] = start
+            entry["under_the_scroll_bar"] = box.maxX > start + 0.5
+        }
+        found.append(entry)
+    }
+    return found
+}
+
+func requireClear(_ areas: [[String: Any]], of place: String) throws {
+    let covered = areas.filter { $0["under_the_scroll_bar"] as? Bool == true }
+    try require(covered.isEmpty, "\(place): a text lies under its scroll bar: \(covered) (#769)")
+}
+
+/// The lines of a text area on which a phrase starts and ends, and the right
+/// edge of its end.
+func lines(of phrase: String, in area: AXUIElement) -> [String: Any]? {
+    guard let value = text(area, "AXValue") else { return nil }
+    let range = (value as NSString).range(of: phrase)
+    guard range.location != NSNotFound else { return nil }
+    func line(_ index: Int) -> Int? {
+        var result: CFTypeRef?
+        AXUIElementCopyParameterizedAttributeValue(area, "AXLineForIndex" as CFString, index as CFNumber, &result)
+        return result as? Int
+    }
+    var end = CFRange(location: range.upperBound - 1, length: 1)
+    var result: CFTypeRef?
+    var box = CGRect.zero
+    guard let first = line(range.location), let last = line(range.upperBound - 1),
+          let parameter = AXValueCreate(.cfRange, &end),
+          AXUIElementCopyParameterizedAttributeValue(area, "AXBoundsForRange" as CFString, parameter, &result) == .success,
+          let result, CFGetTypeID(result) == AXValueGetTypeID(), AXValueGetValue(result as! AXValue, .cgRect, &box)
+    else { return nil }
+    return ["first_line": first, "last_line": last, "end_x": box.maxX]
+}
+
 func requireNamed(_ names: Set<String>, in found: [String], of place: String) throws {
     let missing = names.subtracting(found).sorted()
     let unnamed = found.filter { $0.hasSuffix(": ") }
@@ -1724,6 +1774,11 @@ do {
             let areas = tablesAndTexts(form)
             audit("command-availability")
             capture("28-command-availability", frame: display)
+            let beside = textBesideScrollBars(form)
+            let long = "Report every tracked format's operation support and provider availability"
+            let details = descendants(form, limit: 1500).first { text($0, "AXRole") == "AXTextArea" }
+            let wrapped = details.flatMap { lines(of: long, in: $0) } ?? [:]
+            report["command_availability_text"] = ["areas": beside, "formats": wrapped] as [String: Any]
             let order = try tabOrder(in: form)
             let focus = describe(focused())
             // AppKit gives Escape only to a button with the title Cancel, so
@@ -1742,6 +1797,12 @@ do {
             pause(0.4)
             try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
             try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
+            try requireClear(beside, of: "The alert")
+            let bar = beside.first?["bar_starts_at"] as? CGFloat
+            try require(bar != nil, "The alert shows no scroll bar: \(beside)")
+            try require((wrapped["last_line"] as? Int ?? 0) > (wrapped["first_line"] as? Int ?? 0)
+                            && (wrapped["end_x"] as? CGFloat ?? .infinity) <= (bar ?? 0),
+                        "The entry formats does not wrap beside the scroll bar at \(bar ?? 0): \(wrapped) (#769)")
             try require(order.missed.isEmpty,
                         "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
             return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape, "returns_to_close": returns,
@@ -1765,6 +1826,7 @@ do {
         let areas = tablesAndTexts(form)
         let formButtons = buttons(form)
         let focus = describe(focused())
+        let beside = textBesideScrollBars(form)
         audit("filename-review")
         capture("22-filename-review")
         let order = try tabOrder(in: form)
@@ -1775,11 +1837,12 @@ do {
         try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
         try requireNames(popUps, in: "The filename review")
         try requireNamed(["AXTable: Paths", "AXTextArea: Selected path"], in: areas, of: "The filename review")
+        try requireClear(beside, of: "The filename review")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the filename review; it visits \(order.visited)")
         return ["opened_from": reviewFromSettings ? "Settings > Review…" : "File > Filename Encoding…",
                 "sheet_buttons": formButtons, "pop_up_buttons": popUps, "tables_and_text_areas": areas,
-                "focus": focus, "tab_order": order.visited]
+                "focus": focus, "tab_order": order.visited, "text_and_scroll_bar": beside]
     }
 
     // The menu bar is not part of this check, and Control-F2 fails on some
@@ -1909,14 +1972,16 @@ do {
         pause(0.4)
         let popUps = popUpButtons(form)
         let areas = tablesAndTexts(form)
+        let beside = textBesideScrollBars(form)
         audit("extraction-conflicts")
         capture("26-extraction-conflicts")
         let order = try tabOrder(in: form)
         try requireNames(popUps, in: "The conflict sheet")
         try requireNamed(["AXTable: Existing items", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
+        try requireClear(beside, of: "The conflict sheet")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the conflict sheet; it visits \(order.visited)")
-        return ["tab_order": order.visited, "pop_up_buttons": popUps, "tables_and_text_areas": areas]
+        return ["tab_order": order.visited, "pop_up_buttons": popUps, "tables_and_text_areas": areas, "text_and_scroll_bar": beside]
     }
 
     if conflictsShown, sheet(withButton: ["Keep both"]) != nil {
