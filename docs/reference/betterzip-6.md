@@ -1233,6 +1233,18 @@ is staged and Windows' menu would act on the selection. A toolbar or menu bar
 command ends the editor the same way and runs once the name is staged, as
 Finder stages the name before acting.
 
+### Focused text fields — 2026-12-11
+
+**ArcForge decision (#740):** a text field that ArcForge draws has a 2 pt
+border in the accent color while it has the keyboard focus. GNOME and KDE
+mark a focused field in the same way, and Windows 11 marks its lower edge.
+The border is at least 3:1 against the field in both appearances. The
+Windows contrast themes keep their own border in the window text color.
+The rename editor has no accent border, because the selected row behind it
+already has that color. It takes the height of the row, so the name stays
+in place when the edit begins.
+[Frames](../../screenshots/workspace-native-states/README.md#controls-changed-with-this-set)
+
 ### New Archive type in the save panel — 2026-12-05
 
 **ArcForge decision (#502):** the archive type is chosen in the platform save
@@ -1504,17 +1516,20 @@ approximately 18% / 49% / 33% of the client width.
   replays](../../screenshots/scoped-listing/README.md) cover the visible
   matching rows and output on the named Windows and Wayland desktops.
 
-The [matched native state frames](../../screenshots/workspace-native-states/README.md)
-extend this review through Close, a staged rename, a read-only archive, an
-incomplete archive alert, Add cancellation, and Save As completion. Their
-source reports distinguish client-area and composed-window evidence. The
-AppKit filter replay adds a verified Search and Clear sequence in both
-appearances.
+The [matched native state
+frames](../../screenshots/workspace-native-states/README.md) extend this
+review to fourteen states of the same product code on macOS, Windows ARM64
+and Linux X11: fresh start, loaded, staged rename, saved copy, an archive
+that changed on disk, closed, the extraction form and its conflicts, a
+canceled Add, an incomplete archive and its recovered entries, a read-only
+split ZIP, the password prompt and a wrong password. GNOME and Plasma
+Wayland show the same flow with the same Linux code. Their source reports
+distinguish client-area and composed-window evidence. The AppKit filter
+replay adds a verified Search and Clear sequence in both appearances.
 
-This review covers each named presentation dimension for the sampled loaded
-workspace. A matched current set of interaction replays across all of the
-startup, Wayland, password, and recovery variants for [#40](https://github.com/stokaro/arcforge/issues/40)
-remains open.
+This closes the matched set that [#40](https://github.com/stokaro/arcforge/issues/40)
+asked for. A state that ships later joins the gallery with the change that
+adds it.
 
 ## Recording a design decision
 
