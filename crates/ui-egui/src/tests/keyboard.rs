@@ -496,6 +496,63 @@ fn a_row_that_voiceover_selects_takes_the_keyboard_from_an_appkit_field() {
     }
 }
 
+/// VoiceOver's own keys are Control and Option, and they can be down while it
+/// selects one row after another. They do not ask for more rows (#774).
+#[test]
+fn the_keys_of_a_screen_reader_add_no_row_to_the_selection() {
+    let keys = Modifiers {
+        ctrl: true,
+        alt: true,
+        ..Modifiers::NONE
+    };
+    for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
+        let mut window = Window::new();
+        window.workspace.set_view(mode, &window.context);
+        finish_job(&mut window.workspace);
+        let update = nodes(window.draw(vec![]));
+        for name in ["first.txt", "second.txt", "second.txt"] {
+            let row = named(&update, name).0;
+            window.draw_with(vec![reader_request(Action::Click, row)], keys);
+            finish_job(&mut window.workspace);
+        }
+        assert_eq!(window.workspace.selected_entries.len(), 1, "{mode:?}");
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(named(&update, "second.txt").1.is_selected(), Some(true));
+    }
+}
+
+/// The Inspector had the keyboard for the document that another one replaces,
+/// after a click there or on one of its controls (#775).
+#[test]
+fn another_archive_gives_the_keyboard_to_its_list() {
+    for control in [false, true] {
+        let mut window = Window::new();
+        window.workspace.last_workspace_pane = Some(Pane::Inspector);
+        if control {
+            window
+                .context
+                .memory_mut(|memory| memory.request_focus(Pane::Inspector.id()));
+        }
+        window.draw(vec![]);
+        assert!(
+            !window
+                .workspace
+                .archive_receives_navigation(&window.context),
+            "the Inspector has the keyboard"
+        );
+
+        let path = window._fixture.path.clone();
+        window.workspace.open(path, &window.context);
+        window.draw(vec![]);
+        finish_job(&mut window.workspace);
+        window.draw(vec![]);
+        // The list has no ring when nothing had one before.
+        assert_eq!(window.focused(), control.then(|| Pane::Archive.id()));
+        let update = nodes(window.press(Key::ArrowDown, Modifiers::NONE));
+        assert_eq!(reader_place(&update).label(), Some("first.txt"));
+    }
+}
+
 /// VoiceOver asks the list for the focus when its cursor lands on it, also
 /// when a row is selected already. The adapter moves the AppKit keyboard.
 #[cfg(target_os = "macos")]

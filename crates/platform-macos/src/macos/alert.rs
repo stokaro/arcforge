@@ -239,6 +239,7 @@ fn details_accessory(
     text.setTextContainerInset(NSSize::new(3.0, DETAILS_GAP / 2.0));
     text.setFont(Some(&small));
     text.setString(&NSString::from_str(details));
+    super::extraction_form::accessibility_label(&text, "Details");
     super::show_scrolled_text(&scroll, &text);
     container.addSubview(&triangle);
     container.addSubview(&title);
