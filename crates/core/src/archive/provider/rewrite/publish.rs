@@ -30,6 +30,7 @@ use cap_std::fs::{Dir, OpenOptions};
 
 use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
+use super::super::super::folder;
 use super::super::super::source::FileKey;
 #[cfg(test)]
 use super::super::super::temporary::crash;
@@ -428,6 +429,7 @@ enum RenameError {
 fn links_unsupported(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     error.kind() == io::ErrorKind::Unsupported
+        || folder::not_granted(error)
         // EPERM
         || (cfg!(target_os = "linux") && code == Some(1))
         // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED

@@ -37,6 +37,13 @@ pub use macos::{
 };
 
 #[cfg(target_os = "macos")]
+#[path = "macos/replacement.rs"]
+mod macos_replacement;
+
+#[cfg(target_os = "macos")]
+pub use macos_replacement::replacement_folder;
+
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[path = "macos/keychain.rs"]
 mod macos_keychain;

@@ -12,6 +12,8 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
+use super::destination::DestinationParent;
+use super::folder::{self, ReplacementFolder};
 use super::{ArchiveError, CancellationToken};
 
 /// Bytes read at a time while comparing a copy with its source.
@@ -108,11 +110,19 @@ fn copy_then_remove(
     replace: bool,
     cancel: &CancellationToken,
 ) -> Result<MovedFile, ArchiveError> {
-    let partial = partial_path(destination);
+    let mut partial = partial_path(destination);
     // `fs::copy` keeps what the platform copies with a file: permissions,
     // and on macOS and Windows the extended attributes and streams that
     // hold the download mark.
-    let result = fs::copy(source, &partial)
+    let mut copy = fs::copy(source, &partial);
+    let elsewhere;
+    if copy.as_ref().is_err_and(folder::not_granted) {
+        let target = DestinationParent::open_file(destination, "choose a new name")?;
+        elsewhere = ReplacementFolder::new(&target)?;
+        partial = elsewhere.path().join("copy");
+        copy = fs::copy(source, &partial);
+    }
+    let result = copy
         .map_err(|error| io_error("the archive could not be copied", &error))
         .and_then(|_| {
             if let Ok(modified) = metadata.modified() {
@@ -198,7 +208,13 @@ pub(super) fn sync_folder(path: &Path) -> std::io::Result<()> {
             Some(folder) if !folder.as_os_str().is_empty() => folder,
             _ => Path::new("."),
         };
-        match fs::File::open(folder).and_then(|folder| crate::durable::sync_all(&folder)) {
+        let opened = match fs::File::open(folder) {
+            Err(error) if folder::not_granted(&error) => {
+                folder::open(folder).map(cap_std::fs::Dir::into_std_file)
+            }
+            opened => opened,
+        };
+        match opened.and_then(|folder| crate::durable::sync_all(&folder)) {
             Err(error)
                 if [Errno::INVAL, Errno::NOTSUP]
                     .iter()

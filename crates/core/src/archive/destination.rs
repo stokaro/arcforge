@@ -2,11 +2,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use cap_fs_ext::DirExt;
-use cap_std::ambient_authority;
 use cap_std::fs::{Dir, DirBuilder};
 use same_file::Handle;
 
 use super::ArchiveError;
+use super::folder;
 
 pub(super) struct DestinationParent {
     pub path: PathBuf,
@@ -44,7 +44,7 @@ impl DestinationParent {
         };
         let leaf = path.file_name().ok_or_else(invalid)?.to_owned();
         let parent_path = path.parent().ok_or_else(invalid)?.to_owned();
-        let parent = Dir::open_ambient_dir(&parent_path, ambient_authority())?;
+        let parent = folder::open(&parent_path)?;
         let identity = directory_identity(&parent)?;
         Ok(Self {
             path,
@@ -86,8 +86,8 @@ impl DestinationParent {
     }
 
     pub fn verify_parent(&self) -> Result<(), ArchiveError> {
-        let current = Dir::open_ambient_dir(&self.parent_path, ambient_authority())
-            .map_err(|_| ArchiveError::DestinationChanged)?;
+        let current =
+            folder::open(&self.parent_path).map_err(|_| ArchiveError::DestinationChanged)?;
         if directory_identity(&current)? != self.identity {
             return Err(ArchiveError::DestinationChanged);
         }
@@ -116,7 +116,15 @@ impl DestinationParent {
         {
             // cap-std holds Linux directories as O_PATH handles, which fsync
             // rejects with EBADF. Open the same directory for reading instead.
-            crate::durable::sync_all(&self.parent.open(".")?.into_std())
+            match self.parent.open(".") {
+                Ok(readable) => crate::durable::sync_all(&readable.into_std()),
+                // A folder that may only be searched is flushed through its
+                // own handle.
+                Err(error) if folder::not_granted(&error) => {
+                    crate::durable::sync_all(&self.parent.try_clone()?.into_std_file())
+                }
+                Err(error) => Err(error),
+            }
         }
         #[cfg(not(unix))]
         {

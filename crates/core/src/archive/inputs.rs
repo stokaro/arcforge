@@ -1125,7 +1125,7 @@ impl<'a> DiskLocation<'a> {
                     } else {
                         parent
                     };
-                    Dir::open_ambient_dir(parent, ambient_authority())?.open_dir_nofollow(leaf)
+                    super::folder::open(parent)?.open_dir_nofollow(leaf)
                 }
                 _ => Dir::open_ambient_dir(source, ambient_authority()),
             },

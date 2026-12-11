@@ -26,6 +26,8 @@ use serde::Serialize;
 
 use super::ArchiveError;
 use super::apple_double::{self as format, HEADER};
+use super::destination::DestinationParent;
+use super::folder::ReplacementFolder;
 
 /// A part of the member, by offset and length in its bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -1042,11 +1044,24 @@ pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError>
     getrandom::fill(&mut random)
         .map_err(|error| ArchiveError::Io(format!("temporary export name: {error}")))?;
     let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let staged = folder.join(format!(".arcforge-export-{suffix}"));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&staged)?;
+    let name = format!(".arcforge-export-{suffix}");
+    let create = |path: &Path| {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+    };
+    let mut staged = folder.join(&name);
+    let elsewhere;
+    let mut file = match create(&staged) {
+        Err(error) if super::folder::not_granted(&error) => {
+            let target = DestinationParent::open_file(destination, "choose a file name")?;
+            elsewhere = ReplacementFolder::new(&target)?;
+            staged = elsewhere.path().join(&name);
+            create(&staged)?
+        }
+        created => created?,
+    };
     let written =
         super::free_space::check_needed(super::free_space::volume_space(&file), bytes.len() as u64)
             .and_then(|()| {
