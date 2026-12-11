@@ -136,6 +136,10 @@ Contract: [Windows installer](../release.md#windows-installer).
     previews off and `ADDLOCAL=ExplorerPreview` on again; an upgrade keeps
     the choice. A separate feature rather than a property, because Windows
     Installer then keeps, repairs and migrates the choice by itself.
+    An upgrade while Explorer shows a preview succeeds without a restart:
+    Windows Installer moves the loaded DLL aside and puts the new one in its
+    place, the running preview host goes on with the old one until it ends,
+    and Windows deletes the old file at the next restart.
 13. **Another program's preview handler stays.** Every extension is a
     component of its own with a condition on the handler it already has. A
     per-user installation gives way to the user's and the machine's handler,
