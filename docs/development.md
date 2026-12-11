@@ -286,9 +286,11 @@ desktop run does not.
 
 `scripts/check_macos_toolbar_overflow.swift` compares the toolbar's overflow
 menu with the buttons that are not in the toolbar, at 1050 and 900 points. It
-opens the menu with a real click, so it refuses to run anywhere except on a
-GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the bundle
-that the open-documents check unpacked. Its `report.json` is in the
+also follows Tab and Shift-Tab between the search field, the overflow button
+and the archive list, with **Keyboard navigation** on and off. It sends real
+clicks and keys and changes that setting, so it refuses to run anywhere except
+on a GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the
+bundle that the open-documents check unpacked. Its `report.json` is in the
 `toolbar-overflow` folder of the native GUI evidence.
 
 ### macOS test VMs
