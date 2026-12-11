@@ -160,7 +160,10 @@ fn text(status: &Status) -> String {
     if !status.steps.is_empty() {
         text.push_str("\nNext steps\n");
         for step in &status.steps {
-            let _ = writeln!(text, "  - {}", escape_display(&step.message));
+            // A step may hold a command quoted for the shell. Its
+            // backslashes stay single, or it would name another path.
+            let message = escape_display(&step.message).replace(r"\\", r"\");
+            let _ = writeln!(text, "  - {message}");
         }
     }
     text
@@ -201,6 +204,19 @@ Other extensions that are on for the same types
 Next steps
   - If Space shows the preview of /Applications/Other.app and you want ArcForge's, turn that app's Quick Look extension off in System Settings.
 "
+        );
+    }
+
+    #[test]
+    fn the_command_that_removes_a_copy_can_be_run_as_printed() {
+        let listing = "+    com.stokaro.arcforge.quicklook(1.0)\tUUID\tdate\t/Users/me/Ann's\u{202e} Apps/ArcForge.app/Contents/PlugIns/ArcForge.appex\n";
+        let registrations = parse_registrations(listing).unwrap();
+        let text = text(&status(&registrations, None, |_| Bundle::default()));
+        assert!(
+            text.contains(
+                r"pluginkit -r '/Users/me/Ann'\''s\u{202e} Apps/ArcForge.app/Contents/PlugIns/ArcForge.appex'"
+            ),
+            "{text}"
         );
     }
 
