@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 pub(crate) use manifest::{Manifest, Target, VERSION};
 use unpack::{Directory, read_small, regular_file};
 
+use crate::variant::Variant;
 use crate::{Options, Result};
 
 const EVIDENCE_CLASS: &str = "native-command-smoke";
@@ -119,6 +120,8 @@ pub(crate) fn build_info(
 ) -> Value {
     json!({
         "schema_version": 1,
+        "product": "ArcForge",
+        "variant": target.variant.name(),
         "version": VERSION,
         "target": target.target,
         "source_commit": commit,
@@ -131,6 +134,9 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
     let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
+    if options.variant() == Variant::AppStore {
+        return verify_app_store_package(root, options, &manifest, target);
+    }
     let dist = options
         .directory
         .clone()
@@ -158,7 +164,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         }
         // The extension loads only with a valid signature that carries the
         // App Sandbox entitlement, ad hoc or Developer ID.
-        crate::package::quicklook::verify_signatures(&directory.0)?;
+        crate::package::quicklook::verify_signatures(&directory.0, target)?;
     }
     // Fail early, before any archive command, on a missing, damaged or
     // foreign component or a backend that was not compiled in.
@@ -225,6 +231,35 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     println!(
         "Evidence: {} ({EVIDENCE_CLASS}; no desktop interaction)",
         evidence_path.display()
+    );
+    Ok(())
+}
+
+/// Inspect the App Store variant's package. Its sandboxed code is not
+/// started: the app would create a container in the user's Library, and the
+/// bundled CLI runs only as a child of the app.
+fn verify_app_store_package(
+    root: &Path,
+    options: &Options,
+    manifest: &Manifest,
+    target: &Target,
+) -> Result<()> {
+    let target = &target.for_variant(Variant::AppStore)?;
+    if !cfg!(target_os = "macos") {
+        return Err("the App Store variant's signatures are checked on a macOS host".into());
+    }
+    let dist = options
+        .directory
+        .clone()
+        .unwrap_or_else(|| target.variant.delivery_directory(root));
+    let (commit, dirty) = source_state(root)?;
+    let expected_build = build_info(manifest, target, commit.as_deref(), dirty);
+    let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+    crate::package::quicklook::verify_signatures(&directory.0, target)?;
+    backends::check_components(&directory.0, target)?;
+    println!(
+        "Inspected App Store variant: {} (SHA-256 {digest}; its sandboxed code was not started)",
+        target.filename()
     );
     Ok(())
 }
@@ -487,6 +522,7 @@ fn inspect_package(
         .into());
     }
     verify_bundle_inventory(root, &directory.0, target)?;
+    crate::variant::verify_bundle(&directory.0, target)?;
     for relative in [&target.cli, &target.gui] {
         crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
@@ -583,7 +619,8 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         expected.extend(relative_files(root, &root.join(relative))?);
     }
     if target.target.contains("apple") {
-        if delivered.join(macos_signing::REPORT).try_exists()? {
+        // Only the full variant is signed for direct distribution.
+        if target.variant == Variant::Full && delivered.join(macos_signing::REPORT).try_exists()? {
             expected.extend(macos_signing::EXTRA_FILES.into_iter().map(str::to_owned));
         }
         expected.insert("ArcForge.app/Contents/Info.plist".to_owned());
@@ -610,10 +647,10 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
         return Err(format!(
-            "bundle layout mismatch; missing: {:?}; unexpected: {:?}; rebuild the bundle with `cargo xtask package --target {}` from this checkout",
+            "bundle layout mismatch; missing: {:?}; unexpected: {:?}; {}",
             expected.difference(&actual).collect::<Vec<_>>(),
             actual.difference(&expected).collect::<Vec<_>>(),
-            target.target
+            target.rebuild()
         )
         .into());
     }

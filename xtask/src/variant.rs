@@ -1,0 +1,370 @@
+//! The build variants of the desktop app: full and App Store. Two more are
+//! planned, and each place that differs by variant is a `match` here or on
+//! [`Variant`], so a new one does not compile until it has an answer there.
+//!
+//! The variant is an explicit input, `--variant`. It reaches the code as
+//! `--cfg arcforge_variant="app-store"` and not as a Cargo feature, which
+//! the `--all-features` checks would switch on everywhere; see
+//! docs/decisions/build-variants.md. Each variant has its own Cargo output
+//! and delivery folder, and every macOS executable names the variant it was
+//! compiled as, so packaging refuses a stale or foreign one.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::Result;
+use crate::release::Target;
+
+const CFG: &str = "arcforge_variant";
+/// The names of the variants to come, as the check-cfg lists in Cargo.toml.
+const PLANNED: [&str; 2] = ["free", "unpacker-free"];
+/// What `crates/core/src/build_variant.rs` compiles into every executable,
+/// in front of the variant's name and a semicolon.
+const MARKER: &[u8] = b"arcforge-build-variant=";
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Variant {
+    /// Everything: local builds, Windows, Linux and the paid direct download
+    /// for macOS.
+    #[default]
+    Full,
+    /// The sandboxed Mac App Store application.
+    AppStore,
+}
+
+impl Variant {
+    const ALL: [Self; 2] = [Self::Full, Self::AppStore];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::AppStore => "app-store",
+        }
+    }
+
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        if PLANNED.contains(&name) {
+            return Err(format!(
+                "the {name} variant is planned and cannot be built yet; see docs/decisions/build-variants.md"
+            )
+            .into());
+        }
+        Self::ALL
+            .into_iter()
+            .find(|variant| variant.name() == name)
+            .ok_or_else(|| {
+                format!(
+                    "unknown variant {name:?}; use {}",
+                    Self::ALL.map(Self::name).join(" or ")
+                )
+                .into()
+            })
+    }
+
+    /// What the variant adds to the names of its package and its folder.
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            Self::Full => "",
+            Self::AppStore => "-app-store",
+        }
+    }
+
+    /// Where the packages go. `dist` holds exactly the release assets, so
+    /// the App Store variant has a folder of its own.
+    pub(crate) fn delivery_directory(self, root: &Path) -> PathBuf {
+        root.join(match self {
+            Self::Full => "dist",
+            Self::AppStore => "dist-app-store",
+        })
+    }
+
+    /// The variant's Cargo output, inside the workspace's.
+    pub(crate) fn target_directory(self, target_directory: &Path) -> PathBuf {
+        match self {
+            Self::Full => target_directory.to_owned(),
+            Self::AppStore => target_directory.join(self.name()),
+        }
+    }
+
+    /// Make `cargo`, a command that compiles the workspace at `root` for
+    /// `target` (the host without one), compile this variant.
+    pub(crate) fn configure(
+        self,
+        root: &Path,
+        target: Option<&str>,
+        cargo: &mut Command,
+    ) -> Result<()> {
+        let environment: Vec<_> = std::env::vars_os().collect();
+        let Some(flags) = self.flags(&environment)? else {
+            return Ok(());
+        };
+        let target = match target {
+            Some(target) => target.to_owned(),
+            None => crate::package::host_target(root)?,
+        };
+        if !target.ends_with("-apple-darwin") {
+            return Err(format!(
+                "the {} variant exists only for macOS, not for {target}",
+                self.name()
+            )
+            .into());
+        }
+        cargo.env("CARGO_ENCODED_RUSTFLAGS", flags).env(
+            "CARGO_TARGET_DIR",
+            self.target_directory(&workspace_target_directory(root)?),
+        );
+        Ok(())
+    }
+
+    /// The compiler flags that select the variant, after the ones in
+    /// `environment`; none for the full variant, which leaves Cargo's
+    /// settings alone. Flags that already name the variant are refused: they
+    /// would select it behind `--variant`.
+    fn flags(self, environment: &[(OsString, OsString)]) -> Result<Option<OsString>> {
+        const SEPARATOR: &str = "\u{1f}";
+        let variable = |wanted: &str| {
+            environment
+                .iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value)
+        };
+        if let Some((name, _)) = environment.iter().find(|(name, value)| {
+            name.to_string_lossy().ends_with("RUSTFLAGS") && value.to_string_lossy().contains(CFG)
+        }) {
+            return Err(format!(
+                "{} sets {CFG}; select the variant with cargo xtask --variant",
+                name.to_string_lossy()
+            )
+            .into());
+        }
+        if self == Self::Full {
+            return Ok(None);
+        }
+        // Cargo takes its flags from one place, this variable first.
+        let mut flags = match (variable("CARGO_ENCODED_RUSTFLAGS"), variable("RUSTFLAGS")) {
+            (Some(encoded), _) => encoded.clone(),
+            (None, Some(plain)) => plain
+                .to_str()
+                .ok_or("RUSTFLAGS must be valid UTF-8")?
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(SEPARATOR)
+                .into(),
+            (None, None) => OsString::new(),
+        };
+        if !flags.is_empty() {
+            flags.push(SEPARATOR);
+        }
+        flags.push(format!("--cfg{SEPARATOR}{CFG}=\"{}\"", self.name()));
+        Ok(Some(flags))
+    }
+}
+
+/// The target folder Cargo uses for the workspace at `root`.
+fn workspace_target_directory(root: &Path) -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        crate::metadata(root, false)?["target_directory"]
+            .as_str()
+            .ok_or("metadata has no target_directory")?,
+    ))
+}
+
+/// Refuse a macOS bundle with an executable that was not compiled as the
+/// target's variant. The App Store variant does not exist elsewhere.
+pub(crate) fn verify_bundle(bundle: &Path, target: &Target) -> Result<()> {
+    if !target.target.ends_with("-apple-darwin") {
+        return Ok(());
+    }
+    let expected = target.variant.name();
+    for relative in crate::release::backends::components(target) {
+        let compiled = compiled_variants(&fs::read(bundle.join(&relative))?);
+        if compiled != BTreeSet::from([expected.to_owned()]) {
+            return Err(format!(
+                "{relative} must be compiled as the {expected} variant, but names {}; {}",
+                if compiled.is_empty() {
+                    "none".to_owned()
+                } else {
+                    compiled.into_iter().collect::<Vec<_>>().join(" and ")
+                },
+                target.rebuild()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// The variants the code of an executable names. A universal file has a
+/// marker in each slice.
+fn compiled_variants(bytes: &[u8]) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut rest = bytes;
+    while let Some(start) = rest.windows(MARKER.len()).position(|part| part == MARKER) {
+        rest = &rest[start + MARKER.len()..];
+        let name = rest
+            .iter()
+            .take(32)
+            .take_while(|byte| **byte != b';')
+            .copied()
+            .collect::<Vec<_>>();
+        found.insert(String::from_utf8_lossy(&name).into_owned());
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn environment(variables: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        variables
+            .iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect()
+    }
+
+    #[test]
+    fn names_are_exact_and_the_full_variant_is_the_default() -> Result<()> {
+        assert_eq!(Variant::default(), Variant::Full);
+        for variant in Variant::ALL {
+            assert_eq!(Variant::parse(variant.name())?, variant);
+        }
+        for planned in PLANNED {
+            let error = Variant::parse(planned).unwrap_err().to_string();
+            assert!(error.contains("planned"), "{error}");
+        }
+        for unknown in ["", "App-Store", "appstore", "ordinary"] {
+            let error = Variant::parse(unknown).unwrap_err().to_string();
+            assert!(error.contains("full or app-store"), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_app_store_variant_changes_the_compiler_flags() -> Result<()> {
+        let cfg = "--cfg\u{1f}arcforge_variant=\"app-store\"";
+        for (variables, expected) in [
+            (vec![], cfg.to_owned()),
+            (vec![("RUSTFLAGS", "")], cfg.to_owned()),
+            (
+                vec![("RUSTFLAGS", "-C  debuginfo=0")],
+                format!("-C\u{1f}debuginfo=0\u{1f}{cfg}"),
+            ),
+            // Cargo ignores RUSTFLAGS when the encoded variable is set.
+            (
+                vec![
+                    ("RUSTFLAGS", "-C debuginfo=0"),
+                    ("CARGO_ENCODED_RUSTFLAGS", "--cfg\u{1f}name=\"a b\""),
+                ],
+                format!("--cfg\u{1f}name=\"a b\"\u{1f}{cfg}"),
+            ),
+        ] {
+            let variables = environment(&variables);
+            assert_eq!(
+                Variant::AppStore.flags(&variables)?,
+                Some(expected.into()),
+                "{variables:?}"
+            );
+            assert_eq!(Variant::Full.flags(&variables)?, None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_variant_in_the_callers_flags_is_refused() {
+        for name in [
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+            "CARGO_BUILD_RUSTFLAGS",
+            "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
+        ] {
+            let variables = environment(&[(name, "--cfg arcforge_variant=\"app-store\"")]);
+            for variant in Variant::ALL {
+                let error = variant.flags(&variables).unwrap_err().to_string();
+                assert!(
+                    error.contains(name) && error.contains("--variant"),
+                    "{error}"
+                );
+            }
+        }
+    }
+
+    /// The encoded variable replaces the flags of `.cargo/config.toml`, so
+    /// the App Store build would lose any that macOS had there.
+    #[test]
+    fn the_cargo_configuration_has_no_flags_for_macos() -> Result<()> {
+        let configuration =
+            fs::read_to_string(crate::workspace_root()?.join(".cargo/config.toml"))?;
+        let sections: Vec<_> = configuration
+            .split("\n[")
+            .filter(|section| section.contains("rustflags"))
+            .collect();
+        assert_eq!(sections.len(), 1, "{sections:?}");
+        assert!(sections[0].starts_with("target.'cfg(all(windows"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_variants_share_no_folder_and_no_file_name() -> Result<()> {
+        let root = Path::new("root");
+        let target_directory = Path::new("cache");
+        assert_eq!(Variant::Full.delivery_directory(root), root.join("dist"));
+        assert_eq!(
+            Variant::Full.target_directory(target_directory),
+            target_directory
+        );
+        assert_ne!(
+            Variant::AppStore.delivery_directory(root),
+            root.join("dist")
+        );
+        assert_ne!(
+            Variant::AppStore.target_directory(target_directory),
+            target_directory
+        );
+        let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
+        for target in &manifest.targets {
+            assert_eq!(
+                target.for_variant(Variant::Full)?.filename(),
+                target.filename()
+            );
+            let store = target.for_variant(Variant::AppStore);
+            if !target.target.ends_with("-apple-darwin") {
+                assert!(
+                    store
+                        .unwrap_err()
+                        .to_string()
+                        .contains("exists only for macOS")
+                );
+                continue;
+            }
+            let store = store?;
+            assert_ne!(store.filename(), target.filename());
+            assert!(store.rebuild().contains("--variant app-store"));
+            assert!(!target.rebuild().contains("--variant"));
+            assert_eq!(store.disk_image_filename(), None);
+            // Every executable is inside the application.
+            assert!(
+                crate::release::backends::components(&store)
+                    .iter()
+                    .all(|component| component.starts_with("ArcForge.app/"))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn executables_name_every_variant_they_hold() {
+        let names = |bytes: &[u8]| compiled_variants(bytes).into_iter().collect::<Vec<_>>();
+        assert!(names(b"no marker arcforge-build-variant").is_empty());
+        assert_eq!(names(b"\0arcforge-build-variant=full;\0"), ["full"]);
+        // Two slices, or an executable with code of both variants.
+        assert_eq!(
+            names(b"arcforge-build-variant=full;..arcforge-build-variant=app-store;"),
+            ["app-store", "full"]
+        );
+        assert_eq!(names(b"arcforge-build-variant="), [""]);
+    }
+}

@@ -264,10 +264,7 @@ pub(crate) fn check_components(bundle: &Path, target: &Target) -> Result<()> {
 }
 
 fn check_component(bundle: &Path, target: &Target, relative: &str) -> Result<()> {
-    let rebuild = format!(
-        "rebuild the bundle with `cargo xtask package --target {}`",
-        target.target
-    );
+    let rebuild = target.rebuild();
     let path = bundle.join(relative);
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_file() => {}

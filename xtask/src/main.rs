@@ -11,6 +11,7 @@ mod package;
 mod rars_pin;
 mod release;
 mod skills;
+mod variant;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -42,9 +43,12 @@ Usage: cargo xtask <command> [options]
   gui-capture  Capture real workspace and first-use scenes with provenance (developer feature)
   type-capture  Compare list text with the platform's own list at the same scale (developer feature)
 
-check/build/test: [--target TARGET] [--release]
-package: [--target TARGET] [--release] [--sign-macos] (always uses release profile)
+check/build/test: [--target TARGET] [--release] [--variant VARIANT]
+package: [--target TARGET] [--release] [--sign-macos] [--variant VARIANT]
+         (always uses release profile)
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
+                [--variant VARIANT] (app-store: inspects the sandboxed app, default
+                                     directory dist-app-store, and does not start it)
                 [--zip-write-evidence NEW_DIR [--large-zip64]]
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
                 [--conformance-evidence NEW_DIR] (independent readers for the
@@ -65,6 +69,9 @@ Other commands take no options.
 
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
+VARIANT is full (the default) or app-store, the sandboxed Mac App Store
+application; see docs/mac-app-store-capabilities.md. It is never inferred, and
+its Cargo output and packages stay apart from those of the full variant.
 Development bundles are portable archives, not signed production installers. An
 unsigned macOS package also writes an unsigned development disk image, and a
 Windows package an unsigned MSI installer.";
@@ -72,6 +79,7 @@ Windows package an unsigned MSI installer.";
 #[derive(Debug, Default)]
 struct Options {
     target: Option<String>,
+    variant: Option<variant::Variant>,
     release: bool,
     directory: Option<PathBuf>,
     commit: Option<String>,
@@ -85,6 +93,12 @@ struct Options {
     msi_evidence: Option<PathBuf>,
     opengl: Option<PathBuf>,
     no_desktop: bool,
+}
+
+impl Options {
+    fn variant(&self) -> variant::Variant {
+        self.variant.unwrap_or_default()
+    }
 }
 
 fn main() -> ExitCode {
@@ -125,7 +139,7 @@ fn execute() -> Result<()> {
                 "--all-targets",
                 "--all-features",
             ]);
-            add_options(&mut clippy, &options);
+            add_options(&root, &mut clippy, &options)?;
             clippy.args(["--", "-D", "warnings"]);
             run(&mut clippy)?;
             cargo_operation(&root, "test", &options)?;
@@ -270,6 +284,13 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                 }
                 options.commit = Some(commit);
             }
+            Some("--variant") => {
+                if options.variant.is_some() {
+                    return Err("--variant may be supplied only once".into());
+                }
+                let name = args.next().ok_or("--variant requires a name")?;
+                options.variant = Some(variant::Variant::parse(&name.to_string_lossy())?);
+            }
             Some("--target") => {
                 if options.target.is_some() {
                     return Err("--target may be supplied only once".into());
@@ -321,7 +342,12 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "type-capture"
             | "rars-pin"
     );
+    let supports_variant = matches!(
+        command,
+        "check" | "build" | "test" | "package" | "verify-package"
+    );
     if (options.target.is_some() && !supports_target)
+        || (options.variant.is_some() && !supports_variant)
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
         || (options.commit.is_some() && command != "verify-release")
@@ -338,6 +364,14 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || (options.conformance_reports.is_some() && command != "verify-release")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
+    }
+    if options.variant() == variant::Variant::AppStore
+        && (options.sign_macos
+            || options.zip_write_evidence.is_some()
+            || options.sevenz_write_evidence.is_some()
+            || options.conformance_evidence.is_some())
+    {
+        return Err("the app-store variant is sandboxed: it is not signed with Developer ID, and its code is not started to record evidence".into());
     }
     if command == "verify-msi" && options.msi_evidence.is_none() {
         return Err("verify-msi requires --msi-evidence NEW_DIR".into());
@@ -395,19 +429,22 @@ fn cargo(root: &Path) -> Command {
     command
 }
 
-fn add_options(command: &mut Command, options: &Options) {
+fn add_options(root: &Path, command: &mut Command, options: &Options) -> Result<()> {
     if let Some(target) = &options.target {
         command.args(["--target", target]);
     }
     if options.release {
         command.arg("--release");
     }
+    options
+        .variant()
+        .configure(root, options.target.as_deref(), command)
 }
 
 fn cargo_operation(root: &Path, operation: &str, options: &Options) -> Result<()> {
     let mut command = cargo(root);
     command.args([operation, "--locked", "--workspace", "--all-features"]);
-    add_options(&mut command, options);
+    add_options(root, &mut command, options)?;
     run(&mut command)
 }
 
@@ -471,6 +508,44 @@ mod tests {
         ] {
             assert!(parse_options(args.into_iter().map(OsString::from)).is_err());
         }
+    }
+
+    #[test]
+    fn the_variant_is_explicit_and_unambiguous() -> Result<()> {
+        let parse = |args: &[&str]| parse_options(args.iter().map(OsString::from));
+        for args in [
+            &["--variant"][..],
+            &["--variant", "store"],
+            &["--variant", "full", "--variant", "app-store"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+        assert_eq!(parse(&[])?.variant(), variant::Variant::Full);
+        let store = parse(&["--variant", "app-store"])?;
+        assert_eq!(store.variant(), variant::Variant::AppStore);
+        for command in ["check", "build", "test", "package", "verify-package"] {
+            validate_options(command, &store)?;
+        }
+        // Every other command delivers or checks the full variant only.
+        for command in ["verify-release", "verify-dmg", "bench-package", "notices"] {
+            let error = validate_options(command, &store).unwrap_err().to_string();
+            assert!(error.contains("unsupported option"), "{error}");
+        }
+        for extra in [
+            &["--sign-macos"][..],
+            &["--zip-write-evidence", "new"],
+            &["--sevenz-write-evidence", "new"],
+            &["--conformance-evidence", "new"],
+        ] {
+            let args = [&["--variant", "app-store"], extra].concat();
+            assert!(
+                validate_options("verify-package", &parse(&args)?).is_err(),
+                "{extra:?}"
+            );
+            let args = [&["--variant", "full"], extra].concat();
+            validate_options("verify-package", &parse(&args)?)?;
+        }
+        Ok(())
     }
 
     #[test]

@@ -9,6 +9,7 @@ use flate2::{Compression, GzBuilder};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 
+use crate::variant::Variant;
 use crate::{Options, Result};
 
 pub(crate) mod dmg;
@@ -26,13 +27,14 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         Some(target) => target.clone(),
         None => host_target(root)?,
     };
-    let delivery = manifest.target(&target)?;
+    let delivery = &manifest.target(&target)?.for_variant(options.variant())?;
+    let dist = delivery.variant.delivery_directory(root);
     if options.sign_macos && !target.ends_with("-apple-darwin") {
         return Err("--sign-macos packaging requires a macOS target".into());
     }
-    crate::release::remove_if_present(&root.join("dist").join(delivery.evidence_filename()))?;
+    crate::release::remove_if_present(&dist.join(delivery.evidence_filename()))?;
     if let Some(evidence) = delivery.installer_evidence_filename() {
-        crate::release::remove_if_present(&root.join("dist").join(evidence))?;
+        crate::release::remove_if_present(&dist.join(evidence))?;
     }
     let mut build = crate::cargo(root);
     build.args([
@@ -58,6 +60,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         // check below can hold every executable to it.
         build.env("MACOSX_DEPLOYMENT_TARGET", delivery.minimum_macos()?);
     }
+    delivery
+        .variant
+        .configure(root, Some(&target), &mut build)?;
     crate::run(&mut build)?;
 
     let metadata = crate::metadata(root, true)?;
@@ -73,7 +78,11 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         fs::remove_dir_all(&staging)?;
     }
     fs::create_dir_all(&staging)?;
-    let binary_dir = target_dir.join(&target).join("release");
+    let binary_dir = delivery
+        .variant
+        .target_directory(&target_dir)
+        .join(&target)
+        .join("release");
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
@@ -106,10 +115,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if target.contains("apple") {
         let app = staging.join("ArcForge.app/Contents");
         fs::create_dir_all(app.join("Resources"))?;
-        copy_file(
-            &staging.join("arcforge-cli"),
-            &app.join("MacOS/arcforge-cli"),
-        )?;
+        let bundled_cli = app.join("MacOS/arcforge-cli");
+        if staging.join(&delivery.cli) != bundled_cli {
+            copy_file(&staging.join(&delivery.cli), &bundled_cli)?;
+        }
         fs::write(
             app.join("Info.plist"),
             macos_bundle_info_plist(delivery.minimum_macos()?),
@@ -136,7 +145,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
-        development_bundle_text(version, &target),
+        match delivery.variant {
+            Variant::Full => development_bundle_text(version, &target),
+            Variant::AppStore => app_store_bundle_text(version, &target),
+        },
     )?;
     let (commit, dirty) = crate::release::source_state(root)?;
     fs::write(
@@ -162,23 +174,37 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             copy_file(&staging.join(filename), &resources.join(filename))?;
         }
         copy_directory(&staging.join("licenses"), &resources.join("licenses"))?;
+    }
+
+    // Fail before writing the archive on a missing, damaged or foreign
+    // component, and, where this host runs the target, on a backend that
+    // was not compiled in or a crate that drifted from Cargo.lock.
+    let check = || -> Result<()> {
+        crate::variant::verify_bundle(&staging, delivery)?;
+        crate::release::backends::check_components(&staging, delivery)?;
+        if execution(&host_target(root)?, &target).is_some() {
+            crate::release::backends::probe(root, &staging, delivery)?;
+        }
+        Ok(())
+    };
+    // Signed for the App Store, the CLI starts only as a child of the
+    // sandboxed app, so it answers before it is signed.
+    if delivery.variant == Variant::AppStore {
+        check()?;
+    }
+    if target.contains("apple") {
         // Sign last: every file of the app is in place.
-        quicklook::sign_ad_hoc(root, &staging)?;
+        quicklook::sign_ad_hoc(root, &staging, delivery)?;
     }
 
     if options.sign_macos {
         crate::release::macos_signing::sign(root, &staging)?;
     }
 
-    // Fail before writing the archive on a missing, damaged or foreign
-    // component, and, where this host runs the target, on a backend that
-    // was not compiled in or a crate that drifted from Cargo.lock.
-    crate::release::backends::check_components(&staging, delivery)?;
-    if execution(&host_target(root)?, &target).is_some() {
-        crate::release::backends::probe(root, &staging, delivery)?;
+    if delivery.variant == Variant::Full {
+        check()?;
     }
 
-    let dist = root.join("dist");
     fs::create_dir_all(&dist)?;
     let extension = delivery.archive.as_str();
     let archive = dist.join(delivery.filename());
@@ -261,6 +287,12 @@ pub(crate) fn development_bundle_text(version: &str, target: &str) -> String {
         );
     }
     text
+}
+
+fn app_store_bundle_text(version: &str, target: &str) -> String {
+    format!(
+        "ArcForge {version}, App Store variant\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nOpened on a Mac, ArcForge.app creates a sandbox container in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\nThe command-line tool in the application starts only from the application, not from a terminal.\n"
+    )
 }
 
 /// The app's Info.plist. `minimum` is the target's minimum macOS.

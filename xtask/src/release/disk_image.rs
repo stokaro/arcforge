@@ -199,7 +199,7 @@ fn check_volume(
     if dmg::tree_digest(&app)? != app_digest {
         return Err("the app in the image differs from the app in the ZIP".into());
     }
-    crate::package::quicklook::verify_signatures(volume)?;
+    crate::package::quicklook::verify_signatures(volume, target)?;
     // The image's extension agrees with its app on the version and minimum
     // macOS, and is built for the target alone.
     super::extensions::records(volume, target)?;

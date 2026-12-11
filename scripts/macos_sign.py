@@ -29,7 +29,16 @@ APP = "ArcForge.app"
 # The Quick Look extension is signed with its own entitlements after the
 # bundled CLI and before the app that contains it.
 APPEX = f"{APP}/Contents/PlugIns/ArcForgeQuickLook.appex"
-APPEX_ENTITLEMENTS = Path(__file__).resolve().parent.parent / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+SOURCE = Path(__file__).resolve().parent.parent
+APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+# The build variants (xtask/src/variant.rs). In the App Store one every
+# executable is sandboxed.
+FULL = "full"
+APP_STORE = "app-store"
+APP_STORE_ENTITLEMENTS = SOURCE / "release/app-store"
+# The bundled CLI's identifier, below the application's, as Apple asks of a
+# tool embedded in a sandboxed app.
+APP_STORE_CLI_IDENTIFIER = "com.stokaro.arcforge.cli"
 EXTENSION = (
     f"{APPEX}/Contents/MacOS/arcforge-quicklook",
     f"{APPEX}/Contents/_CodeSignature/CodeResources",
@@ -130,7 +139,7 @@ def verify_identity(path):
         raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name}")
 
 
-def verify_extension(staging):
+def verify_extension(staging, entitlements=APPEX_ENTITLEMENTS):
     """The extension's signature is valid and carries exactly the committed
     entitlements: the App Sandbox, without which macOS does not load it, and
     nothing that was not reviewed."""
@@ -140,10 +149,10 @@ def verify_extension(staging):
         signed = plistlib.loads(printed.encode())
     except Exception as error:  # plistlib raises several parser errors
         raise ValueError(f"codesign printed no entitlements for the Quick Look extension: {error}") from None
-    if signed != plistlib.loads(APPEX_ENTITLEMENTS.read_bytes()):
+    if signed != plistlib.loads(entitlements.read_bytes()):
         raise ValueError(
             "the Quick Look extension's signed entitlements differ from "
-            "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+            f"{entitlements.relative_to(SOURCE)}"
         )
 
 
@@ -163,6 +172,22 @@ def sign_bundle(staging, identity, keychain=None):
     command("codesign", *options, "--sign", identity, staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging)
+
+
+def sign_app_store(staging):
+    """Sign the App Store variant ad hoc, inside out like `sign_bundle`. The
+    sandbox is in the signature, so a disposable machine can test it without
+    Apple's certificate, which is for the package of the release."""
+    if (staging / PAYLOADS[2]).exists() or (staging / REPORT).exists():
+        raise ValueError("this is a bundle of the full variant, not of the App Store variant")
+    options = ["--force", "--options", "runtime", "--sign", "-", "--entitlements"]
+    extension = APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements"
+    command("codesign", *options, APP_STORE_ENTITLEMENTS / "arcforge-cli.entitlements",
+            "--identifier", APP_STORE_CLI_IDENTIFIER, staging / PAYLOADS[1])
+    command("codesign", *options, extension, staging / APPEX)
+    command("codesign", *options, APP_STORE_ENTITLEMENTS / "ArcForge.entitlements", staging / APP)
+    command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
+    verify_extension(staging, extension)
 
 
 def verify(staging):
@@ -196,6 +221,8 @@ def sign(staging, diagnostics):
         raise ValueError("refusing to sign a dirty source snapshot")
     if not build.get("target", "").endswith("-apple-darwin"):
         raise ValueError("signing requires a macOS package")
+    if build.get("variant", FULL) != FULL:
+        raise ValueError("Developer ID signing is for the full variant only")
     for relative in (*PAYLOADS, EXTENSION[0]):
         path = staging / relative
         if path.is_symlink() or not path.is_file():
@@ -336,7 +363,11 @@ def main():
     parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
+    parser.add_argument("--variant", choices=(FULL, APP_STORE), default=FULL,
+                        help="the bundle's build variant, for ad-hoc")
     args = parser.parse_args()
+    if args.variant != FULL and args.operation != "ad-hoc":
+        parser.error("only ad-hoc signs the App Store variant")
     if platform.system() != "Darwin":
         parser.error("macOS signing and verification require macOS")
     def terminate(_signal, _frame):
@@ -349,7 +380,10 @@ def main():
         elif args.operation == "ad-hoc":
             # The signing order and checks of `sign`, with no credentials:
             # for a development bundle, not for distribution.
-            sign_bundle(directory, "-")
+            if args.variant == APP_STORE:
+                sign_app_store(directory)
+            else:
+                sign_bundle(directory, "-")
             print(f"Signed ad hoc and verified: {directory / APP}")
         else:
             diagnostics = args.diagnostics or Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "arcforge-notarization"

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
+use crate::variant::Variant;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SCHEMA_VERSION: u64 = 2;
@@ -22,9 +23,12 @@ pub(crate) struct Library {
     pub exports: &'static [&'static str],
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub target: String,
+    /// The build variant this bundle delivers; the manifest's rows are the
+    /// full one.
+    pub variant: Variant,
     pub runner: String,
     pub archive: String,
     pub cli: String,
@@ -37,8 +41,43 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// This target as `variant` delivers it. The App Store variant is the
+    /// application alone: no command-line tool beside it, no disk image.
+    pub fn for_variant(&self, variant: Variant) -> Result<Self> {
+        let mut target = self.clone();
+        target.variant = variant;
+        if variant == Variant::AppStore {
+            if self.minimum_macos.is_none() {
+                return Err(format!(
+                    "the {} variant exists only for macOS, not for {}",
+                    variant.name(),
+                    self.target
+                )
+                .into());
+            }
+            target.cli = "ArcForge.app/Contents/MacOS/arcforge-cli".to_owned();
+        }
+        Ok(target)
+    }
+
     pub fn stem(&self) -> String {
-        format!("arcforge-{VERSION}-{}", self.target)
+        format!(
+            "arcforge-{VERSION}-{}{}",
+            self.target,
+            self.variant.suffix()
+        )
+    }
+
+    /// What a user runs to make this bundle again, for error messages.
+    pub fn rebuild(&self) -> String {
+        let variant = match self.variant {
+            Variant::Full => String::new(),
+            variant => format!(" --variant {}", variant.name()),
+        };
+        format!(
+            "rebuild the bundle with `cargo xtask package --target {}{variant}` from this checkout",
+            self.target
+        )
     }
 
     pub fn filename(&self) -> String {
@@ -113,6 +152,7 @@ impl Target {
     pub fn disk_image_filename(&self) -> Option<String> {
         self.minimum_macos
             .as_ref()
+            .filter(|_| self.variant == Variant::Full)
             .map(|_| format!("{}-unsigned.dmg", self.stem()))
     }
 
@@ -234,6 +274,7 @@ impl Manifest {
             };
             targets.push(Target {
                 target: target.to_owned(),
+                variant: Variant::default(),
                 runner: runner.to_owned(),
                 archive: actual.0.to_owned(),
                 cli: actual.1.to_owned(),
