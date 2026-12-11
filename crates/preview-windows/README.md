@@ -1,5 +1,8 @@
 # Explorer preview handler
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 `arcforge-preview-windows` builds `arcforge_preview.dll`, a COM preview
 handler that shows an archive's folder hierarchy in File Explorer's preview
 pane on Windows x64 and ARM64. It reads the archive through the shared
