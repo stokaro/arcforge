@@ -69,6 +69,27 @@ impl Drawn {
             .to_owned()
     }
 
+    /// The keyboard goes to the element named `label`, as a screen reader
+    /// asks for it.
+    fn focus_on(&mut self, label: &str) {
+        let tree = self.frame(Vec::new());
+        let (target_node, _) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.label() == Some(label) && node.supports_action(egui::accesskit::Action::Focus)
+            })
+            .unwrap_or_else(|| panic!("nothing named {label} takes the keyboard"));
+        self.frame(vec![Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: *target_node,
+                data: None,
+            },
+        )]);
+    }
+
     fn page(&mut self) -> String {
         let form = self
             .workspace
@@ -109,6 +130,73 @@ fn the_arrow_keys_change_the_page_of_settings() {
     assert_eq!(drawn.focus(), "General");
     drawn.press(Key::F, Modifiers::COMMAND | Modifiers::CTRL);
     assert_eq!(drawn.focus(), "Search");
+}
+
+/// There is no OK button, so closing the window saves what was typed.
+#[test]
+fn a_text_that_is_still_being_typed_is_saved_when_the_window_closes() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Opening));
+    drawn.focus_on("Not archives");
+    drawn.frame(vec![Event::Text(", cbz".into())]);
+    assert!(!drawn.workspace.not_archives.contains(&"cbz".into()));
+    drawn.press(Key::W, Modifiers::COMMAND | Modifiers::CTRL);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
+    let saved = drawn.workspace.not_archives.clone();
+    assert!(saved.contains(&"cbz".into()), "{saved:?}");
+    assert!(saved.len() > 1, "{saved:?}");
+
+    // The field does not keep the old text for the next time.
+    drawn.workspace.set_not_archives(Arc::new(Vec::new()));
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Opening));
+    drawn.frame(Vec::new());
+    drawn.focus_on("Not archives");
+    drawn.press(Key::W, Modifiers::COMMAND | Modifiers::CTRL);
+    assert!(drawn.workspace.not_archives.is_empty());
+}
+
+/// A screen reader selects a row and takes the keyboard from the field in
+/// one frame. The text is still for the folder it was typed for.
+#[test]
+fn a_new_name_goes_to_the_folder_it_was_typed_for() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.workspace.favorite_places = ["first", "second"]
+        .map(|name| arcforge_core::settings::FavoritePlace {
+            path: Path::new("/folders").join(name),
+            label: name.into(),
+        })
+        .into();
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Places));
+    drawn.frame(Vec::new());
+    let row = |drawn: &mut Drawn, name: &str| {
+        let tree = drawn.frame(Vec::new());
+        tree.nodes
+            .iter()
+            .filter_map(|(_, node)| node.label())
+            .find(|label| label.starts_with(name))
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .to_owned()
+    };
+    let first = row(&mut drawn, "first");
+    let second = row(&mut drawn, "second");
+    drawn.focus_on(&first);
+    drawn.focus_on("Name in Files");
+    drawn.frame(vec![Event::Text("X".into())]);
+    drawn.focus_on(&second);
+    drawn.frame(Vec::new());
+    let names: Vec<&str> = drawn
+        .workspace
+        .favorite_places
+        .iter()
+        .map(|place| place.label.as_str())
+        .collect();
+    assert_eq!(names, ["firstX", "second"]);
 }
 
 /// A screen reader says the note of a setting with its control (#766).

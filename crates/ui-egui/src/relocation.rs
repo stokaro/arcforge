@@ -17,7 +17,7 @@ use raw_window_handle::RawWindowHandle;
 use super::filesystem::PlaceStatus;
 use super::lifecycle::Transition;
 use super::row_menu::{MenuCommand, MenuEntry};
-use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label};
+use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label, native_path};
 
 /// A folder the Move menu offers, as BetterZip's default places are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +62,16 @@ pub enum MoveTarget {
     Rename,
 }
 
+/// A [`MoveTarget`] as it was when the user chose it. Saving the edits can
+/// take a while, and the list of folders may change meanwhile.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Move {
+    Trash,
+    Into(PathBuf),
+    ChooseFolder,
+    Rename,
+}
+
 /// The Trash in the platform's words, for the menu item.
 pub const MOVE_TO_TRASH: &str = if cfg!(windows) {
     "Move to Recycle Bin"
@@ -78,6 +88,8 @@ const EDIT_PLACES: &str = "Edit Places…";
 /// A folder the user added to Files, as the Move menu lists it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MovePlace {
+    /// The name in Files, and the folder's path too where another folder of
+    /// the menu has the same name.
     pub label: String,
     /// The folder was there when the Files pane last looked.
     pub available: bool,
@@ -98,6 +110,8 @@ pub(super) const TRASH_NAME: &str = if cfg!(windows) {
 
 enum Outcome {
     Moved(MovedFile),
+    /// The folder has a file or folder of the archive's name.
+    NameTaken(PathBuf),
     Trashed,
 }
 
@@ -137,10 +151,21 @@ impl ArchiveWorkspace {
             .filesystem
             .as_ref()
             .map_or(&[][..], |files| files.roots());
+        let others = |label: &str| {
+            let places = self.favorite_places.iter().map(|place| &*place.label);
+            places
+                .chain(Place::ALL.map(Place::title))
+                .filter(|other| *other == label)
+                .count()
+        };
         self.favorite_places
             .iter()
             .map(|place| MovePlace {
-                label: place.label.clone(),
+                label: if others(&place.label) > 1 {
+                    format!("{} ({})", place.label, native_path::display(&place.path))
+                } else {
+                    place.label.clone()
+                },
                 available: !roots.iter().any(|root| {
                     root.path == place.path
                         && matches!(
@@ -205,14 +230,31 @@ impl ArchiveWorkspace {
             MoveTarget::Trash => self.can_trash_archive(),
             _ => self.can_move_archive(),
         };
-        if allowed {
-            // Staged edits are asked about first: Save, Don't Save, Cancel.
-            self.request_transition(Transition::Move(target), context);
+        if !allowed {
+            return;
         }
+        let target = match target {
+            MoveTarget::Trash => Move::Trash,
+            MoveTarget::Place(place) => match place.path() {
+                Some(folder) => Move::Into(folder),
+                None => {
+                    self.error = Some(format!("The {} folder is not there.", place.title()));
+                    return;
+                }
+            },
+            MoveTarget::Favorite(index) => match self.favorite_places.get(index) {
+                Some(place) => Move::Into(place.path.clone()),
+                None => return,
+            },
+            MoveTarget::ChooseFolder => Move::ChooseFolder,
+            MoveTarget::Rename => Move::Rename,
+        };
+        // Staged edits are asked about first: Save, Don't Save, Cancel.
+        self.request_transition(Transition::Move(target), context);
     }
 
     /// Run a move once the edits are saved or the user chose not to save.
-    pub(super) fn start_move(&mut self, target: MoveTarget, context: &egui::Context) {
+    pub(super) fn start_move(&mut self, target: Move, context: &egui::Context) {
         let Some(source) = self
             .document
             .as_ref()
@@ -221,29 +263,18 @@ impl ArchiveWorkspace {
             return;
         };
         match target {
-            MoveTarget::Trash => {
+            Move::Trash => {
                 // Prepared with the window on the next frame, so a system
                 // confirmation belongs to it.
                 self.status = format!("Moving {} to {TRASH_NAME}…", archive_label(&source));
                 self.trash_request = Some(source);
                 context.request_repaint();
             }
-            MoveTarget::Place(place) => match place.path() {
-                Some(folder) => self.move_into(folder, context),
-                None => {
-                    self.error = Some(format!("The {} folder is not there.", place.title()));
-                }
-            },
-            MoveTarget::Favorite(index) => {
-                // The list can have changed while the edits were saved.
-                if let Some(place) = self.favorite_places.get(index) {
-                    self.move_into(place.path.clone(), context);
-                }
-            }
-            MoveTarget::ChooseFolder => {
+            Move::Into(folder) => self.move_into(folder, context),
+            Move::ChooseFolder => {
                 self.native_picker_request = Some(NativePickerPurpose::MoveFolder);
             }
-            MoveTarget::Rename => {
+            Move::Rename => {
                 self.move_panel_folder = source.parent().map(Path::to_owned);
                 self.native_picker_request = Some(NativePickerPurpose::MoveAs);
             }
@@ -272,11 +303,8 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        if std::fs::symlink_metadata(&destination).is_ok() {
-            self.move_panel_folder = Some(folder);
-            self.native_picker_request = Some(NativePickerPurpose::MoveAs);
-            return;
-        }
+        // Looking for that file is left to the thread: the folder can be on
+        // a server that does not answer.
         self.spawn_move(source, destination, false, context);
     }
 
@@ -304,9 +332,13 @@ impl ArchiveWorkspace {
     ) {
         self.status = format!("Moving {}…", archive_label(&source));
         self.spawn_relocation(source, context, move |source, cancel| {
-            move_file(source, &destination, replace, cancel)
-                .map(Outcome::Moved)
-                .map_err(|error| move_error(&error))
+            match move_file(source, &destination, replace, cancel) {
+                Ok(moved) => Ok(Outcome::Moved(moved)),
+                Err(ArchiveError::DestinationExists(_)) if !replace => Ok(Outcome::NameTaken(
+                    destination.parent().map(Path::to_owned).unwrap_or_default(),
+                )),
+                Err(error) => Err(move_error(&error)),
+            }
         });
     }
 
@@ -409,6 +441,11 @@ impl ArchiveWorkspace {
                 // The window shows the archive at its new path; edits the
                 // user chose not to save are gone with the old document.
                 self.open_document(moved.path, context);
+            }
+            Ok(Outcome::NameTaken(folder)) => {
+                self.status = format!("{} already has {label}.", archive_label(&folder));
+                self.move_panel_folder = Some(folder);
+                self.native_picker_request = Some(NativePickerPurpose::MoveAs);
             }
             Ok(Outcome::Trashed) => {
                 self.recent_archives

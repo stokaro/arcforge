@@ -599,9 +599,11 @@ pub fn applications_for(name: &str, environment: &Environment) -> Result<Vec<App
 /// Make the installed application with the desktop entry `id` the default
 /// for files named as one of `names`. `gio mime` also adds the association
 /// for a type the entry does not claim; without it `xdg-mime` asks the
-/// desktop's own tool. Blocks, so call it off the event loop.
+/// desktop's own tool. Every type is tried, and the first failure is
+/// returned. Blocks, so call it off the event loop.
 pub fn make_default(id: &str, names: &[String], environment: &Environment) -> Result<(), String> {
     let types = default_types(id, names, environment)?;
+    let mut result = Ok(());
     for mime in types {
         let set = |program: &str, arguments: [&str; 3]| {
             std::process::Command::new(program)
@@ -615,13 +617,13 @@ pub fn make_default(id: &str, names: &[String], environment: &Environment) -> Re
             Ok(status) if status.success() => Ok(status),
             _ => set("xdg-mime", ["default", id, &mime]),
         };
-        match status {
-            Ok(status) if status.success() => {}
-            Ok(status) => return Err(format!("xdg-mime returned {status}")),
-            Err(error) => return Err(format!("neither gio nor xdg-mime could run: {error}")),
-        }
+        result = result.and(match status {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!("xdg-mime returned {status}")),
+            Err(error) => Err(format!("neither gio nor xdg-mime could run: {error}")),
+        });
     }
-    Ok(())
+    result
 }
 
 /// The types of `names` whose default can become the entry `id`.

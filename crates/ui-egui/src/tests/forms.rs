@@ -449,7 +449,7 @@ fn places_are_renamed_moved_and_removed() {
     assert!(!row(&mut workspace, "Name in Files", &context).enabled);
     let select = FormEvent::Select {
         row: places.key,
-        item: Some(1),
+        item: Some(table(&places).rows[1].key),
     };
     workspace.apply_form_event(SETTINGS, select, &context);
     let name = row(&mut workspace, "Name in Files", &context);
@@ -473,6 +473,53 @@ fn places_are_renamed_moved_and_removed() {
     );
     press_button(&mut workspace, SETTINGS, &places, "Remove", &context);
     assert_eq!(names(&workspace), ["one"]);
+}
+
+/// The Files pane stays usable beside Settings, so a folder can go away
+/// between the selection and what the user does with it.
+#[test]
+fn an_action_on_a_folder_never_reaches_the_one_that_took_its_position() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    let place = |name: &str| arcforge_core::settings::FavoritePlace {
+        path: std::path::Path::new("/folders").join(name),
+        label: name.into(),
+    };
+    workspace.favorite_places = ["one", "two", "three"].map(place).into();
+    workspace.open_settings(Some(crate::SettingsPage::Places));
+    let places = row(&mut workspace, "Folders in Files", &context);
+    let two = table(&places).rows[1].key;
+    let name = row(&mut workspace, "Name in Files", &context).key;
+    let select = FormEvent::Select {
+        row: places.key,
+        item: Some(two),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    workspace.favorite_places.remove(1);
+    for event in [
+        FormEvent::Edit {
+            row: name,
+            text: "renamed".into(),
+        },
+        FormEvent::TableButton {
+            row: places.key,
+            button: table(&places)
+                .buttons
+                .iter()
+                .find(|button| button.title == "Remove")
+                .unwrap()
+                .key,
+            item: Some(two),
+        },
+    ] {
+        workspace.apply_form_event(SETTINGS, event, &context);
+    }
+    let left: Vec<&str> = workspace
+        .favorite_places
+        .iter()
+        .map(|place| place.label.as_str())
+        .collect();
+    assert_eq!(left, ["one", "three"]);
 }
 
 /// The folder panel belongs to Settings where it stays open beside the

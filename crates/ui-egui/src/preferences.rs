@@ -33,7 +33,7 @@ use super::{ArchiveWorkspace, PickerRepaint};
 /// Tests read the file right after the workspace is dropped, and a loaded
 /// machine can take longer than 2 seconds to write it (#704). The wait ends
 /// as soon as the worker is done, so the longer limit costs nothing there.
-const SAVE_ON_EXIT: Duration = if cfg!(test) {
+pub(super) const SAVE_ON_EXIT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
     Duration::from_secs(2)
@@ -701,7 +701,9 @@ impl ArchiveWorkspace {
             }
             self.rebuild_favorites_rows();
         }
-        self.settings_unreadable = false;
+        if std::mem::take(&mut self.settings_unreadable) {
+            self.load_activity(ActivityRetention::default(), context);
+        }
         self.save_setting(Change::ResetOwned, context);
         if reorder {
             self.filter(context);

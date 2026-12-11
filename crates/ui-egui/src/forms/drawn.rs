@@ -75,6 +75,7 @@ impl ArchiveWorkspace {
                         contents(ui, window, &form, &mut query, &mut outcome)
                     });
                 if !open {
+                    end_edits(context, window, &form, &mut outcome);
                     outcome.events.push(FormEvent::Closed);
                 }
             } else {
@@ -95,6 +96,7 @@ impl ArchiveWorkspace {
                     if closes(ui.ctx(), &mut query)
                         || ui.input(|input| input.viewport().close_requested())
                     {
+                        end_edits(ui.ctx(), window, &form, &mut outcome);
                         outcome.events.push(FormEvent::Closed);
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         ui.ctx().send_viewport_cmd_to(
@@ -114,7 +116,13 @@ impl ArchiveWorkspace {
             {
                 self.open_choice_menu(entries, &button);
             }
-            for event in outcome.events {
+            // A text belongs to what was selected while it was typed, and
+            // one frame can end it and select something else.
+            let (edits, others): (Vec<_>, Vec<_>) = outcome
+                .events
+                .into_iter()
+                .partition(|event| matches!(event, FormEvent::Edit { .. }));
+            for event in edits.into_iter().chain(others) {
                 self.apply_form_event(window, event, context);
             }
         }
@@ -134,6 +142,26 @@ fn closes(context: &egui::Context, query: &mut String) -> bool {
         return !searching;
     }
     context.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W))
+}
+
+/// The id of a text field, which also holds its text while it is typed.
+fn text_id(window: FormWindow, key: u16) -> egui::Id {
+    egui::Id::unique(("form-text", window, key))
+}
+
+/// Report the texts that are still being typed in a window that closes.
+/// There is no OK button, so closing saves them.
+fn end_edits(context: &egui::Context, window: FormWindow, form: &Form, outcome: &mut Outcome) {
+    for row in form.pages.iter().flat_map(|page| &page.rows) {
+        if let Control::Text { value, .. } = &row.control
+            && let Some(text) =
+                context.data_mut(|data| data.remove_temp::<String>(text_id(window, row.key)))
+            && text != *value
+        {
+            let row = row.key;
+            outcome.events.push(FormEvent::Edit { row, text });
+        }
+    }
 }
 
 fn contents(
@@ -443,7 +471,7 @@ fn text_field(
     value: &str,
     hint: &str,
 ) -> Option<String> {
-    let id = egui::Id::unique(("form-text", window, row.key));
+    let id = text_id(window, row.key);
     let mut text = ui
         .data(|data| data.get_temp::<String>(id))
         .unwrap_or_else(|| value.to_owned());

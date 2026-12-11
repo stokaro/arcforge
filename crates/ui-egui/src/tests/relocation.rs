@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::relocation::Move;
 use crate::{Desktop, MoveTarget, TrashFile};
 
 /// A Trash that records what it was given, or refuses it.
@@ -95,7 +96,7 @@ fn staged_edits_are_asked_about_and_dont_save_renames_the_original() {
     workspace.dispatch_command(WorkspaceCommand::MoveArchive(MoveTarget::Rename), &context);
     assert_eq!(
         asked(&workspace),
-        Some((Transition::Move(MoveTarget::Rename), Prompt::SaveChanges))
+        Some((Transition::Move(Move::Rename), Prompt::SaveChanges))
     );
     workspace.answer_transition(Decision::Cancel, &context);
     assert!(workspace.native_picker_request.is_none());
@@ -250,6 +251,113 @@ fn the_move_menu_offers_the_folders_the_user_added_to_files() {
     assert_eq!(form.pages[form.page].title, "Places");
 }
 
+/// Two folders of one name are told apart by their paths, in the menu and
+/// in Find a Command, which runs a command by its place in the menus.
+#[test]
+fn folders_of_one_name_are_told_apart_and_the_chosen_one_is_used() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let folders = ["work", "server"].map(|parent| {
+        let folder = fixture.directory.join(parent).join("Archive");
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    });
+    let place = |path: &Path, label: &str| arcforge_core::settings::FavoritePlace {
+        path: path.to_owned(),
+        label: label.into(),
+    };
+    workspace.favorite_places = vec![
+        place(&folders[0], "Archive"),
+        place(&folders[1], "Archive"),
+        place(&fixture.directory, "Documents"),
+        place(&fixture.directory.join("work"), "Work"),
+    ];
+    let labels: Vec<String> = workspace
+        .toolbar_state()
+        .move_places
+        .into_iter()
+        .map(|place| place.label)
+        .collect();
+    let with_path = |label: &str, path: &Path| format!("{label} ({})", native_path::display(path));
+    assert_eq!(
+        labels,
+        [
+            with_path("Archive", &folders[0]),
+            with_path("Archive", &folders[1]),
+            with_path("Documents", &fixture.directory),
+            "Work".into(),
+        ]
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::FindCommand, &context);
+    let form = workspace
+        .form(crate::FormWindow::Commands, &context)
+        .unwrap();
+    let arcforge_form::Control::Table(table) = &form.pages[0].rows[0].control else {
+        panic!("not a table");
+    };
+    let mut keys: Vec<u32> = table.rows.iter().map(|row| row.key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(
+        keys.len(),
+        table.rows.len(),
+        "every command has its own key"
+    );
+    let second = table
+        .rows
+        .iter()
+        .find(|row| row.cells[0] == labels[1])
+        .unwrap();
+    assert!(second.enabled);
+    let run = arcforge_form::FormEvent::TableButton {
+        row: form.pages[0].rows[0].key,
+        button: form.accept.as_ref().unwrap().button,
+        item: Some(second.key),
+    };
+    workspace.apply_form_event(crate::FormWindow::Commands, run, &context);
+    finish_relocation(&mut workspace, &context);
+    assert_eq!(
+        document_path(&workspace),
+        Some(folders[1].join("fixture.zip"))
+    );
+}
+
+/// Saving can take a while, and the list of folders may change meanwhile.
+#[test]
+fn the_archive_goes_to_the_folder_that_was_chosen_before_the_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let folders = ["first", "second"].map(|name| {
+        let folder = fixture.directory.join(name);
+        fs::create_dir(&folder).unwrap();
+        folder
+    });
+    workspace.favorite_places = folders
+        .iter()
+        .map(|folder| arcforge_core::settings::FavoritePlace {
+            path: folder.clone(),
+            label: archive_label(folder),
+        })
+        .collect();
+    workspace.dispatch_command(
+        WorkspaceCommand::MoveArchive(MoveTarget::Favorite(0)),
+        &context,
+    );
+    workspace.favorite_places.remove(0);
+    workspace.answer_transition(Decision::Save, &context);
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    finish_relocation(&mut workspace, &context);
+    assert_eq!(
+        document_path(&workspace),
+        Some(folders[0].join("fixture.zip"))
+    );
+}
+
 #[test]
 fn a_file_of_the_same_name_is_replaced_only_through_the_save_panel() {
     let fixture = Fixture::new(b"entry.txt");
@@ -262,10 +370,10 @@ fn a_file_of_the_same_name_is_replaced_only_through_the_save_panel() {
     fs::write(&existing, b"older file").unwrap();
 
     workspace.move_into(folder.clone(), &context);
-    assert!(
-        workspace.relocating.is_none(),
-        "nothing moves before the panel"
-    );
+    finish_relocation(&mut workspace, &context);
+    assert_eq!(document_path(&workspace), Some(fixture.path.clone()));
+    assert_eq!(workspace.status, "Desktop already has fixture.zip.");
+    assert_eq!(workspace.error, None);
     assert_eq!(
         workspace.native_picker_request,
         Some(NativePickerPurpose::MoveAs)
