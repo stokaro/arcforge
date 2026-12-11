@@ -165,8 +165,9 @@ fn reading(what: &str, output: &Output) -> Attempt {
 }
 
 /// An lzip decoder in CPython: lzip's framing around a raw LZMA stream,
-/// which CPython's `lzma` (liblzma) decodes, with the trailer's CRC32 and
-/// size checked. Lzip itself is rarely installed.
+/// which CPython's `lzma` (liblzma) decodes, with all three fields of the
+/// trailer checked: the data's CRC32 and size, and the member's size. Lzip
+/// itself is rarely installed.
 const LZIP: &str = r#"
 def lzip_decompress(data):
     import lzma, struct, zlib
@@ -183,11 +184,12 @@ def lzip_decompress(data):
         rest = decoder.unused_data
         if not decoder.eof or len(rest) < 20:
             raise ValueError("the lzip member is cut short")
-        crc, length, _ = struct.unpack("<IQQ", rest[:20])
-        if zlib.crc32(chunk) != crc or len(chunk) != length:
+        crc, length, member = struct.unpack("<IQQ", rest[:20])
+        end = len(data) - len(rest) + 20
+        if zlib.crc32(chunk) != crc or len(chunk) != length or member != end - at:
             raise ValueError("the lzip check failed")
         out += chunk
-        at = len(data) - len(rest) + 20
+        at = end
     return bytes(out)
 "#;
 

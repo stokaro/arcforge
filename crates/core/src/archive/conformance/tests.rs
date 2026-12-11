@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::manifest::{Manifest, REQUIRED_CATEGORIES, load, repository, sha256, source_bytes};
 use super::mutate::{Mutation, apply};
-use super::readers::ReadEntry;
+use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
 use super::run::{Run, compare_tree};
 use crate::archive::builtin_registry;
@@ -236,6 +236,30 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             item.category
         );
     }
+}
+
+/// The lzip trailer ends with the member's own size, and the reader checks
+/// it as lzip does.
+#[test]
+fn the_lzip_reader_refuses_a_wrong_member_size() {
+    if readers::python().is_none() {
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("arcforge-lzip-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("text.lz");
+    let mut bytes = source_bytes("tests/fixtures/stream-corpus.txt#lzip/text.lz");
+    let read = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        readers::read_with(&["python:lzip".into()], &path, &folder)
+    };
+    let before = read(&bytes);
+    let member_size = bytes.len() - 8;
+    bytes[member_size] ^= 1;
+    let after = read(&bytes);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(matches!(before, Attempt::Read(_)), "{before:?}");
+    assert!(matches!(after, Attempt::Refused { .. }), "{after:?}");
 }
 
 /// Every provider the application registers, each format it opens, and
