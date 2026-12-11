@@ -26,9 +26,8 @@ and Linux use the `full` variant.
 | Credentials | `mac-app-store` environment | The same, with its own profile | Organization `APPLE_*` inputs | None |
 
 The permissions of macOS and the guarantees of extraction and of transactional
-writes are the same in all of them. The core and `arcforge-cli` are complete and
-under MIT in every edition, so the limits of an edition concern the desktop
-application.
+writes are the same in all of them. The limits of the free GitHub build concern
+the desktop application: the `arcforge-cli` beside it is complete.
 
 ## What the free GitHub build leaves out
 
