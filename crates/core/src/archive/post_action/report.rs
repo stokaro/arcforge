@@ -95,6 +95,13 @@ pub enum SourceOutcome {
             skip_serializing_if = "Option::is_none"
         )]
         copy: Option<PathBuf>,
+        /// What is left of a copy that did not get complete, when it could
+        /// not be removed. It is of no use.
+        #[serde(
+            serialize_with = "optional_path",
+            skip_serializing_if = "Option::is_none"
+        )]
+        unfinished_copy: Option<PathBuf>,
     },
 }
 

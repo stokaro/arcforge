@@ -93,7 +93,9 @@ replaced or changed stays, and the report says so.
 
 On one volume a source is renamed, and nothing in the folder is replaced. To
 another volume it is copied under a hidden name, the copy is compared with the
-SHA-256 from the check, put in place, and only then is the source removed.
+SHA-256 from the check, put in place, and only then is the source removed. Each
+file is looked at once more right before it is removed, and one that has changed
+stays.
 
 Times, permissions, the owner and extended attributes go with the copy. A source
 whose attributes or owner cannot be carried stays. Three things do not keep it:
@@ -106,7 +108,10 @@ whose attributes or owner cannot be carried stays. Three things do not keep it:
 - the creation time, which macOS and Windows set on the copy where the volume has
   one. Linux has no way to set it, so there the copy has a new one
 
-When the copy is complete but the source cannot be removed, the report names both.
+A file or folder that is locked on macOS (Locked in Finder, or `chflags uchg`)
+stays, and is not copied first. When the copy is complete but the source cannot be
+removed, the report names both. It also names a copy that did not get complete and
+could not be removed.
 
 The Trash is the system's: `NSFileManager` on macOS, the Recycle Bin on Windows,
 and `gio trash` on Linux. Where a volume has no Trash, the move fails and the
@@ -256,6 +261,8 @@ document of the command has both, the actions in `data.post_actions`:
 | `status` | `succeeded`, `failed`, `cancelled`, `not_run` |
 | `result` of a source | `trashed`, `moved` (with `destination`, and `copied` for another volume), `kept` |
 | `reason` of a kept source | `incomplete`, `not_verified`, `changed`, `refused`, `cancelled` |
+| `copy` of a kept source | Where a complete copy of it is. Only when there is one |
+| `unfinished_copy` of a kept source | Where a copy that did not get complete is, when it could not be removed |
 | `program` of a step | `exit_code`, `stdout`, `stderr`, `output_truncated` |
 
 Exit codes:
@@ -319,6 +326,13 @@ text after 255.
   Windows, which a stop cannot interrupt. The command line then ends after two
   seconds, as for any other work. The source is still there, and an unfinished
   copy with a hidden name (`.arcforge-…`) can stay in the folder.
+- After a move to another volume, the source gets a hidden name beside its old
+  place (`.arcforge-removing-…`) and is removed under that name. When ArcForge is
+  killed at that moment, or the computer loses power, what is left of the source
+  is still there under the hidden name. The copy in the new folder is complete by
+  then. To have the source back at its old place, rename the hidden item to its
+  old name; if a part of it is missing, take that from the copy. Finder shows
+  hidden items with Shift+Command+Period.
 - Access control lists of macOS folders and alternate data streams of Windows
   folders are not carried to another volume. Those of files are. On Windows the
   copy gets the access rights of its new folder, as with File Explorer.

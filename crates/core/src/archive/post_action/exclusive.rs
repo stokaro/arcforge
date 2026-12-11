@@ -18,6 +18,8 @@ pub(super) enum Refusal {
     /// The path names another item than the one checked. It is back where
     /// it was, or was never moved.
     AnotherItem,
+    /// The item is the one checked, with another size or time.
+    Changed,
     Failed(io::Error),
 }
 
@@ -126,7 +128,7 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
         return Err(Refusal::Failed(io::ErrorKind::InvalidInput.into()));
     };
     let item = arcforge_platform_fs::open_to_move(from).map_err(Refusal::Failed)?;
-    if !is_the_item(&item, stamp).map_err(Refusal::Failed)? {
+    if !stamp_of(&item).map_err(Refusal::Failed)?.same_file(stamp) {
         return Err(Refusal::AnotherItem);
     }
     let parent = cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())
@@ -145,32 +147,52 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
 }
 
 #[cfg(windows)]
-fn is_the_item(item: &fs::File, stamp: InputStamp) -> io::Result<bool> {
+fn stamp_of(item: &fs::File) -> io::Result<InputStamp> {
     let metadata = cap_std::fs::Metadata::from_just_metadata(item.metadata()?);
-    Ok(InputStamp::from_file(item, &metadata)?.same_file(stamp))
+    InputStamp::from_file(item, &metadata)
+}
+
+/// What an item must still be to be removed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Expected {
+    /// The item itself, whatever happened to it.
+    Item,
+    /// The item, and for a file also its size and time. The time of a folder
+    /// changes with every item that is removed from it.
+    Unchanged,
 }
 
 /// Remove the file or empty folder at `path`, which must be the item `stamp`
 /// was taken of.
-pub(super) fn remove(path: &Path, stamp: InputStamp) -> Result<(), Refusal> {
+pub(super) fn remove(path: &Path, stamp: InputStamp, expected: Expected) -> Result<(), Refusal> {
+    let check = |now: InputStamp, folder: bool| {
+        if !now.same_file(stamp) {
+            Err(Refusal::AnotherItem)
+        } else if expected == Expected::Unchanged && !folder && now != stamp {
+            Err(Refusal::Changed)
+        } else {
+            Ok(())
+        }
+    };
     #[cfg(windows)]
     {
         let item = arcforge_platform_fs::open_to_move(path).map_err(Refusal::Failed)?;
-        if !is_the_item(&item, stamp).map_err(Refusal::Failed)? {
-            return Err(Refusal::AnotherItem);
-        }
+        let folder = item.metadata().map_err(Refusal::Failed)?.is_dir();
+        check(stamp_of(&item).map_err(Refusal::Failed)?, folder)?;
         arcforge_platform_fs::discard_open_file(&item).map_err(Refusal::Failed)
     }
     #[cfg(not(windows))]
     match look(path) {
-        Ok(Seen::File(now)) if now.same_file(stamp) => {
+        Ok(Seen::File(now)) => {
+            check(now, false)?;
             fs::remove_file(path).map_err(Refusal::Failed)
         }
         // Fails for a folder that has something in it.
-        Ok(Seen::Folder(now)) if now.same_file(stamp) => {
+        Ok(Seen::Folder(now)) => {
+            check(now, true)?;
             fs::remove_dir(path).map_err(Refusal::Failed)
         }
-        Ok(_) => Err(Refusal::AnotherItem),
+        Ok(Seen::Other) => Err(Refusal::AnotherItem),
         Err(error) => Err(Refusal::Failed(error)),
     }
 }

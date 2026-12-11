@@ -240,10 +240,18 @@ fn source_line(source: &SourceReport, show: impl Fn(&Path) -> String) -> String 
     match &source.outcome {
         SourceOutcome::Trashed { .. } => format!("{path} is in {TRASH}."),
         SourceOutcome::Moved { destination, .. } => format!("{path} is now {}.", full(destination)),
-        SourceOutcome::Kept { detail, copy, .. } => {
+        SourceOutcome::Kept {
+            detail,
+            copy,
+            unfinished_copy,
+            ..
+        } => {
             let mut line = because(&format!("{path} was kept"), detail);
             if let Some(copy) = copy {
                 line.push_str(&format!(" A complete copy is at {}.", full(copy)));
+            }
+            if let Some(copy) = unfinished_copy {
+                line.push_str(&format!(" An unfinished copy is still at {}.", full(copy)));
             }
             line
         }

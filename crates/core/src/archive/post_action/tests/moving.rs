@@ -317,6 +317,161 @@ fn copy_over(
     )
 }
 
+/// The only item in `done`, which has a hidden name until it is complete.
+fn unfinished_copy(folder: &Folder) -> Option<PathBuf> {
+    let entry = fs::read_dir(folder.at("done")).ok()?.next()?;
+    Some(entry.unwrap().path())
+}
+
+/// The removal of a folder starts with a check of all of it. A file that
+/// changes after its own check, while another one is compared, must stay.
+#[cfg(unix)]
+#[test]
+fn a_file_that_changes_after_its_check_is_not_removed() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let first = folder.write("in/Project/a.txt", b"compared last");
+    let last = folder.write("in/Project/z.log", b"one line\n");
+    let sources = compared(&folder, &[folder.at("in/Project")]);
+    // New permissions alone: the file is compared again by its content.
+    fs::set_permissions(&first, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut log = fs::File::options().append(true).open(&last).unwrap();
+    let mut added = false;
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |work| {
+        if let PostActionWork::Comparing { path, .. } = work
+            && path.to_string_lossy().contains(".arcforge-removing-")
+            && !added
+        {
+            added = true;
+            log.write_all(b"another line\n").unwrap();
+        }
+    });
+    assert!(added);
+    let SourceOutcome::Kept {
+        reason,
+        detail,
+        copy: Some(_),
+        unfinished_copy: None,
+    } = &outcome[0]
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*reason, KeptReason::Changed, "{detail}");
+    assert!(detail.contains("z.log” has changed"), "{detail}");
+    assert_eq!(fs::read(&last).unwrap(), b"one line\nanother line\n");
+    assert_eq!(fs::read(&first).unwrap(), b"compared last");
+}
+
+/// Something of another program in the unfinished copy stays, and then the
+/// report says where the copy is.
+#[test]
+fn an_unfinished_copy_that_cannot_be_removed_is_reported() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let sources = compared(&folder, &paths[..1]);
+    let before = census(&folder.at("in"));
+    let cancel = CancellationToken::new();
+    let mut copy = None;
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if copy.is_none() && matches!(work, PostActionWork::Copying { .. }) {
+            copy = unfinished_copy(&folder);
+            fs::write(copy.as_ref().unwrap().join("foreign"), b"not ours").unwrap();
+            cancel.cancel();
+        }
+    });
+    let copy = copy.unwrap();
+    assert!(copy.join("foreign").exists());
+    let SourceOutcome::Kept {
+        reason,
+        copy: complete,
+        unfinished_copy,
+        ..
+    } = &outcome[0]
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*reason, KeptReason::Cancelled);
+    assert_eq!((complete, unfinished_copy), (&None, &Some(copy)));
+    assert_eq!(census(&folder.at("in")), before);
+}
+
+#[cfg(target_os = "macos")]
+fn set_locked(path: &Path, locked: bool) {
+    let flag = if locked { "uchg" } else { "nouchg" };
+    let set = std::process::Command::new("/usr/bin/chflags")
+        .arg(flag)
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(set.success());
+}
+
+/// A locked file can be copied but neither removed nor, as its copy is
+/// locked too, taken back.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_file_stays_and_leaves_no_copy() {
+    for name in ["in/letter.txt", "in/Project/notes.txt", "in/Project"] {
+        let folder = Folder::new();
+        let paths = folder.inputs();
+        let at = usize::from(name == "in/letter.txt");
+        let sources = compared(&folder, &paths[at..=at]);
+        let before = census(&folder.at("in"));
+        set_locked(&folder.at(name), true);
+        let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+        set_locked(&folder.at(name), false);
+        let left = census(&folder.at("done"));
+        for path in left.keys() {
+            set_locked(&folder.at("done").join(path), false);
+        }
+        let SourceOutcome::Kept {
+            detail, copy: None, ..
+        } = &outcome[0]
+        else {
+            panic!("{outcome:?}");
+        };
+        assert!(detail.contains("is locked"), "{detail}");
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(census(&folder.at("in")), before);
+    }
+}
+
+/// The lock comes while the file is copied, so the copy gets it too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copy_that_got_a_lock_is_removed() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let sources = compared(&folder, &paths[1..]);
+    let before = census(&folder.at("in"));
+    let cancel = CancellationToken::new();
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if matches!(work, PostActionWork::Comparing { .. })
+            && let Some(copy) = unfinished_copy(&folder)
+        {
+            set_locked(&copy, true);
+            cancel.cancel();
+        }
+    });
+    let left = census(&folder.at("done"));
+    for path in left.keys() {
+        set_locked(&folder.at("done").join(path), false);
+    }
+    assert!(
+        matches!(
+            &outcome[0],
+            SourceOutcome::Kept {
+                reason: KeptReason::Cancelled,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(census(&folder.at("in")), before);
+}
+
 /// The tags and comments that Linux desktops keep are values of the user.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
@@ -402,7 +557,7 @@ fn a_source_that_cannot_be_removed_is_not_copied() {
         assert!(
             matches!(
                 &outcome[0],
-                SourceOutcome::Kept { reason: KeptReason::Refused, copy: None, detail }
+                SourceOutcome::Kept { reason: KeptReason::Refused, copy: None, unfinished_copy: None, detail }
                     if detail.contains("nothing can be moved out of")
             ),
             "{outcome:?}"

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::attributes;
-use super::exclusive::{self, Refusal};
+use super::exclusive::{self, Expected, Refusal};
 use super::files::{Item, ItemKind, Kept, Seen, Source, digest_of, full_path, look};
 use super::host::{PostActionHost, Trashed};
 use super::plan::shown;
@@ -155,6 +155,7 @@ fn refusal(error: Refusal, source: &Path, destination: &Path) -> Kept {
             format!("“{}” exists already", shown(destination)),
         ),
         Refusal::AnotherItem => Kept::changed(source, "is another item now"),
+        Refusal::Changed => Kept::changed(source, "has changed"),
         Refusal::OtherVolume => Kept::new(
             KeptReason::Refused,
             format!("“{}” is on another volume", shown(destination)),
@@ -183,16 +184,28 @@ fn undo(sources: &[Source], placed: Vec<Placed>, kept: &Kept) -> Vec<SourceOutco
                 }
             }
             Placed::Copied(destination, copy) => {
-                let left = remove_copy(&copy, &destination).err().map(|_| destination);
+                let (complete, unfinished_copy) = match remove_copy(&copy, &destination) {
+                    Ok(()) => (None, None),
+                    Err((false, _)) => (Some(destination), None),
+                    Err((true, _)) => (None, Some(destination)),
+                };
                 SourceOutcome::Kept {
                     reason: kept.reason,
                     detail: kept.detail.clone(),
-                    copy: left,
+                    copy: complete,
+                    unfinished_copy,
                 }
             }
         })
         .collect();
-    outcomes.resize_with(sources.len(), || keep(kept));
+    let refused = outcomes.len();
+    for index in refused..sources.len() {
+        // The copy that is left is of the source that was refused.
+        outcomes.push(keep(&Kept {
+            unfinished_copy: kept.unfinished_copy.clone().filter(|_| index == refused),
+            ..kept.clone()
+        }));
+    }
     outcomes
 }
 
@@ -201,6 +214,7 @@ pub(super) fn keep(kept: &Kept) -> SourceOutcome {
         reason: kept.reason,
         detail: kept.detail.clone(),
         copy: None,
+        unfinished_copy: kept.unfinished_copy.clone(),
     }
 }
 
@@ -225,6 +239,7 @@ fn finish(source: &Source, placed: Placed, work: &mut Work<'_>) -> SourceOutcome
             reason: kept.reason,
             detail: format!("{}. The copy is complete", kept.detail),
             copy: Some(destination),
+            unfinished_copy: None,
         },
     }
 }
@@ -250,8 +265,11 @@ pub(super) fn remove_source(source: &Source, work: &mut Work<'_>) -> Result<(), 
     // From here on it ends one way or the other, also after a cancel.
     let checked = work.uninterrupted(|work| source.check_at(&from, work));
     let removed = checked.and_then(|()| {
-        remove_all(source, &from).map_err(|(some, error)| {
-            let mut kept = not_removed(&source.path, &error);
+        remove_all(source, &from, Expected::Unchanged).map_err(|(some, item, error)| {
+            let mut kept = match error {
+                Refusal::Changed => Kept::changed(&item.at(&source.path), "has changed"),
+                error => not_removed(&source.path, &error),
+            };
             if some {
                 kept.detail.push_str(". Some of what it holds is gone");
             }
@@ -275,6 +293,7 @@ fn not_removed(path: &Path, error: &Refusal) -> Kept {
         Refusal::Taken => "its name is taken".into(),
         Refusal::OtherVolume => "its folder has several volumes".into(),
         Refusal::AnotherItem => "another item took its place".into(),
+        Refusal::Changed => "it has changed".into(),
     };
     Kept::new(
         KeptReason::Refused,
@@ -286,31 +305,69 @@ fn not_removed(path: &Path, error: &Refusal) -> Kept {
 /// and only when it is empty, so an item that is not of the source is never
 /// removed with it.
 ///
-/// An error comes with whether something was removed before it.
-fn remove_all(source: &Source, root: &Path) -> Result<(), (bool, Refusal)> {
+/// An error comes with whether something was removed before it, and with the
+/// item it is about.
+fn remove_all<'a>(
+    source: &'a Source,
+    root: &Path,
+    expected: Expected,
+) -> Result<(), (bool, &'a Item, Refusal)> {
     for (index, item) in source.items.iter().rev().enumerate() {
-        exclusive::remove(&item.at(root), item.stamp).map_err(|error| (index > 0, error))?;
+        exclusive::remove(&item.at(root), item.stamp, expected)
+            .map_err(|error| (index > 0, item, error))?;
     }
     Ok(())
 }
 
 /// Remove a copy ArcForge made, also from folders that took the source's
-/// read-only permissions.
-fn remove_copy(copy: &Source, root: &Path) -> Result<(), Refusal> {
+/// read-only permissions, and with a lock of macOS. An error comes with
+/// whether something was removed before it.
+fn remove_copy(copy: &Source, root: &Path) -> Result<(), (bool, Refusal)> {
     #[cfg(unix)]
-    for item in copy.items.iter().filter(|item| item.is_folder()) {
+    for item in &copy.items {
         use std::os::unix::fs::PermissionsExt;
         let path = item.at(root);
-        if matches!(look(&path), Ok(Seen::Folder(stamp)) if stamp.same_file(item.stamp)) {
+        let (Ok(Seen::File(stamp)) | Ok(Seen::Folder(stamp))) = look(&path) else {
+            continue;
+        };
+        if !stamp.same_file(item.stamp) {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        let _ = unlock(&path);
+        if item.is_folder() {
             let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o700));
         }
     }
-    remove_all(copy, root).map_err(|(_, error)| error)
+    // The stamps of a copy that did not get complete are older than its
+    // last change, which ArcForge made itself.
+    remove_all(copy, root, Expected::Item).map_err(|(some, _, error)| (some, error))
+}
+
+/// Take the user's lock off a copy, which it has from its source.
+#[cfg(target_os = "macos")]
+fn unlock(path: &Path) -> io::Result<()> {
+    arcforge_platform_fs::unlock(&crate::archive::source::open_for_reading(path, false)?)
 }
 
 /// Refuse a source that could be copied but not removed, before anything is
-/// copied: every folder that loses an item must allow it.
+/// copied: every folder that loses an item must allow it, and nothing may be
+/// locked.
 fn check_removable(source: &Source) -> Result<(), Kept> {
+    #[cfg(target_os = "macos")]
+    {
+        let parent = source.path.parent().map(Path::to_owned);
+        let items = source.items.iter().map(|item| item.at(&source.path));
+        for path in parent.into_iter().chain(items) {
+            if fs::symlink_metadata(&path).is_ok_and(|seen| arcforge_platform_fs::is_locked(&seen))
+            {
+                return Err(Kept::new(
+                    KeptReason::Refused,
+                    format!("“{}” is locked", shown(&path)),
+                ));
+            }
+        }
+    }
     #[cfg(unix)]
     {
         use rustix::fs::{Access, AtFlags, CWD, accessat};
@@ -379,14 +436,30 @@ fn copy(source: &Source, destination: &Path, work: &mut Work<'_>) -> Result<Sour
     });
     match done {
         Ok(()) => Ok(copy),
-        Err(kept) => {
-            for root in [&partial, destination] {
-                if !copy.items.is_empty() {
-                    let _ = remove_copy(&copy, root);
-                }
-            }
+        Err(mut kept) => {
+            kept.unfinished_copy = [partial.as_path(), destination]
+                .into_iter()
+                .filter(|root| !take_back(&copy, &partial, root))
+                .map(Path::to_owned)
+                .next();
             Err(kept)
         }
+    }
+}
+
+/// Remove the copy that did not get complete from `root`, which is
+/// `partial`, its hidden name, or the name it was to get. Returns whether
+/// nothing of it is left there.
+fn take_back(copy: &Source, partial: &Path, root: &Path) -> bool {
+    if let Some(first) = copy.items.first() {
+        let _ = remove_copy(copy, root);
+        // Another item can have the name it was to get.
+        !matches!(
+            look(root),
+            Ok(Seen::File(stamp) | Seen::Folder(stamp)) if stamp.same_file(first.stamp)
+        )
+    } else {
+        root != partial || super::files::is_free(root).unwrap_or(false)
     }
 }
 
@@ -478,6 +551,10 @@ fn copy_file(from: &Path, to: &Path, size: u64, work: &mut Work<'_>) -> Result<(
         return Err(failed(io::ErrorKind::AlreadyExists.into()));
     }
     let copied = fs::copy(from, to).map_err(failed).and_then(|_| {
+        // A lock that came after the check of the source is on its copy now,
+        // which could then neither be completed nor removed.
+        #[cfg(target_os = "macos")]
+        unlock(to).map_err(failed)?;
         copying(work, from, size, size);
         work.check()
     });
@@ -555,6 +632,7 @@ pub(super) fn finish_copy(source: &Source, copy: PathBuf, work: &mut Work<'_>) -
             reason: kept.reason,
             detail: kept.detail,
             copy: Some(copy),
+            unfinished_copy: None,
         },
     }
 }

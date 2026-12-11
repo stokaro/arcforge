@@ -706,6 +706,7 @@ fn move_input(
             reason: kept.reason,
             detail: kept.detail,
             copy,
+            unfinished_copy: kept.unfinished_copy,
         },
     }
 }
