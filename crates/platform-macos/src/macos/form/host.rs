@@ -572,10 +572,7 @@ impl FormHost {
         let events: Vec<_> = self.quietly(|| {
             shown
                 .panes()
-                .filter_map(|pane| {
-                    let table = table::of(form.row(pane.key)?)?;
-                    pane.search(table, &query, form.accept.is_some())
-                })
+                .filter_map(|pane| pane.search(form.row(pane.key)?, &query, form.accept.is_some()))
                 .collect()
         });
         for event in events {
