@@ -121,6 +121,12 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Every file of the set these bytes come from, in order: the parts of a
+    /// byte split or the volumes of a split ZIP. Empty for one file.
+    fn set_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     /// For a set of files a provider reads where they are, such as a
     /// split ZIP's (#491): what it needs to know of them besides their
     /// bytes. `None` for any other source.
@@ -553,6 +559,10 @@ impl ReadSource for SourceSlice {
         self.parent.check_unchanged()
     }
 
+    fn set_files(&self) -> Vec<PathBuf> {
+        self.parent.set_files()
+    }
+
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
         Some(self.parent.host_window()?.and_then(|mut host| {
             host.window = host.window.narrow(self.offset, self.length)?;
@@ -921,6 +931,12 @@ impl ReadSource for Spool {
             Some(backing) => backing.check_unchanged(),
             None => Ok(()),
         }
+    }
+
+    fn set_files(&self) -> Vec<PathBuf> {
+        self.backing
+            .as_ref()
+            .map_or_else(Vec::new, |backing| backing.set_files())
     }
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {

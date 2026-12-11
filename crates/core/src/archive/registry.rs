@@ -417,6 +417,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Every volume of the set this session reads itself, in order, as a
+    /// RAR set is. Empty for one file, and for a set the source joins.
+    fn volume_files(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+
     /// Retained, format-specific metadata; unknown fields stay absent.
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()
@@ -564,6 +570,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// whole archive reports: the entries before it were read.
     fn damage(&self) -> Option<String> {
         None
+    }
+
+    /// What the file holds, or held, that the listing does not have, as a
+    /// clause: entries past damage or a cut, or data that is no part of the
+    /// archive. An extraction of every listed entry is then not all of it.
+    fn unlisted_part(&self) -> Option<String> {
+        self.damage()
     }
 
     /// Why extraction leaves out `entry`, which has nothing to create, when
