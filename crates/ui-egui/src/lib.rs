@@ -3046,7 +3046,12 @@ impl ArchiveWorkspace {
                         name: format!("{} {scope} listing.{extension}", stem.to_string_lossy()),
                     }
                 }
-                NativePickerPurpose::MoveAs => Save { name: archive_name },
+                NativePickerPurpose::MoveAs => {
+                    filter = save_format
+                        .filter(|_| cfg!(windows))
+                        .and_then(|format| relocation::panel_type(&format.label, &archive_name));
+                    Save { name: archive_name }
+                }
                 NativePickerPurpose::ExportAppleDoubleValue => {
                     let Some(export) = &self.apple_double.export else {
                         return;
@@ -8193,8 +8198,10 @@ impl ArchiveWorkspace {
                                                 .size()
                                                 .x
                                         });
-                                        let status_max_width =
-                                            status_right - name_left - name_width - 5.0;
+                                        let status_max_width = status_right
+                                            - name_left
+                                            - name_width.ceil()
+                                            - STATUS_GAP;
                                         if status_max_width >= 2.0 * METRICS.small {
                                             let status_color = if contrast.is_some() {
                                                 color
@@ -8219,7 +8226,9 @@ impl ArchiveWorkspace {
                                                 galley,
                                                 status_color,
                                             );
-                                            label_right = position.x - 5.0;
+                                            // The name's cell has an inset at this end too.
+                                            label_right =
+                                                position.x - STATUS_GAP + CELL_HORIZONTAL_INSET;
                                         }
                                     }
                                 }
@@ -11599,6 +11608,8 @@ pub(crate) const STARTUP_ACTIONS: [&str; 2] = if cfg!(windows) {
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
 const LABEL_GAP: f32 = 6.0;
+/// Between the name of a folder in Files and its status.
+const STATUS_GAP: f32 = 11.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);

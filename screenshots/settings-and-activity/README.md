@@ -11,7 +11,7 @@ Every entry of the activity logs comes from a real operation in the run.
 ## Linux
 
 Debian 13 ARM64, Plasma 6.3.6 on Wayland (KWin 6.3.6, Breeze), 1440 × 900 at
-1×, built from `1c044ac7`. The frames show the whole desktop, with KWin's
+1×, built from `309ac681`. The frames show the whole desktop, with KWin's
 window frames. ArcForge's own appearance was Light and Dark; the desktop stayed
 light.
 
@@ -54,8 +54,8 @@ both sessions.
 ## Windows
 
 Windows Server 2025 Datacenter 24H2 x64, build 26100.33828 (runner image
-`win25-vs2026` 20261129.326.1), 1024 × 768 at 96 DPI. A debug build of
-`051f2ecd` with `cargo build --locked --target x86_64-pc-windows-msvc -p
+`win25-vs2026` 20261207.335.1), 1024 × 768 at 96 DPI. A debug build of
+`238e8551` with `cargo build --locked --target x86_64-pc-windows-msvc -p
 arcforge --features native-capture` and Mesa's software OpenGL. The archive
 window has a client area of 960 × 620. The frames are cut from the desktop:
 they have the window frames of the system, and where a menu is taller than the
@@ -64,10 +64,10 @@ Dark.
 
 [`capture_windows_settings_activity.ps1`](../../scripts/capture_windows_settings_activity.ps1)
 makes them, with keys only, in the
-[run](https://github.com/stokaro/arcforge/actions/runs/48750955676) that also passed
+[run](https://github.com/stokaro/arcforge/actions/runs/48762848521) that also passed
 the input replay, the keyboard workflow and the Narrator check. The script
 writes the two ZIP files, each with three stored text files. One has a changed
-letter in `Photos/Harbor.txt`. It also writes the settings with the two
+letter in `Photos/Harbor.txt`. It also writes the settings with the four
 folders, in a portable home of its own.
 
 | Scene | Light | Dark |
@@ -84,16 +84,17 @@ folders, in a portable home of its own.
 | Settings > Creating and saving | [light](windows/light/03-settings-4-creating-and-saving.png) | [dark](windows/dark/03-settings-4-creating-and-saving.png) |
 | Settings > Opening files, with the focus in Not archives | [light](windows/light/03-settings-5-opening-files.png) | [dark](windows/dark/03-settings-5-opening-files.png) |
 | Settings > Formats, with 7z selected | [light](windows/light/03-settings-6-formats.png) | [dark](windows/dark/03-settings-6-formats.png) |
-| Settings > Places. Old server does not exist | [light](windows/light/03-settings-7-places.png) | [dark](windows/dark/03-settings-7-places.png) |
+| Settings > Places, with two folders named Archive. Old server does not exist | [light](windows/light/03-settings-7-places.png) | [dark](windows/dark/03-settings-7-places.png) |
 | Settings > Passwords | [light](windows/light/03-settings-8-passwords.png) | [dark](windows/dark/03-settings-8-passwords.png) |
 | Settings > Advanced | [light](windows/light/03-settings-9-advanced.png) | [dark](windows/dark/03-settings-9-advanced.png) |
 | A search for "quarantine" finds the download mark | [light](windows/light/04-settings-search.png) | [dark](windows/dark/04-settings-search.png) |
-| Find a Command: "unzip", then Down to Extract all | [light](windows/light/05-find-a-command.png) | [dark](windows/dark/05-find-a-command.png) |
+| Find a Command: "unzip" selects Extract all, because Extract selected is off | [light](windows/light/05-find-a-command.png) | [dark](windows/dark/05-find-a-command.png) |
 | Test of a damaged archive, in the task dialog | [light](windows/light/06-test-failed.png) | [dark](windows/dark/06-test-failed.png) |
-| Activity after a failed test, a test and an extraction | [light](windows/light/07-activity.png) | [dark](windows/dark/07-activity.png) |
+| Activity after a failed test, a test and an extraction, as it opens | [light](windows/light/07-activity.png) | [dark](windows/dark/07-activity.png) |
 | Report of the failed test | [light](windows/light/08-activity-report.png) | [dark](windows/dark/08-activity-report.png) |
 | File > Move archive to, with the focus on R&D archives | [light](windows/light/09-move-archive-to.png) | [dark](windows/dark/09-move-archive-to.png) |
 | The archive after the move to R&D archives | [light](windows/light/10-archive-moved.png) | [dark](windows/dark/10-archive-moved.png) |
+| A move to a folder that has a file of the same name opens the save panel | [light](windows/light/11-name-taken.png) | [dark](windows/dark/11-name-taken.png) |
 
 `replay.json` beside the frames ([light](windows/light/replay.json),
 [dark](windows/dark/replay.json)) has the keys of each step and the control
@@ -105,17 +106,25 @@ in it is the same picture as General.
   the search field and returns to the list after 8 stops. Enter in the search
   goes to the setting that was found. The first Escape clears the search, the
   second closes Settings.
-- Activity opens on its list, and Find a Command in its search field.
+- Activity opens on its list with the latest operation selected. Find a
+  Command opens in its search field, and Enter after "unzip" opens the folder
+  panel of Extract all.
 - The focus returns to the archive list after Escape in each window.
-- The menu shows the name with the ampersand, and Old server is off. Edit
-  places… opens Settings at Places. The moved archive has its original bytes.
-  Move to Recycle Bin puts it in the Recycle Bin, which names the folder it
-  came from, and the window is empty then.
+- The menu shows the name with the ampersand, the two folders named Archive
+  with their paths, and Old server is off. Edit places… opens Settings at
+  Places. The moved archive has its original bytes.
+- In the first Archive folder the name is taken, so the save panel opens. It
+  shows the name without `.zip`, as Explorer does. "Field report 2" typed there
+  moves the archive to `Field report 2.zip`, and the file that was there does
+  not change. Move to Recycle Bin puts the archive in the Recycle Bin, which
+  names the folder it came from, and the window is empty then.
+- In the same run the tests of `arcforge-platform-windows` passed 11 times in a
+  row on the x64 runner and on Windows 11 ARM64.
 
-A [later run](https://github.com/stokaro/arcforge/actions/runs/48752469533) of
-`c9727ea7`, which has the keyboard and accessibility changes of the P1 branch,
-gave the same pictures of Settings pixel for pixel. Its UI Automation audit of
-Settings has no finding that belongs to ArcForge.
+The UI Automation audit of Settings in an
+[earlier run](https://github.com/stokaro/arcforge/actions/runs/48752469533) of
+`c9727ea7` has no finding that belongs to ArcForge.
 
-The task dialog stays light, because Windows has no dark one. Other display
-scales and Windows 11 were not captured for this topic.
+The task dialog stays light, because Windows has no dark one. The save panel
+has the appearance of the system, which was light. Other display scales and
+Windows 11 were not captured for this topic.

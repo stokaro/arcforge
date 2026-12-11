@@ -20,8 +20,14 @@ $work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullNam
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
 $env:ARCFORGE_PORTABLE_HOME = $settings
 $shelf = (New-Item -ItemType Directory -Path (Join-Path $work 'R&D archives')).FullName
-# Two folders of Settings > Places. The second one does not exist.
-$places = foreach ($path in @($shelf, (Join-Path $work 'Old server'))) {
+# Two folders of one name. The first has a file with the name of the archive.
+$sameName = foreach ($parent in @('Clients', 'Personal')) {
+    (New-Item -ItemType Directory -Path (Join-Path $work "$parent/Archive")).FullName
+}
+$taken = Join-Path $sameName[0] 'Field report.zip'
+[IO.File]::WriteAllText($taken, 'Another report')
+# The folders of Settings > Places. Old server does not exist.
+$places = foreach ($path in @($shelf, (Join-Path $work 'Old server')) + $sameName) {
     $bytes = [Text.Encoding]::Unicode.GetBytes($path)
     [ordered]@{ label = Split-Path -Leaf $path
         path = [ordered]@{ encoding = 'windows-wide-le-hex'; value = [Convert]::ToHexString($bytes).ToLowerInvariant() } }
@@ -207,6 +213,13 @@ function Close-Menus {
     }
 }
 
+function Wait-Dialog([string]$Title) {
+    Wait-For "the dialog $Title" {
+        $dialog = [ArcForgeDesktop]::Find($app.Id, $Title, $true)
+        if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog) { $dialog }
+    } 20
+}
+
 # Where Explorer says the files in the Recycle Bin came from.
 function Get-RecycledFrom([string]$Name) {
     $bin = (New-Object -ComObject Shell.Application).NameSpace(10)
@@ -247,10 +260,7 @@ try {
     Wait-Workspace 'the test'
     Add-Step 'test an intact archive' @('Ctrl+T') (Get-WorkspaceFocus) $closed
     Invoke-Found 'extract all'
-    $null = Wait-For 'the folder dialog' {
-        $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
-        $dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog
-    } 20
+    $null = Wait-Dialog 'Choose a folder for extraction'
     $null = Enter-DialogPath $app.Id $destination
     Press 'Enter'
     Start-Sleep -Milliseconds 1500
@@ -341,20 +351,36 @@ try {
     $window = Wait-Window 'Find a Command'
     Add-Step 'open Find a Command' @('Ctrl+Shift+P') (Get-NativeFocus $window)
     [ArcForgeDesktop]::TypeText($app.Id, 'unzip')
-    Press 'Down'
+    # Extract selected is above it and off, because no row is selected.
+    $selected = Wait-For 'Extract all as the selected command' {
+        $row = [ArcForgeNativeFocus]::SelectedRow($window)
+        if ($row -match '^Extract all') { $row }
+    }
     Start-Sleep -Milliseconds 600
-    Add-Step 'search and move to the second match' @('type unzip', 'Down') (Get-NativeFocus $window)
+    Add-Step 'search' @('type unzip') (Get-NativeFocus $window) @("the selected command is $selected")
     Save-Frame $window '05-find-a-command'
+    Press 'Enter'
+    $dialog = Wait-Dialog 'Choose a folder for extraction'
+    Add-Step 'run the selected command' @('Enter') (Get-NativeFocus $dialog) @([ArcForgeDesktop]::Title($dialog))
     Press 'Escape'
+    Wait-Workspace 'Escape in the folder dialog'
+    Press 'Ctrl+Shift+P'
+    $window = Wait-Window 'Find a Command'
+    [ArcForgeDesktop]::TypeText($app.Id, 'unzip')
     Start-Sleep -Milliseconds 300
     Press 'Escape'
+    Start-Sleep -Milliseconds 300
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { throw 'The first Escape closed Find a Command instead of the search.' }
+    Press 'Escape'
     Wait-Workspace 'Escape in Find a Command'
-    Add-Step 'close Find a Command' @('Escape', 'Escape') (Get-WorkspaceFocus)
+    Add-Step 'search again and close Find a Command' @('Ctrl+Shift+P', 'type unzip', 'Escape', 'Escape') (Get-WorkspaceFocus)
 
     $report.stage = 'Activity'
     Press 'Ctrl+J'
     $window = Wait-Window 'Activity'
-    Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window)
+    $selected = [ArcForgeNativeFocus]::SelectedRow($window)
+    if (-not $selected) { throw 'Activity opened without a selected operation.' }
+    Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window) @("the selected operation is $selected")
     Start-Sleep -Milliseconds 400
     Save-Frame $window '07-activity'
     $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
@@ -397,10 +423,36 @@ try {
     Save-Frame $workspace '10-archive-moved'
 
     Open-MoveMenu
+    Move-MenuTo $app.Id "Archive ($($sameName[0]))"
+    $popups = @([ArcForgeDesktop]::Popups($app.Id))
+    Press 'Enter'
+    # PowerShell reads a curly quote in the code as the end of a string.
+    $dialog = Wait-Dialog "Rename $([char]0x201C)Field report.zip$([char]0x201D)"
+    $status = @(Find-NamesContaining $workspace 'already has')
+    if (-not $status.Count) { throw 'The status bar does not say that the name is taken.' }
+    Start-Sleep -Milliseconds 1200
+    Add-Step 'move the archive to a folder with a file of the same name' `
+        @('Alt+F', 'Move archive to', 'Down until the first Archive', 'Enter') (Get-NativeFocus $dialog) ($popups + $status)
+    Save-Frame $dialog '11-name-taken'
+    # Explorer hides the suffix unless the user wants to see it, and then the
+    # panel does too. The archive keeps it.
+    $renamed = Join-Path $sameName[0] 'Field report 2.zip'
+    $null = Enter-DialogPath $app.Id 'Field report 2'
+    Press 'Enter'
+    $null = Wait-For 'the archive with its new name' { (Test-Path -LiteralPath $renamed) -and -not (Test-Path -LiteralPath $moved) }
+    if ([IO.File]::ReadAllText($taken) -cne 'Another report') { throw 'The move changed the file that was there.' }
+    $null = Wait-For 'the renamed archive in its window' {
+        [ArcForgeDesktop]::Title($workspace) -ceq 'Field report 2.zip - ArcForge' -and (Find-Row $workspace 'Notes.txt')
+    }
+    Wait-Workspace 'the move'
+    Add-Step 'give it another name' @('type Field report 2', 'Enter') (Get-WorkspaceFocus) `
+        @('the archive is in the folder with the new name, and the file that was there is the same')
+
+    Open-MoveMenu
     Move-MenuTo $app.Id 'Move to Recycle Bin'
     Press 'Enter'
-    $null = Wait-For 'the archive to leave its folder' { -not (Test-Path -LiteralPath $moved) }
-    $from = Wait-For 'the archive in the Recycle Bin' { Get-RecycledFrom 'Field report.zip' | Where-Object { $_ -eq $shelf } }
+    $null = Wait-For 'the archive to leave its folder' { -not (Test-Path -LiteralPath $renamed) }
+    $from = Wait-For 'the archive in the Recycle Bin' { Get-RecycledFrom 'Field report 2.zip' | Where-Object { $_ -eq $sameName[0] } }
     $null = Wait-For 'the empty window' { [ArcForgeDesktop]::Title($workspace) -ceq 'ArcForge' }
     Wait-Workspace 'the move to the Recycle Bin'
     Add-Step 'move the archive to the Recycle Bin' @('Alt+F', 'Move archive to', 'Move to Recycle Bin', 'Enter') `

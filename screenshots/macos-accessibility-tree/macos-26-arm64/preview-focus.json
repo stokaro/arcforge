@@ -1,0 +1,502 @@
+{
+  "platform" : "Version 26.7.3 (Build 25G342)",
+  "preview_focus" : [
+    {
+      "pressed_with" : "Space",
+      "steps" : [
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "start"
+        },
+        {
+          "code" : 0,
+          "elements with AXFocused" : [
+            "AXButton Load Full Preview"
+          ],
+          "focus" : "AXButton Load Full Preview",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Load Full Preview gets the focus"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 0.2 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 0.6 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 2.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 3.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Down"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXIncrementor Page of 4"
+          ],
+          "focus" : "AXIncrementor Page of 4",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Tab"
+        }
+      ]
+    },
+    {
+      "pressed_with" : "Space",
+      "steps" : [
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "start"
+        },
+        {
+          "code" : 0,
+          "elements with AXFocused" : [
+            "AXButton Load Full Preview"
+          ],
+          "focus" : "AXButton Load Full Preview",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Load Full Preview gets the focus"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 0.2 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 0.6 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 2.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Space, then 3.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXSplitter Resize panel"
+          ],
+          "focus" : "AXSplitter Resize panel",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Shift-Tab"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXSplitter Resize panel"
+          ],
+          "focus" : "AXSplitter Resize panel",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Down"
+        }
+      ]
+    },
+    {
+      "pressed_with" : "click",
+      "steps" : [
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "start"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click, then 0.2 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click, then 0.6 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click, then 2.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click, then 3.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Down"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXIncrementor Page of 4"
+          ],
+          "focus" : "AXIncrementor Page of 4",
+          "focus_code" : 0,
+          "preview_shown" : true,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Tab"
+        }
+      ]
+    },
+    {
+      "pressed_with" : "click on Filename and archive metadata",
+      "steps" : [
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "start"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "before the click",
+          "under the pointer" : "AXButton Filename and archive metadata"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on Filename and archive metadata, then 0.2 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on Filename and archive metadata, then 0.6 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on Filename and archive metadata, then 2.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on Filename and archive metadata, then 3.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Down"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXButton Load Full Preview"
+          ],
+          "focus" : "AXButton Load Full Preview",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Tab"
+        }
+      ]
+    },
+    {
+      "pressed_with" : "click on empty",
+      "steps" : [
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "start"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXRow Large.txt"
+          ],
+          "focus" : "AXRow Large.txt",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "before the click",
+          "under the pointer" : "AXGroup Inspector"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on empty, then 0.2 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on empty, then 0.6 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on empty, then 2.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "click on empty, then 3.0 s later"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXGroup Inspector"
+          ],
+          "focus" : "AXGroup Inspector",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Down"
+        },
+        {
+          "elements with AXFocused" : [
+            "AXButton Load Full Preview"
+          ],
+          "focus" : "AXButton Load Full Preview",
+          "focus_code" : 0,
+          "preview_shown" : false,
+          "selected" : [
+            "Large.txt"
+          ],
+          "step" : "Tab"
+        }
+      ]
+    }
+  ]
+}

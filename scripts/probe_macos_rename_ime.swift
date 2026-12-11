@@ -1,0 +1,700 @@
+// Replays Japanese input in inline Rename and in the archive search field.
+//
+// Usage on a hosted runner: probe_macos_rename_ime [EXECUTABLE ARCHIVE OUTPUT]
+// Without arguments it reports the permissions and the input sources.
+//
+// A native window gets the same keys first. It shows how many times Return
+// has to be pressed until a candidate is confirmed, and how many times
+// Escape until a reading is gone. ArcForge is compared with that. The input
+// source is switched at different moments, each in a new process: before
+// the program starts, with the list focused, and with the field open. It is
+// switched with the system shortcut, as a user does, and by this tool with
+// TISSelectInputSource, which a field that is already active can miss.
+
+import AppKit
+import ApplicationServices
+import Carbon
+import Foundation
+
+func sourceID(_ source: TISInputSource) -> String? {
+    guard let value = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+        return nil
+    }
+    return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
+}
+
+let romajiParentID = "com.apple.inputmethod.Kotoeri.RomajiTyping"
+
+func keyboardInputSources(includeDisabled: Bool) -> [TISInputSource]? {
+    let properties = [kTISPropertyInputSourceCategory as String: kTISCategoryKeyboardInputSource]
+    guard let list = TISCreateInputSourceList(properties as CFDictionary, includeDisabled) else {
+        return nil
+    }
+    return list.takeRetainedValue() as NSArray as? [TISInputSource]
+}
+
+func romajiInputSources(includeDisabled: Bool) -> [TISInputSource]? {
+    keyboardInputSources(includeDisabled: includeDisabled)?.filter {
+        sourceID($0) == "\(romajiParentID).Japanese"
+    }
+}
+
+func preflight() throws {
+    let installed = romajiInputSources(includeDisabled: true)
+    let enabled = romajiInputSources(includeDisabled: false)
+    let report: [String: Any] = [
+        "can_post_keyboard_input": CGPreflightPostEventAccess(),
+        "can_read_accessibility": AXIsProcessTrusted(),
+        "can_record_test_window": CGPreflightScreenCaptureAccess(),
+        "can_read_input_sources": installed != nil && enabled != nil,
+        "current_input_source": currentSource().flatMap(sourceID) ?? "",
+        "romaji_parent_enabled": keyboardInputSources(includeDisabled: false)?
+            .contains(where: { sourceID($0) == romajiParentID }) ?? false,
+        "installed_romaji_sources": installed?.compactMap(sourceID) ?? [],
+        "enabled_romaji_sources": enabled?.compactMap(sourceID) ?? [],
+    ]
+    let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    FileHandle.standardOutput.write(data)
+    print("")
+}
+
+struct ProbeError: Error, CustomStringConvertible {
+    let description: String
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw ProbeError(description: message) }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+}
+
+func capture(_ url: URL, frame: CGRect) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    let region = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
+    process.arguments = ["-x", "-R", region.joined(separator: ","), url.path]
+    try process.run()
+    process.waitUntilExit()
+    try require(process.terminationStatus == 0, "Capture failed")
+}
+
+func press(_ virtualKey: CGKeyCode, flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: virtualKey, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+        pause(0.05)
+    }
+    pause(0.24)
+}
+
+func windowFrame(for application: Process, size: CGSize, display: CGRect) throws -> (CGRect, CGWindowID, Bool) {
+    let app = AXUIElementCreateApplication(application.processIdentifier)
+    var value: CFTypeRef?
+    let deadline = Date().addingTimeInterval(12)
+    repeat {
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        if AXUIElementCopyAttributeValue(app, "AXMainWindow" as CFString, &value) == .success { break }
+        pause(0.12)
+    } while Date() < deadline
+    guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        throw ProbeError(description: "ArcForge's AppKit window did not appear")
+    }
+    let window = value as! AXUIElement
+    var before: CFTypeRef?
+    var initialSize = CGSize.zero
+    if AXUIElementCopyAttributeValue(window, "AXSize" as CFString, &before) == .success,
+       let before, CFGetTypeID(before) == AXValueGetTypeID() {
+        AXValueGetValue(before as! AXValue, .cgSize, &initialSize)
+    }
+    let restoredSize = abs(initialSize.width - size.width) <= 2 && abs(initialSize.height - size.height) <= 2
+    var dimensions = size
+    var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
+    if !restoredSize {
+        try require(AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &dimensions)!) == .success,
+                    "Could not set the AppKit window size")
+    }
+    try require(AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success,
+                "Could not center the AppKit window")
+    pause(1.0)
+    // The window server and the activation can take a few seconds.
+    let until = Date().addingTimeInterval(10)
+    var state = "no window"
+    while Date() < until {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                kCGNullWindowID) as? [[String: Any]] ?? []
+        let info = windows.first {
+            $0[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier && $0[kCGWindowLayer as String] as? Int == 0
+        }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+        if let info, let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+           let bounds = info[kCGWindowBounds as String] as? NSDictionary, let box = CGRect(dictionaryRepresentation: bounds) {
+            if front && abs(box.width - size.width) <= 2 && abs(box.height - size.height) <= 2 { return (box, id, restoredSize) }
+            state = "\(box), active \(front)"
+        }
+        if !front { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        pause(0.5)
+    }
+    throw ProbeError(description: "The window did not become active with \(size): \(state)")
+}
+
+
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+    return value
+}
+
+func children(_ node: AXUIElement) -> [AXUIElement] { attribute(node, "AXChildren") as? [AXUIElement] ?? [] }
+
+func descendants(_ root: AXUIElement) -> [AXUIElement] {
+    var found = children(root)
+    var index = 0
+    while index < found.count && found.count < 2000 {
+        found += children(found[index])
+        index += 1
+    }
+    return found
+}
+
+func label(_ node: AXUIElement) -> String {
+    for key in ["AXTitle", "AXDescription"] {
+        if let text = attribute(node, key) as? String, !text.isEmpty { return text }
+    }
+    return ""
+}
+
+func point(_ element: AXUIElement) throws -> CGPoint {
+    guard let origin = attribute(element, "AXPosition"), CFGetTypeID(origin) == AXValueGetTypeID(),
+        let size = attribute(element, "AXSize"), CFGetTypeID(size) == AXValueGetTypeID() else {
+        throw ProbeError(description: "The accessibility element has no screen bounds")
+    }
+    var position = CGPoint.zero
+    var bounds = CGSize.zero
+    AXValueGetValue(origin as! AXValue, .cgPoint, &position)
+    AXValueGetValue(size as! AXValue, .cgSize, &bounds)
+    try require(bounds.width > 0 && bounds.height > 0, "The button has no visible hit area")
+    return CGPoint(x: position.x + bounds.width / 2, y: position.y + bounds.height / 2)
+}
+
+func click(_ location: CGPoint) {
+    for kind: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: location, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.10)
+    }
+}
+
+func currentSource() -> TISInputSource? {
+    TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
+}
+
+// MARK: - The native reference
+
+/// A text field and a search field. The marked state of the focused field
+/// is written to a file ten times a second.
+func showNativeWindow(_ state: URL) -> Never {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 600, height: 300),
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    window.title = "Native input"
+    let name = NSTextField(string: "notes.txt")
+    name.frame = NSRect(x: 20, y: 240, width: 400, height: 24)
+    let search = NSSearchField(frame: NSRect(x: 20, y: 190, width: 400, height: 24))
+    window.contentView!.addSubview(name)
+    window.contentView!.addSubview(search)
+    name.nextKeyView = search
+    search.nextKeyView = name
+    let menu = NSMenu()
+    let heading = NSMenuItem(title: "Native", action: nil, keyEquivalent: "")
+    heading.submenu = NSMenu(title: "Native")
+    menu.addItem(heading)
+    app.mainMenu = menu
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(name)
+    name.currentEditor()?.selectedRange = NSRange(location: 0, length: 5)
+    app.activate(ignoringOtherApps: true)
+    let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+        guard let editor = window.firstResponder as? NSTextView else { return }
+        let field = editor.delegate === search ? "search" : "name"
+        let line = "\(field)|\(editor.hasMarkedText())|\(editor.string)"
+        try? Data(line.utf8).write(to: state, options: .atomic)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    app.run()
+    exit(0)
+}
+
+// MARK: - One process under test
+
+final class Session {
+    let process = Process()
+    let ax: AXUIElement
+    let frame: CGRect
+
+    init(_ executable: URL, _ arguments: [String], _ environment: [String: String], size: CGSize) throws {
+        process.executableURL = executable
+        process.arguments = arguments
+        process.environment = environment
+        try process.run()
+        ax = AXUIElementCreateApplication(process.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 2)
+        do {
+            frame = try windowFrame(for: process, size: size, display: CGDisplayBounds(CGMainDisplayID())).0
+        } catch {
+            process.terminate()
+            throw error
+        }
+    }
+    func end() {
+        if process.isRunning { process.terminate() }
+        process.waitUntilExit()
+    }
+    func rows() -> [String: AXUIElement] {
+        guard let window = attribute(ax, "AXMainWindow") else { return [:] }
+        let list = descendants(window as! AXUIElement).first {
+            attribute($0, "AXRole") as? String == "AXOutline" && label($0) == "Archive contents"
+        }
+        var found: [String: AXUIElement] = [:]
+        for row in list.map(descendants) ?? [] where attribute(row, "AXRole") as? String == "AXRow" {
+            // The name of a renamed row ends with ", Renamed from notes.txt".
+            found[label(row).components(separatedBy: ", Renamed from ")[0]] = row
+        }
+        return found
+    }
+    func names() -> [String] { rows().keys.sorted() }
+    /// The text of the focused field with its reading, and which field.
+    func field() -> (text: String, name: String)? {
+        guard let focus = attribute(ax, "AXFocusedUIElement"), CFGetTypeID(focus) == AXUIElementGetTypeID() else { return nil }
+        let node = focus as! AXUIElement
+        guard attribute(node, "AXRole") as? String == "AXTextField" else { return nil }
+        let search = attribute(node, "AXSubrole") as? String == "AXSearchField"
+        return (attribute(node, "AXValue") as? String ?? "", search ? "search" : label(node))
+    }
+    func text() -> String { field()?.text ?? "no field" }
+    func wait(_ what: String, _ seconds: TimeInterval = 8, _ condition: () -> Bool) throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if condition() { return }
+            pause(0.13)
+        } while Date() < deadline
+        throw ProbeError(description: "\(what); field \(text()), rows \(names())")
+    }
+    var retries: [String] = []
+    func openNameEditor(_ name: String) throws {
+        for attempt in 1...3 {
+            guard let row = rows()[name] else { throw ProbeError(description: "No row \(name) in \(names())") }
+            click(try point(row))
+            let selected = attribute(rows()[name] ?? row, "AXSelected") as? Bool ?? false
+            press(36) // Return opens the inline rename field on macOS.
+            do {
+                try wait("Return did not open the name field", 3) { self.field()?.text == name }
+                pause(0.4)
+                return
+            } catch {
+                let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "none"
+                retries.append("attempt \(attempt): row selected \(selected) after the click, \(rowSelected(name)) after Return, active \(front), \(focusAndField())")
+                if attempt == 3 { throw ProbeError(description: "\(error); \(retries)") }
+            }
+        }
+    }
+    /// The focused element, and whether a name field is in the tree at all:
+    /// the field can be open while the window reports no focus.
+    func focusAndField() -> String {
+        let focus = attribute(ax, "AXFocusedUIElement").map { value -> String in
+            let node = value as! AXUIElement
+            return "\(attribute(node, "AXRole") as? String ?? "?") \(label(node))"
+        } ?? "no focused element"
+        let fields = attribute(ax, "AXMainWindow").map { descendants($0 as! AXUIElement) }?
+            .filter { attribute($0, "AXRole") as? String == "AXTextField" }
+            .map { attribute($0, "AXValue") as? String ?? "" } ?? []
+        return "\(focus), text fields \(fields)"
+    }
+    func rowSelected(_ name: String) -> Bool { rows()[name].flatMap { attribute($0, "AXSelected") as? Bool } ?? false }
+    func openSearch() throws {
+        press(3, flags: .maskCommand)
+        try wait("Command-F did not focus the search field") { self.field()?.name == "search" }
+        try require(text().isEmpty, "The search field is not empty: \(text())")
+    }
+}
+
+/// The windows over the desktop that have the candidates.
+func panels() -> [[String: Any]] {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    return all.compactMap { info in
+        let owner = info[kCGWindowOwnerName as String] as? String ?? ""
+        let layer = info[kCGWindowLayer as String] as? Int ?? 0
+        guard layer > 0, !["Window Server", "Dock", "Control Center", "SystemUIServer", "Spotlight"].contains(owner) else { return nil }
+        return ["owner": owner, "layer": layer, "bounds": info[kCGWindowBounds as String] ?? [:]]
+    }
+}
+func typeKana() { for key in [40, 0, 45, 0] { press(CGKeyCode(key)) } }
+
+// MARK: - The replay
+
+func replay(_ executable: URL, fixture: URL, output: URL, environment: [String: String]) throws {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
+    try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
+                "Native desktop permissions unavailable")
+    let reference = try Data(contentsOf: fixture)
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let size = CGSize(width: 900, height: 660)
+
+    guard let original = currentSource() ?? TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+        throw ProbeError(description: "No restorable keyboard input source")
+    }
+    let parentWasEnabled = keyboardInputSources(includeDisabled: false)?.contains { sourceID($0) == romajiParentID } ?? false
+    guard let parent = keyboardInputSources(includeDisabled: true)?.first(where: { sourceID($0) == romajiParentID }) else {
+        throw ProbeError(description: "The Japanese Romaji parent input method is unavailable")
+    }
+    if !parentWasEnabled { try require(TISEnableInputSource(parent) == noErr, "Could not enable the Japanese Romaji parent") }
+    guard let selected = romajiInputSources(includeDisabled: true)?.first, let selectedID = sourceID(selected) else {
+        throw ProbeError(description: "Japanese Romaji input is unavailable")
+    }
+    let modeWasEnabled = !(romajiInputSources(includeDisabled: false) ?? []).isEmpty
+    if !modeWasEnabled { try require(TISEnableInputSource(selected) == noErr, "Could not enable Japanese Romaji input") }
+    defer {
+        _ = TISSelectInputSource(original)
+        if !modeWasEnabled { _ = TISDisableInputSource(selected) }
+        if !parentWasEnabled { _ = TISDisableInputSource(parent) }
+    }
+    func active() -> String { currentSource().flatMap(sourceID) ?? "none" }
+    func useEnglish() {
+        _ = TISSelectInputSource(original)
+        pause(0.8)
+    }
+    /// With the system shortcut for the previous input source, or from here.
+    func useJapanese(shortcut: Bool = false) throws {
+        var status: OSStatus = noErr
+        if shortcut {
+            // Control goes down and up as its own key, as on a keyboard.
+            let keys = CGEventSource(stateID: .hidSystemState)
+            func post(_ key: CGKeyCode, _ down: Bool, _ flags: CGEventFlags, modifier: Bool = false) {
+                let event = CGEvent(keyboardEventSource: keys, virtualKey: key, keyDown: down)
+                if modifier { event?.type = .flagsChanged }
+                event?.flags = flags
+                event?.post(tap: .cghidEventTap)
+                pause(0.06)
+            }
+            post(59, true, .maskControl, modifier: true)
+            post(49, true, .maskControl)
+            post(49, false, .maskControl)
+            post(59, false, [], modifier: true)
+        } else {
+            status = TISSelectInputSource(selected)
+        }
+        pause(0.8)
+        try require(active() == selectedID, "Japanese did not become active (shortcut \(shortcut), status \(status), current \(active()))")
+        pause(2) // the input method runs in its own process
+    }
+    // The shortcut goes to the previous source, so use both once.
+    try useJapanese()
+    useEnglish()
+
+    var report: [String: Any] = [
+        "source": environment["REPLAY_SOURCE"] ?? "unknown", "platform": ProcessInfo.processInfo.operatingSystemVersionString,
+        "input_source": selectedID, "original_source": sourceID(original) ?? "",
+    ]
+    func save() throws {
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent("replay.json"))
+    }
+
+    // The native reference.
+    var native: [String: Any] = [:]
+    var returns = ["name": 1, "search": 1]
+    var escapes = ["name": 1, "search": 1]
+    let stateFile = output.appendingPathComponent("native-state.txt")
+    func state() -> (field: String, marked: Bool, text: String) {
+        let parts = ((try? String(contentsOf: stateFile, encoding: .utf8)) ?? "").components(separatedBy: "|")
+        return parts.count == 3 ? (parts[0], parts[1] == "true", parts[2]) : ("", false, "")
+    }
+    for moment in ["with the field open, from the tool", "with the field open, shortcut", "before the start"] {
+        let before = moment == "before the start"
+        useEnglish()
+        if before { try useJapanese() }
+        let session = try Session(URL(fileURLWithPath: CommandLine.arguments[0]), ["--native", stateFile.path], environment,
+                                  size: CGSize(width: 600, height: 340))
+        defer { session.end() }
+        pause(1)
+        var entry: [String: Any] = [:]
+        do {
+            if !before { try useJapanese(shortcut: moment.hasSuffix("shortcut")) }
+        } catch {
+            native[moment] = ["error": String(describing: error)]
+            continue
+        }
+        for field in ["name", "search"] {
+            var steps: [String] = []
+            func step(_ key: String) { pause(0.6); steps.append("\(key): \(state())") }
+            step("start")
+            typeKana(); step("kana")
+            let composed = state().marked
+            var count = 0
+            while state().marked && count < 4 { press(53); count += 1; step("Escape") }
+            if composed { escapes[field] = count }
+            typeKana(); step("kana")
+            press(49); step("Space")
+            press(49); step("Space")
+            if before { try? capture(output.appendingPathComponent("native-\(field).png"), frame: session.frame) }
+            count = 0
+            while state().marked && count < 4 { press(36); count += 1; step("Return") }
+            if composed { returns[field] = count }
+            entry[field] = ["steps": steps, "composed": composed] as [String: Any]
+            press(48)
+            pause(0.5)
+        }
+        native[moment] = entry
+    }
+    native["returns_to_confirm"] = returns
+    native["escapes_to_cancel"] = escapes
+    report["native"] = native
+    try save()
+
+    // ArcForge.
+    var launches = 0
+    var starts: [String] = []
+    func openArcForge() throws -> Session {
+        launches += 1
+        let home = output.appendingPathComponent("settings-\(launches)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
+                                       "window": ["width": size.width, "height": size.height]]
+        try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
+        let session = try Session(executable, [fixture.path], environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+        try session.wait("The archive did not open", 20) { session.names().contains("notes.txt") }
+        starts.append(session.focusAndField())
+        return session
+    }
+
+    // When is the input method used in the name field? Each case composes in
+    // three editors in a row, closed with Escape, and once in Search.
+    var moments: [String: Any] = [:]
+    // The cases that a user can produce must work. The switch from this tool
+    // is only recorded, because the native name field misses it too.
+    var missed: [String] = []
+    for moment in ["before the start", "with the list focused, shortcut", "with the list focused, shortcut, again",
+                   "with the field open, shortcut", "with the field open, shortcut, again", "with the list focused, shortcut, third time",
+                   "with the list focused, from the tool", "with the list focused, from the tool, again", "with the field open, from the tool"] {
+        var entry: [String: Any] = [:]
+        var pictures = 0
+        do {
+            useEnglish()
+            if moment == "before the start" { try useJapanese() }
+            let session = try openArcForge()
+            defer { session.end() }
+            let shortcut = moment.contains("shortcut")
+            func shoot(_ what: String) {
+                pictures += 1
+                try? capture(output.appendingPathComponent("moment-\(launches)-\(what).png"), frame: session.frame)
+            }
+            defer {
+                if entry["editors"] == nil || session.field() != nil { shoot("at-the-end") }
+                entry["at_the_end"] = ["field": session.text(), "focus": attribute(session.ax, "AXFocusedUIElement").map { label($0 as! AXUIElement) } ?? "none",
+                                       "selected": session.names().filter { session.rowSelected($0) }] as [String: Any]
+            }
+            defer { entry["retries"] = session.retries }
+            if moment.hasPrefix("with the list focused") {
+                click(try point(session.rows()["other.txt"]!))
+                try useJapanese(shortcut: shortcut)
+            }
+            var editors: [[String: Any]] = []
+            for number in 1...3 {
+                try session.openNameEditor("notes.txt")
+                if number == 1 && moment.hasPrefix("with the field open") { try useJapanese(shortcut: shortcut) }
+                typeKana()
+                pause(0.6)
+                editors.append(["kana": session.text(), "source": active(), "candidate_windows": panels().count])
+                if number == 1 { shoot("name-field") }
+                for _ in 0..<5 where session.field() != nil { press(53); pause(0.4) }
+            }
+            entry["editors"] = editors
+            try session.openSearch()
+            typeKana()
+            pause(0.6)
+            entry["search"] = session.text()
+        } catch {
+            entry["error"] = String(describing: error)
+        }
+        let texts = (entry["editors"] as? [[String: Any]] ?? []).map { $0["kana"] as? String ?? "" } + [entry["search"] as? String ?? "nothing"]
+        let composed = texts.count == 4 && texts.allSatisfy { $0.hasPrefix("かな") || $0.hasPrefix("仮名") || $0.hasPrefix("カナ") }
+        entry["composed_everywhere"] = composed
+        if !composed && !moment.contains("from the tool") { missed.append("\(moment): \(texts)") }
+        moments[moment] = entry
+        report["moments"] = moments
+        try save()
+        print("\(moment): \(entry)")
+    }
+
+    // The scenes, with the source selected before the start.
+    useEnglish()
+    try useJapanese()
+    let session = try openArcForge()
+    defer { session.end() }
+    let all = session.names()
+    var scenes: [[String: Any]] = []
+    var facts: [String: Any] = [:]
+    func shoot(_ name: String) { try? capture(output.appendingPathComponent(name + ".png"), frame: session.frame) }
+    /// One scene. A failure is recorded and the next scene starts without a
+    /// focused field.
+    func scene(_ name: String, _ body: () throws -> Void) {
+        facts = [:]
+        var entry: [String: Any] = ["scene": name]
+        do {
+            try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == session.process.processIdentifier,
+                        "ArcForge is not the active application")
+            try require(active() == selectedID, "The input source is \(active())")
+            try body()
+            entry["ok"] = true
+        } catch {
+            entry["ok"] = false
+            entry["error"] = String(describing: error)
+            entry["panels"] = panels()
+            shoot("failed-\(scenes.count + 1)")
+        }
+        entry["facts"] = facts
+        scenes.append(entry)
+        print("\(name): \(entry["ok"]!) \(entry["error"] ?? "")")
+        for _ in 0..<5 where session.field() != nil { press(53); pause(0.4) }
+    }
+    /// Live conversion can show a candidate at once. Every text is one of
+    /// these three, and each of them is in the name of one entry.
+    let spellings = ["かな", "仮名", "カナ"]
+    func compose(_ ending: String) throws {
+        typeKana()
+        try session.wait("The reading did not appear") { spellings.contains { session.text() == $0 + ending } }
+        facts["reading"] = session.text()
+    }
+    /// Space goes to the next candidate, and the second one opens the list
+    /// of candidates.
+    func chooseCandidate(_ ending: String, capture name: String) throws -> String {
+        let reading = session.text()
+        var shown: [String] = []
+        for number in 1...8 {
+            press(49)
+            pause(0.7)
+            shown.append(session.text())
+            if number > 1 && session.text() != reading && spellings.contains(where: { session.text() == $0 + ending }) { break }
+        }
+        facts["after_space"] = shown
+        facts["candidate_windows"] = panels()
+        shoot(name)
+        let candidate = session.text()
+        try require(candidate != reading && spellings.contains { candidate == $0 + ending }, "Space did not choose another candidate: \(reading), \(shown)")
+        return candidate
+    }
+    /// As many Returns as the native field needs to confirm the candidate.
+    func confirm(_ field: String, _ candidate: String) throws {
+        for number in 1...max(returns[field]!, 1) {
+            press(36)
+            pause(0.8)
+            try require(session.text() == candidate, "Return \(number) of \(returns[field]!) left \(session.text()) in place of \(candidate), rows \(session.names())")
+        }
+    }
+
+    scene("Rename: a click elsewhere cancels the reading") {
+        try session.openNameEditor("notes.txt")
+        try compose(".txt")
+        facts["candidate_windows"] = panels()
+        shoot("01-rename-reading")
+        click(try point(session.rows()["other.txt"]!))
+        try session.wait("The reading did not leave the workspace") { session.field() == nil && session.names() == all }
+        pause(1)
+        try require(session.names() == all, "The click staged a name: \(session.names())")
+        shoot("02-rename-click-away")
+    }
+    scene("Rename: Escape cancels the reading and then closes the field") {
+        try session.openNameEditor("notes.txt")
+        try compose(".txt")
+        var after: [String] = []
+        for _ in 0..<max(escapes["name"]!, 1) { press(53); pause(0.6); after.append(session.text()) }
+        facts["after_escape"] = after
+        try require(session.text() == "notes.txt", "Escape did not restore the name in the open field: \(after)")
+        shoot("03-rename-escape")
+        press(53)
+        try session.wait("The next Escape did not close the field") { session.field() == nil && session.names() == all }
+    }
+    scene("Rename: Return confirms the candidate, and Escape discards it") {
+        try session.openNameEditor("notes.txt")
+        try compose(".txt")
+        let candidate = try chooseCandidate(".txt", capture: "04-rename-candidates")
+        try confirm("name", candidate)
+        shoot("05-rename-confirmed")
+        press(53)
+        try session.wait("Escape did not close the field") { session.field() == nil }
+        pause(1)
+        try require(session.names() == all, "Escape staged a name: \(session.names())")
+    }
+    scene("Rename: Return confirms the candidate, and the next Return stages the name") {
+        try session.openNameEditor("notes.txt")
+        try compose(".txt")
+        let candidate = try chooseCandidate(".txt", capture: "06-rename-candidates-again")
+        try confirm("name", candidate)
+        press(36)
+        try session.wait("The next Return did not stage \(candidate)") {
+            session.field() == nil && session.names().contains(candidate) && !session.names().contains("notes.txt")
+        }
+        facts["staged"] = candidate
+        shoot("07-rename-staged")
+        press(6, flags: .maskCommand)
+        try session.wait("Command-Z did not undo the rename") { session.names() == all }
+    }
+    scene("Search: Return confirms the candidate, and Escape leaves") {
+        try session.openSearch()
+        try compose("")
+        pause(1)
+        facts["rows_during_the_reading"] = session.names()
+        shoot("08-search-reading")
+        let candidate = try chooseCandidate("", capture: "09-search-candidates")
+        facts["rows_during_the_candidate"] = session.names()
+        try confirm("search", candidate)
+        let wanted = all.filter { $0.contains(candidate) }
+        try session.wait("The list does not have the rows with \(candidate), \(wanted)") { session.names() == wanted }
+        shoot("10-search-confirmed")
+        press(53)
+        try session.wait("Escape did not clear the search") { session.names() == all }
+        facts["focus_after_escape"] = session.field()?.name ?? "not a text field"
+    }
+    scene("Search: Escape cancels the reading and stays in the field") {
+        try session.openSearch()
+        try compose("")
+        var after: [String] = []
+        for _ in 0..<max(escapes["search"]!, 1) { press(53); pause(0.6); after.append(session.text()) }
+        facts["after_escape"] = after
+        try require(session.text().isEmpty && session.field()?.name == "search", "Escape did not cancel the reading in the search field: \(after)")
+        pause(0.8)
+        shoot("11-search-escape")
+        try require(session.names() == all, "The canceled reading filters the list: \(session.names())")
+    }
+    let unchanged = try Data(contentsOf: fixture) == reference
+    report["missed_by_the_input_method"] = missed
+    let passed = unchanged && missed.isEmpty && session.process.isRunning && scenes.allSatisfy { $0["ok"] as? Bool == true }
+    report["status"] = passed ? "passed" : "failed"
+    report["rows"] = all
+    report["retries"] = session.retries
+    report["focus_after_each_start"] = starts
+    report["scenes"] = scenes
+    report["archive_unchanged"] = unchanged
+    report["still_running"] = session.process.isRunning
+    try save()
+    try require(passed, "A scene failed or the archive changed")
+}
+
+if CommandLine.arguments.count == 1 {
+    try preflight()
+} else if CommandLine.arguments[1] == "--native", CommandLine.arguments.count == 3,
+          ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" {
+    showNativeWindow(URL(fileURLWithPath: CommandLine.arguments[2]))
+} else {
+    try require(CommandLine.arguments.count == 4, "Pass the executable, fixture and output directory")
+    try replay(
+        URL(fileURLWithPath: CommandLine.arguments[1]),
+        fixture: URL(fileURLWithPath: CommandLine.arguments[2]),
+        output: URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true),
+        environment: ProcessInfo.processInfo.environment
+    )
+}
