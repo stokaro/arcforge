@@ -32,7 +32,7 @@ A preset fills in what the window would otherwise ask. Everything can still be c
 
 One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
 
-A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong. A default preset like that is left out, and the window of the operation says so.
+A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong, at the page **Afterward** when its programs wait for you to allow them. A default preset like that is left out, and the window of the operation says so.
 
 Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 
