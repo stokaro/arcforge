@@ -825,11 +825,11 @@ universal one stale, and the release gate refuses it.
 `verify-package` and `verify-release` need the two per-architecture ZIPs
 beside the universal one and compare them. Every Mach-O file must hold
 exactly one x86_64 and one arm64 slice; a missing slice, a third one,
-arm64e, overlapping slices or data after the last one fails. Each slice must be the file it
-was merged from. Signing again replaces the code signature, which ends the
-slice, and with it three numbers: the signature's size in
-`LC_CODE_SIGNATURE` and the file and memory size of the `__LINKEDIT`
-segment. The comparison leaves out the signature and these numbers, and
+arm64e, overlapping slices or data after the last one fails. Each slice
+must be the file it was merged from. Signing again replaces the code
+signature, which ends the slice, and with it three numbers: the
+signature's size in `LC_CODE_SIGNATURE` and the file and memory size of the
+`__LINKEDIT` segment. The comparison leaves out the signature and these numbers, and
 every other byte must be equal. The comparison reads the files itself, so
 the gate runs on any host. The minimum macOS and the system libraries are
 checked for each slice, and the signed entitlements of the extension too:
