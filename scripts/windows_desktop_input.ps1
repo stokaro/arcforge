@@ -462,9 +462,10 @@ public static class ArcForgeDesktop
 
 [ArcForgeDesktop]::SetNativeScale()
 
-# The .NET UI Automation client has no PositionInSet, SizeOfSet or Level
-# property, so these come from the UIAutomationCore COM interface (#698).
-# Only the vtable slots up to the methods called here are declared.
+# The .NET UI Automation client has no PositionInSet, SizeOfSet, Level or
+# FullDescription property, so these come from the UIAutomationCore COM
+# interface (#698). Only the vtable slots up to the methods called here are
+# declared.
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -478,12 +479,44 @@ public static class ArcForgeUiaSet
     [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IUIAutomation
     {
-        void CompareElements();
+        int CompareElements(IUIAutomationElement first, IUIAutomationElement second);
         void CompareRuntimeIds();
         void GetRootElement();
-        void ElementFromHandle();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement ElementFromHandle(IntPtr hwnd);
         [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement ElementFromPoint(NativePoint point);
         [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetFocusedElement();
+        void GetRootElementBuildCache();
+        void ElementFromHandleBuildCache();
+        void ElementFromPointBuildCache();
+        void GetFocusedElementBuildCache();
+        void CreateTreeWalker();
+        void ControlViewWalker();
+        void ContentViewWalker();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationTreeWalker RawViewWalker();
+        void RawViewCondition();
+        void ControlViewCondition();
+        void ContentViewCondition();
+        void CreateCacheRequest();
+        void CreateTrueCondition();
+        void CreateFalseCondition();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationCondition CreatePropertyCondition(
+            int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+    }
+
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationCondition { }
+
+    [ComImport, Guid("4042c624-389c-4afc-a630-9df854a541fc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationTreeWalker
+    {
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetParentElement(IUIAutomationElement element);
+    }
+
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IUIAutomationElementArray
+    {
+        int Length();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElement GetElement(int index);
     }
 
     [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -492,7 +525,7 @@ public static class ArcForgeUiaSet
         void SetFocus();
         void GetRuntimeId();
         void FindFirst();
-        void FindAll();
+        [return: MarshalAs(UnmanagedType.Interface)] IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
         void FindFirstBuildCache();
         void FindAllBuildCache();
         void BuildUpdatedCache();
@@ -512,6 +545,59 @@ public static class ArcForgeUiaSet
         }
     }
 
+    // Left, top, width and height on the screen.
+    static double[] Bounds(IUIAutomationElement element)
+    {
+        var bounds = element.GetCurrentPropertyValue(30001) as double[];
+        return bounds != null && bounds.Length == 4 ? bounds : null;
+    }
+
+    static List<IUIAutomationElement> Find(IntPtr hwnd, string name, int controlType)
+    {
+        var all = Automation.ElementFromHandle(hwnd).FindAll(4, Automation.CreatePropertyCondition(30005, name));
+        var found = new List<IUIAutomationElement>();
+        for (int i = 0; i < all.Length(); i++)
+            if ((int)all.GetElement(i).GetCurrentPropertyValue(30003) == controlType) found.Add(all.GetElement(i));
+        return found;
+    }
+
+    // The elements of a window with this name and control type.
+    public static Dictionary<string, object>[] Named(IntPtr hwnd, string name, int controlType)
+    {
+        return Find(hwnd, name, controlType).ConvertAll(Describe).ToArray();
+    }
+
+    // For each of them the point at its center, the element UI Automation
+    // finds there, and whether that is the element itself or inside it.
+    public static Dictionary<string, object>[] HitTests(IntPtr hwnd, string name, int controlType)
+    {
+        var tests = new List<Dictionary<string, object>>();
+        foreach (var element in Find(hwnd, name, controlType))
+        {
+            var test = new Dictionary<string, object>();
+            test["control"] = Describe(element);
+            test["point"] = null;
+            test["found"] = null;
+            test["hit"] = false;
+            tests.Add(test);
+            var bounds = Bounds(element);
+            if (bounds == null) continue;
+            var point = new NativePoint();
+            point.X = (int)(bounds[0] + bounds[2] / 2);
+            point.Y = (int)(bounds[1] + bounds[3] / 2);
+            test["point"] = new[] { point.X, point.Y };
+            var found = Automation.ElementFromPoint(point);
+            test["found"] = Describe(found);
+            var walker = Automation.RawViewWalker();
+            for (int depth = 0; found != null && depth < 32; depth++)
+            {
+                if (Automation.CompareElements(found, element) != 0) { test["hit"] = true; break; }
+                found = walker.GetParentElement(found);
+            }
+        }
+        return tests.ToArray();
+    }
+
     static Dictionary<string, object> Describe(IUIAutomationElement element)
     {
         if (element == null) return null;
@@ -523,6 +609,10 @@ public static class ArcForgeUiaSet
         result["level"] = element.GetCurrentPropertyValue(30154);
         result["help_text"] = element.GetCurrentPropertyValue(30013);
         result["full_description"] = element.GetCurrentPropertyValue(30159);
+        result["enabled"] = element.GetCurrentPropertyValue(30010);
+        var bounds = Bounds(element);
+        result["bounds"] = bounds == null ? null : new[] {
+            (int)bounds[0], (int)bounds[1], (int)bounds[2], (int)bounds[3] };
         return result;
     }
 
@@ -560,9 +650,8 @@ function Get-RowSet($Row) {
     $set
 }
 
-# What UI Automation says about an element besides its name. The .NET client
-# has no FullDescription property, so both texts come from the COM interface at
-# a point of the element.
+# What UI Automation says about the row at a point besides its name. The Files
+# tree can show two rows of the same name, so the point tells them apart.
 function Get-UiaTexts([int]$X, [int]$Y, [string]$Name) {
     $found = [ArcForgeUiaSet]::AtPoint($X, $Y)
     $same = $found -and $found['name'] -ceq $Name
@@ -927,15 +1016,57 @@ function Test-OpenMark($Raw, [string]$Name) {
     }
 }
 
-# The buttons below the Files tree that work on the selected pinned folder.
+# The buttons below the Files tree that work on the selected pinned folder,
+# found by name.
 function Get-FilesCommands([IntPtr]$Window) {
     foreach ($name in 'Unpin Folder', 'Rename Pinned Folder', 'Move Location Up', 'Move Location Down') {
-        $button = Find-Typed $Window $name ([System.Windows.Automation.ControlType]::Button)
-        if (-not $button) { [ordered]@{ name = $name; enabled = $null; full_description = $null; help_text = $null }; continue }
-        $rect = $button.Current.BoundingRectangle
-        $texts = Get-UiaTexts ([int]($rect.X + $rect.Width / 2)) ([int]($rect.Y + $rect.Height / 2)) $name
-        [ordered]@{ name = $name; enabled = $button.Current.IsEnabled
-            full_description = $texts.full_description; help_text = $texts.help_text }
+        $buttons = @([ArcForgeUiaSet]::Named($Window, $name, [System.Windows.Automation.ControlType]::Button.Id))
+        if ($buttons.Count -ne 1) {
+            [ordered]@{ name = $name; enabled = $null; full_description = $null; help_text = $null }
+            continue
+        }
+        [ordered]@{ name = $name; enabled = [bool]$buttons[0]['enabled']
+            full_description = [string]$buttons[0]['full_description']; help_text = [string]$buttons[0]['help_text'] }
+    }
+}
+
+function ConvertFrom-UiaElement($Element) {
+    if (-not $Element) { return $null }
+    $type = [System.Windows.Automation.ControlType]::LookupById([int]$Element['control_type_id'])
+    [ordered]@{
+        name = $Element['name']
+        control_type = if ($type) { $type.ProgrammaticName -replace '^ControlType\.', '' } else { $Element['control_type_id'] }
+        bounds = $Element['bounds']
+    }
+}
+
+# What UI Automation finds at the center of each control, which is what a
+# screen reader asks for when it follows the pointer or a finger (#738).
+# $Controls are pairs of a control type and a name. Bounds are left, top,
+# width and height on the screen.
+function Get-HitTests([IntPtr]$Window, [object[]]$Controls) {
+    foreach ($control in $Controls) {
+        $type = [System.Windows.Automation.ControlType]::($control[0])
+        $tests = @([ArcForgeUiaSet]::HitTests($Window, $control[1], $type.Id))
+        if (-not $tests.Count) {
+            [ordered]@{ control = [ordered]@{ name = $control[1]; control_type = $control[0]; bounds = $null }
+                point = $null; found = $null; hit = $false }
+        }
+        foreach ($test in $tests) {
+            [ordered]@{ control = ConvertFrom-UiaElement $test['control']; point = $test['point']
+                found = ConvertFrom-UiaElement $test['found']; hit = $test['hit'] }
+        }
+    }
+}
+
+# The controls whose center belongs to another element.
+function Test-HitTests($Tests) {
+    foreach ($test in @($Tests)) {
+        if ($test.hit) { continue }
+        $name = "$($test.control.control_type) $($test.control.name)"
+        if (-not $test.control.bounds) { "there is no $name on the screen."; continue }
+        $found = if ($test.found) { "$($test.found.control_type) '$($test.found.name)' [$($test.found.bounds -join ', ')]" } else { 'nothing' }
+        "a hit test at the center of $name ($($test.point -join ', ')) finds $found."
     }
 }
 

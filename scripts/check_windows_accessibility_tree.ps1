@@ -41,6 +41,7 @@ $report = [ordered]@{
     known_issues = [ordered]@{}
     problems = [Collections.Generic.List[string]]::new()
     scenes = [Collections.Generic.List[object]]::new()
+    hit_tests = [ordered]@{}
 }
 $app = $null
 $workspace = [IntPtr]::Zero
@@ -171,6 +172,18 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     })
 }
 
+# The controls next to the two lists, and one row of each list: the center of
+# each must belong to it (#738). The archive's name is a button in the location
+# bar and, with a row selected, in the path bar.
+function Add-HitTests([string]$View, [string]$RowType) {
+    $tests = @(Get-HitTests $workspace @(@('Edit', 'Search Files'), @('Button', 'Refresh folder'),
+        @('Button', 'Pin Folder to Sidebar'), @('Button', 'Unpin Folder'), @('Button', 'Rename Pinned Folder'),
+        @('Button', 'Move Location Up'), @('Button', 'Move Location Down'), @('Button', 'Back'), @('Button', 'Forward'),
+        @('Button', 'Accessibility audit.zip'), @('TreeItem', 'Documents'), @($RowType, 'Guide.txt')))
+    $report.hit_tests[$View] = $tests
+    foreach ($problem in Test-HitTests $tests) { $report.problems.Add("${View}: $problem") }
+}
+
 function Wait-Workspace([string]$Expected) {
     Wait-For "$Expected in the foreground" {
         $handle = [ArcForgeDesktop]::Find($app.Id, $Expected, $true)
@@ -211,6 +224,7 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 500
     Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+    Add-HitTests 'Outline' 'TreeItem'
 
     $report.stage = 'rename editor'
     Press 'F2'
@@ -246,6 +260,7 @@ try {
     $null = Wait-For 'the List view' { (Get-ContentsType $workspace) -eq 'List' }
     Start-Sleep -Milliseconds 600
     Audit-Window '02-list-view' $workspace 'List view chosen with Ctrl+1'
+    Add-HitTests 'List view' 'ListItem'
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600
