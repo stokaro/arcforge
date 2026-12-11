@@ -97,7 +97,7 @@ The epic defines the format-by-format capability matrix, implementation phases, 
 
 | Platform | Architectures | Development bundle | Planned production distribution |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon and Intel | ZIP with `.app` and CLI; unsigned DMG | Free download: ad hoc signed DMG, not notarized; paid editions: Developer ID signed, notarized DMG and Mac App Store |
+| macOS | Apple Silicon and Intel | ZIP with `.app` and CLI, per architecture and universal; unsigned DMG | Free download: ad hoc signed DMG, not notarized; paid editions: Developer ID signed, notarized DMG and Mac App Store |
 | Windows | x86_64 and ARM64 | ZIP with executables | Installer and portable archive |
 | Linux | x86_64 and ARM64 | Tarball with executables | AppImage, distribution packages, and tarball |
 

@@ -17,7 +17,7 @@ install, upgrade and uninstall routes users follow are in
 | --- | --- |
 | Image layout | ArcForge.app and a link to /Applications in a 640 × 400 point icon view, 128-point icons, a background with an arrow and a caption, written as a `.DS_Store` by xtask, never by Finder |
 | Image format | HFS+, compressed with LZFSE (`ULFO`), unencrypted, not signed until #61 |
-| Architectures | One image per architecture, matching the per-architecture ZIPs; no universal app until #570 |
+| Architectures | One image per architecture, matching the per-architecture ZIPs, and since #570 a universal image for users who do not know their Mac's processor |
 | Minimum macOS | 11.0 on both architectures, published in both Info.plist files and enforced as the linker's deployment target |
 | File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With and never displaces another app's default |
 | CLI on macOS | Inside the app at `Contents/MacOS/arcforge-cli`; users link it into a folder on `PATH` themselves, as documented. No in-app installer yet |
@@ -90,25 +90,27 @@ GitHub runner (probe run 48420447775). The app
 carries its notices in `Contents/Resources`, and the ZIP keeps the portable
 layout for those who want it.
 
-## Separate images per architecture
+## Images per architecture and a universal one
 
-A universal app is possible: the bundle loads only macOS system libraries
-and has no nested frameworks, so `lipo` could join the three executables
-(`arcforge`, `arcforge-cli`, `arcforge-quicklook`). It is not done here:
+Until #570 there was one image per architecture and no universal app. Now
+`cargo xtask package-universal` merges both bundles into one, and it goes
+into the same image layout. The per-architecture images stay:
 
-- #570 owns that decision; ArcForge builds, tests and verifies each
-  architecture natively, and the evidence model is one bundle per target.
-- A universal image doubles the download for every user.
-- The Quick Look button of #656 has ArcForge check the sender's code against
-  the copy on disk by its cdhash. A universal executable has one code
-  directory per architecture. The static check takes the slice of the
-  machine's native architecture, while an app started with "Open using
-  Rosetta" runs the other one, so the check would refuse it unless it learns
-  to pick the running slice. Per-architecture bundles have one slice and one
-  cdhash.
+- Each native job builds, tests and verifies its own bundle, and the
+  universal one is made from exactly those. It is compared with them slice
+  by slice, so their evidence stays meaningful.
+- The universal image is about as large as both others together. A user who
+  knows the Mac's processor can take the smaller one.
 
-The image builder does not depend on the architecture: a universal app from
-#570 would go into the same image.
+An earlier reason against a universal app is gone: the Quick Look button of
+#656 was going to compare the sender's code directory hash with the copy on
+disk, and a universal executable has one such hash per architecture. The
+button now [opens the file directly](native-preview-hosts.md#open-in-arcforge),
+and ArcForge checks no sender. Code that reads a signature later must pick
+the running slice.
+
+[docs/release.md](../release.md#universal-macos-bundle) describes the merge
+and its checks.
 
 ## Minimum macOS
 
@@ -264,7 +266,7 @@ edition's release image is named and captioned is not decided yet.
 
 | | BetterZip 6 | ArcForge development image |
 | --- | --- | --- |
-| Download | ZIP of the app | Disk image with the drag-to-install window, per architecture |
+| Download | ZIP of the app | Disk image with the drag-to-install window, universal or per architecture |
 | Minimum macOS | 13.5 | 11.0 |
 | Command-line tool | Menu item links a script that drives the app | Standalone executable in the app; documented link |
 | Open With | Offered for its archive types | Offered for every type ArcForge reads, at a rank that leaves defaults alone |
