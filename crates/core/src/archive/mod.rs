@@ -112,7 +112,7 @@ pub use mc_tree::McArchiveTree;
 pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
 pub use names::*;
-pub use open_progress::{OpenPhase, OpenProgress, OpenProgressSink};
+pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
 pub use password::{ArchivePassword, PasswordEvidence, PasswordInputError, PasswordStatus};
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;

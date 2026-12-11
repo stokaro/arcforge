@@ -93,9 +93,17 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
             seen.iter()
                 .any(|sample| (1..u64::from(count)).contains(&sample.entries))
         );
+        // The steps after the index count on while the entries stay.
         assert!(
-            seen.windows(2)
-                .all(|pair| pair[0].entries < pair[1].entries)
+            seen.windows(2).all(|pair| {
+                (pair[0].entries, pair[0].steps) < (pair[1].entries, pair[1].steps)
+            })
+        );
+        assert_eq!(
+            seen.iter()
+                .filter(|sample| sample.total_steps.is_some())
+                .count(),
+            3
         );
         assert!(
             seen.iter()
@@ -360,6 +368,14 @@ fn list_progress_uses_a_percentage_for_the_known_entry_count() {
         open_progress_status(&OpenProgress::entries(OpenPhase::Preparing, 4, Some(4))),
         "Finalizing the list…"
     );
+    assert_eq!(
+        open_progress_status(&OpenProgress {
+            steps: 3,
+            total_steps: Some(4),
+            ..OpenProgress::entries(OpenPhase::Preparing, 4, Some(4))
+        }),
+        "Finalizing the list… 75%"
+    );
 }
 
 #[test]
@@ -446,8 +462,8 @@ fn a_private_copy_shows_how_far_it_has_come() {
 
 /// Bytes decoded, such as the TAR in a `.tar.gz` or the files before an
 /// entry of a solid archive, show apart from the file's bytes, with their
-/// total only where the archive records it and never as a percentage
-/// (#564).
+/// total only where the archive records it (#564). Without that total the
+/// copy has no percentage.
 #[test]
 fn decoded_bytes_show_apart_from_the_files_bytes() {
     use arcforge_core::archive::{OpenPhase, OpenProgress};
@@ -460,7 +476,7 @@ fn decoded_bytes_show_apart_from_the_files_bytes() {
     assert!(reports_open_progress(&status), "{status}");
     assert_eq!(
         status,
-        "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded"
+        "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB (30%) · 45.0 MiB decoded"
     );
     let copying = OpenProgress::bytes(OpenPhase::Copying, 0, Some(12 * 1024 * 1024))
         .decoded(180 * 1024 * 1024, None);
@@ -469,11 +485,11 @@ fn decoded_bytes_show_apart_from_the_files_bytes() {
         "Copying the archive to a private file… 0 B of 12.0 MiB · 180.0 MiB decoded to reach it"
     );
     let known = open_progress_status(&copying.decoded(180 * 1024 * 1024, Some(256 * 1024 * 1024)));
-    assert!(
-        known.ends_with(" · 180.0 MiB of 256.0 MiB decoded to reach it"),
-        "{known}"
+    // With both totals the share is of what is decoded and what is written.
+    assert_eq!(
+        known,
+        "Copying the archive to a private file… 0 B of 12.0 MiB (67%) · 180.0 MiB of 256.0 MiB decoded to reach it"
     );
-    assert!(!status.contains('%') && !known.contains('%'));
 }
 
 /// Opening a `.tar.gz` shows the TAR decoded apart from the compressed
@@ -542,7 +558,10 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
         status.starts_with("Reading archive metadata… ") && status.ends_with(" decoded"),
         "{status}"
     );
-    assert!(!status.contains('%'), "{status}");
+    // The share is of the file's bytes, not of the decoded ones.
+    let (read, decoded) = status.rsplit_once(" · ").unwrap();
+    assert!(read.ends_with(" (99%)"), "{status}");
+    assert!(!decoded.contains('%'), "{status}");
 }
 
 /// A TAR of `members`, each a file with a ustar header.
@@ -568,6 +587,129 @@ fn ustar(members: &[(&str, &[u8])]) -> Vec<u8> {
     }
     tar.resize(tar.len() + 1024, 0);
     tar
+}
+
+/// A copy or a read that goes on at a steady speed shows about how long it
+/// still takes, and another open starts measuring again (#565).
+#[test]
+fn a_steady_read_shows_the_time_it_has_left() {
+    use arcforge_core::archive::{OpenPhase, OpenProgress};
+    let ticket = |request| jobs::Ticket {
+        generation: 1,
+        request,
+    };
+    let mut workspace = ArchiveWorkspace::default();
+    let start = Instant::now();
+    // 10 MiB a second of 620 MiB.
+    let copying = |tenths: u64| {
+        OpenProgress::bytes(
+            OpenPhase::Copying,
+            tenths * 1024 * 1024,
+            Some(620 * 1024 * 1024),
+        )
+    };
+    for tenths in 0..20 {
+        workspace.show_open_progress(
+            ticket(1),
+            &copying(tenths),
+            start + Duration::from_millis(tenths * 100),
+        );
+        assert!(!workspace.status.ends_with(" left"), "{}", workspace.status);
+    }
+    workspace.show_open_progress(ticket(1), &copying(20), start + Duration::from_secs(2));
+    assert_eq!(
+        workspace.status,
+        "Copying the archive to a private file… 20.0 MiB of 620.0 MiB (3%) · about a minute left"
+    );
+    assert!(reports_open_progress(&workspace.status));
+    // Another open has its own speed.
+    workspace.show_open_progress(ticket(2), &copying(21), start + Duration::from_secs(3));
+    assert_eq!(
+        workspace.status,
+        "Copying the archive to a private file… 21.0 MiB of 620.0 MiB (3%)"
+    );
+    // A report that comes after Stop leaves the line alone.
+    workspace.status = "Cancellation requested…".into();
+    workspace.show_open_progress(ticket(2), &copying(22), start + Duration::from_secs(4));
+    assert_eq!(workspace.status, "Cancellation requested…");
+}
+
+/// An archive whose filename encoding is remembered has its names read once
+/// more before the list is prepared, and the status counts them (#565).
+#[test]
+fn the_names_read_again_with_a_remembered_encoding_are_counted() {
+    use arcforge_core::archive::{
+        CancellationToken, FilenameChoice, FilenameEncoding, OpenPhase, OpenProgressSink,
+        remember_filename_policy,
+    };
+    let fixture = Fixture::new(b"unused.txt");
+    write_many_entries(&fixture.path, 5_000, 0).unwrap();
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp866),
+            recovery: false,
+            representation: None,
+        },
+        ..FilenamePolicy::default()
+    };
+    let open = |policy: &FilenamePolicy| {
+        open_archive(
+            &fixture.path,
+            policy,
+            &ArchiveLimits::user_started(),
+            &cancel,
+        )
+        .unwrap()
+    };
+    let store = fixture.directory.join("preferences").join("names.json");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    remember_filename_policy(&store, &open(&policy), now, &cancel).unwrap();
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = seen.clone();
+        OpenProgressSink::new(move |sample| seen.lock().unwrap().push(sample))
+    };
+    let document = crate::filename_review::load_preferences(
+        open(&FilenamePolicy::default()),
+        Some(&store),
+        &cancel,
+        &sink,
+    )
+    .unwrap();
+    assert!(document.filename_preferences.active);
+    assert_eq!(document.source.policy, policy);
+    let seen = seen.lock().unwrap();
+    let names = seen
+        .iter()
+        .filter(|sample| sample.phase == OpenPhase::Listing)
+        .collect::<Vec<_>>();
+    assert_eq!(names.first().map(|sample| sample.entries), Some(0));
+    assert!(
+        names
+            .iter()
+            .all(|sample| sample.total_entries == Some(5_000))
+    );
+    // The list is prepared after the names, not between them.
+    let first = seen
+        .iter()
+        .position(|sample| sample.phase == OpenPhase::Preparing)
+        .unwrap();
+    assert_eq!(seen[first].entries, 0);
+    assert!(
+        seen[..first]
+            .iter()
+            .all(|sample| sample.phase == OpenPhase::Listing)
+    );
+    assert!(
+        seen[first..]
+            .iter()
+            .all(|sample| sample.phase == OpenPhase::Preparing)
+    );
 }
 
 /// A password's key derivation reads nothing; the status says what it is
@@ -603,7 +745,10 @@ fn the_search_volumes_and_second_hash_show_their_bytes() {
         Some(8 * 1024 * 1024),
     ));
     assert!(reports_open_progress(&detecting), "{detecting}");
-    assert_eq!(detecting, "Looking for the archive… 4.0 MiB of 8.0 MiB");
+    assert_eq!(
+        detecting,
+        "Looking for the archive… 4.0 MiB of 8.0 MiB (50%)"
+    );
     let volume = OpenProgress {
         volume: 2,
         total_volumes: Some(5),
@@ -626,7 +771,10 @@ fn the_search_volumes_and_second_hash_show_their_bytes() {
         Some(6 * 1024 * 1024),
     ));
     assert!(reports_open_progress(&rehash), "{rehash}");
-    assert_eq!(rehash, "Verifying archive metadata… 3.0 MiB of 6.0 MiB");
+    assert_eq!(
+        rehash,
+        "Verifying archive metadata… 3.0 MiB of 6.0 MiB (50%)"
+    );
 }
 
 fn millis(duration: Duration) -> String {

@@ -327,8 +327,8 @@ goes through its stages again, and their counters start over.
 | Password | `Password` (#566) | Deriving the key of the password the archive was opened with, which reads nothing; between or after reads | iterations as steps | the iterations the archive declares |
 | Checking | `Checking` | Each entry's own header against the directory | entries | the count |
 | Verifying | `Verifying` | Reading the same directory and headers again | bytes re-read, then entries (#563) | the directory size, then the count |
-| Listing | `Listing` | Names and the core listing | entries | the count |
-| Preparing | `Preparing` (desktop) | Index entries for the list, then finalize the view | entries indexed during the counted step | the snapshot count |
+| Listing | `Listing` | Names and the core listing; once more when the archive's filename encoding was remembered | entries | the count |
+| Preparing | `Preparing` (desktop) | Index entries for the list, then finalize the view | entries indexed during the counted step, then steps of the final part | the snapshot count, then 4 steps |
 | Ready | – | The reply of the current ticket replaces the document | – | – |
 
 ### Counters and units
@@ -364,6 +364,18 @@ goes through its stages again, and their counters start over.
   known in advance; never 100% before Ready. An estimate of the time left
   only for a byte counter with a known total after at least 2 s of steady
   throughput, and never for a decoded counter without a total.
+- The desktop and the CLI take both from the core since #565
+  (`OpenProgress::percent`, `OpenEstimate`), so they follow one rule:
+  - Entries of a known number measure a phase before its bytes do. The
+    bytes of a volume are of that volume, so a set has no percentage.
+  - A copy that first decodes what comes before its entry has both to do.
+    Its percentage is of the two together, and only where the archive
+    records the size of both or the entry itself is being written.
+  - "Steady" means that the last 2 s went between half and twice as fast as
+    the phase so far. The estimate is the bytes left at the speed of those
+    2 s. It changes at most once a second and is as coarse as it is
+    uncertain: "a few seconds left", "about 35 seconds left", "about 2
+    minutes left". It covers the current phase, not the ones after it.
 - When no report has arrived for a while, the last counters stay with the
   activity indicator; that is an honest stall, not a frozen window.
 
@@ -497,8 +509,9 @@ same measurement: the next open waited as long as the blocked read in the
 4. #564 (done): a decoded-bytes counter, decode progress forwarded in
    nested copies and previews (shared with #545), and no join of the RAR
    producer on drop.
-5. #565: counters for the desktop's list preparation, and the percentage
-   and estimate rules in the desktop and CLI.
+5. #565 (done): counters for the desktop's list preparation and for the
+   names read again with a remembered encoding, and the percentage and
+   estimate rules in the desktop and CLI.
 6. #566 (done): progress and Cancel for RAR 5 key derivation at open
    (rars, on the ArcForge branch), and one derivation per distinct key per
    open.

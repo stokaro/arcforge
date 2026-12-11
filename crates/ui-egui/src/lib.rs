@@ -1061,6 +1061,8 @@ pub struct ArchiveWorkspace {
     /// The open that waits for canceled ones to end, and the status it
     /// shows once it starts.
     waiting_open: Option<(Ticket, String)>,
+    /// The time left of the phase the running open is in, from its reports.
+    open_estimate: Option<(Ticket, arcforge_core::archive::OpenEstimate)>,
     blocks_selection: bool,
     source_changed: bool,
     status: String,
@@ -1400,6 +1402,7 @@ impl ArchiveWorkspace {
             request: 0,
             current: None,
             waiting_open: None,
+            open_estimate: None,
             blocks_selection: false,
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
@@ -5821,6 +5824,28 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Show how far the open `ticket` has come with `sample`, which came at
+    /// `now`, and about how long its phase still takes once that can be said.
+    fn show_open_progress(
+        &mut self,
+        ticket: Ticket,
+        sample: &arcforge_core::archive::OpenProgress,
+        now: std::time::Instant,
+    ) {
+        if self.status.starts_with("Cancellation requested") {
+            return;
+        }
+        let mut estimate = match self.open_estimate.take() {
+            Some((measured, estimate)) if measured == ticket => estimate,
+            _ => Default::default(),
+        };
+        self.status = open_progress_status(sample);
+        if let Some(left) = estimate.update(sample, now) {
+            self.status.push_str(&format!(" · {left}"));
+        }
+        self.open_estimate = Some((ticket, estimate));
+    }
+
     fn apply_progress(&mut self, reply: ProgressReply) {
         if self.current != Some(reply.ticket) {
             return;
@@ -5843,9 +5868,7 @@ impl ArchiveWorkspace {
                 return;
             }
             jobs::JobProgress::Open(sample) => {
-                if !self.status.starts_with("Cancellation requested") {
-                    self.status = open_progress_status(&sample);
-                }
+                self.show_open_progress(reply.ticket, &sample, std::time::Instant::now());
                 return;
             }
             jobs::JobProgress::Recovery(sample) => {
@@ -13821,13 +13844,22 @@ fn open_progress_status(sample: &arcforge_core::archive::OpenProgress) -> String
     }
 }
 
+/// The phase and its counters, with the share of the phase that is done
+/// where its total is known.
 fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
     use arcforge_core::archive::OpenPhase;
+    let percent = sample
+        .percent()
+        .map(|percent| format!(" ({percent}%)"))
+        .unwrap_or_default();
     let entries = match sample.total_entries {
-        Some(total) => format!("{} of {total} entries", sample.entries),
+        Some(total) => format!("{} of {total} entries{percent}", sample.entries),
         None => format!("{} entries", sample.entries),
     };
-    let bytes = || bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+    let bytes = || {
+        let bytes = bytes_progress(sample.bytes, sample.total_bytes.unwrap_or(0));
+        format!("{bytes}{percent}")
+    };
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {}", bytes()),
         // A RAR volume set reads each volume's headers in turn.
@@ -13859,14 +13891,14 @@ fn open_phase_status(sample: &arcforge_core::archive::OpenProgress) -> String {
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
-            "Finalizing the list…".into()
+            match sample.total_steps.and(sample.percent()) {
+                Some(percent) => format!("Finalizing the list… {percent}%"),
+                None => "Finalizing the list…".into(),
+            }
         }
-        OpenPhase::Preparing => match sample.entries_percent() {
-            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
-            None => format!("Preparing the list… {entries}"),
-        },
+        OpenPhase::Preparing => format!("Preparing the list… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {}", bytes()),
-        OpenPhase::Password => match sample.steps_percent() {
+        OpenPhase::Password => match sample.percent() {
             Some(percent) => format!("Checking the password… {percent}%"),
             None => "Checking the password…".into(),
         },

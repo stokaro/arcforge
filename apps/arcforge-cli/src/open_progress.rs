@@ -1,11 +1,11 @@
 //! Progress of opening an archive, on stderr when it is a terminal.
 
 use std::io::{self, IsTerminal, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::{OpenPhase, OpenProgress, OpenProgressSink};
+use arcforge_core::archive::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink};
 
 /// An open that ends within this time shows no progress line.
 const QUIET_START: Duration = Duration::from_millis(300);
@@ -30,11 +30,20 @@ impl TerminalProgress {
         let started = Instant::now();
         let sink = {
             let shown = Arc::clone(&shown);
+            let estimate = Mutex::new(OpenEstimate::default());
             OpenProgressSink::new(move |sample| {
+                let left = estimate
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .update(&sample, Instant::now());
                 if started.elapsed() < QUIET_START {
                     return;
                 }
-                let (line, width) = rewrite(shown.load(Ordering::Relaxed), &status(&sample));
+                let mut line = status(&sample);
+                if let Some(left) = left {
+                    line = format!("{line} · {left}");
+                }
+                let (line, width) = rewrite(shown.load(Ordering::Relaxed), &line);
                 let mut stderr = io::stderr().lock();
                 let _ = stderr.write_all(line.as_bytes());
                 let _ = stderr.flush();
@@ -87,8 +96,8 @@ fn status(sample: &OpenProgress) -> String {
     if sample.decoded_bytes == 0 {
         return line;
     }
-    // Decoded bytes are shown apart from the file's bytes, and with no
-    // percentage: their total is rarely known before the end.
+    // Decoded bytes are shown apart from the file's bytes, which a
+    // percentage is of: their total is rarely known before the end.
     let decoded = of_total(sample.decoded_bytes, sample.total_decoded_bytes);
     match sample.phase {
         OpenPhase::Copying => format!("{line} · {decoded} decoded to reach it"),
@@ -108,12 +117,18 @@ fn of_total(done: u64, total: Option<u64>) -> String {
     }
 }
 
+/// The phase and its counters, with the share of the phase that is done
+/// where its total is known.
 fn phase_status(sample: &OpenProgress) -> String {
+    let percent = sample
+        .percent()
+        .map(|percent| format!(" ({percent}%)"))
+        .unwrap_or_default();
     let entries = match sample.total_entries {
-        Some(total) => format!("{} of {total} entries", sample.entries),
+        Some(total) => format!("{} of {total} entries{percent}", sample.entries),
         None => format!("{} entries", sample.entries),
     };
-    let bytes = of_total(sample.bytes, sample.total_bytes);
+    let bytes = format!("{}{percent}", of_total(sample.bytes, sample.total_bytes));
     match sample.phase {
         OpenPhase::Detecting => format!("Looking for the archive… {bytes}"),
         OpenPhase::Reading if sample.volume != 0 => match sample.total_volumes {
@@ -138,14 +153,14 @@ fn phase_status(sample: &OpenProgress) -> String {
         OpenPhase::Verifying => format!("Verifying entry headers… {entries}"),
         OpenPhase::Listing => format!("Reading names… {entries}"),
         OpenPhase::Preparing if sample.total_entries == Some(sample.entries) => {
-            "Finalizing the list…".into()
+            match sample.total_steps.and(sample.percent()) {
+                Some(percent) => format!("Finalizing the list… {percent}%"),
+                None => "Finalizing the list…".into(),
+            }
         }
-        OpenPhase::Preparing => match sample.entries_percent() {
-            Some(percent) => format!("Preparing the list… {entries} ({percent}%)"),
-            None => format!("Preparing the list… {entries}"),
-        },
+        OpenPhase::Preparing => format!("Preparing the list… {entries}"),
         OpenPhase::Copying => format!("Copying the archive to a private file… {bytes}"),
-        OpenPhase::Password => match sample.steps_percent() {
+        OpenPhase::Password => match sample.percent() {
             Some(percent) => format!("Checking the password… {percent}%"),
             None => "Checking the password…".into(),
         },
@@ -177,7 +192,7 @@ mod tests {
                 1024 * 1024,
                 Some(4 * 1024 * 1024)
             )),
-            "Reading archive metadata… 1.0 MiB of 4.0 MiB"
+            "Reading archive metadata… 1.0 MiB of 4.0 MiB (25%)"
         );
         assert_eq!(
             status(&OpenProgress {
@@ -185,18 +200,18 @@ mod tests {
                 total_bytes: Some(4096),
                 ..OpenProgress::entries(OpenPhase::Reading, 0, Some(10))
             }),
-            "Reading archive metadata… 0 of 10 entries"
+            "Reading archive metadata… 0 of 10 entries (0%)"
         );
         assert_eq!(
             status(&OpenProgress::entries(OpenPhase::Checking, 5, Some(10))),
-            "Checking entry headers… 5 of 10 entries"
+            "Checking entry headers… 5 of 10 entries (50%)"
         );
         assert_eq!(
             status(&OpenProgress {
                 entries: 3,
                 ..OpenProgress::bytes(OpenPhase::Reading, 0, Some(1024 * 1024))
             }),
-            "Reading archive metadata… 3 entries · 0.0 MiB of 1.0 MiB"
+            "Reading archive metadata… 3 entries · 0.0 MiB of 1.0 MiB (0%)"
         );
         let copying = status(&OpenProgress::bytes(
             OpenPhase::Copying,
@@ -205,7 +220,7 @@ mod tests {
         ));
         assert_eq!(
             copying,
-            "Copying the archive to a private file… 2.0 MiB of 8.0 MiB"
+            "Copying the archive to a private file… 2.0 MiB of 8.0 MiB (25%)"
         );
         // The copy's line is rewritten like the others: the inner archive's
         // shorter listing line that follows pads over it, without escapes.
@@ -253,7 +268,7 @@ mod tests {
                 2 * 1024 * 1024,
                 Some(8 * 1024 * 1024)
             )),
-            "Looking for the archive… 2.0 MiB of 8.0 MiB"
+            "Looking for the archive… 2.0 MiB of 8.0 MiB (25%)"
         );
         let volume = OpenProgress {
             volume: 3,
@@ -277,11 +292,11 @@ mod tests {
                 1024 * 1024,
                 Some(4 * 1024 * 1024)
             )),
-            "Verifying archive metadata… 1.0 MiB of 4.0 MiB"
+            "Verifying archive metadata… 1.0 MiB of 4.0 MiB (25%)"
         );
         assert_eq!(
             status(&OpenProgress::entries(OpenPhase::Verifying, 5, Some(10))),
-            "Verifying entry headers… 5 of 10 entries"
+            "Verifying entry headers… 5 of 10 entries (50%)"
         );
     }
 
@@ -297,7 +312,7 @@ mod tests {
         .decoded(45 * 1024 * 1024, None);
         assert_eq!(
             status(&listing),
-            "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded"
+            "Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB (30%) · 45.0 MiB decoded"
         );
         // An entry of a solid archive opened as an archive: nothing of it
         // is written yet while the members before it are decoded.
@@ -307,15 +322,14 @@ mod tests {
             status(&copying),
             "Copying the archive to a private file… 0.0 MiB of 12.0 MiB · 180.0 MiB decoded to reach it"
         );
-        // With a total the archive records, the decoded bytes are of it,
-        // still without a percentage.
+        // With a total the archive records, the decoded bytes are of it, and
+        // the share is of what is decoded and what is written.
         let known = copying.decoded(180 * 1024 * 1024, Some(256 * 1024 * 1024));
         let line = status(&known);
-        assert!(
-            line.ends_with("· 180.0 MiB of 256.0 MiB decoded to reach it"),
-            "{line}"
+        assert_eq!(
+            line,
+            "Copying the archive to a private file… 0.0 MiB of 12.0 MiB (67%) · 180.0 MiB of 256.0 MiB decoded to reach it"
         );
-        assert!(!status(&listing).contains('%') && !line.contains('%'));
         // Nothing decoded, nothing said.
         assert_eq!(
             status(&OpenProgress::bytes(
@@ -323,7 +337,7 @@ mod tests {
                 0,
                 Some(1024 * 1024)
             )),
-            "Copying the archive to a private file… 0.0 MiB of 1.0 MiB"
+            "Copying the archive to a private file… 0.0 MiB of 1.0 MiB (0%)"
         );
     }
 }

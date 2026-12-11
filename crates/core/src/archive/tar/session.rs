@@ -367,15 +367,15 @@ impl ArchiveSession for TarSession {
         &self,
         policy: &FilenamePolicy,
         cancel: &CancellationToken,
+        progress: &super::super::OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
         let outer = self.outer.as_ref().map(|outer| outer.format);
-        let progress = super::super::OpenProgressSink::default();
         Ok(super::entries::build(
             &self.listing,
             policy,
             outer,
-            (cancel, &progress),
+            (cancel, progress),
             &mut |_| {},
         )?
         .entries)

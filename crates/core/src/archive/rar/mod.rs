@@ -2649,6 +2649,7 @@ impl ArchiveSession for RarSession {
         &self,
         policy: &FilenamePolicy,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         policy.validate().map_err(ArchiveError::Unsupported)?;
         build_entries(
@@ -2657,7 +2658,7 @@ impl ArchiveSession for RarSession {
             policy,
             self.detected,
             cancel,
-            &OpenProgressSink::default(),
+            progress,
         )
     }
 

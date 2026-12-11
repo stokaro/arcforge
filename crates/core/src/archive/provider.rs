@@ -1211,6 +1211,7 @@ impl ArchiveSession for SourceState {
         &self,
         policy: &FilenamePolicy,
         cancel: &CancellationToken,
+        progress: &OpenProgressSink,
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         validate_policy(policy, Some(self.records.len() as u64))?;
         // Reading the names another way is a listing the user waits for and
@@ -1220,7 +1221,7 @@ impl ArchiveSession for SourceState {
             policy,
             cancel,
             ArchiveLimits::user_started().operation_timeout,
-            &OpenProgressSink::default(),
+            progress,
         )?;
         Ok(entries)
     }

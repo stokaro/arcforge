@@ -4136,7 +4136,8 @@ fn validate_sfx_info_state(value: &Value) -> Result<()> {
 
 /// Scene 105: the open of `SEARCH_FIXTURE` is still running, held after a
 /// report of its search for the archive, and the status line shows that
-/// report: some bytes read of all it will read, which is more than 1 MiB.
+/// report: some bytes read of all it will read, which is more than 1 MiB,
+/// and their share.
 fn validate_search_status_state(value: &Value) -> Result<()> {
     let search = &value["archive_search"];
     let scanned = search["scanned_bytes"].as_u64().unwrap_or(0);
@@ -4150,9 +4151,10 @@ fn validate_search_status_state(value: &Value) -> Result<()> {
         && total >= SEARCH_STUB_BYTES as u64
         && (1..total).contains(&scanned)
         && value["workspace_status"].as_str().is_some_and(|status| {
-            status
-                .strip_prefix(SEARCH_STATUS)
-                .is_some_and(|bytes| bytes.contains(" of ") && bytes.ends_with("MiB"))
+            status.strip_prefix(SEARCH_STATUS).is_some_and(|bytes| {
+                bytes.contains(" of ")
+                    && bytes.ends_with(&format!("MiB ({}%)", scanned * 100 / total))
+            })
         });
     if valid {
         Ok(())
@@ -8770,7 +8772,7 @@ mod tests {
         status["opening_archive"] = json!(SEARCH_FIXTURE);
         status["open_running"] = json!(true);
         status["workspace_error"] = json!(null);
-        status["workspace_status"] = json!("Looking for the archive… 64.0 KiB of 3.0 MiB");
+        status["workspace_status"] = json!("Looking for the archive… 64.0 KiB of 3.0 MiB (2%)");
         status["archive_search"] = json!({
             "scanned_bytes": 65_536,
             "scan_total_bytes": 3_160_000,
@@ -8802,11 +8804,19 @@ mod tests {
             ("/workspace_error", json!("Could not open the file")),
             (
                 "/workspace_status",
-                json!("Reading archive metadata… 64.0 KiB of 3.0 MiB"),
+                json!("Reading archive metadata… 64.0 KiB of 3.0 MiB (2%)"),
             ),
             (
                 "/workspace_status",
                 json!("Looking for the archive… 64.0 KiB"),
+            ),
+            (
+                "/workspace_status",
+                json!("Looking for the archive… 64.0 KiB of 3.0 MiB"),
+            ),
+            (
+                "/workspace_status",
+                json!("Looking for the archive… 64.0 KiB of 3.0 MiB (3%)"),
             ),
             ("/archive_search/scanned_bytes", json!(0)),
             ("/archive_search/scanned_bytes", json!(3_160_000)),

@@ -359,11 +359,9 @@ impl PreparedDocument {
             search_keys.push(entry.name.display.to_lowercase());
             folders.add_entry(index, cancel)?;
         }
-        // The index count is complete. There is still a view to finalize.
-        progress.report_now(preparation_sample(
-            snapshot.entries.len(),
-            snapshot.entries.len(),
-        ));
+        // The index count is complete. There is still a view to finalize,
+        // which takes about as long again for a million entries.
+        progress.report_now(finalizing_sample(0, snapshot.entries.len()));
         let mut staged = Vec::new();
         let mut staged_folders = Vec::new();
         for (path, &id) in &edits.files().copied {
@@ -445,6 +443,7 @@ impl PreparedDocument {
                 folder_totals[parent].add(subtree)?;
             }
         }
+        progress.report_now(finalizing_sample(1, snapshot.entries.len()));
         let mut outline: Vec<_> = folders
             .iter()
             .enumerate()
@@ -528,6 +527,7 @@ impl PreparedDocument {
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
         check_cancel(cancel)?;
+        progress.report_now(finalizing_sample(2, snapshot.entries.len()));
         let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
         let changes =
             super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
@@ -1523,6 +1523,19 @@ pub(super) fn preparation_sample(done: usize, total: usize) -> OpenProgress {
     OpenProgress::entries(OpenPhase::Preparing, done as u64, Some(total as u64))
 }
 
+/// The steps of a view after its entries are indexed: the folders' totals,
+/// the outline, and the properties with the changes. The rows are the last,
+/// and the document follows them.
+const FINALIZING_STEPS: u64 = 4;
+
+fn finalizing_sample(done: u64, total: usize) -> OpenProgress {
+    OpenProgress {
+        steps: done,
+        total_steps: Some(FINALIZING_STEPS),
+        ..preparation_sample(total, total)
+    }
+}
+
 /// The same for the open of `path`, which a capture may hold.
 fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -> OpenProgressSink {
     let progress = Arc::clone(progress);
@@ -2076,7 +2089,6 @@ fn open_nested(
             )));
         }
     };
-    sink.report_now(preparation_sample(0, snapshot.entries.len()));
     let document =
         super::filename_review::load_preferences(snapshot, open.preferences, cancel, &sink)?;
     document.agree_memory(open.child_memory);
@@ -2087,6 +2099,7 @@ fn open_nested(
         .folder
         .filter(|folder| document.folders.binary_search(folder).is_ok())
         .map(str::to_owned);
+    sink.report_now(finalizing_sample(3, document.snapshot.entries.len()));
     let rows = document.view_rows("", folder.as_deref(), open.mode, &BTreeSet::new(), cancel)?;
     Ok(Completed::NestedOpened {
         document,
@@ -2341,7 +2354,6 @@ pub(super) fn execute(
                 }
                 Err(error) => return Err(error),
             };
-            open_progress.report_now(preparation_sample(0, snapshot.entries.len()));
             let document = super::filename_review::load_preferences(
                 snapshot,
                 preferences.as_deref(),
@@ -2350,6 +2362,7 @@ pub(super) fn execute(
             )?;
             document.agree_memory(*memory);
             let document = Arc::new(document);
+            open_progress.report_now(finalizing_sample(3, document.snapshot.entries.len()));
             let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
             Ok(Completed::Document {
                 document,

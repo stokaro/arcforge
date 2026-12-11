@@ -1967,7 +1967,15 @@ fn archive_operation(
         if operation == ArchiveOperation::FilenamePreview {
             options.policy = policy;
         } else {
-            snapshot = match arcforge_core::archive::reinterpret(&snapshot, &policy, &cancel) {
+            let progress = open_progress::TerminalProgress::new();
+            let read = arcforge_core::archive::reinterpret_with_progress(
+                &snapshot,
+                &policy,
+                &cancel,
+                progress.sink(),
+            );
+            progress.clear();
+            snapshot = match read {
                 Ok(snapshot) => snapshot,
                 Err(error) => return archive_error(error, options.json),
             };
