@@ -7,6 +7,7 @@ use arcforge_core::archive::{ArchiveError, UpdateMode};
 use arcforge_core::{BuildVariant, EditionFeature};
 
 use super::edits::EditAction;
+use super::help::HelpItem;
 use super::jobs::Task;
 use super::row_menu::{MenuCommand, MenuEntry};
 use super::{ArchiveWorkspace, WorkspaceCommand};
@@ -24,14 +25,29 @@ impl WorkspaceCommand {
             Self::AddFiles(mode) | Self::AddFolder(mode) if *mode != UpdateMode::AddReplace => {
                 EditionFeature::UpdateFromDisk
             }
-            // Rename…, Move To… and the Trash of the archive's own file
-            // change nothing inside it. Cut also edits text.
+            Self::NewArchive
+            | Self::RepairArchive
+            | Self::RebuildVolumes
+            | Self::ZipWriteLimits
+            | Self::MacMetadata => EditionFeature::Creating,
+            // Rename…, Move To… and the Trash change the archive's own file.
             Self::MoveArchive(_)
-            | Self::Cut
             | Self::AddFiles(_)
             | Self::AddFolder(_)
             | Self::PortableCleanup
-            | Self::NewArchive
+            | Self::DeleteSelected
+            | Self::NewFolder
+            | Self::Save
+            | Self::SaveAs
+            | Self::ConvertFilenamesToUtf8
+            | Self::ToggleStagedChanges => EditionFeature::Editing,
+            Self::ForgetRememberedPassword | Self::ForgetAllRememberedPasswords => {
+                EditionFeature::Passwords
+            }
+            // Cut, Copy, Paste, Undo and Redo also edit text.
+            Self::Cut
+            | Self::Undo
+            | Self::Redo
             | Self::OpenArchive
             | Self::OpenByPath
             | Self::OpenAs
@@ -43,26 +59,14 @@ impl WorkspaceCommand {
             | Self::FindCommand
             | Self::ReviewSettingsFilenameFallback { .. }
             | Self::ResetWorkspaceSettings
-            | Self::ZipWriteLimits
-            | Self::MacMetadata
             | Self::CloseArchive
             | Self::CloseWindow
-            | Self::DeleteSelected
-            | Self::Undo
-            | Self::Redo
-            | Self::Save
-            | Self::SaveAs
             | Self::ReopenArchive
             | Self::FilenameEncoding
-            | Self::ConvertFilenamesToUtf8
             | Self::ExportListing { .. }
             | Self::ExtractAll
             | Self::ExtractSelected
             | Self::TestArchive
-            | Self::ForgetRememberedPassword
-            | Self::ForgetAllRememberedPasswords
-            | Self::RepairArchive
-            | Self::RebuildVolumes
             | Self::PreviewSelected
             | Self::OpenPreviewWindow
             | Self::SelectAllPreview
@@ -79,7 +83,6 @@ impl WorkspaceCommand {
             | Self::ToggleColumn(_)
             | Self::MoveColumn { .. }
             | Self::ToggleAutoSizeColumns
-            | Self::ToggleStagedChanges
             | Self::GoBack
             | Self::GoForward
             | Self::OpenSelectedFolder
@@ -101,7 +104,6 @@ impl WorkspaceCommand {
             | Self::CancelOperation
             | Self::Copy
             | Self::Paste
-            | Self::NewFolder
             | Self::Appearance(_)
             | Self::ToggleHiddenFiles
             | Self::Help(_) => return None,
@@ -109,11 +111,33 @@ impl WorkspaceCommand {
     }
 }
 
+impl WorkspaceCommand {
+    fn offered_in(&self, edition: BuildVariant) -> bool {
+        match self {
+            // The pointer to ArcForge is only in an edition that creates
+            // no archive.
+            Self::Help(HelpItem::CreatingArchives) => !edition.has(EditionFeature::Creating),
+            command => command.feature().is_none_or(|feature| edition.has(feature)),
+        }
+    }
+}
+
 impl MenuCommand {
+    fn offered_in(&self, edition: BuildVariant) -> bool {
+        match self {
+            Self::Workspace(command @ WorkspaceCommand::Help(_)) => command.offered_in(edition),
+            command => command.feature().is_none_or(|feature| edition.has(feature)),
+        }
+    }
+
     fn feature(&self) -> Option<EditionFeature> {
         match self {
-            // In a menu of the archive's list, Cut starts a move of entries.
+            // In a menu of the archive's list, Cut starts a move of entries,
+            // and Copy and Paste make copies of them in the archive.
             Self::Workspace(WorkspaceCommand::Cut) => Some(EditionFeature::Renaming),
+            Self::Workspace(WorkspaceCommand::Copy | WorkspaceCommand::Paste) => {
+                Some(EditionFeature::Editing)
+            }
             Self::Workspace(command) => command.feature(),
             Self::SetAutomaticEditorSaves { .. } => Some(EditionFeature::EditorChanges),
             Self::OpenFolder(_)
@@ -143,10 +167,7 @@ pub(super) fn offered(edition: BuildVariant, entries: Vec<MenuEntry>) -> Vec<Men
     let mut kept: Vec<MenuEntry> = entries
         .into_iter()
         .filter_map(|entry| match entry {
-            MenuEntry::Item { ref command, .. } => command
-                .feature()
-                .is_none_or(|feature| edition.has(feature))
-                .then_some(entry),
+            MenuEntry::Item { ref command, .. } => command.offered_in(edition).then_some(entry),
             MenuEntry::Submenu {
                 title,
                 enabled,
@@ -180,9 +201,31 @@ pub(super) fn offered(edition: BuildVariant, entries: Vec<MenuEntry>) -> Vec<Men
 /// Refuse a job that `edition` leaves out. No command of such an edition
 /// starts one; this is the last check before the worker runs it.
 pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveError> {
-    use EditionFeature::{Automation, EditorChanges, ProtectedArchives, Renaming};
+    use super::filename_review::FilenameTask;
+    use super::recovery::RecoveryTask;
+    use EditionFeature::{
+        Automation, Creating, Editing, EditorChanges, Passwords, ProtectedArchives, Renaming,
+    };
 
     let allowed = match task {
+        Task::PlanCreation { .. } | Task::CheckCreation { .. } | Task::Create { .. }
+            if !edition.has(Creating) =>
+        {
+            false
+        }
+        Task::Recovery(RecoveryTask::Rebuild { .. } | RecoveryTask::Repair { .. }) => {
+            edition.has(Creating)
+        }
+        Task::PlanCleanup { .. }
+        | Task::PlanInputs { .. }
+        | Task::Edit { .. }
+        | Task::Save { .. }
+        | Task::Filenames(FilenameTask::Apply { .. })
+            if !edition.has(Editing) =>
+        {
+            false
+        }
+        Task::Unlock { .. } => edition.has(Passwords),
         Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
         Task::PlanCreation { filter, preset, .. } => {
             (filter.is_none() && preset.is_none()) || edition.has(Automation)
@@ -221,26 +264,31 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
 }
 
 impl ArchiveWorkspace {
-    /// The edition this window is. The tests start with the full one, also
-    /// when they are compiled as another.
-    pub(super) const EDITION: BuildVariant = if cfg!(test) {
-        BuildVariant::Full
-    } else {
+    /// The edition this window is: the one that was compiled. As that is a
+    /// constant, the compiler leaves out what the edition does not have
+    /// wherever the window asks [`Self::has`] first (#643). The tests start
+    /// with the full one, also when they are compiled as another, and can
+    /// choose another one.
+    #[cfg(not(test))]
+    #[inline(always)]
+    pub fn edition(&self) -> BuildVariant {
         BuildVariant::CURRENT
-    };
+    }
 
+    #[cfg(test)]
     pub fn edition(&self) -> BuildVariant {
         self.edition
     }
 
+    #[inline(always)]
     pub(super) fn has(&self, feature: EditionFeature) -> bool {
-        self.edition.has(feature)
+        self.edition().has(feature)
     }
 
     /// Whether this edition has `command`. A shell asks before it makes a
     /// menu item or a toolbar button for it.
     pub fn offers(&self, command: &WorkspaceCommand) -> bool {
-        command.feature().is_none_or(|feature| self.has(feature))
+        command.offered_in(self.edition())
     }
 
     /// The menu items for the application chosen for a kind of file. One
@@ -254,6 +302,6 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn offers_menu_command(&self, command: &MenuCommand) -> bool {
-        command.feature().is_none_or(|feature| self.has(feature))
+        command.offered_in(self.edition())
     }
 }

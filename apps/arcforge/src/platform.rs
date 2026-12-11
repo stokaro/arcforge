@@ -927,6 +927,7 @@ impl NativeShell {
                 } else {
                     let edition = arcforge_platform_macos::Edition {
                         name: workspace.edition().edition(),
+                        application: workspace.edition().application_name(),
                         offers: &|command| offers(workspace, command),
                     };
                     arcforge_platform_macos::NativeShell::attach(frame, edition, move || {
@@ -2218,6 +2219,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::ReportIssue => HelpItem::ReportIssue,
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
+            arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),
         Native::EditPlaces => Workspace::OpenPlacesSettings,
         Native::EditPresets => Workspace::OpenPresetSettings,
@@ -2576,8 +2578,9 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
 }
 
 /// The window is the edition that was compiled, and the menu bar of the free
-/// one has the rest of the commands (#784). `cargo xtask test --variant free`
-/// runs this in that edition.
+/// one has the rest of the commands (#784), that of ArcForge Unpacker Free
+/// those that read and extract (#643). `cargo xtask test --variant free` and
+/// `--variant unpacker-free` run this in those editions.
 #[cfg(all(test, target_os = "macos"))]
 #[test]
 fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
@@ -2600,9 +2603,48 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "SelectByFilter",
             "EditPresets",
         ]
+    } else if cfg!(arcforge_variant = "unpacker-free") {
+        &[
+            "NewArchive",
+            "AddFiles",
+            "AddFolder",
+            "NewFolder",
+            "DeleteSelected",
+            "RenameSelected",
+            "Save",
+            "SaveAs",
+            "MoveArchive(Rename)",
+            "MoveArchive(Trash)",
+            "MoveArchive(Documents)",
+            "MoveArchive(Desktop)",
+            "MoveArchive(Downloads)",
+            "MoveArchive(OtherFolder)",
+            "UpdateFiles",
+            "UpdateFolder",
+            "FreshenFiles",
+            "FreshenFolder",
+            "SynchronizeFolder",
+            "ConvertFilenamesToUtf8",
+            "PortableCleanup",
+            "RepairArchive",
+            "RebuildVolumes",
+            "ZipWriteLimits",
+            "MacMetadata",
+            "ToggleStagedChanges",
+            "ForgetRememberedPassword",
+            "ForgetAllRememberedPasswords",
+            "SelectByFilter",
+            "EditPresets",
+        ]
     } else {
         &[]
     };
+    // Only ArcForge Unpacker Free points to ArcForge.
+    let expected: Vec<&str> = expected
+        .iter()
+        .copied()
+        .chain(Some("Help(CreatingArchives)").filter(|_| !cfg!(arcforge_variant = "unpacker-free")))
+        .collect();
     let sorted = |names: Vec<String>| {
         let mut names = names;
         names.sort();

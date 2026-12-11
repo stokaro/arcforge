@@ -36,18 +36,26 @@ const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
     IN_A_MENU
 };
 
-// The unpacker is not here: #643 decides what it has.
 const EVERY: &[BuildVariant] = &[
+    BuildVariant::Full,
+    BuildVariant::AppStore,
+    BuildVariant::Free,
+    BuildVariant::UnpackerFree,
+];
+/// The editions that create and change archives and open protected ones:
+/// all but ArcForge Unpacker Free (#643).
+const WRITERS: &[BuildVariant] = &[
     BuildVariant::Full,
     BuildVariant::AppStore,
     BuildVariant::Free,
 ];
 /// Left out of the free macOS edition (#784).
 const PAID: &[BuildVariant] = &[BuildVariant::Full, BuildVariant::AppStore];
+const UNPACKER: &[BuildVariant] = &[BuildVariant::UnpackerFree];
 
 commands! {
-    C::PortableCleanup => C::PortableCleanup, IN_A_MENU, EVERY;
-    C::NewArchive => C::NewArchive, IN_A_MENU, EVERY;
+    C::PortableCleanup => C::PortableCleanup, IN_A_MENU, WRITERS;
+    C::NewArchive => C::NewArchive, IN_A_MENU, WRITERS;
     C::NewArchiveWith(_) => C::NewArchiveWith(PresetChoice::Nothing), ONE_PER_PRESET, PAID;
     C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET, PAID;
     C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU, PAID;
@@ -65,19 +73,19 @@ commands! {
         choice: FilenameChoice::default(),
     }, Some("a button in Settings"), EVERY;
     C::ResetWorkspaceSettings => C::ResetWorkspaceSettings, Some("a button in Settings"), EVERY;
-    C::ZipWriteLimits => C::ZipWriteLimits, IN_A_MENU, EVERY;
-    C::MacMetadata => C::MacMetadata, IN_A_MENU, EVERY;
+    C::ZipWriteLimits => C::ZipWriteLimits, IN_A_MENU, WRITERS;
+    C::MacMetadata => C::MacMetadata, IN_A_MENU, WRITERS;
     C::CloseArchive => C::CloseArchive, IN_A_MENU, EVERY;
     C::CloseWindow => C::CloseWindow, IN_A_MENU, EVERY;
-    C::DeleteSelected => C::DeleteSelected, IN_A_MENU, EVERY;
+    C::DeleteSelected => C::DeleteSelected, IN_A_MENU, WRITERS;
     C::RenameSelected => C::RenameSelected, IN_A_MENU, PAID;
     C::Undo => C::Undo, IN_A_MENU, EVERY;
     C::Redo => C::Redo, IN_A_MENU, EVERY;
-    C::Save => C::Save, IN_A_MENU, EVERY;
-    C::SaveAs => C::SaveAs, IN_A_MENU, EVERY;
+    C::Save => C::Save, IN_A_MENU, WRITERS;
+    C::SaveAs => C::SaveAs, IN_A_MENU, WRITERS;
     C::ReopenArchive => C::ReopenArchive, IN_A_MENU, EVERY;
     C::FilenameEncoding => C::FilenameEncoding, IN_A_MENU, EVERY;
-    C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU, EVERY;
+    C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU, WRITERS;
     C::ExportListing { .. } => C::ExportListing {
         scope: ListingScope::Archive,
         format: ListingFormat::Csv,
@@ -85,10 +93,10 @@ commands! {
     C::ExtractAll => C::ExtractAll, IN_A_MENU, EVERY;
     C::ExtractSelected => C::ExtractSelected, IN_A_MENU, EVERY;
     C::TestArchive => C::TestArchive, IN_A_MENU, EVERY;
-    C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU, EVERY;
-    C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU, EVERY;
-    C::RepairArchive => C::RepairArchive, IN_A_MENU, EVERY;
-    C::RebuildVolumes => C::RebuildVolumes, IN_A_MENU, EVERY;
+    C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU, WRITERS;
+    C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU, WRITERS;
+    C::RepairArchive => C::RepairArchive, IN_A_MENU, WRITERS;
+    C::RebuildVolumes => C::RebuildVolumes, IN_A_MENU, WRITERS;
     C::PreviewSelected => C::PreviewSelected, IN_A_MENU, EVERY;
     C::OpenPreviewWindow => C::OpenPreviewWindow, IN_A_MENU, EVERY;
     C::SelectAllPreview => C::SelectAllPreview, Some("Edit > Select All in the Preview window"), EVERY;
@@ -108,7 +116,7 @@ commands! {
         left: true,
     }, Some("the menu of a column heading"), EVERY;
     C::ToggleAutoSizeColumns => C::ToggleAutoSizeColumns, IN_A_MENU, EVERY;
-    C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU, EVERY;
+    C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU, WRITERS;
     C::GoBack => C::GoBack, IN_A_MENU, EVERY;
     C::GoForward => C::GoForward, IN_A_MENU, EVERY;
     C::OpenSelectedFolder => C::OpenSelectedFolder, IN_A_MENU, EVERY;
@@ -132,15 +140,16 @@ commands! {
     C::Cut => C::Cut, IN_A_MENU, EVERY;
     C::Copy => C::Copy, IN_A_MENU, EVERY;
     C::Paste => C::Paste, IN_A_MENU, EVERY;
-    C::AddFiles(UpdateMode::AddReplace) => C::AddFiles(UpdateMode::AddReplace), IN_A_MENU, EVERY;
+    C::AddFiles(UpdateMode::AddReplace) => C::AddFiles(UpdateMode::AddReplace), IN_A_MENU, WRITERS;
     C::AddFiles(_) => C::AddFiles(UpdateMode::Freshen), IN_A_MENU, PAID;
-    C::AddFolder(UpdateMode::AddReplace) => C::AddFolder(UpdateMode::AddReplace), IN_A_MENU, EVERY;
+    C::AddFolder(UpdateMode::AddReplace) => C::AddFolder(UpdateMode::AddReplace), IN_A_MENU, WRITERS;
     C::AddFolder(_) => C::AddFolder(UpdateMode::Synchronize), IN_A_MENU, PAID;
-    C::NewFolder => C::NewFolder, IN_A_MENU, EVERY;
+    C::NewFolder => C::NewFolder, IN_A_MENU, WRITERS;
     C::Appearance(_) => C::Appearance(Appearance::System), IN_A_MENU, EVERY;
     C::ToggleHiddenFiles => C::ToggleHiddenFiles, IN_A_MENU, EVERY;
+    C::Help(HelpItem::CreatingArchives) => C::Help(HelpItem::CreatingArchives), IN_A_MENU, UNPACKER;
     C::Help(_) => C::Help(HelpItem::Documentation), IN_A_MENU, EVERY;
-    C::MoveArchive(_) => C::MoveArchive(MoveTarget::Rename), IN_A_MENU, EVERY;
+    C::MoveArchive(_) => C::MoveArchive(MoveTarget::Rename), IN_A_MENU, WRITERS;
 }
 
 /// The editions that have a page of Settings.
@@ -151,8 +160,8 @@ fn page_editions(page: SettingsPage) -> &'static [BuildVariant] {
     };
     match page {
         Filters | Presets => PAID,
-        General | Toolbar | Columns | Extracting | Saving | Opening | Formats | Places
-        | Passwords | Advanced => EVERY,
+        Saving | Passwords => WRITERS,
+        General | Toolbar | Columns | Extracting | Opening | Formats | Places | Advanced => EVERY,
     }
 }
 

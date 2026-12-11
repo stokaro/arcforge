@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    Command, Edition, PresetTitles, State, menu_bar_items, move_menu_items, overflow_button_found,
-    overflow_items, preset_menu_items, toolbar_items,
+    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, move_menu_items,
+    overflow_button_found, overflow_items, preset_menu_items, toolbar_items,
 };
 use objc2::MainThreadMarker;
 
@@ -28,6 +28,10 @@ pub(crate) const TESTS: &[Test] = &[
     (
         "the_toolbar_keeps_the_buttons_the_edition_has",
         left_out_buttons,
+    ),
+    (
+        "the_menus_name_arcforge_unpacker_free_and_point_to_arcforge",
+        unpacker,
     ),
 ];
 
@@ -74,6 +78,7 @@ fn left_out_commands(_: MainThreadMarker) {
     let edition = Edition {
         name: Some("Free"),
         offers: &in_the_free_edition,
+        ..Edition::default()
     };
     let (full, _) = menu_bar_items(Edition::default()).unwrap();
     let (free, _) = menu_bar_items(edition).unwrap();
@@ -113,20 +118,51 @@ fn left_out_commands(_: MainThreadMarker) {
     assert!(extract.is_empty(), "{extract:?}");
 }
 
+/// ArcForge Unpacker Free names itself in the application and Help menus
+/// and points to ArcForge from Help (#643).
+fn unpacker(_: MainThreadMarker) {
+    let edition = Edition {
+        application: "ArcForge Unpacker Free",
+        ..Edition::default()
+    };
+    let (items, _) = menu_bar_items(edition).unwrap();
+    let titles: Vec<(&str, &str)> = items
+        .iter()
+        .filter(|[menu, ..]| menu != "File" && menu != "Edit" && menu != "View" && menu != "Go")
+        .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
+        .collect();
+    for item in [
+        ("ArcForge Unpacker Free", "About ArcForge Unpacker Free"),
+        ("ArcForge Unpacker Free", "Hide ArcForge Unpacker Free"),
+        ("ArcForge Unpacker Free", "Quit ArcForge Unpacker Free"),
+        ("Help", "ArcForge Unpacker Free Help"),
+        ("Help", "Create Archives with ArcForge"),
+    ] {
+        assert!(titles.contains(&item), "{item:?} in {titles:?}");
+    }
+    assert!(
+        !titles.iter().any(|(menu, _)| *menu == "ArcForge"),
+        "{titles:?}"
+    );
+}
+
 /// A group loses the button of a left-out command, and a group without one
 /// is in neither the customization sheet nor a saved layout.
 fn left_out_buttons(_: MainThreadMarker) {
     let buttons = |offers: &dyn Fn(&Command) -> bool| -> Vec<Vec<String>> {
-        toolbar_items(Edition { name: None, offers })
-            .unwrap()
-            .into_iter()
-            .map(|(_, titles)| {
-                titles
-                    .into_iter()
-                    .filter(|title| !title.starts_with('›'))
-                    .collect()
-            })
-            .collect()
+        toolbar_items(Edition {
+            offers,
+            ..Edition::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|(_, titles)| {
+            titles
+                .into_iter()
+                .filter(|title| !title.starts_with('›'))
+                .collect()
+        })
+        .collect()
     };
     let has = |found: &[Vec<String>], group: &[&str]| found.iter().any(|titles| titles == group);
     let full = buttons(&|_| true);
@@ -231,8 +267,8 @@ fn presets(_: MainThreadMarker) {
 
     // An edition without presets lists none, whatever the state says.
     let edition = Edition {
-        name: None,
         offers: &in_the_free_edition,
+        ..Edition::default()
     };
     for menu in preset_menu_items(edition, &[some]).unwrap() {
         let preset = |command: &Option<Command>| {
@@ -268,7 +304,12 @@ fn overflow_button(_: MainThreadMarker) {
 }
 
 fn document(_: MainThreadMarker) {
-    let (items, _) = menu_bar_items(Edition::default()).unwrap();
+    // The full edition's menu bar, which has no pointer to ArcForge.
+    let edition = Edition {
+        offers: &|command| !matches!(command, Command::Help(HelpItem::CreatingArchives)),
+        ..Edition::default()
+    };
+    let (items, _) = menu_bar_items(edition).unwrap();
     let rows: String = items
         .iter()
         .map(|[menu, title, key]| format!("| {menu} | {title} | {key} |\n"))

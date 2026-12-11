@@ -727,13 +727,14 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        let edition = self.edition();
         let Some(dialog) = &mut self.reset_settings_dialog else {
             return;
         };
         if dialog.alert.is_none() {
             dialog.alert = present_alert(
                 &mut self.native_alerts,
-                reset_settings_alert(self.appearance, self.edition),
+                reset_settings_alert(self.appearance, edition),
                 parent,
             )
             .map(|future| {

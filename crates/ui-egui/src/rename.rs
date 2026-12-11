@@ -111,6 +111,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn begin_inline_rename(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Renaming) {
+            return;
+        }
         if self.toolbar_state().can_rename {
             self.open_name_editor(false, context);
         }

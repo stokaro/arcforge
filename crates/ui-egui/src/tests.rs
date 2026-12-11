@@ -11157,6 +11157,7 @@ mod system_open;
 mod temporary_copies;
 mod testing;
 mod thumbnails;
+mod unpacker;
 mod user_started_work;
 mod views;
 

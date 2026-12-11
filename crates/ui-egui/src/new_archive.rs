@@ -246,7 +246,9 @@ struct BatchResult {
 
 #[derive(Default)]
 pub(super) struct NewArchive {
-    /// What the edition can write decides which types are offered.
+    /// What the edition can write decides which types are offered: the
+    /// compiled one, outside a test.
+    #[cfg(test)]
     edition: BuildVariant,
     write_profile: ZipWriteProfile,
     step: Step,
@@ -538,6 +540,14 @@ fn stream_level_detail(format: StreamFormat) -> String {
 }
 
 impl NewArchive {
+    #[inline(always)]
+    fn edition(&self) -> BuildVariant {
+        #[cfg(test)]
+        return self.edition;
+        #[cfg(not(test))]
+        BuildVariant::CURRENT
+    }
+
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
         self.write_profile
     }
@@ -802,7 +812,7 @@ impl NewArchive {
     /// Whether the archive is written with a password, as the review says
     /// in an edition where one can be.
     fn encryption_line(&self) -> Option<&'static str> {
-        if !self.edition.has(EditionFeature::ProtectedArchives) {
+        if !self.edition().has(EditionFeature::ProtectedArchives) {
             return None;
         }
         Some(match (self.rar(), &self.encryption) {
@@ -967,7 +977,7 @@ impl NewArchive {
     /// and the TARs, and for one file the single-file formats as well.
     pub(super) fn panel_formats(&self) -> Vec<PanelFormat> {
         let mut formats = panel_formats(self.single_file().is_some());
-        formats.retain(|format| self.edition.creates(format.default_format()));
+        formats.retain(|format| self.edition().creates(format.default_format()));
         formats
     }
 
@@ -1951,6 +1961,9 @@ impl ArchiveWorkspace {
         choice: Option<PresetChoice>,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Creating) {
+            return;
+        }
         self.preset_left_out = None;
         let Ok(preset) = self.creation_preset(choice) else {
             return;
@@ -1960,8 +1973,12 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn begin_new_archive(&mut self) {
+        if !self.has(arcforge_core::EditionFeature::Creating) {
+            return;
+        }
         self.cancel_worker();
         let mut creation = NewArchive {
+            #[cfg(test)]
             edition: self.edition(),
             write_profile: self.zip_write_profile,
             problem: self.preset_left_out.take(),

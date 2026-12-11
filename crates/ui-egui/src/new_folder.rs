@@ -59,6 +59,9 @@ impl ArchiveWorkspace {
     /// Stage a new folder inside the one selected folder, otherwise in the
     /// open folder, like Paste.
     pub(super) fn new_folder(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if !self.toolbar_state().can_new_folder {
             return;
         }

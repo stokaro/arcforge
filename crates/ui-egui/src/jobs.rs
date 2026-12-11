@@ -1360,7 +1360,9 @@ impl Task {
 pub(super) struct Request {
     pub ticket: Ticket,
     /// The edition of the app that asks, which limits what the job may do
-    /// and what the document it opens can.
+    /// and what the document it opens can, for a test; see
+    /// [`Self::edition`].
+    #[cfg(test)]
     pub edition: BuildVariant,
     pub order: super::columns::Order,
     pub cancel: CancellationToken,
@@ -2052,6 +2054,18 @@ impl Worker {
     }
 }
 
+impl Request {
+    /// The edition that was compiled, outside the tests, as
+    /// `ArchiveWorkspace::edition` is.
+    #[inline(always)]
+    pub(super) fn edition(&self) -> BuildVariant {
+        #[cfg(test)]
+        return self.edition;
+        #[cfg(not(test))]
+        BuildVariant::CURRENT
+    }
+}
+
 impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel();
@@ -2166,7 +2180,7 @@ pub(super) fn execute(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
-    super::edition::check(request.edition, &request.task)?;
+    super::edition::check(request.edition(), &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
         // The user asked for the review and can stop it: it has no entry,
@@ -2297,7 +2311,7 @@ pub(super) fn execute(
             }
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = prepare_clean_view(created.snapshot.for_edition(request.edition), *mode);
+            let view = prepare_clean_view(created.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Created {
                 report: created.report,
                 path,
@@ -2434,7 +2448,7 @@ pub(super) fn execute(
                 Err(error) => return Err(error),
             };
             let document = super::filename_review::load_preferences(
-                snapshot.for_edition(request.edition),
+                snapshot.for_edition(request.edition()),
                 preferences.as_deref(),
                 &request.cancel,
                 &open_progress,
@@ -2460,7 +2474,7 @@ pub(super) fn execute(
             child_memory,
         } => open_nested(
             &NestedOpen {
-                edition: request.edition,
+                edition: request.edition(),
                 parent,
                 entry,
                 preferences: preferences.as_deref(),
@@ -2931,7 +2945,7 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot.for_edition(request.edition), *mode);
+            let view = prepare_clean_view(saved.snapshot.for_edition(request.edition()), *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
                 path,

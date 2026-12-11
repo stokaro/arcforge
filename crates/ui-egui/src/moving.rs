@@ -188,6 +188,9 @@ impl ArchiveWorkspace {
     }
 
     fn supports(&self, capability: ArchiveCapability) -> bool {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return false;
+        }
         self.document
             .as_ref()
             .is_some_and(|document| document.snapshot.capabilities().supports(capability))
@@ -404,6 +407,9 @@ impl ArchiveWorkspace {
         destination: String,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.can_copy() && !keys.is_empty() {
             self.edit(EditAction::Copy { keys, destination }, context);
         }
@@ -415,6 +421,9 @@ impl ArchiveWorkspace {
         destination: String,
         context: &egui::Context,
     ) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.can_move() && !keys.is_empty() {
             self.edit(EditAction::Move { keys, destination }, context);
         }

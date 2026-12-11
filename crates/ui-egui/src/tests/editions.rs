@@ -1,5 +1,6 @@
-//! What the free macOS edition leaves out (#784), and that nothing reaches
-//! it another way. `tests/commands.rs` has the edition of each command.
+//! What the free macOS edition (#784) leaves out, and that nothing reaches
+//! it another way. `tests/commands.rs` has the edition of each command and
+//! `tests/unpacker.rs` ArcForge Unpacker Free.
 
 use arcforge_core::BuildVariant;
 use arcforge_core::archive::preset::PresetKind;
@@ -279,10 +280,14 @@ fn the_context_menus_have_no_left_out_command() {
         }
     }
     let fixture = Fixture::new(b"unused.txt");
-    let mut lines = [Vec::new(), Vec::new()];
-    for (edition, found) in [BuildVariant::Full, BuildVariant::Free]
-        .into_iter()
-        .zip(&mut lines)
+    let mut lines = [Vec::new(), Vec::new(), Vec::new()];
+    for (edition, found) in [
+        BuildVariant::Full,
+        BuildVariant::Free,
+        BuildVariant::UnpackerFree,
+    ]
+    .into_iter()
+    .zip(&mut lines)
     {
         let context = egui::Context::default();
         let mut workspace = opened_zip(&fixture, &context);
@@ -307,21 +312,34 @@ fn the_context_menus_have_no_left_out_command() {
             workspace.answer_context_menu(None, &context);
         }
     }
-    let [full, free] = lines;
-    for (title, stays) in [
-        ("rename…", false),
-        ("cut", false),
-        ("copy", true),
-        ("delete selected", true),
-        ("preview", true),
+    let [full, free, unpacker] = lines;
+    for (title, in_free, in_unpacker) in [
+        ("rename…", false, false),
+        ("cut", false, false),
+        ("copy", true, false),
+        ("delete selected", true, false),
+        ("preview", true, true),
     ] {
         assert!(full.iter().any(|line| line == title), "{title}: {full:?}");
-        assert_eq!(free.iter().any(|line| line == title), stays, "{title}");
+        assert_eq!(free.iter().any(|line| line == title), in_free, "{title}");
+        assert_eq!(
+            unpacker.iter().any(|line| line == title),
+            in_unpacker,
+            "{title}: {unpacker:?}"
+        );
     }
     for text in ["preset", "editor", "update", "freshen", "synchronize"] {
+        for (edition, lines) in [("free", &free), ("unpacker", &unpacker)] {
+            assert!(
+                !lines.iter().any(|line| line.contains(text)),
+                "{edition} {text}: {lines:?}"
+            );
+        }
+    }
+    for text in ["paste", "new folder", "add", "delete"] {
         assert!(
-            !free.iter().any(|line| line.contains(text)),
-            "{text}: {free:?}"
+            !unpacker.iter().any(|line| line.contains(text)),
+            "{text}: {unpacker:?}"
         );
     }
 }
@@ -371,9 +389,17 @@ fn settings_has_no_page_for_what_is_left_out() {
             .collect()
     };
     let full = pages(BuildVariant::Full);
-    let free = pages(BuildVariant::Free);
-    let gone: Vec<_> = full.iter().filter(|page| !free.contains(page)).collect();
-    assert_eq!(gone, ["Filters", "Presets"], "{full:?}");
+    for (edition, left_out) in [
+        (BuildVariant::Free, &["Filters", "Presets"][..]),
+        (
+            BuildVariant::UnpackerFree,
+            &["Creating and Saving", "Filters", "Presets"],
+        ),
+    ] {
+        let kept = pages(edition);
+        let gone: Vec<_> = full.iter().filter(|page| !kept.contains(page)).collect();
+        assert_eq!(gone, left_out, "{edition:?} {full:?}");
+    }
 }
 
 /// The commands a search finds are the menus', so it has no left-out one.

@@ -455,6 +455,7 @@ enum Action {
     /// The same for Extract with Preset, above `EXTRACT_PRESET_TAG`.
     ExtractPreset,
     EditPresets,
+    HelpCreatingArchives,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -644,6 +645,7 @@ impl Action {
             97 => Self::EditPlaces,
             98 => Self::SelectByFilter,
             102 => Self::EditPresets,
+            103 => Self::HelpCreatingArchives,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
             tag if preset(tag, EXTRACT_PRESET_TAG).is_some() => Self::ExtractPreset,
             tag if move_place(tag).is_some() => Self::MovePlace,
@@ -746,7 +748,8 @@ impl Action {
             | Self::HelpReleaseNotes
             | Self::HelpNotices
             | Self::HelpReportIssue
-            | Self::HelpDiagnostics => true,
+            | Self::HelpDiagnostics
+            | Self::HelpCreatingArchives => true,
             Self::HelpSettings => state.can_reveal_settings,
             Self::MoveTrash => state.can_trash_archive,
             Self::MoveDocuments
@@ -851,6 +854,7 @@ impl Action {
             Self::HelpReportIssue => Command::Help(HelpItem::ReportIssue),
             Self::HelpDiagnostics => Command::Help(HelpItem::CopyDiagnostics),
             Self::HelpSettings => Command::Help(HelpItem::RevealSettings),
+            Self::HelpCreatingArchives => Command::Help(HelpItem::CreatingArchives),
             Self::MoveTrash => Command::MoveArchive(MoveItem::Trash),
             Self::MoveDocuments => Command::MoveArchive(MoveItem::Documents),
             Self::MoveDesktop => Command::MoveArchive(MoveItem::Desktop),
@@ -904,6 +908,9 @@ struct TargetIvars {
     register_items: Cell<bool>,
     /// What About ArcForge calls the edition; `None` for the full one.
     edition: Option<String>,
+    /// The application's name in its menus, ArcForge or ArcForge Unpacker
+    /// Free.
+    application: String,
     /// The tags of the actions that the edition does not have.
     left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
@@ -1546,6 +1553,7 @@ impl ShellTarget {
             preset_menus: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
+            application: edition.application.to_owned(),
             left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -2589,11 +2597,12 @@ fn add_standard(
 
 fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Retained<NSMenu>) {
     let mtm = target.mtm();
-    let main = new_menu(mtm, "ArcForge");
-    let application = new_menu(mtm, "ArcForge");
+    let name = target.ivars().application.as_str();
+    let main = new_menu(mtm, name);
+    let application = new_menu(mtm, name);
     let about = add_standard(
         &application,
-        "About ArcForge",
+        &format!("About {name}"),
         "",
         sel!(orderFrontStandardAboutPanel:),
         mtm,
@@ -2609,7 +2618,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     application.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&application, "Settings…", ",", Action::Settings);
     application.addItem(&NSMenuItem::separatorItem(mtm));
-    add_standard(&application, "Hide ArcForge", "h", sel!(hide:), mtm);
+    add_standard(&application, &format!("Hide {name}"), "h", sel!(hide:), mtm);
     let hide_others = add_standard(
         &application,
         "Hide Others",
@@ -2627,8 +2636,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         mtm,
     );
     application.addItem(&NSMenuItem::separatorItem(mtm));
-    target.add_menu_item(&application, "Quit ArcForge", "q", Action::Quit);
-    add_submenu(&main, "ArcForge", &application, mtm);
+    target.add_menu_item(&application, &format!("Quit {name}"), "q", Action::Quit);
+    add_submenu(&main, name, &application, mtm);
 
     let file = new_menu(mtm, "File");
     target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
@@ -2909,7 +2918,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     // AppKit puts its search field at the top of the menu it is given as
     // the Help menu.
     let help = new_menu(mtm, "Help");
-    target.add_menu_item(&help, "ArcForge Help", "?", Action::HelpDocumentation);
+    target.add_menu_item(
+        &help,
+        &format!("{name} Help"),
+        "?",
+        Action::HelpDocumentation,
+    );
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&help, "Release Notes", "", Action::HelpReleaseNotes);
     target.add_menu_item(&help, "License and Notices", "", Action::HelpNotices);
@@ -2922,6 +2936,13 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         "Show Settings File in Finder",
         "",
         Action::HelpSettings,
+    );
+    help.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(
+        &help,
+        "Create Archives with ArcForge",
+        "",
+        Action::HelpCreatingArchives,
     );
     add_submenu(&main, "Help", &help, mtm);
     target.remove_left_out(&main);

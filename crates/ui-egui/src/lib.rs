@@ -660,7 +660,9 @@ struct ColumnResize {
 }
 
 pub struct ArchiveWorkspace {
-    /// Which edition of the app this is; `has` and `offers` read it.
+    /// Which edition of the app this is, for a test; `has` and `offers`
+    /// read it. Outside the tests it is the one that was compiled.
+    #[cfg(test)]
     edition: arcforge_core::BuildVariant,
     initial_path: Option<PathBuf>,
     /// Files the operating system asked to open, waiting for Open.
@@ -1185,7 +1187,8 @@ impl ArchiveWorkspace {
         Self {
             initial_path,
             system_open: None,
-            edition: Self::EDITION,
+            #[cfg(test)]
+            edition: arcforge_core::BuildVariant::Full,
             not_opened: None,
             worker: None,
             document: None,
@@ -4556,6 +4559,7 @@ impl ArchiveWorkspace {
         let running = activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
+            #[cfg(test)]
             edition: self.edition,
             cancel: CancellationToken::new(),
             order: self.list_order,
@@ -6873,7 +6877,13 @@ impl ArchiveWorkspace {
                 let can_focus = self.workspace_idle() && !self.show_open_path;
                 let button_size = egui::vec2(open_size.x.min(ui.available_width()), open_size.y);
                 let buttons = [NativeControl::OpenArchive, NativeControl::NewArchive];
-                for (index, button) in buttons.into_iter().enumerate() {
+                // An edition that creates no archive has no New Archive button.
+                let shown = if self.has(arcforge_core::EditionFeature::Creating) {
+                    2
+                } else {
+                    1
+                };
+                for (index, button) in buttons.into_iter().enumerate().take(shown) {
                     let (_, bounds) = ui.allocate_space(button_size);
                     if ui.clip_rect().contains_rect(bounds) {
                         // A clipped AppKit button has no native focus target.
@@ -6893,6 +6903,7 @@ impl ArchiveWorkspace {
                 self.request_open_archive();
             }
             if !self.native_toolbar_attached
+                && self.has(arcforge_core::EditionFeature::Creating)
                 && ui
                     .add_enabled(
                         self.workspace_idle(),

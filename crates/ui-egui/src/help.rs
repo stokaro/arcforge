@@ -15,6 +15,8 @@ use super::ArchiveWorkspace;
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The user guide, among the documents every bundle carries.
 const GUIDE: &str = "docs/zip-browser.md";
+/// What ArcForge Unpacker Free is, and what ArcForge adds to it.
+const UNPACKER: &str = "docs/unpacker-free.md";
 const RELEASE_NOTES: &str = "docs/release-notes.md";
 const NOTICES: &str = "THIRD_PARTY_NOTICES.md";
 const BUILD_INFO: &str = "BUILD-INFO.json";
@@ -30,18 +32,22 @@ pub enum HelpItem {
     ReportIssue,
     CopyDiagnostics,
     RevealSettings,
+    /// Where ArcForge itself is described, in an edition that creates no
+    /// archive (#643). Nothing is bought or counted there.
+    CreatingArchives,
 }
 
 impl HelpItem {
     /// The items in menu order; `true` marks the items a separator comes
     /// before.
-    pub const MENU: [(Self, bool); 6] = [
+    pub const MENU: [(Self, bool); 7] = [
         (Self::Documentation, false),
         (Self::ReleaseNotes, true),
         (Self::Notices, false),
         (Self::ReportIssue, true),
         (Self::CopyDiagnostics, false),
         (Self::RevealSettings, true),
+        (Self::CreatingArchives, true),
     ];
 
     /// The title in the platform's words and capitalization: title case on
@@ -49,7 +55,13 @@ impl HelpItem {
     pub fn title(self) -> &'static str {
         let windows = cfg!(windows);
         match self {
-            Self::Documentation if cfg!(target_os = "macos") => "ArcForge Help",
+            Self::Documentation if cfg!(target_os = "macos") => {
+                if matches!(BuildVariant::CURRENT, BuildVariant::UnpackerFree) {
+                    "ArcForge Unpacker Free Help"
+                } else {
+                    "ArcForge Help"
+                }
+            }
             Self::Documentation if windows => "View help",
             Self::Documentation => "Help",
             Self::ReleaseNotes if windows => "Release notes",
@@ -64,6 +76,8 @@ impl HelpItem {
             Self::RevealSettings if cfg!(target_os = "macos") => "Show Settings File in Finder",
             Self::RevealSettings if windows => "Open settings file location",
             Self::RevealSettings => "Show Settings File",
+            Self::CreatingArchives if windows => "Create archives with ArcForge",
+            Self::CreatingArchives => "Create Archives with ArcForge",
         }
     }
 }
@@ -159,6 +173,7 @@ impl ArchiveWorkspace {
                         .into();
             }
             HelpItem::RevealSettings => self.reveal_settings(context),
+            HelpItem::CreatingArchives => self.open_location(Location::Url(online(UNPACKER))),
         }
     }
 

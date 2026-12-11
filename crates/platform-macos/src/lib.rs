@@ -954,6 +954,9 @@ pub enum Command {
 pub struct Edition<'a> {
     /// What About ArcForge calls it; `None` for the full one.
     pub name: Option<&'a str>,
+    /// The application's name, which the menus use: About, Hide, Quit and
+    /// Help.
+    pub application: &'a str,
     pub offers: &'a dyn Fn(&Command) -> bool,
 }
 
@@ -961,6 +964,7 @@ impl Default for Edition<'_> {
     fn default() -> Self {
         Self {
             name: None,
+            application: "ArcForge",
             offers: &|_| true,
         }
     }
@@ -976,6 +980,8 @@ pub enum HelpItem {
     ReportIssue,
     CopyDiagnostics,
     RevealSettings,
+    /// Create Archives with ArcForge, in an edition that creates none.
+    CreatingArchives,
 }
 
 /// Where the toolbar's Move menu and the File menu move the archive file.

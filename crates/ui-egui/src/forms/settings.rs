@@ -234,7 +234,11 @@ impl ArchiveWorkspace {
             .into_iter()
             .filter(|page| match page {
                 SettingsPage::Toolbar => !cfg!(target_os = "macos"),
-                SettingsPage::Passwords => self.credential_store().is_some(),
+                SettingsPage::Passwords => {
+                    self.has(EditionFeature::Passwords) && self.credential_store().is_some()
+                }
+                // ZIP write limits are the page's only setting.
+                SettingsPage::Saving => self.has(EditionFeature::Creating),
                 SettingsPage::Filters | SettingsPage::Presets => {
                     self.has(EditionFeature::Automation)
                 }

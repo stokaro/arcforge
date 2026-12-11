@@ -755,6 +755,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.toolbar_state().can_delete {
             self.edit(
                 EditAction::Delete {
@@ -768,6 +771,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn edit(&mut self, action: EditAction, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let Some(document) = self.document.clone() else {
             return;
         };
@@ -874,6 +880,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn request_save_as(&mut self) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         if self.toolbar_state().can_save_as {
             self.native_picker_request = Some(NativePickerPurpose::SaveAs);
         }
@@ -882,6 +891,9 @@ impl ArchiveWorkspace {
     /// Save over the opened archive, or ask for a new name when the provider
     /// can only write copies.
     pub(super) fn save(&mut self, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         let state = self.toolbar_state();
         if state.can_save {
             self.start_save(SaveDestination::ReplaceSource, context);
@@ -896,6 +908,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn start_save(&mut self, destination: SaveDestination, context: &egui::Context) {
+        if !self.has(arcforge_core::EditionFeature::Editing) {
+            return;
+        }
         self.start_save_with_review_timeout(destination, context, None);
     }
 
