@@ -71,6 +71,9 @@ pub(super) struct Forms {
     /// What each window of the platform shows, by [`FormWindow`].
     shown: [Option<Form>; FormWindow::ALL.len()],
     activate: [bool; FormWindow::ALL.len()],
+    /// The window reported a change, and hears what became of it even when
+    /// the form is the same: a control may show a value that was refused.
+    answer: [bool; FormWindow::ALL.len()],
     /// Settings closed for a question over the archive window, and opens
     /// again where it was.
     return_to: Option<settings::State>,
@@ -253,6 +256,7 @@ impl ArchiveWorkspace {
         for window in FormWindow::ALL {
             let index = window as usize;
             let activate = std::mem::take(&mut self.forms.activate[index]);
+            let answer = std::mem::take(&mut self.forms.answer[index]);
             let form = self.form(window, context);
             let modal = self.forms.is_modal(window);
             let shown = &mut self.forms.shown[index];
@@ -267,7 +271,7 @@ impl ArchiveWorkspace {
                     updates.push((window, FormUpdate::Show { form, modal }));
                 }
                 Some(form) => {
-                    if shown.as_ref() != Some(&form) {
+                    if answer || shown.as_ref() != Some(&form) {
                         *shown = Some(form.clone());
                         updates.push((window, FormUpdate::Update(form)));
                     }
@@ -321,6 +325,7 @@ impl ArchiveWorkspace {
                 FormWindow::Activity => self.apply_activity_event(event, context),
                 FormWindow::Commands => self.apply_commands_event(event, context),
             }
+            self.forms.answer[window as usize] = true;
         }
         context.request_repaint();
     }

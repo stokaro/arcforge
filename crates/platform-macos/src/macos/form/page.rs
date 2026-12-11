@@ -11,8 +11,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSMenuItem, NSPopUpButton,
-    NSSearchField, NSSwitch, NSTextField, NSTitlePosition, NSView, NSWindow,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSLineBreakMode, NSMenuItem,
+    NSPopUpButton, NSSearchField, NSSwitch, NSTextField, NSTitlePosition, NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSRange, NSRect, NSSize};
 
@@ -34,8 +34,10 @@ const UNDER_HEADING: f64 = 8.0;
 const UNDER_LABEL: f64 = 2.0;
 /// The least space between a label and its control.
 const BESIDE_CONTROL: f64 = 16.0;
-/// The share of a row that a text field or a wide pop-up may take.
+/// The share of a row that a control may take, and that a pop-up with long
+/// titles may take beside a short label.
 const CONTROL_SHARE: f64 = 0.5;
+const WIDE_SHARE: f64 = 0.65;
 /// The list of a table that shares its page, and the least height of one
 /// that takes the rest of the page.
 const LIST_HEIGHT: f64 = 200.0;
@@ -261,7 +263,7 @@ impl Shown {
                     let tall = if last {
                         rest.max(LEAST_PANE)
                     } else {
-                        pane.height(LIST_HEIGHT)
+                        pane.height(LIST_HEIGHT, inner)
                     };
                     pane.lay_out(rect(left, top, inner, tall));
                     top += tall;
@@ -572,9 +574,11 @@ impl Setting {
         let view = self.control.view();
         let natural = view.intrinsicContentSize();
         let share = (width * CONTROL_SHARE).floor();
+        let label = text_size(&self.labels.title, 10_000.0).width + BESIDE_CONTROL;
+        let wide = (width * WIDE_SHARE).min(width - label).floor().max(share);
         let size = match &self.control {
             ControlView::Text { .. } => NSSize::new(share, natural.height),
-            _ => NSSize::new(natural.width.ceil().min(share), natural.height),
+            _ => NSSize::new(natural.width.ceil().min(wide), natural.height),
         };
         let beside = (width - size.width - BESIDE_CONTROL).max(0.0);
         let texts = self.labels.height(beside);
@@ -658,6 +662,7 @@ impl ControlView {
                 }
                 Control::Text { .. } => {
                     let field = NSTextField::textFieldWithString(&text(""), mtm);
+                    field.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
                     field.setDelegate(Some(ProtocolObject::from_ref(host)));
                     Self::Text {
                         field,

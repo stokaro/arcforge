@@ -399,6 +399,21 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
     }
 }
 
+/// The items of the menu bar as [menu, title, shortcut], and the tags of
+/// the commands without an item. For the test of `docs/commands.md`, on the
+/// main thread.
+#[doc(hidden)]
+pub fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::menu_bar_items()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The application bundle this process runs from, if it runs from one.
 pub fn own_bundle() -> Option<std::path::PathBuf> {
     let program = std::env::current_exe().ok()?;
@@ -772,6 +787,7 @@ pub enum Command {
     },
     RefreshSelectedPlace,
     SelectAll,
+    ClearSelection,
     Cut,
     Copy,
     Paste,
@@ -921,10 +937,14 @@ pub struct State {
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
     pub can_preview: bool,
+    /// One file is selected, so Quick Look can show it.
+    pub can_quick_look: bool,
     pub can_select_all: bool,
+    pub can_clear_selection: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
+    pub can_refresh_files: bool,
     pub can_cycle_panes: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
@@ -1011,10 +1031,13 @@ impl Default for State {
             can_repair: false,
             can_rebuild_volumes: false,
             can_preview: false,
+            can_quick_look: false,
             can_select_all: false,
+            can_clear_selection: false,
             can_cancel: false,
             can_search: false,
             can_search_files: true,
+            can_refresh_files: false,
             can_cycle_panes: false,
             can_change_view: false,
             can_go_back: false,
