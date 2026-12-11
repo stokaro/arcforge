@@ -1554,7 +1554,7 @@ func defaults(_ arguments: [String]) -> (Int32, String) {
 let keyboardAccess = defaults(["read", "-g", "AppleKeyboardUIMode"])
 _ = defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"])
 do {
-    let escapeSheets = {
+    let escapeSheets: () throws -> Void = {
         for _ in 0..<4 where !sheets().isEmpty || !focusedWindowIsMain() {
             try key(Key.escape, name: "Escape (recover)")
             pause(0.4)
@@ -1589,10 +1589,10 @@ do {
         pause(0.4)
         let order = try tabTo(["Review…"], maximum: 12)
         try key(Key.space, name: "Space (Review…)")
-        let sheet = try awaitState("Review… did not show the filename review") { sheet(withButton: ["Apply"]) }
+        let form = try awaitState("Review… did not show the filename review") { sheet(withButton: ["Apply"]) }
         pause(0.5)
-        let popUps = popUpButtons(sheet)
-        let detail: [String: Any] = ["tab_order_in_settings": order, "sheet_buttons": buttons(sheet),
+        let popUps = popUpButtons(form)
+        let detail: [String: Any] = ["tab_order_in_settings": order, "sheet_buttons": buttons(form),
                                      "pop_up_buttons": popUps, "focus": describe(focused())]
         audit("filename-review")
         capture("22-filename-review")
