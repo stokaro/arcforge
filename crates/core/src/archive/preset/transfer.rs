@@ -120,6 +120,20 @@ impl PresetFile {
         Self::from_json(&bytes)
     }
 
+    /// Write the `text` of an export to `path`. A file there is replaced
+    /// once the new one is complete.
+    pub fn write(path: &Path, text: &str) -> Result<(), PresetError> {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        crate::settings::replace_file(path, parent, text.as_bytes()).map_err(|error| {
+            PresetError::Unwritable {
+                reason: error.to_string(),
+            }
+        })
+    }
+
     /// The file with `items`. A preset a newer ArcForge wrote goes into it
     /// as it is, so that one can read it back. A preset that is damaged is
     /// refused: what is wrong with it may be a password someone wrote
