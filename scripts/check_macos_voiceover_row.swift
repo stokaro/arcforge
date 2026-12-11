@@ -672,6 +672,21 @@ do {
         tree(window).filter { ["AXGroup", "AXUnknown"].contains(string($0, "AXRole") ?? "") }
             .map { ["role": string($0, "AXRole") ?? "", "name": name($0) ?? ""] }
     } ?? []
+    // An AXUnknown with contents hides them from VoiceOver. An empty one is
+    // only recorded, with its frame and its neighbors.
+    let unknown: [[String: Any]] = mainWindow(app).map { window in
+        tree(window).flatMap { parent -> [[String: Any]] in
+            let siblings = kids(parent)
+            return siblings.enumerated().filter { string($0.element, "AXRole") == "AXUnknown" }.map { index, node in
+                let beside = [index - 1, index + 1].filter(siblings.indices.contains).map {
+                    "\(string(siblings[$0], "AXRole") ?? "?"): \(name(siblings[$0]) ?? "")"
+                }
+                return ["children": kids(node).count, "name": name(node) ?? "", "frame": frame(node).map { "\($0)" } ?? "none",
+                        "parent": "\(string(parent, "AXRole") ?? "?"): \(name(parent) ?? "")", "neighbors": beside]
+            }
+        }
+    } ?? []
+    report["unknown_elements"] = unknown
     report["sweep"] = plainSweep
     report["sweep_into_groups"] = groupSweep
 
@@ -699,7 +714,7 @@ do {
         for pane in ["Files sidebar", "Archive", "Inspector"] where groups.filter({ $0["role"] == "AXGroup" && $0["name"] == pane }).count != 1 {
             problems.append("the window has no single AXGroup named \(pane) (#717)")
         }
-        if groups.contains(where: { $0["role"] == "AXUnknown" }) { problems.append("AXUnknown containers remain (#717)") }
+        if unknown.contains(where: { $0["children"] as? Int != 0 }) { problems.append("AXUnknown containers remain (#717): \(unknown)") }
         for item in report["leave_path_bar"] as? [[String: Any]] ?? []
         where (item["key"] as? String)?.hasSuffix("Tab") == true && item["left"] as? Bool != true {
             problems.append("\(item["key"] ?? "") did not leave the path bar (#718)")

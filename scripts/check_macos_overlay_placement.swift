@@ -638,6 +638,7 @@ func tabStop() -> String {
         return "Files buttons"
     }
     if ["Back", "Forward", fixture.lastPathComponent].contains(name) && role == "AXButton" { return "location bar" }
+    if name == "Open Preview Window" { return "Open Preview Window" }
     if let frame = bounds(node), let list = found.list.flatMap(bounds), frame.minX >= list.maxX { return "Inspector" }
     return "\(role): \(name)"
 }
@@ -658,19 +659,33 @@ func tabCycle(_ mode: String, all: Bool) throws -> [String: Any] {
         stops.append(["stop": stop, "element": describe(element(appElement, "AXFocusedUIElement"))])
         if stop == "archive list" { break }
     }
-    var order: [String] = []
-    for stop in stops.compactMap({ $0["stop"] as? String }) where stop != order.last { order.append(stop) }
+    // The same cycle with Shift-Tab, from the list back to the list.
+    var backStops: [[String: Any]] = []
+    for _ in 0..<40 {
+        try key(48, .maskShift)
+        pause(0.25)
+        let stop = tabStop()
+        backStops.append(["stop": stop, "element": describe(element(appElement, "AXFocusedUIElement"))])
+        if stop == "archive list" { break }
+    }
+    func merged(_ list: [[String: Any]]) -> [String] {
+        list.compactMap { $0["stop"] as? String }.reduce(into: []) { if $0.last != $1 { $0.append($1) } }
+    }
+    let order = merged(stops)
+    let backward = ["archive list"] + merged(backStops)
+    let previewShown = mainWindow().map { descendants($0).contains { label($0) == "Open Preview Window" && bounds($0) != nil } } ?? false
     let expected = ["archive list", "path bar", "Search Files", "Refresh", "Files buttons", "Files tree", "divider",
-                    "page control", "Inspector", "divider", "location bar", "archive list"]
-        .filter { all || !["path bar", "Refresh", "page control"].contains($0) }
+                    "page control", "Open Preview Window", "Inspector", "divider", "location bar", "archive list"]
+        .filter { all || !["path bar", "Refresh", "page control", "Open Preview Window"].contains($0) }
+        .filter { previewShown || $0 != "Open Preview Window" }
     if order != expected { problems.append("the Tab cycle is \(order), not \(expected)") }
-    if !all, stops.contains(where: { (($0["element"] as? [String: Any])?["label"] as? String) == "Open Preview Window" }) {
-        problems.append("Open Preview Window is a Tab stop with the setting off")
+    if backward != Array(expected.reversed()) {
+        problems.append("the Shift-Tab cycle is \(backward), not \(Array(expected.reversed()))")
     }
 
     var leaving: [String: Any] = [:]
     for (name, next, previous) in [("path bar", "Search Files", "archive list"), ("Refresh", "Files buttons", "Search Files"),
-                                   ("page control", "Inspector", "divider")] {
+                                   ("page control", all && previewShown ? "Open Preview Window" : "Inspector", "divider")] {
         for (keyName, flags, target) in [("Tab", [], next), ("Shift-Tab", .maskShift, previous)] as [(String, CGEventFlags, String)] {
             try selectGuide()
             let found = findControls()
@@ -693,7 +708,8 @@ func tabCycle(_ mode: String, all: Bool) throws -> [String: Any] {
         }
     }
     if !problems.isEmpty { failures.append("\(mode) (#718): \(problems.joined(separator: "; "))") }
-    return ["stops": stops, "order": order, "leaving": leaving, "problems": problems]
+    return ["stops": stops, "order": order, "backward_stops": backStops, "backward_order": backward,
+            "open_preview_window_shown": previewShown, "leaving": leaving, "problems": problems]
 }
 
 /// A folder closes over its selected file (#701): nothing is selected, the
