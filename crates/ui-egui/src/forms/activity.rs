@@ -1,0 +1,333 @@
+//! The Activity window (#147): the operations of this session and the ones
+//! before it, with their reports.
+
+use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Waker};
+
+use arcforge_core::activity::{ActivityEntry, ActivityKind, ActivityOutcome};
+use arcforge_core::archive::escape_display;
+use arcforge_core::settings::Appearance;
+use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
+use jiff::tz::TimeZone;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::settings::{column, table_button};
+use crate::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+use crate::new_archive::platform_case;
+use crate::{ArchiveWorkspace, PickerRepaint, native_path, open_failure};
+
+mod button {
+    pub const COPY: u16 = 1;
+    pub const COPY_ALL: u16 = 2;
+    pub const REVEAL: u16 = 3;
+    pub const CLEAR: u16 = 4;
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Filter {
+    All,
+    Problems,
+    Extract,
+    Write,
+    Test,
+}
+
+impl Filter {
+    const ALL: [(Self, &'static str); 5] = [
+        (Self::All, "All"),
+        (Self::Problems, "Problems"),
+        (Self::Extract, "Extract"),
+        (Self::Write, "Create and save"),
+        (Self::Test, "Test and repair"),
+    ];
+
+    fn passes(self, entry: &ActivityEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Problems => entry.outcome != ActivityOutcome::Completed,
+            Self::Extract => entry.kind == ActivityKind::Extract,
+            Self::Write => matches!(
+                entry.kind,
+                ActivityKind::Create | ActivityKind::Save | ActivityKind::ExportListing
+            ),
+            Self::Test => matches!(
+                entry.kind,
+                ActivityKind::Test | ActivityKind::Repair | ActivityKind::RebuildVolumes
+            ),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    selected: Option<u32>,
+    filter: usize,
+    /// The rows of the list, and what they were made from. A log has up to
+    /// a thousand entries, and a frame rarely changes one.
+    rows: Option<(RowsOf, Vec<TableRow>)>,
+}
+
+#[derive(Eq, PartialEq)]
+struct RowsOf {
+    revision: u64,
+    filter: usize,
+    relative_dates: bool,
+    /// Today becomes Yesterday at midnight.
+    day: jiff::civil::Date,
+}
+
+impl State {
+    /// Select `entry`, whatever the list is narrowed to.
+    pub(super) fn show(&mut self, entry: Option<u32>) {
+        self.selected = entry;
+        self.filter = 0;
+    }
+}
+
+/// When `entry` started, as the archive list writes a time.
+fn started(entry: &ActivityEntry, zone: &TimeZone, words: bool) -> String {
+    let seconds = i64::try_from(entry.started / 1000).unwrap_or(i64::MAX);
+    words
+        .then(|| crate::display::relative_time(seconds, zone))
+        .flatten()
+        .or_else(|| {
+            let moment = jiff::Timestamp::from_second(seconds).ok()?;
+            Some(
+                zone.to_datetime(moment)
+                    .strftime("%Y-%m-%d %H:%M:%S")
+                    .to_string(),
+            )
+        })
+        .unwrap_or_else(|| "Unknown".into())
+}
+
+/// The archive an operation is about, by name.
+fn archive_name(entry: &ActivityEntry) -> String {
+    entry
+        .source
+        .as_ref()
+        .or(entry.destination.as_ref())
+        .and_then(|path| path.file_name())
+        .map(|name| native_path::display(std::path::Path::new(name)))
+        .unwrap_or_default()
+}
+
+fn entry_text(entry: &ActivityEntry) -> String {
+    entry.text(&started(entry, &TimeZone::system(), false))
+}
+
+fn clear_alert(appearance: Appearance) -> NativeAlert {
+    NativeAlert {
+        question: "Clear the activity log?".into(),
+        detail: "This removes the list of past operations and their reports. Archives and extracted files stay as they are.".into(),
+        details: None,
+        actions: vec![AlertAction {
+            label: platform_case("Clear Log").into(),
+            access_key: 'C',
+        }],
+        close_requested: None,
+        loses_data: true,
+        destructive: Some(0),
+        document_close: false,
+        kind: AlertKind::Warning,
+        dismiss: Dismiss::Cancel,
+        appearance,
+    }
+}
+
+/// The question before the log is cleared.
+#[derive(Default)]
+pub(crate) struct ClearLog {
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn activity_form(&mut self) -> Option<Form> {
+        let relative_dates = self.relative_dates;
+        let revision = self.activity.revision();
+        let state = self.forms.activity.as_mut()?;
+        let zone = TimeZone::system();
+        let made_from = RowsOf {
+            revision,
+            filter: state.filter,
+            relative_dates,
+            day: zone.to_datetime(jiff::Timestamp::now()).date(),
+        };
+        if state.rows.as_ref().is_none_or(|(of, _)| *of != made_from) {
+            let filter = Filter::ALL[state.filter].0;
+            let rows = self
+                .activity
+                .entries()
+                .iter()
+                .rev()
+                .filter(|(_, entry)| filter.passes(entry))
+                .map(|(key, entry)| TableRow {
+                    key: *key,
+                    cells: vec![
+                        started(entry, &zone, true),
+                        entry.kind.label().into(),
+                        archive_name(entry),
+                        entry.summary.clone(),
+                    ],
+                    keywords: [&entry.source, &entry.destination]
+                        .into_iter()
+                        .flatten()
+                        .map(|path| native_path::display(path))
+                        .chain([entry.outcome.label().to_owned()])
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    enabled: true,
+                    ..TableRow::default()
+                })
+                .collect();
+            state.rows = Some((made_from, rows));
+        }
+        let mut rows = state.rows.as_ref()?.1.clone();
+        let selected = state
+            .selected
+            .and_then(|selected| rows.iter().position(|row| row.key == selected));
+        let entry = selected.and_then(|index| self.activity.entry(rows[index].key));
+        if let (Some(index), Some(entry)) = (selected, entry) {
+            rows[index].detail = entry_text(entry);
+        }
+        let reveals = self.help.desktop.is_some()
+            && entry.is_some_and(|entry| entry.destination.is_some() || entry.source.is_some());
+        let any = !self.activity.entries().is_empty();
+        Some(Form {
+            title: "Activity".into(),
+            pages: vec![Page {
+                title: "Activity".into(),
+                symbol: "list.bullet.rectangle",
+                rows: vec![Row {
+                    key: 1,
+                    label: "Activity".into(),
+                    detail: String::new(),
+                    keywords: &[],
+                    enabled: true,
+                    control: Control::Table(Table {
+                        columns: vec![
+                            column("Started", 20),
+                            column("Operation", 16),
+                            column("Archive", 24),
+                            column("Result", 40),
+                        ],
+                        rows,
+                        selected,
+                        filters: Filter::ALL.map(|(_, title)| title.into()).into(),
+                        filter: state.filter,
+                        checkable: false,
+                        buttons: vec![
+                            table_button(button::COPY, "Copy", selected.is_some()),
+                            table_button(button::COPY_ALL, "Copy All", any),
+                            table_button(button::REVEAL, open_failure::reveal_label(), reveals),
+                            table_button(button::CLEAR, "Clear Log…", any),
+                        ],
+                        empty: if any {
+                            "No operation matches.".into()
+                        } else {
+                            "Nothing has run yet.".into()
+                        },
+                        shows_detail: true,
+                    }),
+                }],
+            }],
+            page: 0,
+            search_hint: "Search".into(),
+            accept: None,
+        })
+    }
+
+    pub(super) fn apply_activity_event(&mut self, event: FormEvent, context: &egui::Context) {
+        let Some(state) = &mut self.forms.activity else {
+            return;
+        };
+        match event {
+            FormEvent::Select { item, .. } => state.selected = item,
+            FormEvent::Filter { filter, .. } if filter < Filter::ALL.len() => {
+                state.filter = filter;
+            }
+            FormEvent::TableButton { button, item, .. } => {
+                state.selected = item;
+                let entry = item.and_then(|item| self.activity.entry(item)).cloned();
+                match button {
+                    button::COPY => {
+                        if let Some(entry) = entry {
+                            context.copy_text(entry_text(&entry));
+                        }
+                    }
+                    button::COPY_ALL => {
+                        let log: Vec<String> = self
+                            .activity
+                            .entries()
+                            .iter()
+                            .map(|(_, entry)| entry_text(entry))
+                            .collect();
+                        context.copy_text(log.join("\n"));
+                    }
+                    button::REVEAL => {
+                        let path = entry.and_then(|entry| {
+                            entry.destination.clone().or_else(|| entry.source.clone())
+                        });
+                        if let Some(path) = path {
+                            self.reveal_path(path, "The output", context);
+                        }
+                    }
+                    button::CLEAR if self.clear_log.is_none() => {
+                        self.clear_log = Some(ClearLog::default());
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Ask before the log is cleared.
+    pub(crate) fn service_clear_log<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(dialog) = &mut self.clear_log else {
+            return;
+        };
+        if dialog.alert.is_none() {
+            dialog.alert = present_alert(
+                &mut self.native_alerts,
+                clear_alert(self.appearance),
+                parent,
+            )
+            .map(|future| {
+                (
+                    future,
+                    Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                )
+            });
+            if dialog.alert.is_none() {
+                self.clear_log = None;
+                self.error = Some("Could not show the question about the activity log.".into());
+                return;
+            }
+        }
+        let (future, waker) = dialog.alert.as_mut().expect("alert was presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            self.clear_log = None;
+            match answer {
+                NativeAlertAnswer::Action(0) => {
+                    self.activity.clear();
+                    self.status = "The activity log was cleared.".into();
+                }
+                NativeAlertAnswer::Unavailable(reason) => {
+                    self.error = Some(escape_display(&format!(
+                        "Could not clear the activity log: {reason}"
+                    )));
+                }
+                _ => {}
+            }
+            context.request_repaint();
+        }
+    }
+}

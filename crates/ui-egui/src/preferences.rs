@@ -354,7 +354,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes ArcForge’s saved appearance, panes, view preferences and custom Favorites. Archives and settings owned by newer versions are not removed.".into(),
+        detail: "This removes everything you chose in Settings, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -480,21 +480,6 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
 }
 
 impl ArchiveWorkspace {
-    pub fn settings_reset_confirmation(&self) -> Option<NativeAlert> {
-        self.workspace_idle()
-            .then(|| reset_settings_alert(self.appearance))
-    }
-
-    /// Applies a reset only after the platform presenter returned its confirmation.
-    pub fn apply_confirmed_settings_reset(&mut self, context: &egui::Context) {
-        if self.workspace_idle() {
-            self.reset_owned_settings(context);
-        } else {
-            self.error =
-                Some("Wait for the current archive operation before resetting settings.".into());
-        }
-        context.request_repaint();
-    }
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_write_limits_alert(&self) -> Option<NativeAlert> {
         self.write_limits_dialog.as_ref()?.alert.as_ref()?;
@@ -735,6 +720,21 @@ impl ArchiveWorkspace {
         if let Some(browser) = &mut self.filesystem {
             browser.set_show_hidden(show);
             self.rebuild_favorites_rows();
+        }
+    }
+
+    pub(super) fn change_hidden_files_shown(&mut self, show: bool, context: &egui::Context) {
+        if show != self.show_hidden_files {
+            self.set_hidden_files_shown(show);
+            self.save_setting(Change::ShowHiddenFiles(show), context);
+        }
+    }
+
+    pub(super) fn change_toolbar_shown(&mut self, show: bool, context: &egui::Context) {
+        if show != self.show_desktop_toolbar {
+            self.show_desktop_toolbar = show;
+            self.save_setting(Change::DesktopToolbarVisible(show), context);
+            context.request_repaint();
         }
     }
 

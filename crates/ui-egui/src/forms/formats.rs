@@ -1,0 +1,411 @@
+//! The Formats page of Settings (#144): what this build does with each
+//! format, what does it, and which application the system opens it with.
+//!
+//! The formats come from the support records, checked on this machine. The
+//! default application comes from the system each time Settings opens.
+
+use std::fmt::Write as _;
+use std::sync::{Arc, mpsc};
+
+use arcforge_core::archive::escape_display;
+use arcforge_core::archive::support::{
+    Distribution, FormatReport, ProviderAvailability, SupportOperation, SupportReport,
+    support_report,
+};
+use arcforge_form::{Control, Row, Table, TableRow};
+
+use super::settings::{column, table_button};
+use crate::ArchiveWorkspace;
+use crate::open_with::{BASE_ICON_PIXELS, DefaultChange, Listing};
+
+pub(super) const MAKE_DEFAULT: u16 = 1;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Filter {
+    All,
+    Creates,
+    Edits,
+    OpenedByArcForge,
+    /// Only when a format has a provider the user installs.
+    NeedsHelper,
+}
+
+impl Filter {
+    fn title(self) -> &'static str {
+        match self {
+            Self::All => "All formats",
+            Self::Creates => "Can create",
+            Self::Edits => "Can edit",
+            Self::OpenedByArcForge => "Opened by ArcForge",
+            Self::NeedsHelper => "Needs a helper",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(in crate::forms) struct State {
+    selected: Option<u32>,
+    filter: usize,
+    report: Option<Arc<SupportReport>>,
+    change: Option<mpsc::Receiver<Result<(), String>>>,
+    /// How the last change of a default application went.
+    notice: Option<String>,
+}
+
+impl State {
+    pub(super) fn select(&mut self, item: Option<u32>) {
+        self.selected = item;
+    }
+
+    pub(super) fn filter(&mut self, filter: usize) {
+        self.filter = filter;
+    }
+}
+
+/// What the window says a format can do, in the order of the operations.
+const OPERATIONS: [(SupportOperation, &str); 6] = [
+    (SupportOperation::List, "browse"),
+    (SupportOperation::RawExtract, "extract"),
+    (SupportOperation::Test, "test"),
+    (SupportOperation::Create, "create"),
+    (SupportOperation::Rewrite, "edit"),
+    (SupportOperation::Repair, "repair"),
+];
+
+fn can(format: &FormatReport, operation: SupportOperation) -> bool {
+    format.record.status(operation).offered()
+        && !format
+            .unavailable_here
+            .iter()
+            .any(|missing| missing.operation == operation)
+}
+
+/// "Browse, extract, test", or why the format is unavailable here.
+fn abilities(format: &FormatReport) -> String {
+    let names: Vec<&str> = OPERATIONS
+        .iter()
+        .filter(|(operation, _)| can(format, *operation))
+        .map(|(_, name)| *name)
+        .collect();
+    let mut text = names.join(", ");
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    if text.is_empty() {
+        return format.unavailable_here.first().map_or_else(
+            || "Unavailable".into(),
+            |missing| format!("Unavailable: {}", missing.reason),
+        );
+    }
+    text
+}
+
+fn extensions(format: &FormatReport) -> String {
+    format
+        .record
+        .extensions
+        .iter()
+        .map(|extension| format!(".{extension}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The provider, every operation and its limits, for the text field.
+fn details(format: &FormatReport, report: &SupportReport) -> String {
+    let record = format.record;
+    let mut text = record.label.to_owned();
+    if let Some(provider) = report
+        .providers
+        .iter()
+        .find(|provider| Some(provider.record.id) == record.provider)
+    {
+        let _ = write!(
+            text,
+            "\nProvider: {} {}, {}, {}",
+            provider.record.id,
+            provider.record.version,
+            provider.record.route.label(),
+            match provider.record.distribution {
+                Distribution::Bundled => "part of ArcForge",
+                Distribution::Optional => "installed separately",
+            }
+        );
+        match &provider.availability {
+            ProviderAvailability::Available => {}
+            ProviderAvailability::Missing(reason) => {
+                let _ = write!(text, "\nUnavailable here: {reason}");
+            }
+            ProviderAvailability::NotBuilt => {
+                text.push_str("\nUnavailable here: this build does not include it");
+            }
+        }
+    }
+    for codec in &format.unavailable_codecs {
+        let _ = write!(
+            text,
+            "\nUnavailable method: {} ({})",
+            codec.codec, codec.reason
+        );
+    }
+    text.push('\n');
+    for (operation, name) in OPERATIONS {
+        let status = record.status(operation);
+        let _ = write!(
+            text,
+            "\n{}{}: {}",
+            name[..1].to_uppercase(),
+            &name[1..],
+            status.name()
+        );
+        if let Some(missing) = format
+            .unavailable_here
+            .iter()
+            .find(|missing| missing.operation == operation)
+        {
+            let _ = write!(text, ", unavailable here: {}", missing.reason);
+        }
+        if let Some(note) = record
+            .operation(operation)
+            .map(|record| record.note)
+            .filter(|note| !note.is_empty())
+        {
+            let _ = write!(text, ". {note}");
+        }
+    }
+    if !record.boundary.is_empty() {
+        let _ = write!(text, "\n\n{}", record.boundary);
+    }
+    text
+}
+
+impl ArchiveWorkspace {
+    /// The default application for files with this format's first extension,
+    /// and whether it is ArcForge.
+    fn default_application(
+        &mut self,
+        format: &FormatReport,
+        context: &egui::Context,
+    ) -> (String, bool) {
+        let (Some(extension), Some(open_with)) =
+            (format.record.extensions.first(), &mut self.open_with)
+        else {
+            return (String::new(), false);
+        };
+        let listing =
+            open_with.listing_at(&format!("archive.{extension}"), BASE_ICON_PIXELS, context);
+        match listing {
+            Listing::Looking => ("…".into(), false),
+            Listing::Unavailable(_) => ("Unknown".into(), false),
+            Listing::Found(applications) => applications
+                .iter()
+                .find(|application| application.default)
+                .map_or_else(
+                    || ("None".into(), false),
+                    |application| {
+                        (
+                            escape_display(&application.name),
+                            open_with.provider.is_arcforge(application),
+                        )
+                    },
+                ),
+        }
+    }
+
+    pub(super) fn formats_row(
+        &mut self,
+        key: u16,
+        state: &mut State,
+        context: &egui::Context,
+    ) -> Row {
+        self.poll_default_change(state);
+        let report = state
+            .report
+            .get_or_insert_with(|| Arc::new(support_report()))
+            .clone();
+        let change = self
+            .open_with
+            .as_ref()
+            .map_or(DefaultChange::Unavailable, |open_with| {
+                open_with.provider.default_change()
+            });
+        let needs_helper = |format: &FormatReport| {
+            report.providers.iter().any(|provider| {
+                Some(provider.record.id) == format.record.provider
+                    && provider.record.distribution == Distribution::Optional
+            })
+        };
+        let mut filters = vec![
+            Filter::All,
+            Filter::Creates,
+            Filter::Edits,
+            Filter::OpenedByArcForge,
+        ];
+        if report.formats.iter().any(needs_helper) {
+            filters.push(Filter::NeedsHelper);
+        }
+        let filter = state.filter.min(filters.len() - 1);
+        let mut rows = Vec::new();
+        for (format, key) in report.formats.iter().zip(0_u32..) {
+            // A planned format has nothing to show here.
+            if !OPERATIONS
+                .iter()
+                .any(|(operation, _)| format.record.status(*operation).offered())
+            {
+                continue;
+            }
+            let (application, arcforge) = self.default_application(format, context);
+            let passes = match filters[filter] {
+                Filter::All => true,
+                Filter::Creates => can(format, SupportOperation::Create),
+                Filter::Edits => can(format, SupportOperation::Rewrite),
+                Filter::OpenedByArcForge => arcforge,
+                Filter::NeedsHelper => needs_helper(format),
+            };
+            if !passes {
+                continue;
+            }
+            let selected = state.selected == Some(key);
+            rows.push(TableRow {
+                key,
+                cells: vec![
+                    format.record.label.into(),
+                    extensions(format),
+                    abilities(format),
+                    application,
+                ],
+                checked: false,
+                detail: if selected {
+                    details(format, &report)
+                } else {
+                    String::new()
+                },
+                keywords: format.record.aliases.join(" "),
+                enabled: true,
+            });
+        }
+        let selected = state
+            .selected
+            .and_then(|selected| rows.iter().position(|row| row.key == selected));
+        let can_change = state.change.is_none()
+            && state
+                .selected
+                .and_then(|selected| report.formats.get(selected as usize))
+                .is_some_and(|format| !format.record.extensions.is_empty());
+        let buttons = match change {
+            DefaultChange::Unavailable => Vec::new(),
+            DefaultChange::Direct => {
+                vec![table_button(
+                    MAKE_DEFAULT,
+                    "Always Open with ArcForge",
+                    can_change,
+                )]
+            }
+            DefaultChange::SystemSettings(title) => {
+                vec![table_button(MAKE_DEFAULT, title, can_change)]
+            }
+        };
+        Row {
+            key,
+            label: "Formats".into(),
+            detail: state.notice.clone().unwrap_or_else(|| {
+                match change {
+                    DefaultChange::Direct if cfg!(target_os = "macos") => {
+                        "What ArcForge can do with each format. macOS may ask you to confirm a new default application."
+                    }
+                    DefaultChange::SystemSettings(_) => {
+                        "What ArcForge can do with each format. The system’s settings choose the default application."
+                    }
+                    _ => "What ArcForge can do with each format.",
+                }
+                .into()
+            }),
+            keywords: &["type", "extension", "default application", "association", "helper"],
+            enabled: true,
+            control: Control::Table(Table {
+                columns: vec![
+                    column("Format", 24),
+                    column("Extensions", 22),
+                    column("ArcForge Can", 32),
+                    column("Opens With", 22),
+                ],
+                rows,
+                selected,
+                filters: filters.iter().map(|filter| filter.title().into()).collect(),
+                filter,
+                checkable: false,
+                buttons,
+                empty: "No format matches.".into(),
+                shows_detail: true,
+            }),
+        }
+    }
+
+    fn poll_default_change(&mut self, state: &mut State) {
+        let Some(result) = state
+            .change
+            .as_ref()
+            .and_then(|change| match change.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err("the request stopped".into())),
+            })
+        else {
+            return;
+        };
+        state.change = None;
+        // The list shows what the system says now, whatever the answer was.
+        if let Some(open_with) = &mut self.open_with {
+            open_with.forget_lists();
+        }
+        state.notice = result.err().map(|reason| {
+            format!(
+                "The default application was not changed: {}",
+                escape_display(&reason)
+            )
+        });
+    }
+
+    /// The system has not answered yet whether ArcForge is the default now.
+    #[cfg(test)]
+    pub(crate) fn default_change_runs(&self) -> bool {
+        self.forms
+            .settings
+            .as_ref()
+            .is_some_and(|state| state.formats.change.is_some())
+    }
+
+    pub(super) fn make_default_for(&mut self, item: Option<u32>, context: &egui::Context) {
+        let (Some(open_with), Some(state)) = (&self.open_with, &mut self.forms.settings) else {
+            return;
+        };
+        let formats = &mut state.formats;
+        let Some(names) = item
+            .and_then(|item| formats.report.as_ref()?.formats.get(item as usize))
+            .map(|format| {
+                let names = format.record.extensions.iter();
+                names
+                    .map(|extension| format!("archive.{extension}"))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|names| !names.is_empty())
+        else {
+            return;
+        };
+        if formats.change.is_some() {
+            return;
+        }
+        let provider = open_with.provider.clone();
+        let repaint = context.clone();
+        let (reply, change) = mpsc::channel();
+        formats.notice = None;
+        match std::thread::Builder::new()
+            .name("arcforge-default-app".into())
+            .spawn(move || {
+                let _ = reply.send(provider.make_default(&names));
+                repaint.request_repaint();
+            }) {
+            Ok(_) => formats.change = Some(change),
+            Err(error) => formats.notice = Some(error.to_string()),
+        }
+    }
+}

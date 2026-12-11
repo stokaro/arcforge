@@ -122,8 +122,6 @@ pub(super) fn popup_name(os: egui::os::OperatingSystem, name: &str, value: &str)
 /// The encoding pop-up button a [`MenuCommand::ChooseEncoding`] came from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EncodingMenu {
-    /// Settings: the filename fallback of the open archive.
-    SettingsFallback { generation: u64 },
     /// The filename review's reading of the names.
     ReviewFilename,
     /// The conversion review's reading of entry comments.
@@ -207,6 +205,12 @@ pub enum MenuCommand {
         serial: u64,
         row: usize,
         choice: arcforge_core::archive::ConflictChoice,
+    },
+    /// An option of a pop-up button in a window the workspace draws.
+    ChooseInForm {
+        window: super::forms::FormWindow,
+        row: u16,
+        option: usize,
     },
     Files(FilesAction),
     /// Copy Name, Copy Value or Export Value… on the inspector's macOS
@@ -893,6 +897,15 @@ impl ArchiveWorkspace {
                     };
                 }
             }
+            MenuCommand::ChooseInForm {
+                window,
+                row,
+                option,
+            } => self.apply_form_event(
+                window,
+                arcforge_form::FormEvent::Choose { row, option },
+                context,
+            ),
             MenuCommand::ShowInfo => self.show_inspector = true,
             MenuCommand::ShowChecksum(algorithm) => self.testing.checksum_algorithm = algorithm,
             MenuCommand::SetInspectorFilenameEncoding {

@@ -101,11 +101,40 @@ pub trait Applications: Send + Sync {
     fn has_chooser(&self) -> bool {
         true
     }
+
+    /// Whether `application` is ArcForge.
+    fn is_arcforge(&self, _application: &Application) -> bool {
+        false
+    }
+
+    /// How the platform lets ArcForge become the default application.
+    fn default_change(&self) -> DefaultChange {
+        DefaultChange::Unavailable
+    }
+
+    /// Make ArcForge the default application for files named as one of
+    /// `names`, or open the system's settings for it. Runs on a worker
+    /// thread; an error is a short reason.
+    fn make_default(&self, _names: &[String]) -> Result<(), String> {
+        Err("this system has no way to change it".into())
+    }
+}
+
+/// How the default application for a type is changed (#144).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DefaultChange {
+    /// The platform has no way for an application to do it.
+    Unavailable,
+    /// ArcForge asks for it, and the system may ask the user.
+    Direct,
+    /// Only the user can do it, in the system's settings. The title of the
+    /// button that opens them.
+    SystemSettings(&'static str),
 }
 
 /// Most lists kept. The least recently asked is dropped.
 const MAX_LISTS: usize = 64;
-const BASE_ICON_PIXELS: u16 = 16;
+pub(super) const BASE_ICON_PIXELS: u16 = 16;
 const MAX_ICON_PIXELS: u16 = 80;
 /// How long a native menu waits for a list that is being looked up.
 pub(super) const MENU_WAIT: Duration = Duration::from_millis(300);
@@ -217,6 +246,13 @@ impl OpenWith {
         self.lists.insert(key.clone(), listing.clone());
         self.recent.push_back(key);
         listing
+    }
+
+    /// Ask the system again: the user can change a default application at
+    /// any time. An answer that is still on its way finds no list to fill.
+    pub(super) fn forget_lists(&mut self) {
+        self.lists.clear();
+        self.recent.clear();
     }
 
     pub fn looking(&self, name: &str, context: &egui::Context) -> bool {

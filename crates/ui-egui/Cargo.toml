@@ -13,6 +13,7 @@ native-capture = ["arcforge-core/native-capture"]
 
 [dependencies]
 arcforge-core.workspace = true
+arcforge-form.workspace = true
 arcforge-save-name.workspace = true
 egui.workspace = true
 skrifa.workspace = true

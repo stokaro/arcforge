@@ -140,8 +140,8 @@ fn the_window_closes_under_the_password_prompt_but_not_under_an_alert() {
     assert!(closes_the_window(&mut workspace));
 
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_command_catalog_presenter(|_| Box::pin(std::future::pending()));
-    workspace.dispatch_command(WorkspaceCommand::ShowCommandAvailability, &context);
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.modal_archive_alert_pending());
     assert!(!closes_the_window(&mut workspace));
