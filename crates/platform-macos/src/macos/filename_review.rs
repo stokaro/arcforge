@@ -55,8 +55,8 @@ impl FilenameReviewSheet {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
         let explanation = label(&content, mtm, "", rect(INSET, 393.0, BODY, 20.0));
         explanation.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        label(&content, mtm, "Scope", rect(INSET, 358.0, 118.0, 20.0));
-        let encoding_label = label(&content, mtm, "", rect(INSET, 326.0, 118.0, 20.0));
+        label(&content, mtm, "Scope", beside(INSET, 118.0, 356.0, 24.0));
+        let encoding_label = label(&content, mtm, "", beside(INSET, 118.0, 324.0, 24.0));
         let scope = popup(
             &content,
             target,
@@ -340,6 +340,15 @@ pub(super) fn label(
     field.setFrame(frame);
     parent.addSubview(&field);
     field
+}
+
+/// The frame of a label in front of a control of `height` at `y`. A label
+/// draws its text at the top of its frame, and a button, pop-up button or
+/// field centers its text, so the label is as high as its line and centered
+/// beside the control.
+pub(super) fn beside(x: f64, width: f64, y: f64, height: f64) -> NSRect {
+    const LINE: f64 = 16.0;
+    rect(x, y + (height - LINE) / 2.0, width, LINE)
 }
 
 pub(super) fn set_label(field: &NSTextField, value: &str) {

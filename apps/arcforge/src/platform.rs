@@ -1009,7 +1009,7 @@ impl NativeShell {
                             shell.focus_workspace_view();
                             workspace.set_native_text_editing(shell.is_editing_text());
                             workspace.set_native_files_search_focused(shell.files_search_focused());
-                            workspace.leave_native_search(context);
+                            workspace.leave_search(context);
                         }
                         arcforge_platform_macos::Command::LeaveControl { control, forward } => {
                             shell.focus_workspace_view();
@@ -1091,7 +1091,7 @@ impl NativeShell {
                         }
                     }
                 }
-                if workspace.native_pane_focus_needs_render_view() {
+                if workspace.take_render_view_request() {
                     shell.focus_workspace_view();
                     workspace.set_native_text_editing(shell.is_editing_text());
                     workspace.set_native_files_search_focused(shell.files_search_focused());
