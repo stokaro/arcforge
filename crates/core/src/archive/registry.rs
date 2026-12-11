@@ -1627,7 +1627,7 @@ pub fn revalidate_archive_with_progress(
                 .id
                 .starts_with(super::source::SPLIT_PREFIX)
         });
-    let current = match builtin_registry().open_request(snapshot.path(), &request) {
+    let mut current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(
             ArchiveError::InvalidArchive(_)
@@ -1647,6 +1647,9 @@ pub fn revalidate_archive_with_progress(
         }
         Err(error) => return Err(error),
     };
+    current.capabilities = current
+        .capabilities
+        .for_edition(snapshot.capabilities.edition());
     if current.metadata_revision != snapshot.metadata_revision
         || current.entries.len() != snapshot.entries.len()
         || current.capabilities() != snapshot.capabilities()

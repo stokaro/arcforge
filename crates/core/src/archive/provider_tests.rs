@@ -30,6 +30,7 @@ mod byte_splits;
 mod container;
 mod copies;
 mod creation;
+mod editions;
 mod explicit_write_limits;
 mod filtered_inputs;
 mod integrity;

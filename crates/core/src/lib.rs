@@ -10,7 +10,7 @@ pub mod settings;
 use std::fmt;
 
 use archive::{ArchiveCapability, FormatCapabilities, ProviderDescriptor, builtin_registry};
-pub use build_variant::BuildVariant;
+pub use build_variant::{BuildVariant, EditionFeature};
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

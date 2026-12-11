@@ -152,6 +152,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::BuildVariant;
+
 /// Provider record ordinal, scoped to one `ArchiveSnapshot::id`.
 pub type EntryId = u64;
 
@@ -494,6 +496,14 @@ impl ArchiveSnapshot {
 
     pub fn capabilities(&self) -> &ArchiveCapabilities {
         &self.capabilities
+    }
+
+    /// This archive with what `edition` of the desktop app leaves of its
+    /// capabilities. Other views of it, and the snapshot that opening the
+    /// file again gives, keep them.
+    pub fn for_edition(mut self, edition: BuildVariant) -> Self {
+        self.capabilities = self.capabilities.for_edition(edition);
+        self
     }
 
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
