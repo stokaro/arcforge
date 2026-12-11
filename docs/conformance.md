@@ -17,7 +17,8 @@ cargo test -p arcforge-core --lib conformance
 ## The manifest
 
 `tests/fixtures/conformance-manifest.json` (schema
-`arcforge.conformance-manifest`, version 1) has five lists.
+`arcforge.conformance-manifest`, version 1) has the shared `inputs` of the
+write cases and six lists.
 
 `fixtures` are reference archives. Each names its provider and format by the
 record IDs of `docs/formats.md`, its source (`path`, or `path#member` for one
@@ -54,10 +55,14 @@ A negative case also says what must still work:
 in a fixture and save it as a new file. Each names its independent readers in
 order of preference: `python:<module>` (CPython's `zipfile`, `tarfile`,
 `gzip`, `zlib`, `bz2`, `lzma`, `compression.zstd`, and `lzip`, which is
-CPython's `lzma` with lzip's framing and checks), `tool:<program>` (`7zz`,
-`zstd`, `brotli`, `lzip`), or `deferred:<branch>` for a reader that lives
-elsewhere. RAR's UnRAR read-back is on `feat/rar-wave3`, so the RAR writes
-are deferred until that branch merges.
+CPython's `lzma` with lzip's framing and checks), or `tool:<program>` (`7zz`,
+`zstd`, `brotli`, `lzip`, and `unrar`, the UnRAR that `ARCFORGE_UNRAR` names
+and never one found on `PATH`).
+
+`reader_exceptions` list the release targets that have no independent reader
+for a written format, with the reason. There is one: RARLAB publishes no UnRAR
+for Linux on ARM64. Everywhere else every write needs a reader that passed
+(see [Readers in CI](#readers-in-ci)).
 
 `exemptions` list operations a record offers that the manifest cannot run,
 with the reason and where the evidence is instead.
@@ -175,21 +180,37 @@ Case fields match the packaged evidence that `cargo xtask verify-package`
 writes (see `docs/release.md`), so one reader handles both. `operation` is
 always a record operation name. Negative cases add `category`; extraction
 cases add `assertion` (`raw` or `transformed`); writes add
-`independent_reader` with `name`, `version`, `outcome` (`passed`, `failed`,
-`unavailable` or `deferred`) and `reason`. A failed case lists its
-`problems`. `case_sha256` is the hash of the manifest entry the case ran, so
-two reports show when an expectation changed. `evidence` has the inputs
-digest of each support evidence set in this checkout, and `recording` is set
-when `ARCFORGE_RECORDING_EVIDENCE` was (see below).
+`independent_reader` with `name`, `version`, `outcome` (`passed`, `failed` or
+`unavailable`) and `reason`. A failed case lists its `problems`.
+`case_sha256` is the hash of what defines the case: its manifest entry, and
+for a write that creates an archive also the shared `inputs` it archives. Two
+reports therefore show when an expectation changed. `evidence` has the inputs
+digest of each support evidence set in this checkout and the cases the set
+names, and `recording` is set when `ARCFORGE_RECORDING_EVIDENCE` was (see
+below).
 
 ## Readers in CI
 
-CPython 3 is required in CI (`CI` set), as for the TAR interoperability
-tests. A missing program is reported as `unavailable` with the reason, and the
-write case still passes on ArcForge's own read-back; the report shows which
-targets lacked which reader. On the hosted runners 7-Zip is installed on all
-three systems, `zstd` on Linux and macOS, and CPython 3.14 or later reads
-Zstandard itself.
+A reader that is not installed is reported as `unavailable` with the reason,
+and the case passes on ArcForge's own read-back, so the harness runs on a
+developer's machine without every program. A report that counts is held to
+more: every write needs an independent reader that passed, unless
+`reader_exceptions` names the format and the target. Two places check it:
+
+- the harness itself, when it writes a report in CI (`CI` set), so the leg
+  that lacks a reader fails;
+- `cargo xtask verify-release --conformance-reports` (see
+  [Provider conformance reports](release.md#provider-conformance-reports)).
+
+Both also fail when a reader passes on an excepted target: then the exception
+is no longer needed and must be removed.
+
+CPython 3 is required in CI, as for the TAR interoperability tests. On the
+hosted runners 7-Zip is installed on all three systems, `zstd` on Linux and
+macOS, and CPython 3.14 or later reads Zstandard itself. CI installs the
+official UnRAR and sets `ARCFORGE_UNRAR`
+([Official UnRAR in CI](development.md#official-unrar-in-ci)). A variable that
+names something else than UnRAR is an error, not a missing reader.
 
 ## Support evidence
 

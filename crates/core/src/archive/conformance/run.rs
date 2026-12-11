@@ -348,6 +348,11 @@ impl Run<'_> {
             independent_reader: None,
             problems,
         });
+        // A case with its own reference file names that one.
+        if let (Some(source), Some(case)) = (&case.source, self.cases.last_mut()) {
+            case.fixture = Some(source.clone());
+            case.creator = None;
+        }
     }
 
     /// A write, read back by ArcForge and by an independent reader.
@@ -680,12 +685,6 @@ fn reader_outcome(attempt: Attempt, expected: &[ReadEntry], format: &str) -> Rea
             name: String::new(),
             version: String::new(),
             outcome: "unavailable",
-            reason,
-        },
-        Attempt::Deferred(reason) => ReaderOutcome {
-            name: String::new(),
-            version: String::new(),
-            outcome: "deferred",
             reason,
         },
     }

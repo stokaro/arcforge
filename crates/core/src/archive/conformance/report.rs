@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde::Serialize;
 
-use super::manifest::{MANIFEST_PATH, manifest_text, sha256};
+use super::manifest::{MANIFEST_PATH, Manifest, manifest_text, sha256};
 
 pub(super) const REPORT_SCHEMA: &str = "arcforge.conformance-report";
 pub(super) const REPORT_VERSION: u32 = 1;
@@ -25,7 +25,7 @@ pub(super) enum Outcome {
 pub(super) struct ReaderOutcome {
     pub name: String,
     pub version: String,
-    /// `passed`, `failed`, `unavailable` or `deferred`.
+    /// `passed`, `failed` or `unavailable`.
     pub outcome: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reason: String,
@@ -144,6 +144,41 @@ pub(super) fn write(cases: &[Case]) -> Option<std::path::PathBuf> {
     let path = std::path::PathBuf::from(std::env::var_os(REPORT_VARIABLE)?);
     write_to(&path, cases);
     Some(path)
+}
+
+/// Every write that no independent reader has passed on `target`, and every
+/// exception that is no longer needed there. `verify-release` refuses a
+/// report with either, so a CI run that writes one fails at once.
+pub(super) fn unread_writes(
+    manifest: &Manifest,
+    cases: &[Case],
+    target: Option<&str>,
+) -> Vec<String> {
+    cases
+        .iter()
+        .filter(|case| ["create", "rewrite"].contains(&case.operation.as_str()))
+        .filter_map(|case| {
+            let excepted = manifest
+                .reader_exceptions
+                .iter()
+                .any(|item| item.format == case.format && Some(item.target.as_str()) == target);
+            let (outcome, reason) = case
+                .independent_reader
+                .as_ref()
+                .map_or(("missing", ""), |reader| (reader.outcome, &*reader.reason));
+            match (outcome, excepted) {
+                ("passed", false) | ("unavailable", true) => None,
+                ("passed", true) => Some(format!(
+                    "{}: an independent reader passed, so remove its exception from the manifest",
+                    case.id
+                )),
+                _ => Some(format!(
+                    "{}: the independent reader is {outcome}: {reason}",
+                    case.id
+                )),
+            }
+        })
+        .collect()
 }
 
 pub(super) fn write_to(path: &std::path::Path, cases: &[Case]) {

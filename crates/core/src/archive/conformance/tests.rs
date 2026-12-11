@@ -21,6 +21,18 @@ const FIXTURE_OPERATIONS: [&str; 6] = [
     "test",
 ];
 
+/// The targets `release/targets.json` says ArcForge is released for.
+fn release_targets() -> Vec<String> {
+    let path = repository().join("release/targets.json");
+    let targets: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|target| target["target"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 fn operation_names() -> BTreeSet<&'static str> {
     SupportOperation::ALL
         .iter()
@@ -221,7 +233,7 @@ fn manifest_inputs_are_pinned_and_well_formed() {
         for reader in &write.readers {
             let (kind, name) = reader.split_once(':').unwrap_or_default();
             assert!(
-                ["python", "tool", "deferred"].contains(&kind) && !name.is_empty(),
+                ["python", "tool"].contains(&kind) && !name.is_empty(),
                 "{}: {reader}",
                 write.id
             );
@@ -236,6 +248,62 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             item.category
         );
     }
+}
+
+/// An exception says which written format no independent reader can read on
+/// which release target, and why.
+#[test]
+fn reader_exceptions_name_a_written_format_a_release_target_and_a_reason() {
+    let manifest = load();
+    let targets = release_targets();
+    let mut seen = BTreeSet::new();
+    for item in &manifest.reader_exceptions {
+        let name = format!("{} on {}", item.format, item.target);
+        assert!(
+            manifest
+                .writes
+                .iter()
+                .any(|write| write.format == item.format),
+            "{name}: ArcForge does not write that format"
+        );
+        assert!(targets.contains(&item.target), "{name}: no release target");
+        assert!(!item.reason.is_empty(), "{name}");
+        assert!(seen.insert(name.clone()), "{name} twice");
+    }
+}
+
+/// A write without an independent reader that passed is reported, on every
+/// target but the excepted ones; an exception that is not needed any more
+/// is reported too.
+#[test]
+fn a_write_without_a_passing_reader_is_reported_unless_excepted() {
+    let manifest = load();
+    let exception = &manifest.reader_exceptions[0];
+    let mut run = Run::new(&manifest);
+    let write = manifest
+        .writes
+        .iter()
+        .find(|write| write.format == exception.format)
+        .unwrap();
+    run.write(write);
+    let mut case = run.cases.remove(0);
+    let mut unread = |outcome: Option<&'static str>, target: &str| {
+        case.independent_reader = outcome.map(|outcome| report::ReaderOutcome {
+            name: "UnRAR".into(),
+            version: "7.23".into(),
+            outcome,
+            reason: String::new(),
+        });
+        report::unread_writes(&manifest, std::slice::from_ref(&case), Some(target)).len()
+    };
+    let (elsewhere, excepted) = ("aarch64-apple-darwin", exception.target.as_str());
+    assert_ne!(elsewhere, excepted);
+    assert_eq!(unread(Some("passed"), elsewhere), 0);
+    assert_eq!(unread(Some("unavailable"), elsewhere), 1);
+    assert_eq!(unread(None, elsewhere), 1);
+    assert_eq!(unread(Some("unavailable"), excepted), 0);
+    assert_eq!(unread(Some("failed"), excepted), 1);
+    assert_eq!(unread(Some("passed"), excepted), 1);
 }
 
 /// The lzip trailer ends with the member's own size, and the reader checks
@@ -430,10 +498,17 @@ fn providers_conform_on_reference_fixtures() {
     for write in &manifest.writes {
         run.write(write);
     }
+    let mut failed = failures(&run);
     if let Some(path) = report::write(&run.cases) {
         eprintln!("conformance report: {}", path.display());
+        if readers::in_ci() {
+            failed.extend(report::unread_writes(
+                &manifest,
+                &run.cases,
+                report::target(),
+            ));
+        }
     }
-    let failed = failures(&run);
     assert!(
         failed.is_empty(),
         "{} cases failed:\n{}",

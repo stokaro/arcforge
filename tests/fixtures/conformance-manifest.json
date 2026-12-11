@@ -811,15 +811,8 @@
     {"id": "zip/cpython-zipfile/rewrite", "provider": "zip-rs", "format": "zip", "operation": "rewrite", "fixture": "zip/cpython-zipfile", "readers": ["python:zipfile"]},
     {"id": "zip64/cpython-zip64/rewrite", "provider": "zip-rs", "format": "zip64", "operation": "rewrite", "fixture": "zip64/cpython-zip64", "readers": ["python:zipfile"]},
     {"id": "7z/manifest-inputs/create", "provider": "sevenz-rust2", "format": "7z", "operation": "create", "create": {"writer": "7z"}, "readers": ["tool:7zz"]},
-    {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["deferred:feat/rar-wave3"]},
-    {
-      "id": "rar/rar-6.24-field-notes/rewrite",
-      "provider": "rars",
-      "format": "rar",
-      "operation": "rewrite",
-      "fixture": "rar/rar-6.24-field-notes",
-      "readers": ["deferred:feat/rar-wave3"]
-    },
+    {"id": "rar/manifest-inputs/create", "provider": "rars", "format": "rar", "operation": "create", "create": {"writer": "rar"}, "readers": ["tool:unrar"]},
+    {"id": "rar/rar-6.24-field-notes/rewrite", "provider": "rars", "format": "rar", "operation": "rewrite", "fixture": "rar/rar-6.24-field-notes", "readers": ["tool:unrar"]},
     {
       "id": "tar-ustar/manifest-inputs/create",
       "provider": "tar-rs",
@@ -962,7 +955,8 @@
     {
       "format": "rar",
       "operation": "repair",
-      "reason": "Repair needs a damaged archive with a recovery record; crates/core/src/archive/rar/recovery_tests.rs repairs damaged copies and repairs the result again, which must find nothing left. The UnRAR read-back of repaired archives is on feat/rar-wave3."
+      "reason": "Repair needs a damaged archive with a recovery record; crates/core/src/archive/rar/recovery_tests.rs repairs damaged copies and repairs the result again, which must find nothing left."
     }
-  ]
+  ],
+  "reader_exceptions": [{"format": "rar", "target": "aarch64-unknown-linux-gnu", "reason": "RARLAB publishes no UnRAR program for Linux on ARM64, and ArcForge builds none."}]
 }

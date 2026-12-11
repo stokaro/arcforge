@@ -43,6 +43,9 @@ pub(super) struct Manifest {
     /// with the reason and where the evidence lives instead.
     #[serde(default)]
     pub exemptions: Vec<Exemption>,
+    /// The targets that have no independent reader for a written format.
+    /// Everywhere else a report needs one that passed, for every write.
+    pub reader_exceptions: Vec<ReaderException>,
 }
 
 /// Files the write cases archive.
@@ -267,9 +270,8 @@ pub(super) struct Write {
     /// For `rewrite`: the fixture that is renamed and deleted from.
     #[serde(default)]
     pub fixture: Option<String>,
-    /// Independent readers, in order of preference: `python:<module>`,
-    /// `tool:<program>`, or `deferred:<where>` for a reader that lives
-    /// elsewhere.
+    /// Independent readers, in order of preference: `python:<module>` or
+    /// `tool:<program>`.
     pub readers: Vec<String>,
 }
 
@@ -291,6 +293,15 @@ pub(super) struct CreateSpec {
 pub(super) struct Exemption {
     pub format: String,
     pub operation: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReaderException {
+    pub format: String,
+    /// A release target.
+    pub target: String,
     pub reason: String,
 }
 

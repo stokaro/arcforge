@@ -20,7 +20,8 @@ Readers, in order of preference:
 - RAR: the official UnRAR named by ARCFORGE_UNRAR, or unrar on PATH.
 
 A reader that is not installed is reported as unavailable with the reason;
-xtask decides whether the format may lack one.
+xtask refuses that unless the conformance manifest's reader_exceptions says
+that the target has no reader for the format.
 """
 
 import argparse

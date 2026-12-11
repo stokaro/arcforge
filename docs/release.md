@@ -321,15 +321,13 @@ The members it reports must match what the CLI was asked to write. The
 reader must leave the archive unchanged. `NEW_DIR/bundle-evidence.json`
 keeps the archives, the request and the reader report for replay.
 
-`verify-release` requires every write case to carry one of three
-independent-reader outcomes:
-
-- `passed`, with the reader's name.
-- `unavailable`, with a reason. This is allowed only for Zstandard,
-  Brotli and RAR, whose readers are not on every runner. Linux ARM64 has
-  no UnRAR build.
-- `deferred`, with a reason naming the branch that covers it. This is
-  allowed for RAR only.
+`verify-release` requires an independent reader that `passed`, with its name
+and version, for every write case. The one exception is RAR on Linux ARM64,
+for which RARLAB publishes no UnRAR: there the case carries `unavailable` with
+the reason. The exception is in `reader_exceptions` of the
+[conformance manifest](conformance.md#the-manifest), which the packaged and the
+core evidence share. `verify-package --conformance-evidence` fails at once when
+a reader is missing and not excepted, or when `ARCFORGE_UNRAR` names no file.
 
 ### Provider conformance reports
 
@@ -345,14 +343,19 @@ report must:
 
 - come from the release commit, from a checkout without changes;
 - have run this revision's `tests/fixtures/conformance-manifest.json`;
-- be made for its target;
-- have no failed case and no duplicate case id.
+- be made for its target. Only the x86_64 macOS report may say that it ran
+  under `rosetta-2`;
+- have exactly the cases that the manifest gives, each once, with the
+  manifest's provider, format, operation, fixture, input digest and
+  `case_sha256`. `verify-release` derives them from the manifest itself, so a
+  shortened report fails;
+- have passed every case;
+- have an independent reader that passed, with its name and version, for every
+  write, except where `reader_exceptions` says that the target has none.
 
-A write's independent reader may be `unavailable` with a reason, or
-`deferred` with a reason for RAR only. In CI (`CI=true`) `verify-release`
-refuses to run without `--conformance-reports`. The bundles job and the
-release workflow pass it. A local run may omit the option and reports that
-the reports were not checked.
+In CI (`CI=true`) `verify-release` refuses to run without
+`--conformance-reports`. The bundles job and the release workflow pass it. A
+local run may omit the option and reports that the reports were not checked.
 
 The same reports record support evidence, as
 [Recording evidence again](conformance.md#recording-evidence-again)
