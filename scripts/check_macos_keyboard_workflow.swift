@@ -800,6 +800,22 @@ func audit(_ state: String) {
 
 /// Run one step. A failed step is recorded with the observed state; the
 /// replay stops unless the step is marked as recoverable.
+/// The windows on screen with their owners, by window number.
+func screenWindows() -> [Int: [String: Any]] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.reduce(into: [:]) { result, window in
+        guard let number = window[kCGWindowNumber as String] as? Int else { return }
+        result[number] = [
+            "owner": window[kCGWindowOwnerName as String] ?? "", "pid": window[kCGWindowOwnerPID as String] ?? 0,
+            "layer": window[kCGWindowLayer as String] ?? -1, "bounds": window[kCGWindowBounds as String] ?? [:],
+            "name": window[kCGWindowName as String] ?? "",
+        ]
+    }
+}
+func newWindows(since before: [Int: [String: Any]]) -> [[String: Any]] {
+    screenWindows().filter { before[$0.key] == nil }.sorted { $0.key < $1.key }.map { $0.value }
+}
+
 func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws -> [String: Any]) throws {
     stage = name
     keyLog = []
@@ -1279,6 +1295,7 @@ do {
         pause(0.6)
         try key(Key.returnKey, name: "Return (go to the folder)")
         pause(0.6)
+        let windowsBefore = screenWindows()
         try key(Key.returnKey, name: "Return (choose the folder)")
         // The options are a native AppKit sheet on the archive window, whose
         // Return key equivalent is Continue; an older build drew them in egui.
@@ -1297,6 +1314,8 @@ do {
         pause(0.4)
         audit("extraction-options")
         capture("16-extraction-options")
+        // A blank system pop-up once covered the sheet and took Return.
+        report["windows_with_the_extract_sheet"] = newWindows(since: windowsBefore)
         var order: [String] = []
         if nativeForm {
             try key(Key.returnKey, name: "Return (\(start))")
@@ -1306,12 +1325,19 @@ do {
         }
         var review: [String] = []
         if start != "Extract" {
-            let alert = try awaitState("Continue did not show the extraction review") {
-                sheets().first { sheet in
-                    let names = Set(buttons(sheet))
-                    return !names.contains("Continue…") && !names.isDisjoint(with: ["Extract", "Review Metadata…"])
-                }
+            let shownReview = { sheets().first { sheet in
+                let names = Set(buttons(sheet))
+                return !names.contains("Continue…") && !names.isDisjoint(with: ["Extract", "Review Metadata…"])
+            } }
+            if (try? awaitState("review", timeout: 5, shownReview)) == nil {
+                // Record it as a failure of the sheet, then go on: does a
+                // second Return reach Continue?
+                let windows = newWindows(since: windowsBefore)
+                capture("failure-extract-return", frame: display)
+                failures.append("Extract All with Command-R: Return did not press Continue in the Extract sheet; windows since it opened: \(windows)")
+                try key(Key.returnKey, name: "Return (\(start), second try)")
             }
+            let alert = try awaitState("Continue did not show the extraction review", shownReview)
             review = buttons(alert)
             pause(0.3)
             audit("extraction-review")
