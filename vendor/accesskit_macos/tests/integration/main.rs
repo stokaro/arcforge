@@ -3,6 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
+mod focus;
 mod harness;
 mod outline_rows;
 mod panes;
@@ -12,6 +13,7 @@ mod util;
 
 fn main() -> std::process::ExitCode {
     harness::run(&[
+        ("focus", focus::TESTS),
         ("outline_rows", outline_rows::TESTS),
         ("panes", panes::TESTS),
         ("subclassing_adapter", subclassing_adapter::TESTS),

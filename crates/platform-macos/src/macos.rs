@@ -185,6 +185,7 @@ fn present_input_review(
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
         let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        extraction_form::accessibility_label(&text, "Details");
         text.setEditable(false);
         text.setSelectable(true);
         text.setVerticallyResizable(true);

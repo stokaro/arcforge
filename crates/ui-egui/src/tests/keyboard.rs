@@ -496,6 +496,35 @@ fn a_row_that_voiceover_selects_takes_the_keyboard_from_an_appkit_field() {
     }
 }
 
+/// VoiceOver asks the list for the focus when its cursor lands on it, also
+/// when a row is selected already. The adapter moves the AppKit keyboard.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_list_that_voiceover_focuses_moves_on_from_the_selected_row() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    window.reader_click(named(&update, "first.txt").0);
+    window.workspace.favorites_query = "Notes".to_owned();
+    window.workspace.set_native_text_editing(true);
+    window.workspace.set_native_files_search_focused(true);
+    window.context.memory_mut(|memory| {
+        if let Some(id) = memory.focused() {
+            memory.surrender_focus(id);
+        }
+    });
+    window.draw(vec![]);
+    assert_eq!(window.focused(), None);
+
+    // The adapter has made the workspace the first responder.
+    window.workspace.set_native_text_editing(false);
+    window.workspace.set_native_files_search_focused(false);
+    window.reader_focus(Pane::Archive.id().accesskit_id());
+    assert_eq!(window.focused(), Some(Pane::Archive.id()));
+    let update = nodes(window.press(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(reader_place(&update).label(), Some("second.txt"));
+    assert_eq!(window.workspace.favorites_query, "Notes");
+}
+
 /// The tile has the name, so its label is no element of its own.
 #[test]
 fn a_tile_is_in_the_tree_once() {

@@ -101,6 +101,7 @@ impl SettingsPanel {
         place(&content, &commands, 24.0, 24.0, 174.0, 24.0);
         place(&content, &reset, 216.0, 24.0, 208.0, 24.0);
         panel.setInitialFirstResponder(Some(&options));
+        panel.recalculateKeyViewLoop();
 
         Self {
             panel,

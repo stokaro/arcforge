@@ -102,7 +102,11 @@ The local changes:
   `accessibilityArrayAttributeCount:` and
   `accessibilityArrayAttributeValues:index:maxCount:`. A pane is an `AXGroup`.
   A tree answers `accessibilityColumns` and `accessibilityVisibleColumns` with
-  one column.
+  one column. `setAccessibilityFocused:` makes the view the first responder of
+  its window before it sends the Focus action, as an AppKit view does, and
+  `isAccessibilityFocused` is true only while the view is the first responder.
+  ArcForge has AppKit controls beside the view, and they kept the keyboard
+  ([#761](https://github.com/stokaro/arcforge/issues/761)).
 - [`src/outline_column.rs`](../../vendor/accesskit_macos/src/outline_column.rs):
   that column, an `AXColumn` without a name that covers the tree.
   [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) tells
@@ -123,6 +127,8 @@ The local changes:
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
   tests of both kinds of pane and of their frames. An element without bounds
   has an empty frame, so ArcForge gives its panes bounds.
+- [`tests/integration/focus.rs`](../../vendor/accesskit_macos/tests/integration/focus.rs):
+  a test of the keyboard between an AppKit button and the view.
 - [`tests/integration/tooltips.rs`](../../vendor/accesskit_macos/tests/integration/tooltips.rs):
   a button is the same element with and without its tooltip. Run the tests with
   `cargo test` in a copy of the directory outside the workspace.

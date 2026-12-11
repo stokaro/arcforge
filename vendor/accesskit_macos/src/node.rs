@@ -300,6 +300,20 @@ fn ns_sub_role(node: &NodeRef) -> Option<&'static NSAccessibilitySubrole> {
     }
 }
 
+/// Whether the view gets the keys that its window gets.
+fn view_has_keyboard(context: &Context) -> bool {
+    let Some(view) = context.view.load() else {
+        return false;
+    };
+    let Some(window) = view.window() else {
+        return false;
+    };
+    let view: &NSResponder = &view;
+    window
+        .firstResponder()
+        .is_some_and(|responder| std::ptr::eq(&*responder, view))
+}
+
 pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
     filter(node) == FilterResult::Include && node.role() != Role::Window
 }
@@ -691,8 +705,13 @@ declare_class!(
 
         #[method(isAccessibilityFocused)]
         fn is_focused(&self) -> bool {
-            self.resolve(|node| node.is_focused() && can_be_focused(node))
-                .unwrap_or(false)
+            // ArcForge addition: an AppKit control beside the view can have the
+            // keyboard. The element under it must not claim the focus then, or
+            // VoiceOver does not ask for it.
+            self.resolve_with_context(|node, _, context| {
+                node.is_focused() && can_be_focused(node) && view_has_keyboard(context)
+            })
+            .unwrap_or(false)
         }
 
         #[method(isAccessibilityEnabled)]
@@ -702,6 +721,21 @@ declare_class!(
 
         #[method(setAccessibilityFocused:)]
         fn set_focused(&self, focused: bool) {
+            // ArcForge addition: take the keyboard from an AppKit control beside
+            // the view, as an AppKit view does. AppKit can ask the view for its
+            // focused element meanwhile, so nothing is borrowed here.
+            if focused && self.resolve(|node| node.is_focusable(&filter)) == Some(true) {
+                let view = self
+                    .ivars()
+                    .context
+                    .upgrade()
+                    .and_then(|context| context.view.load());
+                if let Some(view) = view {
+                    if let Some(window) = view.window() {
+                        window.makeFirstResponder(Some(&view));
+                    }
+                }
+            }
             self.resolve_with_context(|node, tree, context| {
                 if focused {
                     if node.is_focusable(&filter) {

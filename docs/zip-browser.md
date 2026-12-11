@@ -148,14 +148,17 @@ row the keyboard, and all rows stay selected (#733). On an open folder,
 VoiceOver says how many items are directly in it, also when most of them are
 out of view (#739). The VoiceOver cursor goes into the list or the tree while
 nothing is selected. In the archive list it selects the row it reaches, as in a
-native list, and the list takes the keyboard (#746, #753). In Files it selects
-and opens nothing. The tooltip of a control is no element of its own, so
+native list, and the list takes the keyboard (#746, #753). The list also takes
+it when that row is selected already, and so does each other control that
+VoiceOver gives the focus (#761). In Files the cursor selects and opens
+nothing. The tooltip of a control is no element of its own, so
 VoiceOver names the control and then says its help (#747). A preview that
 starts with the selection is not announced on macOS, because its status took
 the place of the file's name. A preview that you ask for is (#755). In the
 Icons view each item is one element (#754). On macOS each pop-up button has the
 name of the label beside it, also in Settings, in the filename review and in
-the panel that saves an archive (#676).
+the panel that saves an archive. The tables and the text areas of the sheets
+have names too (#676).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
@@ -178,7 +181,9 @@ workspace (#711). With **Keyboard navigation** on in System Settings, Tab also
 stops at **Refresh**, the path bar, the Inspector's page control and **Open
 Preview Window**, each where it is in the window. With the setting off, Tab
 passes over these controls, but VoiceOver can still put the keyboard on one.
-Tab and Shift-Tab then go to the stop after or before it (#718).
+Tab and Shift-Tab then go to the stop after or before it (#718). In Settings
+and in the filename review, **Keyboard navigation** lets Tab reach each control
+(#758).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
