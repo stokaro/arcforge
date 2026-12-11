@@ -83,7 +83,7 @@ A preset never holds a password. It says one of three things:
 | --- | --- | --- |
 | `{"use": "none"}` | No password | The preset brings none. The desktop asks for an encrypted archive as usual; the command line exits with 15 |
 | `{"use": "ask"}` | Ask for a new one, typed twice | Ask when the archive needs one |
-| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first |
+| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first, and this one if there is none or the archive refuses it. For an archive inside another one it asks at once |
 
 The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for.
 

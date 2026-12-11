@@ -851,3 +851,124 @@ fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
     let stage = extract(&[b"notes.txt", b"picture.png"], &[]);
     assert_eq!(stage.workspace.error, None);
 }
+
+/// A store with a password for the archive itself and one for the preset,
+/// and what is typed after both.
+#[test]
+fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_prompt() {
+    let rars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars");
+    let id = CredentialId::new().unwrap();
+    let kind = StoreKind::Keychain;
+    let secret = |text: &str| ArchivePassword::new(text.into()).unwrap();
+    let start = |fixture: &str, own: Option<&str>, preset: &str| {
+        let mut stage = Stage::new(|settings, folder| {
+            let values = ExtractPreset {
+                password: Some(PasswordPolicy::Stored(id.clone())),
+                filter: None,
+                after: None,
+                ..unpack(folder)
+            };
+            add(settings, "Unpack", Preset::Extract(values));
+        });
+        let archive = stage.folder.path().join("locked.rar");
+        fs::copy(rars.join(fixture), &archive).unwrap();
+        let memory = Arc::new(MemoryStore::new(kind));
+        let store = RememberedPasswords::new(memory.clone());
+        if let Some(own) = own {
+            store
+                .remember(&CredentialKey::for_archive(&archive).unwrap(), &secret(own))
+                .unwrap();
+        }
+        store
+            .remember(&CredentialKey::for_preset(&id), &secret(preset))
+            .unwrap();
+        stage.workspace.set_credential_store(store);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        stage
+            .workspace
+            .set_native_password_prompt(Box::new(move |request, _| {
+                log.lock().unwrap().push(request.detail);
+                Box::pin(std::future::ready(PasswordAnswer::Typed {
+                    password: Zeroizing::new("password".into()),
+                    confirmation: None,
+                    remember: false,
+                }))
+            }));
+        stage.workspace.open(archive, &stage.context);
+        finish_job(&mut stage.workspace);
+        stage
+            .workspace
+            .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+        (stage, asked, memory)
+    };
+    let extract = |stage: &mut Stage| {
+        stage.workspace.start_extraction(&stage.context);
+        for _ in 0..32 {
+            stage.workspace.wait_for_store();
+            finish_job(&mut stage.workspace);
+            stage
+                .workspace
+                .service_native_picker(&NoNativeParent, &stage.context);
+            if stage.workspace.current.is_none()
+                && stage.workspace.password_prompt.is_none()
+                && stage.workspace.resume_after_unlock.is_none()
+            {
+                break;
+            }
+        }
+        let ExtractionState::Finished(Ok(report)) = &stage.workspace.extraction.state else {
+            panic!("it did not finish: {}", stage.workspace.status);
+        };
+        report.error.clone()
+    };
+    let preset_reads = |store: &MemoryStore| {
+        let account = CredentialKey::for_preset(&id).account().to_owned();
+        let read = format!("read {account}");
+        store.calls().iter().filter(|call| **call == read).count()
+    };
+
+    // The archive's own password opens it, and the preset's is left alone.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("password"), "other");
+    assert_eq!(extract(&mut stage), None);
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(preset_reads(&store), 0);
+
+    // The archive has another password now, which the preset knows.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("former"), "password");
+    assert_eq!(extract(&mut stage), None);
+    assert!(asked.lock().unwrap().is_empty(), "{:?}", asked.lock());
+    assert_eq!(preset_reads(&store), 1);
+
+    // Neither opens it: one question, which says why.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("former"), "other");
+    assert_eq!(extract(&mut stage), None);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [crate::password_prompt::Retry::Remembered(
+            kind,
+            arcforge_core::archive::PasswordEvidence::CheckValue
+        )
+        .text()]
+    );
+    assert_eq!(preset_reads(&store), 1);
+
+    // RAR 4 shows a wrong password only when a file does not decrypt. The
+    // next try asks, and the preset keeps its password for other archives.
+    let (mut stage, asked, store) = start("rar15_40/encrypted/rar4_password.rar", None, "other");
+    assert!(matches!(
+        extract(&mut stage),
+        Some(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(asked.lock().unwrap().is_empty());
+    stage.workspace.extraction.state = ExtractionState::Editing;
+    stage
+        .workspace
+        .extraction
+        .destination
+        .set_file_name("again");
+    assert_eq!(extract(&mut stage), None);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(preset_reads(&store), 1);
+    assert!(store.holds(b"other"));
+}
