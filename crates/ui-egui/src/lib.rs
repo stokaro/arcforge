@@ -804,6 +804,8 @@ pub struct ArchiveWorkspace {
     extraction_progress_serial: u64,
     #[cfg(feature = "native-capture")]
     capture_extraction_progress: Option<native_capture::ProgressCapture>,
+    #[cfg(feature = "native-capture")]
+    capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
@@ -862,6 +864,9 @@ pub struct ArchiveWorkspace {
     /// The user's last answer to the choice to remember, kept for the
     /// prompt that asks again.
     remember_checked: bool,
+    /// The lookup before this prompt found the store of remembered
+    /// passwords unusable.
+    password_store_unusable: bool,
     /// The word that a remembered password was used, put before the
     /// resumed action's own status.
     resume_note: Option<String>,
@@ -1220,6 +1225,8 @@ impl ArchiveWorkspace {
             extraction_progress_serial: 0,
             #[cfg(feature = "native-capture")]
             capture_extraction_progress: None,
+            #[cfg(feature = "native-capture")]
+            capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
             native_workspace_colors: None,
@@ -1256,6 +1263,7 @@ impl ArchiveWorkspace {
             password_source: None,
             remember_when_checked: None,
             remember_checked: false,
+            password_store_unusable: false,
             resume_note: None,
             repaint: None,
             unlocking: None,

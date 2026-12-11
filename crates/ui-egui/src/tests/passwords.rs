@@ -754,14 +754,21 @@ mod remembered {
         let mut workspace = ArchiveWorkspace::default();
         let store = with_store(&mut workspace);
         store.set_state(MemoryState::Unavailable);
-        let asked = answers(&mut workspace, &[("password", true)]);
+        let asked = answers(&mut workspace, &[("wrong", true), ("password", true)]);
         workspace.open(fixture.path.clone(), &context);
         settle_store(&mut workspace, &context);
 
         let asked = asked.lock().unwrap();
-        assert_eq!(asked.len(), 1);
+        assert_eq!(asked.len(), 2);
         assert!(asked[0].remember.is_none());
-        assert!(asked[0].detail.contains("cannot be used now"));
+        assert_eq!(
+            asked[0].detail,
+            "Its list of files is encrypted. ArcForge keeps the password only while the archive is open. \
+             The keychain cannot be used now, so the password cannot be remembered."
+        );
+        // Asked again after the wrong password, without a new lookup.
+        assert!(asked[1].remember.is_none());
+        assert_eq!(asked[1].detail, "The password is not correct. Try again.");
         assert!(workspace.document.is_some());
         // Only the lookup reached the store.
         assert_eq!(store.calls().len(), 1);

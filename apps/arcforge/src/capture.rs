@@ -549,6 +549,10 @@ impl Session {
         #[cfg(target_os = "macos")]
         let extraction_form_window_ids = shell.extraction_form_window_ids();
         #[cfg(target_os = "macos")]
+        workspace.capture_extraction_form_name(
+            extraction_form_window_ids.and_then(|_| shell.capture_extraction_folder_name()),
+        );
+        #[cfg(target_os = "macos")]
         let extraction_conflict_window_ids = shell.extraction_conflict_window_ids();
         #[cfg(windows)]
         let extraction_form_window_ids = shell.windows_extraction_form_ids();

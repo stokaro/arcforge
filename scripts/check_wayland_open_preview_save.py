@@ -2,6 +2,8 @@
 
 The same run opens the split ZIP in a compact Inspector, dismisses the
 incomplete ZIP alert, then opens that ZIP again and chooses Scan for Entries.
+It then saves an archive that changed on disk, extracts over existing files,
+and opens an encrypted RAR after one wrong password.
 """
 
 import json
@@ -11,13 +13,15 @@ import platform
 import re
 import subprocess
 import sys
+import time
 import zipfile
 import zlib
 
 import pyatspi
 
 from check_wayland_archive_close import Observation, active_helper, click
-from check_wayland_archive_go import editor_values, find, keys, wait, walk
+import check_wayland_archive_go
+from check_wayland_archive_go import editor_values, find, keys, snapshot, walk
 from check_wayland_detached_preview import clipboard
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
@@ -43,6 +47,23 @@ def field_volumes(fixture):
             for name, data in parts.items()}
 
 
+def wait(description, predicate):
+    """Wait as the other drivers do. A node can go away while its tree is read."""
+    def attempt():
+        try:
+            return predicate()
+        except RuntimeError:  # GLib.Error from AT-SPI
+            return None
+
+    return check_wayland_archive_go.wait(description, attempt)
+
+
+def write_zip(path, contents):
+    with zipfile.ZipFile(path, "x") as archive:
+        for name, payload in contents.items():
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+
+
 def run(application, output, source):
     output.mkdir()
     portable = output / "settings"
@@ -56,9 +77,7 @@ def run(application, output, source):
         "pane_sizes": {"favorites": 180, "inspector": inspector_width},
     }) + "\n")
     fixture = output / ARCHIVE
-    with zipfile.ZipFile(fixture, "x") as archive:
-        for name, payload in CONTENTS.items():
-            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+    write_zip(fixture, CONTENTS)
     source_bytes = fixture.read_bytes()
     target = fixture.with_name("Desktop smoke edited.zip")
     incomplete = output / "Download.zip"
@@ -67,6 +86,23 @@ def run(application, output, source):
     volumes = field_volumes(Path(os.environ["ARCFORGE_SPLIT_ZIP_FIXTURE"]))
     for name, contents in volumes.items():
         (output / name).write_bytes(contents)
+    # ArcForge opens the first; the second stands for another application's save.
+    shared = output / "Shared notes.zip"
+    write_zip(shared, CONTENTS)
+    replacement = output / "replacement"
+    write_zip(replacement, {**CONTENTS, NOTES: b"Another application saved this.\n"})
+    replacement_bytes = replacement.read_bytes()
+    # Extracted next to itself, where its folder already exists.
+    destination = output / "Trip"
+    (destination / "Field trip").mkdir(parents=True)
+    trip = destination / "Field trip.zip"
+    write_zip(trip, {f"Field trip/{name}": payload for name, payload in CONTENTS.items()})
+    existing = {name: f"Earlier {name}\n".encode() for name in CONTENTS}
+    for name, payload in existing.items():
+        (destination / "Field trip" / name).write_bytes(payload)
+    locked = output / "Locked.rar"
+    locked_bytes = Path(os.environ["ARCFORGE_LOCKED_RAR_FIXTURE"]).read_bytes()
+    locked.write_bytes(locked_bytes)
     trace = output / "wayland-client.log"
     env = {**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(portable), "WAYLAND_DEBUG": "client"}
     env.pop("DISPLAY", None)
@@ -90,15 +126,17 @@ def run(application, output, source):
         entry = row(name)
         return bool(entry and entry.getState().contains(pyatspi.STATE_SELECTED))
 
-    def chooser_node(title):
+    def chooser_nodes(title):
         for app in desktop:
             if app.name == "arcforge":
                 continue
             for node in walk(app):
                 if node.getRoleName() in ("file chooser", "dialog", "frame") and title(node.name.casefold()):
                     if node.getState().contains(pyatspi.STATE_SHOWING):
-                        return app, node
-        return None
+                        yield app, node
+
+    def chooser_node(title):
+        return next(chooser_nodes(title), None)
 
     def chooser(title):
         result = chooser_node(title)
@@ -109,11 +147,8 @@ def run(application, output, source):
 
     def accept_chooser(title, labels):
         def available_button():
-            result = chooser_node(title)
-            if result is None:
-                return None
-            _, dialog = result
-            return next((node for node in walk(dialog)
+            # KDE lists its folder dialog twice, and only one has the buttons.
+            return next((node for _, dialog in chooser_nodes(title) for node in walk(dialog)
                          if node.name in labels and node.getRoleName() in ("push button", "button")
                          and node.getState().contains(pyatspi.STATE_SHOWING)
                          and node.getState().contains(pyatspi.STATE_SENSITIVE)), None)
@@ -121,25 +156,86 @@ def run(application, output, source):
         button = wait(f"the existing native dialog button {labels}", available_button)
         actions = button.queryAction()
         names = [actions.getName(index) for index in range(actions.nActions)]
-        interaction = {"button": button.name, "offered_actions": names}
+        # The dialog is gone as soon as the button acts.
+        label = button.name
+        interaction = {"button": label, "offered_actions": names}
         steps.setdefault("chooser_confirmations", []).append(interaction)
         for index, name in enumerate(names):
             if name.casefold() in ("click", "press", "activate"):
                 assert actions.doAction(index), interaction
                 interaction["input"] = f"AT-SPI {name}"
-                return button.name
+                return label
         if is_plasma and button.getState().contains(pyatspi.STATE_DEFAULT):
             keys("Return")
             interaction["input"] = "Return on the native default button"
-            return button.name
+            return label
         raise AssertionError(f"The native chooser did not expose an actionable default button: {interaction}")
 
     open_title = lambda title: title == "open archive"
+    folder_title = lambda title: title == "choose a folder for extraction"
+
+    def type_text(text):
+        xdotool("type", "--clearmodifiers", "--delay", "12", text)
 
     def open_path(path=fixture):
         keys("alt+n" if is_plasma else "ctrl+l")
-        xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
+        type_text(str(path))
         return accept_chooser(open_title, ("Open", "Select"))
+
+    def open_next(path):
+        keys("ctrl+o")
+        wait(f"the OS Open chooser for {path.name}", lambda: chooser(open_title))
+        open_path(path)
+
+    def choose_folder(path):
+        wait("the OS folder chooser", lambda: chooser(folder_title))
+        if not is_plasma:
+            keys("ctrl+l")
+            type_text(str(path))
+        # KDE has a dialog of its own for folders. It starts in the archive's
+        # folder, which is the one to choose.
+        return accept_chooser(folder_title, ("Open", "Select", "OK"))
+
+    def control(*names):
+        """The last enabled control with the name: a sheet comes after the workspace."""
+        found = None
+        for node in walk(workspace()):
+            node_state = node.getState()
+            if (node.name in names and node_state.contains(pyatspi.STATE_SENSITIVE)
+                    and node_state.contains(pyatspi.STATE_SHOWING)):
+                try:
+                    actions = node.queryAction()
+                except NotImplementedError:
+                    continue
+                if "click" in [actions.getName(index) for index in range(actions.nActions)]:
+                    found = node
+        return found
+
+    def press(description, *names):
+        target = wait(description, lambda: control(*names))
+        actions = target.queryAction()
+        offered = [actions.getName(index) for index in range(actions.nActions)]
+        assert actions.doAction(offered.index("click")), f"Could not press {description}"
+
+    def shown(text):
+        """The text of ArcForge or its alert that contains `text`."""
+        return next((node.name for app in desktop if "arcforge" in app.name
+                     for node in walk(app) if node.name and text in node.name), None)
+
+    def record(name, text, alert=None, caret=False):
+        """Wait for the text, then capture what is on the screen."""
+        found = wait(f"{text!r} for {name}", lambda: (
+            (alert is None or active_helper(process, alert)) and shown(text)
+        ))
+        # The accessibility tree can be a frame ahead of the window.
+        time.sleep(0.6)
+        if caret:
+            # A blinking caret never gives two equal frames in a row.
+            snapshot(output / f"{name}.png")
+        else:
+            capture(output, name)
+        report["frames"].append(name)
+        return found
 
     with trace.open("wb") as log:
         process = subprocess.Popen([application], env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -327,6 +423,72 @@ def run(application, output, source):
             assert all((output / name).read_bytes() == data for name, data in volumes.items())
             steps["split_zip_and_incomplete_sources_unchanged"] = True
             steps["recovery_kept_incomplete_source"] = True
+
+            # Another application replaces the archive while a change is staged.
+            open_next(shared)
+            wait("the shared archive in focus", lambda: state(shared.name) and row(GUIDE) and row(NOTES))
+            # The click on Info moved the keyboard there, so this clicks the row.
+            rows = screen.wait("the rows of the shared archive", (NOTES.casefold(),))
+            click(screen.label(NOTES, rows, (260, 270, 640, 380)))
+            wait("the shared Notes.txt selected", lambda: selected(NOTES))
+            keys("Delete")
+            wait("the staged deletion", lambda: row(GUIDE) and not row(NOTES))
+            replacement.replace(shared)
+            keys("ctrl+s")
+
+            steps["source_changed_notice"] = record("13-source-changed", "The archive changed on disk")
+            assert control("Reopen"), "The changed archive offers no Reopen button"
+            assert row(GUIDE) and not row(NOTES), "The conflict discarded the staged deletion"
+            assert shared.read_bytes() == replacement_bytes, "Save overwrote the other application's file"
+            steps["source_conflict_kept_both_versions"] = True
+            keys("ctrl+z")
+            wait("Undo returns Notes.txt", lambda: row(GUIDE) and row(NOTES))
+
+            # Extract over a folder that already holds both files.
+            open_next(trip)
+            wait("the Field trip folder in focus", lambda: state(trip.name) and row("Field trip"))
+            press("the Extract menu", "Extract")
+            press("the Extract All command", "Extract all…", "Extract All…")
+            steps["folder_picker_button"] = choose_folder(destination)
+            record("14-extract-options", "Continue…")
+            press("the extraction form's Continue button", "Continue…")
+            wait("the extraction confirmation", lambda: (
+                active_helper(process, helper) and shown("Extract archive entries")
+            ))
+            time.sleep(0.6)
+            keys("Return")
+            steps["extraction_conflict"] = record("15-extract-conflicts", "2 items already exist")
+            folder = destination / "Field trip"
+            assert {path.name: path.read_bytes() for path in folder.iterdir()} == existing
+            press("Keep both for every item", "Keep both")
+            press("the enabled Extract button of the list", "Extract")
+            wait("both extracted copies", lambda: len(list(folder.iterdir())) == 2 * len(CONTENTS))
+            record("16-extraction-kept-both", "Extraction complete", helper)
+            found = {path.name: path.read_bytes() for path in folder.iterdir()}
+            assert all(found.pop(name) == payload for name, payload in existing.items()), found
+            assert sorted(found.values()) == sorted(CONTENTS.values()), found
+            steps["extraction_kept_both"] = sorted(found)
+            keys("Return")
+            wait("workspace focus after the extraction report", lambda: (
+                state(trip.name) if not active_helper(process, helper) else None
+            ))
+
+            # The report names neither password.
+            open_next(locked)
+            steps["password_question"] = record("17-password-prompt", "Enter the password for", helper, caret=True)
+            type_text("not-this-one")
+            keys("Return")
+            steps["password_retry"] = record("18-wrong-password-retry", "The password is not correct", helper, caret=True)
+            assert not state(locked.name), "The archive opened with a wrong password"
+            type_text("password")
+            keys("Return")
+            wait("the encrypted archive in focus", lambda: (
+                state(locked.name) if not active_helper(process, helper) else None
+            ))
+            capture(output, "19-encrypted-archive")
+            report["frames"].append("19-encrypted-archive")
+            assert locked.read_bytes() == locked_bytes
+            steps["encrypted_archive_opened_after_retry"] = True
             report["status"] = "passed"
         except Exception as error:
             report["reason"] = str(error)
@@ -336,6 +498,10 @@ def run(application, output, source):
                 for app in desktop for node in walk(app)
                 if node.getRoleName() in ("file chooser", "dialog", "frame") and node.name
             ]
+            report["open_choosers"] = [
+                [node.getRoleName(), node.name] for title in (open_title, folder_title)
+                for _, dialog in chooser_nodes(title) for node in walk(dialog) if node.name
+            ][:80]
             capture(output, "failure")
             raise
         finally:

@@ -126,6 +126,10 @@ fn exercise_filename_capture_sequence(native_review: bool) {
                 .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
             if let Some(ReadyScene::FilenameWorkflow(ready)) = ready {
                 assert!(!ready.paths.is_empty());
+                if scene == Scene::FilenameConversionStaged {
+                    assert_eq!(ready.selected_folders, ["Group/"]);
+                    assert!(ready.selected_ids.is_empty());
+                }
                 if native_review {
                     let form = workspace.native_filename_review();
                     assert_eq!(form.is_some(), ready.review_open);
@@ -363,18 +367,78 @@ fn filename_review_preserves_active_policy_selection_and_edits_until_apply() {
         document.entry(2).unwrap().name.state,
         NameState::Provisional
     );
-    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["Group/".into()])
+    );
+    assert!(workspace.selected_entries.is_empty());
     assert_eq!(document.edits.removed, BTreeSet::from([3]));
     assert!(workspace.toolbar_state().dirty);
     workspace.preview_filename_choice(ReviewScope::Archive, FilenameChoice::default(), &context);
     accept_filename_review(&mut workspace, &context);
     assert_eq!(workspace.policy, FilenamePolicy::default());
-    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(workspace.selected_folder.as_deref(), Some("Group/"));
     assert_eq!(
         workspace.document.as_ref().unwrap().edits.removed,
         BTreeSet::from([3])
     );
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+/// Another encoding can rename a folder. Its row stays selected and open
+/// under the new name, and the files in a closed folder are never selected in
+/// its place (#726).
+#[test]
+fn folders_stay_selected_open_and_shown_when_an_encoding_renames_them() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"unused");
+    let bytes = stored_zip_entries(&[
+        (b"S\x9br/a.txt", b"a"),
+        (b"S\x9br/In\x9b/b.txt", b"b"),
+        (b"plain/c.txt", b"c"),
+    ]);
+    fs::write(&fixture.path, bytes).unwrap();
+    let context = egui::Context::default();
+    let choice = |encoding| FilenameChoice {
+        encoding: Some(encoding),
+        ..FilenameChoice::default()
+    };
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let apply = |workspace: &mut ArchiveWorkspace, encoding| {
+        workspace.preview_filename_choice(ReviewScope::Archive, choice(encoding), &context);
+        accept_filename_review(workspace, &context);
+    };
+    let folder = |path: &str| BTreeSet::from([path.to_owned()]);
+    apply(&mut workspace, FilenameEncoding::Cp437);
+
+    // A closed folder and another row.
+    workspace.selected_folders = BTreeSet::from(["S¢r/".into(), "plain/".into()]);
+    apply(&mut workspace, FilenameEncoding::Cp850);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["Sør/".into(), "plain/".into()])
+    );
+    assert!(workspace.selected_entries.is_empty());
+
+    // An open folder and a file in it.
+    workspace.toggle_folder("Sør/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.selected_folders.clear();
+    workspace.selected_entries = BTreeSet::from([0]);
+    apply(&mut workspace, FilenameEncoding::Cp437);
+    assert_eq!(workspace.expanded_folders, folder("S¢r/"));
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert!(workspace.selected_folders.is_empty());
+
+    // The folder the list shows.
+    workspace.selected_entries.clear();
+    workspace.navigate(Some("S¢r/In¢/".into()), &context);
+    finish_job(&mut workspace);
+    apply(&mut workspace, FilenameEncoding::Cp850);
+    assert_eq!(workspace.folder.as_deref(), Some("Sør/Inø/"));
+    assert_eq!(workspace.applied_folder, workspace.folder);
 }
 
 #[test]
