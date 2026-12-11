@@ -291,3 +291,83 @@ fn escape_ends_the_search_and_then_closes_the_window() {
     drawn.press(Key::Escape, Modifiers::NONE);
     assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
 }
+
+/// Each window of the workspace is a window of the system in the app, and a
+/// button there has its menu over it, not over the archive.
+#[test]
+fn the_menu_of_a_button_opens_in_the_window_of_the_button() {
+    thread_local! {
+        static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
+        static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
+        let mut input = egui::RawInput {
+            viewport_id: viewport.ids.this,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(780.0, 560.0),
+            )),
+            events: EVENTS.take(),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .insert(viewport.ids.this, Default::default());
+        let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+        output.textures_delta.clear();
+        TREE.set(output.platform_output.accesskit_update);
+    });
+    drawn.context.set_embed_viewports(false);
+    let mut frame = |events: Vec<Event>| {
+        EVENTS.set(events);
+        drawn.frame(Vec::new());
+        TREE.take().expect("the window is drawn")
+    };
+    for _ in 0..3 {
+        frame(Vec::new());
+    }
+    let tree = frame(Vec::new());
+    let (button, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::ComboBox
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Appearance"))
+        })
+        .expect("the Appearance button");
+    frame(vec![Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: *button,
+            data: None,
+        },
+    )]);
+    let mut press = |key| {
+        for pressed in [true, false] {
+            frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        frame(Vec::new())
+    };
+    let tree = press(Key::Space);
+    let shows = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(label))
+    };
+    assert!(shows(&tree, "Dark"), "the menu is in another window");
+    press(Key::ArrowDown);
+    let tree = press(Key::Enter);
+    assert!(!shows(&tree, "Dark"));
+    assert_eq!(drawn.workspace.appearance, crate::Appearance::Light);
+}

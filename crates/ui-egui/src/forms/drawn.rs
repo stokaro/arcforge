@@ -61,7 +61,8 @@ impl ArchiveWorkspace {
             let mut query = std::mem::take(&mut self.forms.queries[window as usize]);
             let (size, least) = sizes(window);
             let mut outcome = Outcome::default();
-            if context.embed_viewports() {
+            let embedded = context.embed_viewports();
+            if embedded {
                 // A test without windows of the system, and egui in a page.
                 let mut open = !closes(context, &mut query);
                 let bounds = context.content_rect();
@@ -114,7 +115,8 @@ impl ArchiveWorkspace {
             if let Some((entries, button)) = outcome.menu
                 && !self.menu_open()
             {
-                self.open_choice_menu(entries, &button);
+                let shown_in = if embedded { context.viewport_id() } else { id };
+                self.open_choice_menu_in(shown_in, entries, &button);
             }
             // A text belongs to what was selected while it was typed, and
             // one frame can end it and select something else.
