@@ -21,6 +21,9 @@
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Form {
     pub title: String,
+    /// What the pages are about, for a system that names the window after
+    /// its page. The others have it in the title.
+    pub subtitle: String,
     /// More than one page gets a list of pages beside the contents.
     pub pages: Vec<Page>,
     /// The page on screen.

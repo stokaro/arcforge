@@ -199,6 +199,7 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
     // Windows writes titles in sentence case, but a name is the user's own.
     desk.type_in("Name", "Team Release");
     assert_eq!(desk.form(PRESET).title, "Preset “Team Release”");
+    assert_eq!(desk.form(PRESET).subtitle, "Team Release");
     desk.type_in("Name", "Release");
     desk.choose("Format", "RAR 5");
     desk.choose("Level", "Smallest");

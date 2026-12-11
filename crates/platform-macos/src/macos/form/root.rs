@@ -148,6 +148,9 @@ impl FormHost {
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
         }
+        if window.subtitle().to_string() != form.subtitle {
+            window.setSubtitle(&text(&form.subtitle));
+        }
         if let Some(field) = &root.search
             && field
                 .placeholderString()

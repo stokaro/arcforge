@@ -629,6 +629,7 @@ fn formats() -> Table {
 fn settings() -> Form {
     Form {
         title: "Settings".into(),
+        subtitle: String::new(),
         pages: vec![
             Page {
                 title: "General".into(),

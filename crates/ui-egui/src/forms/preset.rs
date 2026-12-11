@@ -395,6 +395,7 @@ impl ArchiveWorkspace {
         };
         Some(Form {
             title: format!("Preset “{}”", escape_display(&item.name)),
+            subtitle: escape_display(&item.name),
             page: state.page.min(sections.len() - 1),
             pages: sections
                 .into_iter()

@@ -32,6 +32,10 @@ pub(crate) const TESTS: &[Test] = &[
         "a_search_shows_results_and_clearing_it_the_page",
         a_search_shows_results,
     ),
+    (
+        "the_subtitle_stays_on_every_page",
+        the_subtitle_stays_on_every_page,
+    ),
     ("results_are_live_settings", results_are_live_settings),
     ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
     (
@@ -233,9 +237,26 @@ fn a_refused_change_goes_back(_: MainThreadMarker) {
     assert_eq!(driven.events(), []);
 }
 
+/// The page is the title, so the name of what it changes is below it (#796).
+fn the_subtitle_stays_on_every_page(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.subtitle = "Notes for the Server".into();
+    let driven = Driven::new(form.clone());
+    let shown = || {
+        let window = &driven.window;
+        [window.title(), window.subtitle()].map(|text| text.to_string())
+    };
+    assert_eq!(shown(), ["General", "Notes for the Server"]);
+    form.page = 1;
+    form.subtitle = "Notes".into();
+    driven.update(form);
+    assert_eq!(shown(), ["Extracting", "Notes"]);
+}
+
 fn a_search_shows_results(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
     assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.window.subtitle().to_string(), "");
     let pages = driven.view::<NSTableView>("pages");
     assert_eq!(pages.selectedRow(), 0);
 
