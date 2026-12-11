@@ -88,6 +88,8 @@ try {
         }
     }
     [ArcForgeDesktop]::MoveIntoView($workspace)
+    # An earlier check leaves the pointer over the first row.
+    Move-PointerAside $workspace
     $report.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
     $report.client_pixels = [ArcForgeDesktop]::ClientSize($workspace)
 

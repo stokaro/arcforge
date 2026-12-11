@@ -294,6 +294,16 @@ public static class ArcForgeDesktop
         return new[] { area.X, area.Y };
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+
+    // What the window answers to WM_NCHITTEST at a screen point: 1 is the
+    // client area, 2 the caption, 8 the Minimize button.
+    public static int HitTest(IntPtr hwnd, int x, int y)
+    {
+        return (int)SendMessage(hwnd, 0x0084, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF)));
+    }
+
     // The color of one pixel on the screen, as #RRGGBB.
     public static string PixelAt(int x, int y)
     {
@@ -805,6 +815,13 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
 function Test-Shown($Element) {
     -not $Element.Current.IsOffscreen -and $Element.Current.BoundingRectangle.Height -gt 2 -and
         $Element.Current.BoundingRectangle.Width -gt 2
+}
+
+# Put the pointer over the empty part of the archive list, where it shows no
+# tooltip and no highlight.
+function Move-PointerAside([IntPtr]$Window) {
+    $corner = [ArcForgeDesktop]::Origin($Window)
+    [ArcForgeDesktop]::MovePointer($corner[0] + 488, $corner[1] + 360)
 }
 
 # The visible archive rows: the items of the list (List view) or tree

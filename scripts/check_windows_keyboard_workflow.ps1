@@ -1,6 +1,6 @@
 # Replay the primary archive workflow with the keyboard only on Windows (#41).
 # Every action is a SendInput keyboard event, except focus requests through UI
-# Automation and the pointer over four buttons, which shows their tooltips. UI
+# Automation and pointer moves, which show tooltips and highlights. UI
 # Automation, Win32 window queries and the files on disk observe each step;
 # nothing is clicked or invoked.
 param(
@@ -43,7 +43,7 @@ $report = [ordered]@{
     status = 'failed'
     problems = [Collections.Generic.List[string]]::new()
     stage = 'launch'
-    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and the pointer over four buttons'
+    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and pointer moves without a click'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
@@ -63,6 +63,30 @@ function Save-Frame([IntPtr]$Window, [string]$Name) {
 }
 
 function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+# Move the pointer from a button straight to $Target and compare the color
+# beside the button's label: the highlight must end there too (#745).
+function Get-HighlightAfter([string]$Name, [int[]]$Target) {
+    $rect = (Find-Typed $workspace $Name ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+    $middle = [int]($rect.Y + $rect.Height / 2)
+    $colors = [ordered]@{ button = $Name; target = $Target; target_hit_test = [ArcForgeDesktop]::HitTest($workspace, $Target[0], $Target[1]) }
+    Move-PointerAside $workspace
+    Start-Sleep -Milliseconds 800
+    $colors.at_rest = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, $middle)
+    [ArcForgeDesktop]::MovePointer([int]($rect.X + $rect.Width / 2), $middle)
+    Start-Sleep -Milliseconds 1200
+    $colors.under_pointer = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, $middle)
+    [ArcForgeDesktop]::MovePointer($Target[0], $Target[1])
+    Start-Sleep -Milliseconds 2000
+    $colors.after = [ArcForgeDesktop]::PixelAt([int]$rect.X + 4, $middle)
+    if ($colors.under_pointer -ceq $colors.at_rest) {
+        $report.problems.Add("The button $Name has no highlight under the pointer, so its end cannot be checked.")
+    } elseif ($colors.after -cne $colors.at_rest) {
+        $report.problems.Add("#745: the highlight of $Name stays after the pointer left it for $($Target -join ', ').")
+        Save-Frame $workspace "13-highlight-$($Name.ToLowerInvariant().Replace(' ', '-'))"
+    }
+    $colors
+}
 
 # A heading of the menu bar once it has the focus.
 function Wait-Heading([string]$Name) {
@@ -745,29 +769,55 @@ try {
     $null = Wait-FilesItem 'ArcForge replay' 'Expanded'
     Press 'Left'
     $null = Wait-FilesItem 'ArcForge replay' 'Collapsed'
-    $pins = [ordered]@{ on_other_folder = @(Get-FilesCommands $workspace) }
-    foreach ($problem in Test-FilesCommands $pins.on_other_folder @() $true) { $report.problems.Add("A folder that is not pinned is selected: $problem") }
+    $reason = 'Select a pinned folder first.'
+    $off = [ordered]@{ commands = @(Get-FilesCommands $workspace); reason_in = [ordered]@{}; tooltips = [ordered]@{} }
+    foreach ($problem in Test-FilesCommands $off.commands @() $true) { $report.problems.Add("A folder that is not pinned is selected: $problem") }
+    foreach ($command in $off.commands) {
+        $off.reason_in[$command.name] = @(if ($command.full_description -ceq $reason) { 'FullDescription' }
+            if ($command.help_text -ceq $reason) { 'HelpText' })
+    }
     # A pointer user reads the reason in the tooltip of the disabled button.
-    $pins.tooltips = [ordered]@{}
     foreach ($name in 'Unpin Folder', 'Rename Pinned Folder', 'Move Location Up', 'Move Location Down') {
         $rect = (Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
         [ArcForgeDesktop]::MovePointer([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2))
         $tip = try {
             Wait-For "the tooltip of $name" {
-                $texts = @(Find-NamesContaining $workspace 'Select a pinned folder first.')
+                $texts = @(Find-NamesContaining $workspace $reason)
                 if (@($texts | Where-Object { $_.Contains($name) }).Count) { $texts }
             } 5
         } catch { @(Find-NamesContaining $workspace $name) }
-        $pins.tooltips[$name] = @($tip)
-        if (-not @($tip | Where-Object { $_.Contains($name) -and $_.Contains('Select a pinned folder first.') }).Count) {
+        $off.tooltips[$name] = @($tip)
+        if (-not @($tip | Where-Object { $_.Contains($name) -and $_.Contains($reason) }).Count) {
             $report.problems.Add("The tooltip of $name does not say to select a pinned folder. Texts: $(@($tip) -join ' / ').")
         }
         if ($name -eq 'Unpin Folder') { Save-Frame $workspace '13-unpin-reason' }
     }
-    # The title bar has no tooltip.
+    # In one step to the title bar, over no other control: the tooltip must
+    # close there as well as over the list (#745).
     $corner = [ArcForgeDesktop]::Origin($workspace)
-    [ArcForgeDesktop]::MovePointer($corner[0] + 300, $corner[1] + 8)
-    $null = Wait-For 'the tooltips gone' { -not @(Find-NamesContaining $workspace 'Select a pinned folder first.').Count }
+    $caption = @(($corner[0] + 300), ($corner[1] + 16))
+    [ArcForgeDesktop]::MovePointer($caption[0], $caption[1])
+    $closed = try {
+        Wait-For 'the tooltip closed over the title bar' { -not @(Find-NamesContaining $workspace $reason).Count } 5
+    } catch { $false }
+    $off.title_bar = [ordered]@{ point = $caption; hit_test = [ArcForgeDesktop]::HitTest($workspace, $caption[0], $caption[1])
+        tooltip_closed = [bool]$closed; texts = @(Find-NamesContaining $workspace $reason) }
+    if (-not $closed) {
+        $report.problems.Add('#745: the tooltip of Move Location Down stays after the pointer left it for the title bar.')
+        Save-Frame $workspace '13-tooltip-title-bar'
+    }
+    Move-PointerAside $workspace
+    $null = Wait-For 'the tooltip closed over the list' { -not @(Find-NamesContaining $workspace $reason).Count }
+    $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+    $off.highlights = @(
+        (Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2)))
+        (Get-HighlightAfter 'Add files' @(($corner[0] + $report.frame_pixels[0] - 115), ($corner[1] + 16)))
+    )
+    Move-PointerAside $workspace
+    Start-Sleep -Milliseconds 800
+    Add-Step 'folder that is not pinned' @('Left', 'Left', 'pointer over the four buttons, then straight to the title bar',
+        'pointer from Help to the title bar', 'pointer from Add files to Minimize') $off
+    $pins = [ordered]@{}
     $pins.trail = Move-FocusTo $app.Id @('Pin Folder to Sidebar') -Chord 'Shift+Tab' -Maximum 6
     # Enter presses this button, Alt+Enter does not (#729).
     $pins.alt_enter = Test-NoEffect 'Alt+Enter'
@@ -796,7 +846,7 @@ try {
     $pins.on_archive = @(Get-FilesCommands $workspace)
     foreach ($problem in Test-FilesCommands $pins.on_archive @() $true) { $report.problems.Add("An archive is selected, with folders pinned: $problem") }
     Save-Frame $workspace '13-archive-with-pins'
-    Add-Step 'pin folders' @('Left', 'Left', 'pointer over the four buttons', 'Shift+Tab until Pin Folder to Sidebar', 'Alt+Enter', 'Enter', 'choose ArcForge replay',
+    Add-Step 'pin folders' @('Shift+Tab until Pin Folder to Sidebar', 'Alt+Enter', 'Enter', 'choose ArcForge replay',
         'Tab until Pin Folder to Sidebar', 'Enter', 'choose Inner', 'Tab until the Files tree', 'Home',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip') $pins
 
