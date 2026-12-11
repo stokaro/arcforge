@@ -1787,23 +1787,34 @@ impl ShellTarget {
         menu
     }
 
-    /// List the saved presets above Edit Presets…. The item that leaves out
-    /// a preset is there only while one of them is the default.
+    /// List the saved presets above Edit Presets…, with a separator after
+    /// them. The item that leaves out a preset is there only while one of
+    /// them is the default.
     fn list_presets(&self, menu: &NSMenu, list: PresetList, state: &State) {
         let (action, base) = list.action();
         let presets = list.presets(state);
+        let mut listed = false;
         for item in menu.itemArray() {
             if preset(item.tag(), base).is_some() {
+                listed = true;
                 menu.removeItem(&item);
             }
         }
-        let first = menu.indexOfItemWithTag(Action::EditPresets as isize);
+        let edit = || menu.indexOfItemWithTag(Action::EditPresets as isize);
+        if listed {
+            // The separator after them.
+            menu.removeItemAtIndex(edit() - 1);
+        }
+        let first = edit();
         let none = presets.has_default.then_some((0, "No Preset"));
         let titles = presets.titles.iter().take(PRESETS).map(String::as_str);
         for ((offset, title), index) in (1..).zip(titles).chain(none).zip(first..) {
             let item = self.make_menu_item(title, "", action);
             item.setTag(base + offset);
             menu.insertItem_atIndex(&item, index);
+        }
+        if edit() > first {
+            menu.insertItem_atIndex(&NSMenuItem::separatorItem(self.mtm()), edit());
         }
     }
 
