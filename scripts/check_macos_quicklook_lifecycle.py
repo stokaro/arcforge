@@ -674,7 +674,8 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
     def cli_status(self, scene: str, enabled: bool = True, executable: bool = True, step: str | None = None) -> dict:
         """What the installed `arcforge-cli quicklook status` reports (#684):
         the one copy in /Applications, as macOS has it, and `step` as the
-        only next step besides the competitor's."""
+        only next step besides the competitor's. macOS may take a copy
+        without an executable off its list."""
         answer = run(INSTALLED / "Contents/MacOS/arcforge-cli", "quicklook", "status", "--json", check=False)
         if not self.require(scene, answer.returncode == 0,
                             f"arcforge-cli quicklook status failed: {answer.stderr.strip()}"):
@@ -682,7 +683,7 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
         status = json.loads(answer.stdout)["data"]
         copies = [(copy["path"], copy["enabled"], copy["executable_exists"]) for copy in status["copies"]]
         expected = [(str(INSTALLED / APPEX), enabled, executable)]
-        self.require(scene, copies == expected,
+        self.require(scene, copies == expected or (not executable and not copies),
                      f"arcforge-cli quicklook status reports the copies {copies}, not {expected}")
         steps = [item["kind"] for item in status["steps"] if item["kind"] != "turn_off_competitor"]
         self.require(scene, steps == ([step] if step else []),
