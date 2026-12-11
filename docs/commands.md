@@ -163,7 +163,9 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Close archive | Ctrl+W |
 | File | Revert to saved |  |
 | File | Rename archive… |  |
-| File | Move archive to… |  |
+| File › Move archive to | Move to Recycle Bin |  |
+| File › Move archive to | Other folder… |  |
+| File › Move archive to | Edit places… |  |
 | File | Save | Ctrl+S |
 | File | Save as… | Ctrl+Shift+S |
 | File › Extract | Extract selected… |  |
