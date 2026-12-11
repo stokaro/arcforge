@@ -119,7 +119,7 @@ fn entry_text(entry: &ActivityEntry) -> String {
     entry.text(&started(entry, &TimeZone::system(), false))
 }
 
-fn clear_alert(appearance: Appearance) -> NativeAlert {
+pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Clear the activity log?".into(),
         detail: "This removes the list of past operations and their reports. Archives and extracted files stay as they are.".into(),

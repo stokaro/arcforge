@@ -213,6 +213,9 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --preserve-metadata        Restore supported UTC times and safe permissions (extract)
+  --leave-out-download-mark  Do not set the downloaded-from-the-internet mark of the
+                             archive on what is extracted, so the system does not
+                             check these files before they run (extract)
   --apple-double CHOICE      AppleDouble files in any archive (._name beside name, or
                              __MACOSX/folder/._name, the macOS metadata of name):
                              apply sets it on the extracted item and writes no ._

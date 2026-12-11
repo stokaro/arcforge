@@ -1393,8 +1393,7 @@ impl ArchiveWorkspace {
                 // An archive by its name opens in the window first, as a
                 // double-click does; a staged change in this archive turns
                 // the command off rather than hiding it (#54).
-                let offer =
-                    arcforge_core::archive::nesting::nested_offer(&document.snapshot, entry.id);
+                let offer = self.offer_by_name(&document.snapshot, entry.id);
                 let can_open_archive = self.workspace_idle()
                     && !self.blocks_selection
                     && self.archive_offer(entry.id).available();
@@ -1402,6 +1401,7 @@ impl ArchiveWorkspace {
                 // encrypted ZIP entry, keeps the command, turned off.
                 let named = offer == arcforge_core::archive::nesting::NestedOffer::ByName
                     || (!offer.available()
+                        && !self.is_document(std::path::Path::new(&entry.name.display))
                         && arcforge_core::archive::nesting::named_as_archive(&entry.name.display));
                 let open_archive = named.then(|| {
                     item(

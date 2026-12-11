@@ -121,6 +121,7 @@ impl FormWindows {
     }
 
     #[cfg(feature = "native-capture")]
+    #[expect(dead_code, reason = "no capture scene opens one of these windows yet")]
     pub(crate) fn native(&self, window: FormWindow) -> Option<&Native> {
         let open = self.open.iter().find(|open| open.window == window)?;
         Some(&open.native)

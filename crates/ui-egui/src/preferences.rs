@@ -658,7 +658,7 @@ impl ArchiveWorkspace {
         self.preferred_editors.clear();
         self.set_display_choices(SizeUnits::default(), false);
         self.leave_out_download_mark = false;
-        self.not_archives = Arc::new(Settings::default().not_archives());
+        self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
@@ -761,6 +761,21 @@ impl ArchiveWorkspace {
         context.request_repaint();
     }
 
+    /// Treat files with these extensions as documents without saving the
+    /// choice.
+    pub(super) fn set_not_archives(&mut self, extensions: Arc<Vec<String>>) {
+        self.not_archives = extensions.clone();
+        if let Some(browser) = &mut self.filesystem {
+            browser.set_not_archives(extensions);
+            self.rebuild_favorites_rows();
+        }
+    }
+
+    /// Whether Settings lists files named as `path` as documents.
+    pub(super) fn is_document(&self, path: &Path) -> bool {
+        arcforge_core::settings::is_not_archive(&self.not_archives, path)
+    }
+
     /// List or leave out follow-up volumes without saving the choice.
     pub(super) fn set_every_volume_listed(&mut self, every: bool) {
         self.list_every_volume = every;
@@ -785,7 +800,7 @@ impl ArchiveWorkspace {
                 self.preferred_editors = settings.preferred_editors();
                 self.set_display_choices(settings.size_units(), settings.relative_dates());
                 self.leave_out_download_mark = settings.leave_out_download_mark();
-                self.not_archives = Arc::new(settings.not_archives());
+                self.set_not_archives(Arc::new(settings.not_archives()));
                 self.set_every_volume_listed(settings.list_every_volume());
                 retention = settings.activity_retention();
                 self.set_hidden_files_shown(settings.show_hidden_files());

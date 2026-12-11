@@ -168,6 +168,13 @@ fn forgetting_every_password_keeps_them_on_return() {
 }
 
 #[test]
+fn clearing_the_activity_log_keeps_it_on_return() {
+    let alert = super::forms::clear_alert(Appearance::System);
+    assert_eq!(alert.default_action(), None);
+    record(&alert);
+}
+
+#[test]
 fn an_inventory_line_is_one_json_object() {
     let alert = NativeAlert {
         question: "Discard “a\\b”?".into(),

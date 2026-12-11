@@ -19,7 +19,7 @@ pub use macos::ask_password;
 pub use macos::save_panel;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
+    FormWindow, NativeShell, discard_marked_text, disclosure_icons, file_path_icon, file_type_icon,
     folder_with_subfolders_icon, generic_file_icon, persistent_scrollbars, reduce_motion,
     review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
@@ -395,6 +395,33 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = name;
+        Err("Launch Services is only on macOS".into())
+    }
+}
+
+/// The application bundle this process runs from, if it runs from one.
+pub fn own_bundle() -> Option<std::path::PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    bundle_of(&program).map(std::path::Path::to_owned)
+}
+
+fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
+    program
+        .ancestors()
+        .find(|folder| folder.extension().is_some_and(|name| name == "app"))
+}
+
+/// Make the application bundle at `application` the default for files named
+/// as one of `names`. It needs macOS 12 or later. macOS may ask the user
+/// first, so this waits for the answer, off the event loop.
+pub fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::make_default(application, names)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (application, names);
         Err("Launch Services is only on macOS".into())
     }
 }
@@ -1312,6 +1339,19 @@ mod tests {
         assert!(!debug.contains("sentinel"), "{debug}");
         assert!(debug.contains("remember: true"), "{debug}");
         assert_eq!(format!("{:?}", PasswordReply::Cancel), "Cancel");
+    }
+
+    #[test]
+    fn the_bundle_is_the_folder_named_app_above_the_program() {
+        let bundle = |path: &str| {
+            super::bundle_of(std::path::Path::new(path))
+                .map(|found| found.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            bundle("/Applications/ArcForge.app/Contents/MacOS/arcforge").as_deref(),
+            Some("/Applications/ArcForge.app")
+        );
+        assert_eq!(bundle("/usr/local/bin/arcforge"), None);
     }
 
     #[test]

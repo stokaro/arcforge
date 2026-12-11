@@ -148,6 +148,22 @@ pub fn open_with(
     }
 }
 
+/// Open the page of Windows' Settings where the user chooses what
+/// `application` opens by default, as it is named in
+/// `Software\RegisteredApplications`. An application that is not installed
+/// gets the list of all of them. Off the event loop.
+pub fn open_default_apps(application: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::open_default_apps(application)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = application;
+        Err("Windows' Settings are only on Windows".into())
+    }
+}
+
 /// The Windows version, such as "Windows 11 (build 26100)".
 pub fn system_name() -> String {
     #[cfg(windows)]

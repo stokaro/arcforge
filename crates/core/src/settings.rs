@@ -376,6 +376,14 @@ pub fn extension_list(text: &str) -> Vec<String> {
     )
 }
 
+/// Whether `list`, from [`Settings::not_archives`], names the extension of
+/// `path`: a document, though it may hold an archive inside.
+pub fn is_not_archive(list: &[String], path: &Path) -> bool {
+    path.extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| list.contains(&extension.to_lowercase()))
+}
+
 fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut list: Vec<String> = Vec::new();
     for word in words {

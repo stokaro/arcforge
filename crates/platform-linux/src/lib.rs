@@ -27,7 +27,7 @@ pub use window::export_window_async;
 pub use window::wake_x11_ime;
 pub use window::{WindowExport, export_window};
 
-pub use applications::{Application, Environment, applications_for};
+pub use applications::{Application, Environment, applications_for, make_default};
 #[cfg(target_os = "linux")]
 pub use file_chooser::{ChooserFormats, ChooserMode, ChooserRequest, Chosen, choose_files};
 #[cfg(target_os = "linux")]

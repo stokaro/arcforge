@@ -2083,9 +2083,7 @@ fn shell_control(
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
-    use arcforge_core::archive::{
-        FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
-    };
+    use arcforge_core::archive::{ListingFormat, ListingScope, UpdateMode};
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::{Column, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {

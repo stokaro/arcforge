@@ -1,0 +1,799 @@
+//! The rows of a page, as groups of settings under their headings: the
+//! label at the left, the control at the right, and the explanation under
+//! the label. AppKit has no such container, so this lays its own controls
+//! out over plain `NSBox` groups.
+
+use std::cell::RefCell;
+
+use arcforge_form::{Accept, Control, Form, FormEvent, Page, Row};
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{MainThreadOnly, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSMenuItem, NSPopUpButton,
+    NSSearchField, NSSwitch, NSTextField, NSTitlePosition, NSView, NSWindow,
+};
+use objc2_foundation::{MainThreadMarker, NSRange, NSRect, NSSize};
+
+use super::host::FormHost;
+use super::table::TablePane;
+use super::{rect, tag_of, text};
+
+/// The space around the page, and the width it stops growing at: a label
+/// and its control must stay readable as one row.
+const MARGIN: f64 = 20.0;
+const WIDEST: f64 = 640.0;
+/// The space between the edge of a group and what is in it.
+pub(super) const INSET: f64 = 10.0;
+/// The space over and under the contents of a row.
+const ROW_SPACE: f64 = 10.0;
+const ROW_LEAST: f64 = 36.0;
+const BETWEEN_GROUPS: f64 = 20.0;
+const UNDER_HEADING: f64 = 8.0;
+const UNDER_LABEL: f64 = 2.0;
+/// The least space between a label and its control.
+const BESIDE_CONTROL: f64 = 16.0;
+/// The share of a row that a text field or a wide pop-up may take.
+const CONTROL_SHARE: f64 = 0.5;
+/// The list of a table that shares its page, and the least height of one
+/// that takes the rest of the page.
+const LIST_HEIGHT: f64 = 200.0;
+const LEAST_PANE: f64 = 220.0;
+
+/// The views of the page on screen.
+pub(super) struct Shown {
+    /// The page's position, or None for the results of a search.
+    pub(super) place: Option<usize>,
+    accept: Option<Accept>,
+    rows: Vec<RowViews>,
+    groups: Vec<Group>,
+}
+
+pub(super) enum RowViews {
+    Heading(Labels),
+    Setting(Box<Setting>),
+    Table(Box<TablePane>),
+}
+
+/// The surface behind rows that follow each other without a heading.
+struct Group {
+    rows: std::ops::Range<usize>,
+    back: Retained<NSBox>,
+    /// One line between each two rows.
+    lines: Vec<Retained<NSBox>>,
+}
+
+/// A row's label and its explanation. An empty one is hidden.
+pub(super) struct Labels {
+    title: Retained<NSTextField>,
+    detail: Retained<NSTextField>,
+}
+
+pub(super) struct Setting {
+    key: u16,
+    labels: Labels,
+    control: ControlView,
+}
+
+enum ControlView {
+    Toggle(Retained<NSSwitch>),
+    Choice {
+        button: Retained<NSPopUpButton>,
+        options: RefCell<Vec<String>>,
+    },
+    Button(Retained<NSButton>),
+    Text {
+        field: Retained<NSTextField>,
+        /// What the field said when the form or the user last settled it.
+        /// Other text in the field is an edit that has not ended.
+        settled: RefCell<String>,
+    },
+}
+
+/// The view with the keyboard, and the edit in it.
+pub(super) struct Focus {
+    identifier: String,
+    edit: Option<Edit>,
+}
+
+struct Edit {
+    settled: String,
+    typed: String,
+    selection: NSRange,
+}
+
+/// The selected option of `row`.
+pub(super) fn chosen(row: &Row) -> Option<usize> {
+    match &row.control {
+        Control::Choice { selected, .. } => Some(*selected),
+        _ => None,
+    }
+}
+
+impl Shown {
+    pub(super) fn new(
+        host: &FormHost,
+        place: Option<usize>,
+        page: &Page,
+        form: &Form,
+        search: Option<&NSSearchField>,
+        document: &NSView,
+    ) -> Self {
+        let mtm = host.mtm();
+        let mut groups: Vec<Group> = Vec::new();
+        for (index, row) in page.rows.iter().enumerate() {
+            if matches!(row.control, Control::Heading | Control::Table(_)) {
+                continue;
+            }
+            match groups.last_mut().filter(|group| group.rows.end == index) {
+                Some(group) => {
+                    group.rows.end += 1;
+                    group.lines.push(line(mtm));
+                }
+                None => groups.push(Group {
+                    rows: index..index + 1,
+                    back: back(mtm),
+                    lines: Vec::new(),
+                }),
+            }
+        }
+        for group in &groups {
+            document.addSubview(&group.back);
+            for line in &group.lines {
+                document.addSubview(line);
+            }
+        }
+        let rows = page
+            .rows
+            .iter()
+            .map(|row| match &row.control {
+                Control::Heading => {
+                    let labels = Labels::new(mtm);
+                    labels.make_heading();
+                    labels.add_to(document);
+                    RowViews::Heading(labels)
+                }
+                Control::Table(table) => {
+                    let pane = TablePane::new(host, row, table, form.accept.as_ref(), search);
+                    for view in pane.views() {
+                        document.addSubview(&view);
+                    }
+                    RowViews::Table(Box::new(pane))
+                }
+                _ => {
+                    let setting = Setting::new(host, row);
+                    setting.labels.add_to(document);
+                    document.addSubview(setting.control.view());
+                    RowViews::Setting(Box::new(setting))
+                }
+            })
+            .collect();
+        Self {
+            place,
+            accept: form.accept.clone(),
+            rows,
+            groups,
+        }
+    }
+
+    /// Whether these views can show `page` with other values in them.
+    pub(super) fn fits(&self, place: Option<usize>, page: &Page, form: &Form) -> bool {
+        self.place == place
+            && self.accept == form.accept
+            && self.rows.len() == page.rows.len()
+            && self
+                .rows
+                .iter()
+                .zip(&page.rows)
+                .all(|(views, row)| match views {
+                    RowViews::Heading(_) => matches!(row.control, Control::Heading),
+                    RowViews::Setting(setting) => setting.fits(row),
+                    RowViews::Table(pane) => pane.fits(row),
+                })
+    }
+
+    /// Put the values of `page` in the views. True when one of them now
+    /// needs another size.
+    pub(super) fn apply(&self, host: &FormHost, page: &Page, form: &Form, query: &str) -> bool {
+        let mut moved = false;
+        let mut above = page.title.as_str();
+        for (views, row) in self.rows.iter().zip(&page.rows) {
+            moved |= match views {
+                RowViews::Heading(labels) => labels.apply(row),
+                RowViews::Setting(setting) => setting.apply(row),
+                RowViews::Table(pane) => {
+                    // A heading or a title that already names the table.
+                    let named = form.is_table() || row.label == above;
+                    pane.apply(host, row, !named, query)
+                }
+            };
+            above = match row.control {
+                Control::Heading => &row.label,
+                _ => "",
+            };
+        }
+        moved
+    }
+
+    pub(super) fn panes(&self) -> impl Iterator<Item = &TablePane> {
+        self.rows.iter().filter_map(|views| match views {
+            RowViews::Table(pane) => Some(&**pane),
+            _ => None,
+        })
+    }
+
+    fn settings(&self) -> impl Iterator<Item = &Setting> {
+        self.rows.iter().filter_map(|views| match views {
+            RowViews::Setting(setting) => Some(&**setting),
+            _ => None,
+        })
+    }
+
+    /// Lay the page out `width` wide over a window part `height` high.
+    /// Returns the height the page takes.
+    pub(super) fn lay_out(&self, width: f64, height: f64, under_bar: bool) -> f64 {
+        let table = self.panes().next().is_some();
+        let space = (width - 2.0 * MARGIN).max(0.0);
+        let inner = if table { space } else { space.min(WIDEST) };
+        let left = ((width - inner) / 2.0).floor();
+        // A toolbar over the page brings its own space.
+        let mut top = if under_bar { 16.0 } else { MARGIN };
+        let mut groups = self.groups.iter();
+        let mut index = 0;
+        while let Some(views) = self.rows.get(index) {
+            if index > 0 {
+                let after_heading = matches!(self.rows[index - 1], RowViews::Heading(_));
+                top += if after_heading {
+                    UNDER_HEADING
+                } else {
+                    BETWEEN_GROUPS
+                };
+            }
+            match views {
+                RowViews::Heading(labels) => {
+                    top = labels.lay_out(left + INSET, top, inner - 2.0 * INSET);
+                    index += 1;
+                }
+                RowViews::Table(pane) => {
+                    let last = index + 1 == self.rows.len();
+                    let rest = height - top - MARGIN;
+                    let tall = if last {
+                        rest.max(LEAST_PANE)
+                    } else {
+                        pane.height(LIST_HEIGHT)
+                    };
+                    pane.lay_out(rect(left, top, inner, tall));
+                    top += tall;
+                    index += 1;
+                }
+                RowViews::Setting(_) => {
+                    let group = groups.next().expect("each run of settings has a group");
+                    top = self.lay_out_group(group, left, top, inner);
+                    index = group.rows.end;
+                }
+            }
+        }
+        top + MARGIN
+    }
+
+    fn lay_out_group(&self, group: &Group, left: f64, top: f64, width: f64) -> f64 {
+        let mut bottom = top;
+        for (position, views) in self.rows[group.rows.clone()].iter().enumerate() {
+            if position > 0 {
+                place(
+                    &group.lines[position - 1],
+                    rect(left + INSET, bottom, width - 2.0 * INSET, 1.0),
+                );
+            }
+            if let RowViews::Setting(setting) = views {
+                bottom += setting.lay_out(left + INSET, bottom, width - 2.0 * INSET);
+            }
+        }
+        place(&group.back, rect(left, top, width, bottom - top));
+        bottom
+    }
+
+    /// Take the views off the page.
+    pub(super) fn remove(&self) {
+        for view in self.views() {
+            view.removeFromSuperview();
+        }
+    }
+
+    pub(super) fn views(&self) -> Vec<Retained<NSView>> {
+        let mut views: Vec<Retained<NSView>> = Vec::new();
+        for group in &self.groups {
+            views.push(super::view(&group.back));
+            views.extend(group.lines.iter().map(|line| super::view(line)));
+        }
+        for row in &self.rows {
+            match row {
+                RowViews::Heading(labels) => views.extend(labels.views()),
+                RowViews::Setting(setting) => {
+                    views.extend(setting.labels.views());
+                    views.push(super::view(setting.control.view()));
+                }
+                RowViews::Table(pane) => views.extend(pane.views()),
+            }
+        }
+        views
+    }
+
+    /// The user left `field`. The event for its row when the text changed;
+    /// otherwise the field shows the form's value again.
+    pub(super) fn end_edit(&self, field: &NSTextField, form: &Form) -> Option<FormEvent> {
+        let setting = self.settings().find(|setting| setting.is(field))?;
+        setting.take_edit().or_else(|| {
+            if let Some(row) = form.row(setting.key) {
+                setting.apply(row);
+            }
+            None
+        })
+    }
+
+    /// The events of the text fields whose edit has not ended. The edits
+    /// count as settled from here on.
+    pub(super) fn unfinished_edits(&self) -> Vec<FormEvent> {
+        self.settings().filter_map(Setting::take_edit).collect()
+    }
+
+    /// Give the field its text from before the edit. False when there was
+    /// no edit.
+    pub(super) fn take_edit_back(&self, control: &NSControl) -> bool {
+        self.settings()
+            .find(|setting| setting.is(control))
+            .is_some_and(|setting| match &setting.control {
+                ControlView::Text { field, settled } => {
+                    let settled = settled.borrow();
+                    let edited = field.stringValue().to_string() != *settled;
+                    if edited {
+                        field.setStringValue(&text(&settled));
+                    }
+                    edited
+                }
+                _ => false,
+            })
+    }
+
+    /// The views that take the keyboard.
+    fn stops(&self) -> Vec<Retained<NSView>> {
+        self.rows
+            .iter()
+            .flat_map(|views| match views {
+                RowViews::Heading(_) => Vec::new(),
+                RowViews::Setting(setting) => vec![super::view(setting.control.view())],
+                RowViews::Table(pane) => pane.stops(),
+            })
+            .collect()
+    }
+
+    /// Where the keyboard is on this page.
+    pub(super) fn focus(&self, window: &NSWindow) -> Option<Focus> {
+        let focused = window.firstResponder()?.downcast::<NSView>().ok()?;
+        let stop = self
+            .stops()
+            .into_iter()
+            .find(|stop| focused.isDescendantOf(stop))?;
+        let identifier = stop.accessibilityIdentifier()?.to_string();
+        let edit = self.settings().find_map(|setting| match &setting.control {
+            ControlView::Text { field, settled } if is_same(field, &stop) => {
+                let typed = field.stringValue().to_string();
+                let settled = settled.borrow().clone();
+                (typed != settled).then(|| Edit {
+                    settled,
+                    typed,
+                    selection: field
+                        .currentEditor()
+                        .map_or(NSRange::new(0, 0), |editor| editor.selectedRange()),
+                })
+            }
+            _ => None,
+        });
+        Some(Focus { identifier, edit })
+    }
+
+    /// Give the keyboard, and the edit, to the same control of these views.
+    pub(super) fn restore_focus(&self, window: &NSWindow, focus: Focus) {
+        let Some(stop) = self.stops().into_iter().find(|stop| {
+            stop.accessibilityIdentifier()
+                .is_some_and(|identifier| identifier.to_string() == focus.identifier)
+        }) else {
+            return;
+        };
+        window.makeFirstResponder(Some(&stop));
+        let Some(edit) = focus.edit else {
+            return;
+        };
+        for setting in self.settings() {
+            if let ControlView::Text { field, settled } = &setting.control
+                && is_same(field, &stop)
+            {
+                settled.replace(edit.settled.clone());
+                field.setStringValue(&text(&edit.typed));
+                if let Some(editor) = field.currentEditor() {
+                    editor.setSelectedRange(edit.selection);
+                }
+            }
+        }
+    }
+}
+
+impl Labels {
+    pub(super) fn new(mtm: MainThreadMarker) -> Self {
+        let label = |size: f64, color: &NSColor| {
+            let label = NSTextField::wrappingLabelWithString(&text(""), mtm);
+            label.setSelectable(false);
+            label.setFont(Some(&NSFont::systemFontOfSize(size)));
+            label.setTextColor(Some(color));
+            label.setHidden(true);
+            label
+        };
+        Self {
+            title: label(NSFont::systemFontSize(), &NSColor::labelColor()),
+            detail: label(
+                NSFont::smallSystemFontSize(),
+                &NSColor::secondaryLabelColor(),
+            ),
+        }
+    }
+
+    /// Bold, and a heading to VoiceOver.
+    pub(super) fn make_heading(&self) {
+        let bold = NSFont::boldSystemFontOfSize(NSFont::systemFontSize());
+        self.title.setFont(Some(&bold));
+        // AppKit names this role from macOS 26; VoiceOver knows it before.
+        self.title.setAccessibilityRole(Some(&text("AXHeading")));
+    }
+
+    fn add_to(&self, parent: &NSView) {
+        for view in self.views() {
+            parent.addSubview(&view);
+        }
+    }
+
+    pub(super) fn views(&self) -> [Retained<NSView>; 2] {
+        [super::view(&self.title), super::view(&self.detail)]
+    }
+
+    fn apply(&self, row: &Row) -> bool {
+        let (title, detail) = if row.enabled {
+            (NSColor::labelColor(), NSColor::secondaryLabelColor())
+        } else {
+            let disabled = NSColor::disabledControlTextColor();
+            (disabled.clone(), disabled)
+        };
+        self.title.setTextColor(Some(&title));
+        self.detail.setTextColor(Some(&detail));
+        self.set(&row.label, &row.detail)
+    }
+
+    /// True when a text changed.
+    pub(super) fn set(&self, title: &str, detail: &str) -> bool {
+        let mut changed = false;
+        for (label, value) in [(&self.title, title), (&self.detail, detail)] {
+            if label.stringValue().to_string() != value {
+                label.setStringValue(&text(value));
+                changed = true;
+            }
+            label.setHidden(value.is_empty());
+        }
+        changed
+    }
+
+    /// The bottom of the texts, which start at `top`.
+    pub(super) fn lay_out(&self, left: f64, top: f64, width: f64) -> f64 {
+        let mut bottom = top;
+        for label in [&self.title, &self.detail] {
+            if label.isHidden() {
+                continue;
+            }
+            if bottom > top {
+                bottom += UNDER_LABEL;
+            }
+            let height = text_size(label, width).height;
+            place(label, rect(left, bottom, width, height));
+            bottom += height;
+        }
+        bottom
+    }
+
+    pub(super) fn height(&self, width: f64) -> f64 {
+        let shown = [&self.title, &self.detail].map(|label| !label.isHidden());
+        let heights = [&self.title, &self.detail]
+            .into_iter()
+            .filter(|label| !label.isHidden())
+            .map(|label| text_size(label, width).height)
+            .sum::<f64>();
+        heights
+            + if shown == [true, true] {
+                UNDER_LABEL
+            } else {
+                0.0
+            }
+    }
+
+    fn first_line(&self) -> Option<&NSTextField> {
+        [&self.title, &self.detail]
+            .into_iter()
+            .find(|label| !label.isHidden())
+            .map(|label| &**label)
+    }
+}
+
+impl Setting {
+    fn new(host: &FormHost, row: &Row) -> Self {
+        let control = ControlView::new(host, &row.control);
+        let view = control.view();
+        view.setTag(tag_of(row.key));
+        view.setAccessibilityIdentifier(Some(&text(&format!("row.{}", row.key))));
+        Self {
+            key: row.key,
+            labels: Labels::new(host.mtm()),
+            control,
+        }
+    }
+
+    fn fits(&self, row: &Row) -> bool {
+        self.key == row.key
+            && matches!(
+                (&self.control, &row.control),
+                (ControlView::Toggle(_), Control::Toggle(_))
+                    | (ControlView::Choice { .. }, Control::Choice { .. })
+                    | (ControlView::Button(_), Control::Button { .. })
+                    | (ControlView::Text { .. }, Control::Text { .. })
+            )
+    }
+
+    fn apply(&self, row: &Row) -> bool {
+        let moved = self.labels.apply(row) | self.control.apply(&row.control);
+        let view = self.control.view();
+        if view.isEnabled() != row.enabled {
+            view.setEnabled(row.enabled);
+        }
+        // The label and the explanation stand apart from the control.
+        // Say them with it. A button keeps its own title too.
+        let label = match (&row.control, row.label.is_empty()) {
+            (Control::Button { title }, true) => title.clone(),
+            (Control::Button { title }, false) => format!("{}, {title}", row.label),
+            _ => row.label.clone(),
+        };
+        view.setAccessibilityLabel(Some(&text(&label)));
+        view.setAccessibilityHelp(
+            (!row.detail.is_empty())
+                .then(|| text(&row.detail))
+                .as_deref(),
+        );
+        moved
+    }
+
+    /// Lay the row out from `top` down. Returns its height.
+    fn lay_out(&self, left: f64, top: f64, width: f64) -> f64 {
+        let view = self.control.view();
+        let natural = view.intrinsicContentSize();
+        let share = (width * CONTROL_SHARE).floor();
+        let size = match &self.control {
+            ControlView::Text { .. } => NSSize::new(share, natural.height),
+            _ => NSSize::new(natural.width.ceil().min(share), natural.height),
+        };
+        let beside = (width - size.width - BESIDE_CONTROL).max(0.0);
+        let texts = self.labels.height(beside);
+        // The control stands on the first line of the text: how far below
+        // the top of the text it begins. A tall control begins above it.
+        let first = self.labels.first_line();
+        let offset = match first {
+            Some(label) if !matches!(self.control, ControlView::Toggle(_)) => {
+                place(label, rect(left, top, beside, label.frame().size.height));
+                place(view, rect(left, top, size.width, size.height));
+                label.firstBaselineOffsetFromTop() - view.firstBaselineOffsetFromTop()
+            }
+            Some(label) => (text_size(label, 10_000.0).height - size.height) / 2.0,
+            None => (texts - size.height) / 2.0,
+        };
+        let above = (-offset).max(0.0);
+        let content = above + texts.max(offset + size.height);
+        let height = (content + 2.0 * ROW_SPACE).max(ROW_LEAST).ceil();
+        let text_top = (top + (height - content) / 2.0 + above).round();
+        self.labels.lay_out(left, text_top, beside);
+        place(
+            view,
+            rect(
+                left + width - size.width,
+                (text_top + offset).round(),
+                size.width,
+                size.height,
+            ),
+        );
+        height
+    }
+
+    fn is(&self, control: &NSControl) -> bool {
+        is_same(self.control.view(), control)
+    }
+
+    /// The event of a text that differs from the settled one.
+    fn take_edit(&self) -> Option<FormEvent> {
+        let ControlView::Text { field, settled } = &self.control else {
+            return None;
+        };
+        let typed = field.stringValue().to_string();
+        if typed == *settled.borrow() {
+            return None;
+        }
+        settled.replace(typed.clone());
+        Some(FormEvent::Edit {
+            row: self.key,
+            text: typed,
+        })
+    }
+}
+
+impl ControlView {
+    fn new(host: &FormHost, control: &Control) -> Self {
+        let mtm = host.mtm();
+        // SAFETY: The host outlives the window's use of these controls,
+        // which hold it weakly. Each action takes a sender of the class it
+        // is installed on.
+        unsafe {
+            match control {
+                Control::Toggle(_) => {
+                    let switch = NSSwitch::new(mtm);
+                    switch.setControlSize(NSControlSize::Mini);
+                    switch.setTarget(Some(host));
+                    switch.setAction(Some(sel!(formToggle:)));
+                    Self::Toggle(switch)
+                }
+                Control::Choice { .. } => {
+                    let button = NSPopUpButton::initWithFrame_pullsDown(
+                        NSPopUpButton::alloc(mtm),
+                        rect(0.0, 0.0, 120.0, 25.0),
+                        false,
+                    );
+                    button.setTarget(Some(host));
+                    button.setAction(Some(sel!(formChoose:)));
+                    Self::Choice {
+                        button,
+                        options: RefCell::new(Vec::new()),
+                    }
+                }
+                Control::Text { .. } => {
+                    let field = NSTextField::textFieldWithString(&text(""), mtm);
+                    field.setDelegate(Some(ProtocolObject::from_ref(host)));
+                    Self::Text {
+                        field,
+                        settled: RefCell::new(String::new()),
+                    }
+                }
+                Control::Button { .. } | Control::Heading | Control::Table(_) => {
+                    Self::Button(NSButton::buttonWithTitle_target_action(
+                        &text(""),
+                        Some(host),
+                        Some(sel!(formPress:)),
+                        mtm,
+                    ))
+                }
+            }
+        }
+    }
+
+    fn view(&self) -> &NSControl {
+        match self {
+            Self::Toggle(view) => view,
+            Self::Choice { button, .. } => button,
+            Self::Button(view) => view,
+            Self::Text { field, .. } => field,
+        }
+    }
+
+    fn apply(&self, control: &Control) -> bool {
+        match (self, control) {
+            (Self::Toggle(switch), Control::Toggle(on)) => {
+                let state = if *on {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                };
+                if switch.state() != state {
+                    switch.setState(state);
+                }
+                false
+            }
+            (
+                Self::Choice { button, options },
+                Control::Choice {
+                    options: new,
+                    selected,
+                },
+            ) => {
+                let changed = *options.borrow() != *new;
+                if changed {
+                    options.replace(new.clone());
+                    set_options(button, new);
+                }
+                let selected = isize::try_from(*selected)
+                    .ok()
+                    .filter(|selected| *selected < button.numberOfItems())
+                    .unwrap_or(-1);
+                if button.indexOfSelectedItem() != selected {
+                    button.selectItemAtIndex(selected);
+                }
+                changed
+            }
+            (Self::Button(button), Control::Button { title }) => {
+                let changed = button.title().to_string() != *title;
+                if changed {
+                    button.setTitle(&text(title));
+                }
+                changed
+            }
+            (Self::Text { field, settled }, Control::Text { value, hint }) => {
+                let unfinished = field.stringValue().to_string() != *settled.borrow();
+                if !unfinished && *settled.borrow() != *value {
+                    field.setStringValue(&text(value));
+                    settled.replace(value.clone());
+                }
+                if field
+                    .placeholderString()
+                    .is_none_or(|old| old.to_string() != *hint)
+                {
+                    field.setPlaceholderString(Some(&text(hint)));
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Fill a pop-up with `options`. `addItemWithTitle:` drops a title that is
+/// there already, so this goes through the menu.
+pub(super) fn set_options(button: &NSPopUpButton, options: &[String]) {
+    button.removeAllItems();
+    let Some(menu) = button.menu() else {
+        return;
+    };
+    for option in options {
+        let item = NSMenuItem::new(button.mtm());
+        item.setTitle(&text(option));
+        menu.addItem(&item);
+    }
+}
+
+/// The surface behind a group.
+fn back(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let back = NSBox::new(mtm);
+    back.setBoxType(NSBoxType::Primary);
+    back.setTitlePosition(NSTitlePosition::NoTitle);
+    back.setAccessibilityElement(false);
+    back
+}
+
+fn line(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Separator);
+    line.setAccessibilityElement(false);
+    line
+}
+
+/// Put what `view` draws in `rect`. Some controls draw smaller than their
+/// frame.
+pub(super) fn place(view: &NSView, rect: NSRect) {
+    let frame = view.frameForAlignmentRect(rect);
+    if view.frame() != frame {
+        view.setFrame(frame);
+    }
+}
+
+fn is_same(one: &NSView, other: &NSView) -> bool {
+    std::ptr::eq(one, other)
+}
+
+/// The size of a label's text, wrapped at `width`. A label is a little
+/// wider than its text, and wraps at its own width.
+pub(super) fn text_size(label: &NSTextField, width: f64) -> NSSize {
+    let bounds = label.frameForAlignmentRect(rect(0.0, 0.0, width, 100_000.0));
+    let size = label.cell().map_or(NSSize::ZERO, |cell| {
+        cell.cellSizeForBounds(rect(0.0, 0.0, bounds.size.width, 100_000.0))
+    });
+    NSSize::new(size.width.ceil(), size.height.ceil())
+}

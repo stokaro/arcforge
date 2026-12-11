@@ -371,6 +371,7 @@ dependencies = [
 name = "arcforge-platform-macos"
 version = "0.1.0-dev"
 dependencies = [
+ "arcforge-form",
  "arcforge-save-name",
  "block2 0.6.2",
  "objc2 0.6.5",

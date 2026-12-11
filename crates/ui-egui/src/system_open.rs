@@ -18,8 +18,17 @@
 //! cancels to keep staged edits or saves them first.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Waker};
 
-use super::{ArchiveWorkspace, archive_label};
+use arcforge_core::archive::escape_display;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+use super::{Appearance, ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// How many of the files that were not opened the message names.
 const NAMED_FILES: usize = 3;
@@ -34,6 +43,37 @@ pub(super) struct SystemOpen {
 pub(super) struct NotOpened {
     opened: PathBuf,
     message: String,
+}
+
+/// The question before a file that Settings lists as a document opens.
+pub(super) struct DocumentChoice {
+    path: PathBuf,
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+fn document_alert(path: &Path, appearance: Appearance) -> NativeAlert {
+    NativeAlert {
+        question: format!(
+            "Do you want to open “{}” as an archive?",
+            archive_label(path)
+        ),
+        detail: "Files of this type are documents with an archive inside. ArcForge shows the \
+                 files in it, not the document. You can change the list under Not archives in \
+                 Settings."
+            .into(),
+        details: None,
+        actions: vec![AlertAction {
+            label: "Open as Archive".into(),
+            access_key: 'O',
+        }],
+        loses_data: false,
+        destructive: None,
+        document_close: false,
+        kind: AlertKind::Question,
+        dismiss: Dismiss::Cancel,
+        appearance,
+        close_requested: None,
+    }
 }
 
 impl ArchiveWorkspace {
@@ -113,7 +153,64 @@ impl ArchiveWorkspace {
             "arcforge: open request served: opening the first of {} file(s)",
             paths.len() + 1
         );
-        self.open(first, context);
+        self.open_from_outside(first, context);
+    }
+
+    /// Open a file the system or a drop handed over. One that Settings
+    /// lists as a document, such as a word processor's, opens only after a
+    /// question; the Open panel and Open as Archive name an archive
+    /// themselves and do not ask.
+    pub(super) fn open_from_outside(&mut self, path: PathBuf, context: &egui::Context) {
+        if !self.is_document(&path) {
+            return self.open(path, context);
+        }
+        self.document_choice = Some(DocumentChoice { path, alert: None });
+        context.request_repaint();
+    }
+
+    pub(super) fn service_document_choice<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(choice) = &mut self.document_choice else {
+            return;
+        };
+        if choice.alert.is_none() {
+            let alert = document_alert(&choice.path, self.appearance);
+            choice.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
+                (
+                    future,
+                    Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                )
+            });
+        }
+        let Some((future, waker)) = &mut choice.alert else {
+            self.document_choice = None;
+            self.not_opened = None;
+            self.error = Some("Could not ask whether to open the document as an archive.".into());
+            return;
+        };
+        let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
+            return;
+        };
+        let Some(choice) = self.document_choice.take() else {
+            return;
+        };
+        context.request_repaint();
+        match answer {
+            NativeAlertAnswer::Action(0) => self.open(choice.path, context),
+            NativeAlertAnswer::Unavailable(reason) => {
+                self.forget_not_opened(Some(&choice.path));
+                self.error = Some(escape_display(&format!(
+                    "Could not ask whether to open the document as an archive. {reason}"
+                )));
+            }
+            NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
+                self.forget_not_opened(Some(&choice.path));
+                self.status = format!("“{}” was not opened.", archive_label(&choice.path));
+            }
+        }
     }
 
     /// The status bar's line while a request waits.
