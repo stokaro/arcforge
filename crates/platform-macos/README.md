@@ -1,5 +1,8 @@
 # macOS presentation boundary
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 This crate installs a real AppKit `NSToolbar`, `NSSearchToolbarItem`, and application
 `NSMenu` on the existing eframe window. AppKit draws and positions the real window
 controls, native toolbar materials, grouped controls, search field, menus and

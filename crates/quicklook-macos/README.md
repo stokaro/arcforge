@@ -1,5 +1,8 @@
 # Quick Look preview extension
 
+License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
+([licensing](../../docs/decisions/licensing.md)).
+
 `arcforge-quicklook-macos` builds `arcforge-quicklook`, the executable of
 `ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex`. Finder Quick Look
 runs it to show an archive's folder outline (#96), for every format the core

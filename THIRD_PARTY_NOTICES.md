@@ -1,6 +1,6 @@
 # Third-party notices
 
-ArcForge's original source is licensed under the MIT license in [LICENSE](LICENSE). Third-party source and dependencies retain their own licenses.
+ArcForge's original source is licensed under the MIT license in [LICENSE](LICENSE). The code that only the Windows and macOS applications use is licensed under the PolyForm Strict License 1.0.0 in [licenses/PolyForm-Strict-1.0.0.txt](licenses/PolyForm-Strict-1.0.0.txt); [NOTICE](NOTICE) names its folders. Third-party source and dependencies retain their own licenses.
 
 ## PhotoCraft source adaptations
 
@@ -216,7 +216,7 @@ sources from upstream Midnight Commander 4.8.33, commit
 `e7e21869da5a2651ebccce5274e47fb3e607eba6`. The upstream copyright notices
 are retained. The complete [GNU GPL version 3](integrations/midnight-commander/host/COPYING)
 accompanies the GPL-3.0-or-later patch. The patched executable is built
-and run separately from the MIT-licensed ArcForge programs.
+and run separately from the ArcForge programs.
 
 ## Assets and dependencies
 
