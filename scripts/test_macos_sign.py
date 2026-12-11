@@ -102,6 +102,7 @@ class SigningTests(unittest.TestCase):
             if path.name == Path(macos_sign.APPEX).name:
                 self.assertEqual(args[args.index("--entitlements") + 1], str(macos_sign.APPEX_ENTITLEMENTS))
                 (path / "Contents/MacOS/arcforge-quicklook").write_bytes(b"signed extension")
+                (path / "Contents/_CodeSignature").mkdir(exist_ok=True)
                 (path / "Contents/_CodeSignature/CodeResources").write_bytes(b"extension seal")
             elif path.name == macos_sign.APP:
                 (path / "Contents/MacOS/arcforge").write_bytes(b"signed main")
@@ -110,7 +111,11 @@ class SigningTests(unittest.TestCase):
                 resources.write_bytes(b"resource seal")
             else:
                 path.write_bytes(b"signed helper")
-        elif args[:3] == ["codesign", "--display", "--entitlements"]:
+        elif args[:2] == ["xcrun", "clang"]:
+            Path(args[args.index("-o") + 1]).write_bytes(b"probe")
+        elif args[:2] == ["lipo", "-archs"]:
+            output = "arm64\n"
+        elif args[:2] == ["codesign", "--display"] and "--entitlements" in args:
             output = macos_sign.APPEX_ENTITLEMENTS.read_text()
         elif args[:2] == ["codesign", "--display"]:
             output = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
@@ -159,6 +164,19 @@ class SigningTests(unittest.TestCase):
                 self.assertNotIn(self.values["APPLE_CERTIFICATE_PASSWORD"], str(caught.exception))
                 self.assertFalse((self.staging / macos_sign.REPORT).exists())
                 self.assert_credentials_removed()
+
+    def test_the_credential_smoke_signs_and_verifies_everything_a_package_has(self):
+        directory = self.root / "smoke"
+        directory.mkdir()
+        self.staging = directory / "arcforge-signing-smoke"
+        with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
+            macos_sign.smoke(directory, self.diagnostics)
+        self.assertEqual(self.notary_operations, ["store-credentials", "submit", "wait", "log"])
+        self.assertEqual(macos_sign.validate_report(self.staging)["submission_id"], SUBMISSION_ID)
+        restored = directory / "restored"
+        self.assertEqual(macos_sign.validate_report(restored)["submission_id"], SUBMISSION_ID)
+        self.assertIn(["codesign", "--verify", "--strict", "--verbose=2", str(restored / macos_sign.APPEX)], self.commands)
+        self.assert_credentials_removed()
 
     def test_missing_secret_fails_before_any_apple_command(self):
         os.environ.pop("APPLE_CERTIFICATE_BASE64")
@@ -254,7 +272,10 @@ class SigningTests(unittest.TestCase):
         printed = {}
 
         def run(args, **kwargs):
-            if args[:3] == ["codesign", "--display", "--entitlements"]:
+            if args[:2] == ["lipo", "-archs"]:
+                return subprocess.CompletedProcess(args, 0, "arm64\n", "")
+            if args[:2] == ["codesign", "--display"]:
+                self.assertEqual(args[2:5], ["--architecture", "arm64", "--entitlements"])
                 return subprocess.CompletedProcess(args, 0, printed["xml"], "")
             return subprocess.CompletedProcess(args, 0, "", "")
 
@@ -273,8 +294,40 @@ class SigningTests(unittest.TestCase):
                     macos_sign.verify_extension(self.staging)
         printed["xml"] = "Executable=/somewhere\n"
         with patch.object(subprocess, "run", side_effect=run):
-            with self.assertRaisesRegex(ValueError, "no entitlements"):
+            with self.assertRaisesRegex(ValueError, "no arm64 entitlements"):
                 macos_sign.verify_extension(self.staging)
+
+    def test_every_architecture_of_a_universal_file_is_checked(self):
+        committed = macos_sign.APPEX_ENTITLEMENTS.read_text()
+        valid = f"TeamIdentifier={macos_sign.TEAM_ID}\nAuthority=Developer ID Application: V-Media\nTimestamp=now\nflags=0x10000(runtime)\n"
+        signatures = {}
+        entitlements = {}
+
+        def run(args, **kwargs):
+            output = ""
+            if args[:2] == ["lipo", "-archs"]:
+                output = "x86_64 arm64\n"
+            elif args[:2] == ["codesign", "--display"]:
+                architecture = args[args.index("--architecture") + 1]
+                output = (entitlements if "--entitlements" in args else signatures)[architecture]
+            return subprocess.CompletedProcess(args, 0, output, "")
+
+        path = self.staging / macos_sign.PAYLOADS[0]
+        with patch.object(subprocess, "run", side_effect=run):
+            signatures.update(x86_64=valid, arm64=valid)
+            entitlements.update(x86_64=committed, arm64=committed)
+            macos_sign.verify_identity(path)
+            macos_sign.verify_extension(self.staging)
+            for architecture in ("x86_64", "arm64"):
+                with self.subTest(architecture=architecture):
+                    signatures.update(x86_64=valid, arm64=valid)
+                    signatures[architecture] = "Signature=adhoc\nflags=0x10002(adhoc,runtime)\n"
+                    with self.assertRaisesRegex(ValueError, rf"Developer ID signature: arcforge \({architecture}\)"):
+                        macos_sign.verify_identity(path)
+                    entitlements.update(x86_64=committed, arm64=committed)
+                    entitlements[architecture] = plistlib.dumps({"com.apple.security.app-sandbox": True}).decode()
+                    with self.assertRaisesRegex(ValueError, f"signed {architecture} entitlements differ"):
+                        macos_sign.verify_extension(self.staging)
 
 
 if __name__ == "__main__":

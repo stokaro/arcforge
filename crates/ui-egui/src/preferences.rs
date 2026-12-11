@@ -6,17 +6,18 @@
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use arcforge_core::activity::ActivityRetention;
-use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
+use arcforge_core::archive::preset::{Preset, PresetKind};
+use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     SizeUnits, WindowSize, ZipWriteProfile,
+    saved::{Saved, SavedList},
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -54,6 +55,7 @@ pub(super) enum Change {
         mask: u16,
         auto_size: bool,
         widths: [u16; ARCHIVE_COLUMN_SLOTS],
+        order: Vec<u8>,
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
@@ -73,7 +75,103 @@ pub(super) enum Change {
     ActivityRetention(ActivityRetention),
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
+    Filter(FilterChange),
+    Preset(PresetChange),
     ResetOwned,
+    /// Nothing to save: the file is only read again, for what another
+    /// window or the command line changed in it.
+    Refresh,
+}
+
+/// One change of the saved filters (#47). As with a preset, the file may
+/// have filters that another window saved since this one read it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum FilterChange {
+    /// Save a new or a changed filter.
+    Put {
+        filter: Box<Saved<FilterRules>>,
+        /// The filter a new one comes after.
+        after: Option<String>,
+    },
+    Remove(String),
+}
+
+impl FilterChange {
+    /// The change that brings the filter `id` of `list` into another list.
+    pub(super) fn put(list: &SavedList<FilterRules>, id: &str) -> Option<Self> {
+        let at = list.items().iter().position(|item| item.id == id)?;
+        let after = at
+            .checked_sub(1)
+            .map(|before| list.items()[before].id.clone());
+        Some(Self::Put {
+            filter: Box::new(list.items()[at].clone()),
+            after,
+        })
+    }
+
+    fn apply(&self, settings: &mut Settings) {
+        let mut filters: SavedList<FilterRules> = settings.saved();
+        match self {
+            Self::Put { filter, after } => {
+                // A full list: the next read of the file shows it.
+                if filters.put((**filter).clone(), after.as_deref()).is_err() {
+                    return;
+                }
+            }
+            Self::Remove(id) => {
+                filters.remove(id);
+            }
+        }
+        settings.set_saved(&filters);
+    }
+}
+
+/// One change of the saved presets (#48). It names the preset it is about,
+/// so it can be applied to the window's copy and to the file, where the
+/// command line may have changed another one.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PresetChange {
+    /// Save a new or a changed preset.
+    Put {
+        preset: Box<Saved<Preset>>,
+        /// The preset a new one comes after.
+        after: Option<String>,
+        /// The user approved the programs it has now.
+        approved: bool,
+    },
+    Remove(String),
+    Default(PresetKind, Option<String>),
+}
+
+impl PresetChange {
+    fn apply(&self, settings: &mut Settings) {
+        match self {
+            Self::Put {
+                preset,
+                after,
+                approved,
+            } => {
+                let mut presets = settings.presets();
+                // A full list: the next read of the file shows it.
+                if presets.put((**preset).clone(), after.as_deref()).is_err() {
+                    return;
+                }
+                settings.set_presets(&presets);
+                if *approved {
+                    settings.approve_preset_programs(&preset.id);
+                }
+            }
+            Self::Remove(id) => {
+                let _ = settings.remove_preset(id);
+            }
+            Self::Default(kind, id) => match id {
+                Some(id) => {
+                    let _ = settings.set_default_preset(id);
+                }
+                None => settings.clear_default_preset(*kind),
+            },
+        }
+    }
 }
 
 impl Change {
@@ -94,9 +192,11 @@ impl Change {
                 mask,
                 auto_size,
                 widths,
+                order,
             } => {
                 settings.set_archive_columns(*mask, *auto_size);
                 settings.set_archive_column_widths(*widths);
+                settings.set_archive_column_order(order);
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
@@ -117,7 +217,10 @@ impl Change {
             Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
+            Self::Filter(change) => change.apply(settings),
+            Self::Preset(change) => change.apply(settings),
             Self::ResetOwned => settings.reset_owned(),
+            Self::Refresh => {}
         }
     }
 
@@ -144,7 +247,10 @@ impl Change {
             Self::ActivityRetention(_) => "size of the activity log",
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
+            Self::Filter(_) => "saved filter",
+            Self::Preset(_) => "preset",
             Self::ResetOwned => "workspace settings",
+            Self::Refresh => "list of presets",
         }
     }
 }
@@ -153,7 +259,10 @@ impl Change {
 /// runs are written together by the next one.
 pub(super) struct SettingsSaver {
     changes: mpsc::Sender<Change>,
-    results: mpsc::Receiver<Result<(), String>>,
+    /// What the file has after a save, and how many changes were in it.
+    results: mpsc::Receiver<(usize, Result<Settings, String>)>,
+    /// Changes sent and not reported yet.
+    waiting: usize,
 }
 
 impl SettingsSaver {
@@ -166,25 +275,37 @@ impl SettingsSaver {
                 while let Ok(first) = pending.recv() {
                     let batch: Vec<Change> =
                         std::iter::once(first).chain(pending.try_iter()).collect();
-                    let result = settings::update(&path, |settings| {
-                        for change in &batch {
-                            change.apply(settings);
-                        }
-                    })
-                    .map(drop)
-                    .map_err(|error| {
-                        let mut names: Vec<&str> = batch.iter().map(Change::name).collect();
-                        names.dedup();
-                        format!("The {} could not be saved: {error}", names.join(" and "))
-                    });
-                    if reply.send(result).is_err() {
+                    let mut names: Vec<&str> = batch
+                        .iter()
+                        .filter(|change| **change != Change::Refresh)
+                        .map(Change::name)
+                        .collect();
+                    names.dedup();
+                    let result = if names.is_empty() {
+                        Settings::load(&path)
+                            .map_err(|error| format!("The presets could not be read: {error}"))
+                    } else {
+                        settings::update(&path, |settings| {
+                            for change in &batch {
+                                change.apply(settings);
+                            }
+                        })
+                        .map_err(|error| {
+                            format!("The {} could not be saved: {error}", names.join(" and "))
+                        })
+                    };
+                    if reply.send((batch.len(), result)).is_err() {
                         return;
                     }
                     context.request_repaint();
                 }
             })
             .map_err(|error| error.to_string())?;
-        Ok(Self { changes, results })
+        Ok(Self {
+            changes,
+            results,
+            waiting: 0,
+        })
     }
 }
 
@@ -207,24 +328,10 @@ impl Drop for SettingsSaver {
 /// portable home. A malformed portable request disables persistence rather
 /// than unexpectedly writing into the per-user profile.
 pub fn settings_path() -> Result<Option<PathBuf>, String> {
-    settings_path_for(
+    settings::location(
         dirs::config_dir(),
-        std::env::var_os("ARCFORGE_PORTABLE_HOME").as_deref(),
+        std::env::var_os(settings::PORTABLE_HOME).as_deref(),
     )
-}
-
-fn settings_path_for(
-    config: Option<PathBuf>,
-    portable_home: Option<&OsStr>,
-) -> Result<Option<PathBuf>, String> {
-    if let Some(portable_home) = portable_home {
-        let portable_home = Path::new(portable_home);
-        if portable_home.as_os_str().is_empty() || !portable_home.is_absolute() {
-            return Err("ARCFORGE_PORTABLE_HOME must be an absolute directory".into());
-        }
-        return Ok(Some(portable_home.join("settings.json")));
-    }
-    Ok(config.map(|path| path.join("ArcForge").join("settings.json")))
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
@@ -354,7 +461,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: "This removes everything you chose in Settings, the saved filters, the presets and their remembered passwords, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -660,6 +767,7 @@ impl ArchiveWorkspace {
         self.leave_out_download_mark = false;
         self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
+        self.saved_filters = Settings::default().saved();
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
@@ -670,7 +778,9 @@ impl ArchiveWorkspace {
         self.column_mask = super::Column::DEFAULT_MASK;
         self.auto_size_columns = true;
         self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
+        self.column_order = super::columns::ColumnOrder::default();
         self.column_resize = None;
+        self.column_move = None;
         let reorder = self.list_order.folders_first && self.document.is_some();
         self.list_order.folders_first = false;
         self.saved_folders_first = false;
@@ -705,6 +815,10 @@ impl ArchiveWorkspace {
             self.load_activity(ActivityRetention::default(), context);
         }
         self.save_setting(Change::ResetOwned, context);
+        let presets = std::mem::replace(&mut self.presets, self.stored.presets());
+        for preset in presets.items() {
+            self.forget_replaced_password(preset);
+        }
         if reorder {
             self.filter(context);
         }
@@ -794,6 +908,8 @@ impl ArchiveWorkspace {
         let mut retention = ActivityRetention::default();
         match Settings::load(&path) {
             Ok(settings) => {
+                self.stored = settings.clone();
+                self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
@@ -809,6 +925,7 @@ impl ArchiveWorkspace {
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
                 self.favorite_places = settings.favorite_places();
+                self.saved_filters = settings.saved();
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
                     self.inspector_width = sizes.inspector;
@@ -822,6 +939,8 @@ impl ArchiveWorkspace {
                     | super::Column::Name.bit();
                 self.auto_size_columns = settings.auto_size_columns();
                 self.column_widths = settings.archive_column_widths();
+                self.column_order =
+                    super::columns::ColumnOrder::from_saved(&settings.archive_column_order());
                 self.list_order.folders_first = settings.folders_first();
                 self.saved_folders_first = settings.folders_first();
                 if self.document.is_none() {
@@ -843,8 +962,17 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Read again what the command line may have changed. The window's
+    /// other choices stay as they are.
+    pub(super) fn refresh_presets(&mut self, context: &egui::Context) {
+        if !self.settings_unreadable {
+            self.save_setting(Change::Refresh, context);
+        }
+    }
+
     /// Queue `change` for the settings file, when there is one.
     pub(super) fn save_setting(&mut self, change: Change, context: &egui::Context) {
+        change.apply(&mut self.stored);
         let Some(path) = self.settings_path.clone() else {
             return;
         };
@@ -858,9 +986,11 @@ impl ArchiveWorkspace {
             }
         }
         let name = change.name();
-        if let Some(saver) = &self.settings_saver
-            && saver.changes.send(change).is_err()
-        {
+        if let Some(saver) = &mut self.settings_saver {
+            if saver.changes.send(change).is_ok() {
+                saver.waiting += 1;
+                return;
+            }
             self.settings_saver = None;
             self.status = format!(
                 "The {} could not be saved: the settings worker stopped.",
@@ -924,32 +1054,21 @@ impl ArchiveWorkspace {
 
     pub(super) fn poll_settings(&mut self) {
         self.poll_activity();
-        let Some(saver) = &self.settings_saver else {
+        let Some(saver) = &mut self.settings_saver else {
             return;
         };
-        if let Some(error) = saver.results.try_iter().filter_map(Result::err).last() {
-            self.status = error;
+        for (changes, result) in saver.results.try_iter() {
+            saver.waiting = saver.waiting.saturating_sub(changes);
+            match result {
+                // A later change is not in this file yet.
+                Ok(settings) if saver.waiting == 0 => {
+                    self.presets = settings.presets();
+                    self.saved_filters = settings.saved();
+                    self.stored = settings;
+                }
+                Ok(_) => {}
+                Err(error) => self.status = error,
+            }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_location_is_per_user_unless_an_absolute_portable_home_is_explicit() {
-        let base = std::env::current_dir().unwrap();
-        let profile = base.join("profile");
-        assert_eq!(
-            settings_path_for(Some(profile.clone()), None).unwrap(),
-            Some(profile.join("ArcForge/settings.json"))
-        );
-        let portable = base.join("portable");
-        assert_eq!(
-            settings_path_for(Some(profile), Some(portable.as_os_str())).unwrap(),
-            Some(portable.join("settings.json"))
-        );
-        assert!(settings_path_for(None, Some(OsStr::new("relative"))).is_err());
     }
 }

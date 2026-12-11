@@ -19,16 +19,15 @@ use super::unpack::Directory;
 use crate::Result;
 
 /// The providers' versions and crates, as the packaged CLI reports them.
+/// `target` is the one whose code ran, `rebuild` what to do about a fault.
 pub(crate) fn check(
     doctor: &Value,
     formats: &Value,
     lock: &str,
     dependencies: &Value,
     target: &str,
+    rebuild: &str,
 ) -> Result<Value> {
-    let rebuild = format!(
-        "rebuild the bundle with `cargo xtask package --target {target}` from this checkout"
-    );
     // Each codec library checks itself at startup (arcforge-core
     // archive::backends); a library that is absent or decodes wrongly
     // makes the CLI not ready.
@@ -179,8 +178,14 @@ fn bundle_inventory(dependencies: &Value) -> Result<BTreeMap<&str, Vec<&str>>> {
     Ok(packages)
 }
 
-/// Run the unpacked CLI's `doctor` and `formats` and check its backends.
-pub(crate) fn probe(root: &Path, bundle: &Path, target: &Target) -> Result<(Value, Reports)> {
+/// Run the unpacked CLI's `doctor` and `formats` on `host`, require that
+/// the code for the expected CPU ran, and check its backends.
+pub(crate) fn probe(
+    root: &Path,
+    bundle: &Path,
+    target: &Target,
+    host: &str,
+) -> Result<(Value, Reports)> {
     let lock = fs::read_to_string(root.join("Cargo.lock"))?;
     let dependencies: Value = serde_json::from_slice(&super::read_small(
         &bundle.join("DEPENDENCIES.json"),
@@ -208,14 +213,18 @@ pub(crate) fn probe(root: &Path, bundle: &Path, target: &Target) -> Result<(Valu
         formats: report("formats")?,
         lock,
         dependencies,
+        target: target.runs_as(host).to_owned(),
+        rebuild: target.rebuild(),
     };
-    let providers = check(
-        &reports.doctor,
-        &reports.formats,
-        &reports.lock,
-        &reports.dependencies,
-        &target.target,
-    )?;
+    let expected = reports.target.split('-').next().unwrap_or_default();
+    if reports.doctor["data"]["architecture"] != expected {
+        return Err(format!(
+            "the packaged CLI ran its {} code, not {expected}; {}",
+            reports.doctor["data"]["architecture"], reports.rebuild
+        )
+        .into());
+    }
+    let providers = reports.check(&reports.doctor, &reports.formats)?;
     Ok((providers, reports))
 }
 
@@ -264,10 +273,7 @@ pub(crate) fn check_components(bundle: &Path, target: &Target) -> Result<()> {
 }
 
 fn check_component(bundle: &Path, target: &Target, relative: &str) -> Result<()> {
-    let rebuild = format!(
-        "rebuild the bundle with `cargo xtask package --target {}`",
-        target.target
-    );
+    let rebuild = target.rebuild();
     let path = bundle.join(relative);
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_file() => {}
@@ -305,10 +311,19 @@ fn check_component(bundle: &Path, target: &Target, relative: &str) -> Result<()>
 }
 
 /// Make an executable claim the target's other CPU: the change a build for
-/// the wrong architecture makes to the header the checks read.
-fn swap_architecture(bytes: &mut [u8], target: &str) -> Result<()> {
+/// the wrong architecture makes to the header the checks read. A universal
+/// executable loses a slice instead, as when one was never merged.
+fn swap_architecture(bytes: &mut Vec<u8>, target: &str) -> Result<()> {
     let arm = target.starts_with("aarch64");
-    if target.contains("linux") {
+    if target == super::UNIVERSAL {
+        let slice = crate::package::macho::parse_slices(bytes, bytes.len() as u64)?
+            .first()
+            .copied()
+            .ok_or("no slices")?;
+        let start = usize::try_from(slice.offset)?;
+        bytes.truncate(start + usize::try_from(slice.size)?);
+        bytes.drain(..start);
+    } else if target.contains("linux") {
         let machine: u16 = if arm { 62 } else { 183 };
         bytes
             .get_mut(18..20)
@@ -383,6 +398,24 @@ pub(crate) struct Reports {
     pub formats: Value,
     pub lock: String,
     pub dependencies: Value,
+    /// The target whose code gave the reports.
+    target: String,
+    rebuild: String,
+}
+
+impl Reports {
+    /// [`check`] the given reports, these or damaged ones, against the
+    /// bundle's other inputs.
+    fn check(&self, doctor: &Value, formats: &Value) -> Result<Value> {
+        check(
+            doctor,
+            formats,
+            &self.lock,
+            &self.dependencies,
+            &self.target,
+            &self.rebuild,
+        )
+    }
 }
 
 /// The faults [`inject_faults`] puts into copies of a verified bundle.
@@ -470,14 +503,7 @@ pub(crate) fn inject_faults(
         if let Some(providers) = doctor["data"]["providers"].as_array_mut() {
             providers.retain(|row| row["name"] != provider);
         }
-        check(
-            &doctor,
-            &reports.formats,
-            &reports.lock,
-            &reports.dependencies,
-            &target.target,
-        )
-        .map(|_| ())
+        reports.check(&doctor, &reports.formats).map(|_| ())
     };
     let mut drifted = reports.formats.clone();
     let dependency = drifted["data"]["providers"]
@@ -488,14 +514,7 @@ pub(crate) fn inject_faults(
         .ok_or("the formats report has no stream-rs dependency")?;
     let drifted_crate = dependency["name"].as_str().unwrap_or("").to_owned();
     dependency["version"] = json!("0.0.0-drifted");
-    let drift = check(
-        &reports.doctor,
-        &drifted,
-        &reports.lock,
-        &reports.dependencies,
-        &target.target,
-    )
-    .map(|_| ());
+    let drift = reports.check(&reports.doctor, &drifted).map(|_| ());
     let mut broken = reports.doctor.clone();
     let codec = broken["data"]["backends"]
         .as_array_mut()
@@ -504,14 +523,7 @@ pub(crate) fn inject_faults(
     let codec_name = codec["id"].as_str().unwrap_or("").to_owned();
     codec["state"] = json!("failed");
     codec["reason"] = json!("injected: decodes wrongly");
-    let codec_failed = check(
-        &broken,
-        &reports.formats,
-        &reports.lock,
-        &reports.dependencies,
-        &target.target,
-    )
-    .map(|_| ());
+    let codec_failed = reports.check(&broken, &reports.formats).map(|_| ());
     let faults = [
         (missing, format!("the bundle lacks {extra}")),
         (truncated, "is truncated".to_owned()),
@@ -594,6 +606,7 @@ mod tests {
     use super::*;
 
     const TARGET: &str = "x86_64-unknown-linux-gnu";
+    const REBUILD: &str = "rebuild the bundle with `cargo xtask package`";
     const LOCK: &str = "[[package]]\nname = \"tar\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"zip\"\nversion = \"9.8.2\"\n";
 
     fn record(id: &str, version: &str, entry: &str, crates: &[(&str, &str)]) -> Value {
@@ -643,6 +656,7 @@ mod tests {
             LOCK,
             &reports.dependencies,
             TARGET,
+            REBUILD,
         )
     }
 
@@ -651,10 +665,7 @@ mod tests {
             .expect_err("a broken backend passed")
             .to_string();
         assert!(error.contains(expected), "{error}");
-        assert!(
-            error.contains(&format!("cargo xtask package --target {TARGET}")),
-            "{error}"
-        );
+        assert!(error.contains(REBUILD), "{error}");
     }
 
     #[test]
@@ -821,6 +832,23 @@ mod tests {
                 .expect_err("a foreign executable passed");
             assert!(error.to_string().contains("is not a"), "{error}");
         }
+        // The universal executable comes out with one architecture.
+        let path = directory.0.join("universal");
+        let mut bytes = crate::package::macho::fixtures::universal(&[
+            crate::package::macho::fixtures::signed(0x0100_0007, b"intel", b"signature"),
+            crate::package::macho::fixtures::signed(0x0100_000c, b"arm", b"signature"),
+        ]);
+        fs::write(&path, &bytes)?;
+        crate::package::verify_binary(&path, super::super::UNIVERSAL)?;
+        swap_architecture(&mut bytes, super::super::UNIVERSAL)?;
+        fs::write(&path, &bytes)?;
+        let error = crate::package::verify_binary(&path, super::super::UNIVERSAL)
+            .expect_err("one architecture passed as both")
+            .to_string();
+        assert!(
+            error.contains("is not a universal-apple-darwin executable"),
+            "{error}"
+        );
         Ok(())
     }
 
@@ -828,7 +856,7 @@ mod tests {
     fn a_missing_component_names_its_purpose_and_the_rebuild() -> Result<()> {
         let manifest = super::super::Manifest::load(&crate::workspace_root()?)?;
         let directory = Directory::new()?;
-        for target in &manifest.targets {
+        for target in manifest.targets.iter().chain([&manifest.universal]) {
             for relative in components(target) {
                 let error = check_component(&directory.0, target, &relative)
                     .expect_err("a missing component passed")

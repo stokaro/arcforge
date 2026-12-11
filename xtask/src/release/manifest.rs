@@ -8,7 +8,10 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
-const SCHEMA_VERSION: u64 = 2;
+const SCHEMA_VERSION: u64 = 3;
+/// The macOS application that holds both architectures. It is not a Rust
+/// target: `package-universal` merges it from the bundles of its slices.
+pub(crate) const UNIVERSAL: &str = "universal-apple-darwin";
 /// The oldest macOS a 64-bit Arm Mac runs, and so the lowest minimum a
 /// macOS row can name.
 const OLDEST_APPLE_SILICON_MACOS: &str = "11.0";
@@ -20,6 +23,17 @@ pub(crate) struct Library {
     pub package: &'static str,
     pub file: &'static str,
     pub exports: &'static [&'static str],
+}
+
+/// One architecture of the universal bundle.
+#[derive(Debug)]
+pub(crate) struct Slice {
+    /// The target whose bundle the slice comes from, and whose computers
+    /// must run it.
+    pub target: String,
+    /// The GitHub runner that checks the universal bundle natively on this
+    /// architecture.
+    pub runner: String,
 }
 
 #[derive(Debug)]
@@ -34,9 +48,64 @@ pub(crate) struct Target {
     /// On macOS: the oldest system the bundle runs on. The build sets it
     /// as the deployment target and both Info.plist files publish it.
     pub minimum_macos: Option<String>,
+    /// The architectures of the universal bundle; none for a target that is
+    /// built.
+    pub slices: Vec<Slice>,
 }
 
 impl Target {
+    pub fn is_universal(&self) -> bool {
+        !self.slices.is_empty()
+    }
+
+    /// The target whose code `host` runs from this bundle: the universal
+    /// bundle runs as the host's own architecture.
+    pub fn runs_as<'a>(&'a self, host: &'a str) -> &'a str {
+        if self.is_universal() {
+            host
+        } else {
+            &self.target
+        }
+    }
+
+    /// What a user runs to make this bundle again, for error messages.
+    pub fn rebuild(&self) -> String {
+        if self.is_universal() {
+            "rebuild the bundle with `cargo xtask package-universal` from this checkout".to_owned()
+        } else {
+            format!(
+                "rebuild the bundle with `cargo xtask package --target {}` from this checkout",
+                self.target
+            )
+        }
+    }
+
+    /// The hosts whose native evidence a release needs: one per slice for
+    /// the universal bundle, otherwise the target itself.
+    pub fn evidence_hosts(&self) -> Vec<&str> {
+        if self.is_universal() {
+            self.slices
+                .iter()
+                .map(|slice| slice.target.as_str())
+                .collect()
+        } else {
+            vec![&self.target]
+        }
+    }
+
+    /// The name of a native evidence file for `asset` recorded on `host`.
+    /// The universal bundle has one per architecture.
+    fn evidence_name(&self, asset: &str, host: &str) -> String {
+        if self.is_universal() {
+            let architecture = host
+                .split_once('-')
+                .map_or(host, |(architecture, _)| architecture);
+            format!("{asset}.{architecture}.evidence.json")
+        } else {
+            format!("{asset}.evidence.json")
+        }
+    }
+
     pub fn stem(&self) -> String {
         format!("arcforge-{VERSION}-{}", self.target)
     }
@@ -45,8 +114,8 @@ impl Target {
         format!("{}.{}", self.stem(), self.archive)
     }
 
-    pub fn evidence_filename(&self) -> String {
-        format!("{}.evidence.json", self.stem())
+    pub fn evidence_filename(&self, host: &str) -> String {
+        self.evidence_name(&self.stem(), host)
     }
 
     /// Executables installed next to the GUI: on Linux, the GTK alert
@@ -92,11 +161,12 @@ impl Target {
     }
 
     pub fn asset_names(&self) -> Vec<String> {
-        let mut names = vec![
-            self.filename(),
-            format!("{}.sha256", self.filename()),
-            self.evidence_filename(),
-        ];
+        let mut names = vec![self.filename(), format!("{}.sha256", self.filename())];
+        names.extend(
+            self.evidence_hosts()
+                .iter()
+                .map(|host| self.evidence_filename(host)),
+        );
         if let (Some(installer), Some(evidence)) = (
             self.installer_filename(),
             self.installer_evidence_filename(),
@@ -116,18 +186,26 @@ impl Target {
             .map(|_| format!("{}-unsigned.dmg", self.stem()))
     }
 
+    /// The disk image's native evidence, when the target has an image.
+    pub fn disk_image_evidence_filename(&self, host: &str) -> Option<String> {
+        self.disk_image_filename()
+            .map(|image| self.evidence_name(&image, host))
+    }
+
     /// The disk image, its checksum and its native evidence; none for
     /// targets without one.
     pub fn disk_image_asset_names(&self) -> Vec<String> {
-        self.disk_image_filename()
-            .map(|image| {
-                vec![
-                    format!("{image}.sha256"),
-                    format!("{image}.evidence.json"),
-                    image,
-                ]
-            })
-            .unwrap_or_default()
+        let Some(image) = self.disk_image_filename() else {
+            return Vec::new();
+        };
+        let mut names = vec![format!("{image}.sha256")];
+        names.extend(
+            self.evidence_hosts()
+                .iter()
+                .filter_map(|host| self.disk_image_evidence_filename(host)),
+        );
+        names.push(image);
+        names
     }
 
     /// The minimum macOS, for a macOS target.
@@ -139,7 +217,10 @@ impl Target {
 }
 
 pub(crate) struct Manifest {
+    /// The targets that are built, each on its own runner.
     pub targets: Vec<Target>,
+    /// The macOS bundle merged from two of them.
+    pub universal: Target,
     pub sha256: String,
 }
 
@@ -150,7 +231,7 @@ impl Manifest {
 
     fn parse(bytes: &[u8]) -> Result<Self> {
         let value: Value = serde_json::from_slice(bytes)?;
-        exact_keys(&value, &["schema_version", "targets"])?;
+        exact_keys(&value, &["schema_version", "targets", "universal"])?;
         if value["schema_version"] != SCHEMA_VERSION {
             return Err("unsupported release manifest schema".into());
         }
@@ -169,9 +250,7 @@ impl Manifest {
             if !target
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-                || !runner
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.'))
+                || !valid_runner(runner)
                 || !names.insert(target.to_owned())
             {
                 return Err("invalid or duplicate release target/runner".into());
@@ -240,10 +319,13 @@ impl Manifest {
                 gui: actual.2.to_owned(),
                 installer: installer.map(str::to_owned),
                 minimum_macos,
+                slices: Vec::new(),
             });
         }
+        let universal = universal(&value["universal"], &targets)?;
         Ok(Self {
             targets,
+            universal,
             sha256: format!("{:x}", Sha256::digest(bytes)),
         })
     }
@@ -251,6 +333,7 @@ impl Manifest {
     pub fn target(&self, target: &str) -> Result<&Target> {
         self.targets
             .iter()
+            .chain(std::iter::once(&self.universal))
             .find(|row| row.target == target)
             .ok_or_else(|| {
                 format!("unsupported packaging target {target}; see release/targets.json").into()
@@ -262,6 +345,72 @@ impl Manifest {
             json!({"target": row.target, "runner": row.runner})
         }).collect::<Vec<_>>()})
     }
+
+    /// The runners that check the universal bundle, one per architecture.
+    pub fn universal_matrix(&self) -> Value {
+        json!({"include": self.universal.slices.iter().map(|slice| {
+            json!({"target": slice.target, "runner": slice.runner})
+        }).collect::<Vec<_>>()})
+    }
+}
+
+fn valid_runner(runner: &str) -> bool {
+    runner
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.'))
+}
+
+/// The universal bundle: the two macOS targets joined, in their layout and
+/// with the minimum macOS both publish.
+fn universal(value: &Value, targets: &[Target]) -> Result<Target> {
+    exact_keys(value, &["target", "slices"])?;
+    if string(value, "target")? != UNIVERSAL {
+        return Err(format!("the universal bundle must be named {UNIVERSAL}").into());
+    }
+    let mut slices = Vec::new();
+    let mut rows = Vec::new();
+    for slice in value["slices"]
+        .as_array()
+        .ok_or("the universal bundle has no slices")?
+    {
+        exact_keys(slice, &["target", "runner"])?;
+        let target = string(slice, "target")?;
+        let runner = string(slice, "runner")?;
+        if !valid_runner(runner) {
+            return Err(format!("invalid universal runner for {target}").into());
+        }
+        rows.push(
+            targets
+                .iter()
+                .find(|row| row.target == target && row.minimum_macos.is_some())
+                .ok_or_else(|| format!("{target} is not a macOS target of this manifest"))?,
+        );
+        slices.push(Slice {
+            target: target.to_owned(),
+            runner: runner.to_owned(),
+        });
+    }
+    let names: BTreeSet<_> = slices.iter().map(|slice| slice.target.as_str()).collect();
+    if slices.len() != 2 || names != BTreeSet::from(["x86_64-apple-darwin", "aarch64-apple-darwin"])
+    {
+        return Err("the universal bundle must join exactly the two macOS targets".into());
+    }
+    if rows[0].minimum_macos != rows[1].minimum_macos {
+        return Err(
+            "the macOS targets have different minimum_macos values; the universal Info.plist then needs LSMinimumSystemVersionByArchitecture, which the packager does not write yet"
+                .into(),
+        );
+    }
+    Ok(Target {
+        target: UNIVERSAL.to_owned(),
+        runner: rows[0].runner.clone(),
+        archive: rows[0].archive.clone(),
+        cli: rows[0].cli.clone(),
+        gui: rows[0].gui.clone(),
+        installer: None,
+        minimum_macos: rows[0].minimum_macos.clone(),
+        slices,
+    })
 }
 
 fn exact_keys(value: &Value, keys: &[&str]) -> Result<()> {
@@ -296,7 +445,7 @@ mod tests {
         value["targets"][0]["gui"] = json!("../arcforge");
         assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
         value = serde_json::from_slice(bytes)?;
-        value["schema_version"] = json!(1);
+        value["schema_version"] = json!(2);
         assert!(Manifest::parse(&serde_json::to_vec(&value)?).is_err());
         value = serde_json::from_slice(bytes)?;
         value["targets"].as_array_mut().unwrap().pop();
@@ -383,13 +532,23 @@ mod tests {
             change(&mut value);
             Manifest::parse(&serde_json::to_vec(&value).unwrap())
         };
+        // Both macOS rows, whose minimums must agree.
+        let both = |minimum: &'static str| {
+            move |value: &mut Value| {
+                for row in value["targets"].as_array_mut().unwrap() {
+                    if row.get("minimum_macos").is_some() {
+                        row["minimum_macos"] = json!(minimum);
+                    }
+                }
+            }
+        };
         for minimum in ["10.15", "11", "11.0.0", "eleven", "", "11.0-beta"] {
-            assert!(
-                parse(&|value| value["targets"][index]["minimum_macos"] = json!(minimum)).is_err(),
-                "{minimum}"
-            );
+            assert!(parse(&both(minimum)).is_err(), "{minimum}");
         }
-        assert!(parse(&|value| value["targets"][index]["minimum_macos"] = json!("13.5")).is_ok());
+        assert_eq!(
+            parse(&both("13.5"))?.universal.minimum_macos.as_deref(),
+            Some("13.5")
+        );
         assert!(parse(&|value| value["targets"][index]["disk_image"] = json!("pkg")).is_err());
         assert!(
             parse(&|value| {
@@ -402,6 +561,98 @@ mod tests {
         );
         // Other platforms carry neither key.
         assert!(parse(&|value| value["targets"][0]["minimum_macos"] = json!("11.0")).is_err());
+        Ok(())
+    }
+    #[test]
+    fn the_universal_bundle_joins_exactly_the_two_macos_targets() -> Result<()> {
+        let bytes = include_bytes!("../../../release/targets.json");
+        let valid = Manifest::parse(bytes)?;
+        let universal = valid.target(UNIVERSAL)?;
+        assert!(universal.is_universal());
+        assert_eq!(universal.minimum_macos()?, "11.0");
+        // It is merged, not built: the native matrix keeps its six targets.
+        assert!(valid.targets.iter().all(|target| !target.is_universal()));
+        assert_eq!(
+            valid.universal_matrix()["include"][0]["runner"],
+            "macos-15-intel"
+        );
+        // Native evidence from both architectures, for the bundle and for
+        // the image.
+        assert_eq!(
+            universal.asset_names(),
+            [
+                format!("arcforge-{VERSION}-universal-apple-darwin.zip"),
+                format!("arcforge-{VERSION}-universal-apple-darwin.zip.sha256"),
+                format!("arcforge-{VERSION}-universal-apple-darwin.x86_64.evidence.json"),
+                format!("arcforge-{VERSION}-universal-apple-darwin.aarch64.evidence.json"),
+            ]
+        );
+        assert_eq!(universal.disk_image_asset_names().len(), 4);
+        assert_eq!(
+            universal.runs_as("x86_64-apple-darwin"),
+            "x86_64-apple-darwin"
+        );
+        assert!(universal.rebuild().contains("package-universal"));
+
+        let original: Value = serde_json::from_slice(bytes)?;
+        let refused = |change: &dyn Fn(&mut Value), expected: &str| {
+            let mut value = original.clone();
+            change(&mut value);
+            let error = Manifest::parse(&serde_json::to_vec(&value).unwrap())
+                .err()
+                .unwrap_or_else(|| panic!("accepted: {expected}"))
+                .to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+        };
+        refused(
+            &|value| {
+                value.as_object_mut().unwrap().remove("universal");
+            },
+            "expected exactly these manifest keys",
+        );
+        refused(
+            &|value| value["universal"]["target"] = json!("fat-apple-darwin"),
+            "must be named",
+        );
+        refused(
+            &|value| {
+                value["universal"]["slices"].as_array_mut().unwrap().pop();
+            },
+            "exactly the two macOS targets",
+        );
+        refused(
+            &|value| {
+                let slice = value["universal"]["slices"][0].clone();
+                value["universal"]["slices"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(slice);
+            },
+            "exactly the two macOS targets",
+        );
+        refused(
+            &|value| {
+                value["universal"]["slices"][0]["target"] = json!("x86_64-unknown-linux-gnu");
+            },
+            "not a macOS target",
+        );
+        refused(
+            &|value| value["universal"]["slices"][0]["runner"] = json!("macos 15"),
+            "invalid universal runner",
+        );
+        // One architecture that needs a newer macOS.
+        refused(
+            &|value| {
+                let row = value["targets"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|row| row["target"] == "aarch64-apple-darwin")
+                    .unwrap();
+                row["minimum_macos"] = json!("12.0");
+            },
+            "LSMinimumSystemVersionByArchitecture",
+        );
         Ok(())
     }
 }

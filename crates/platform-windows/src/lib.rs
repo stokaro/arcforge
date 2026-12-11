@@ -67,8 +67,8 @@ pub struct Alert {
     /// The consequence, shown under the question.
     pub content: String,
     /// The buttons from left to right, before Cancel. An `&` before a letter
-    /// makes it the access key. A question has at least one; a report made
-    /// by [`show_report`] has none.
+    /// makes it the access key. A question has at least one; a report can
+    /// have none.
     pub buttons: Vec<String>,
     /// The label of the Cancel button every alert ends with. Escape and the
     /// close box choose it too. ArcForge passes its own label, so the
@@ -188,6 +188,39 @@ pub fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Result<(),
         let _ = (path, owner);
         Err("The Recycle Bin is only on Windows".into())
     }
+}
+
+/// Why no notification can be shown here, or `None` when one can.
+pub fn notifications_unavailable() -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::notifications_unavailable()
+    }
+    #[cfg(not(windows))]
+    {
+        Some("The notification area is only on Windows".into())
+    }
+}
+
+/// Show a notification of ArcForge. A click on it brings the archive window
+/// to the front. Windows cuts a title after 63 characters and a body after
+/// 255.
+pub fn notify(title: &str, body: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::notify(title, body)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, body);
+        Err("The notification area is only on Windows".into())
+    }
+}
+
+/// Take the icons of the notifications away before the process ends.
+pub fn remove_notifications() {
+    #[cfg(windows)]
+    windows::remove_notifications();
 }
 
 /// Show `path` selected in an Explorer window, as Open file location does.
@@ -575,13 +608,12 @@ pub fn show_alert(
     owner: Option<OwnerWindow>,
     close_requested: Option<&std::sync::atomic::AtomicBool>,
 ) -> Answer {
-    if alert.buttons.is_empty()
-        || alert.cancel.is_empty()
+    if alert.cancel.is_empty()
         || alert
             .default_button
             .is_some_and(|index| index >= alert.buttons.len())
     {
-        return Answer::Unavailable("the alert has no buttons or no valid default".into());
+        return Answer::Unavailable("the alert has no Cancel button or no valid default".into());
     }
     #[cfg(windows)]
     {
@@ -1032,13 +1064,6 @@ mod tests {
         ));
         alert.default_button = Some(0);
         alert.cancel.clear();
-        assert!(matches!(
-            show_alert(&alert, None, None),
-            Answer::Unavailable(_)
-        ));
-        alert.cancel = "Cancel".into();
-        alert.buttons.clear();
-        alert.default_button = None;
         assert!(matches!(
             show_alert(&alert, None, None),
             Answer::Unavailable(_)

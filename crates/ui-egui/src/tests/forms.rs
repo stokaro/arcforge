@@ -113,7 +113,10 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
         },
         &context,
     );
-    let shown = form(&mut workspace, SETTINGS, &context);
+    let shown = Form {
+        edits: 0,
+        ..form(&mut workspace, SETTINGS, &context)
+    };
     drop(workspace);
 
     let settings = Settings::load(&path).unwrap();
@@ -266,9 +269,15 @@ fn a_window_hears_back_after_an_event_that_changed_nothing() {
     let settled = form(&mut workspace, SETTINGS, &context);
 
     workspace.apply_form_event(SETTINGS, edit("docx,, XLSX"), &context);
+    // The count tells the window that this form knows its last text.
+    assert_eq!(settled.edits, 1);
+    let answer = Form {
+        edits: 2,
+        ..settled
+    };
     assert_eq!(
         workspace.take_form_updates(&context),
-        [(SETTINGS, FormUpdate::Update(settled))]
+        [(SETTINGS, FormUpdate::Update(answer))]
     );
     assert!(workspace.take_form_updates(&context).is_empty());
 }
@@ -376,6 +385,86 @@ fn the_toolbar_page_orders_hides_and_restores_the_buttons() {
     let restore = "Restore Defaults";
     press_button(&mut workspace, SETTINGS, &buttons, restore, &context);
     assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
+}
+
+/// The keyboard's way to what dragging and the menu of a heading do (#51).
+#[test]
+fn the_columns_page_orders_hides_and_restores_the_columns() {
+    use crate::columns::{Column, ColumnOrder};
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.path.with_file_name("column-settings.json");
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.open_settings(Some(crate::SettingsPage::Columns));
+    let label = "Columns of the archive list";
+    let columns = row(&mut workspace, label, &context);
+    let name = &table(&columns).rows[0];
+    assert_eq!(name.cells, ["Name"]);
+    assert!(name.checked && !name.enabled);
+    let name = name.key;
+    let find = |title: &str| {
+        table(&columns)
+            .rows
+            .iter()
+            .find(|row| row.cells == [title])
+            .expect("a column")
+            .key
+    };
+    let (size, packed) = (find("Size"), find("Packed"));
+    for (item, on) in [(name, false), (size, false), (packed, true)] {
+        let event = FormEvent::Check {
+            row: columns.key,
+            item,
+            on,
+        };
+        workspace.apply_form_event(SETTINGS, event, &context);
+    }
+    let select = FormEvent::Select {
+        row: columns.key,
+        item: Some(packed),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    // Past Kind, Size and Modified, and no farther.
+    for _ in 0..3 {
+        let columns = row(&mut workspace, label, &context);
+        press_button(&mut workspace, SETTINGS, &columns, "Move Up", &context);
+    }
+    let columns = row(&mut workspace, label, &context);
+    let up = &table(&columns).buttons[0];
+    assert!(!up.enabled, "{up:?}");
+    toggle(
+        &mut workspace,
+        "Fit the columns to their contents",
+        false,
+        &context,
+    );
+    let expected = [
+        Column::Name,
+        Column::Packed,
+        Column::Modified,
+        Column::Kind,
+        Column::Ratio,
+    ];
+    let shown = |workspace: &ArchiveWorkspace| {
+        workspace
+            .column_order
+            .shown(workspace.column_mask)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&workspace), expected);
+    drop(workspace);
+
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.load_settings(settings, &context);
+    assert_eq!(shown(&workspace), expected);
+    assert!(!workspace.auto_size_columns);
+    workspace.open_settings(Some(crate::SettingsPage::Columns));
+    let columns = row(&mut workspace, label, &context);
+    let restore = "Restore Defaults";
+    press_button(&mut workspace, SETTINGS, &columns, restore, &context);
+    assert_eq!(workspace.column_order, ColumnOrder::default());
+    assert_eq!(workspace.column_mask, Column::DEFAULT_MASK);
 }
 
 #[test]

@@ -3,8 +3,9 @@
 //! like the archive window.
 
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use arcforge_form::{
@@ -15,10 +16,10 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, EM_GETRECT, EM_LINEINDEX, EM_POSFROMCHAR, LVIF_TEXT, LVIR_BOUNDS,
-    LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
-    LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_SCROLL,
-    LVM_SETITEMTEXTW, LVNI_SELECTED,
+    BST_CHECKED, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL, LVIF_TEXT,
+    LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETCOUNTPERPAGE,
+    LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
+    LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
@@ -44,6 +45,10 @@ use crate::OwnerWindow;
 use crate::windows::dialog_tests::DESKTOP;
 
 const LIMIT: Duration = Duration::from_secs(10);
+
+/// An input method has unfinished text in every field. A test system has no
+/// input method to ask.
+pub(super) static COMPOSES: AtomicBool = AtomicBool::new(false);
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -150,6 +155,8 @@ struct Shown {
     window: Option<FormWindow>,
     dialog: OwnerWindow,
     events: Receiver<FormEvent>,
+    /// How many texts the window has reported.
+    edits: Arc<AtomicU64>,
     owner: Owner,
     _desktop: MutexGuard<'static, ()>,
 }
@@ -163,11 +170,16 @@ impl Shown {
         let desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
         let owner = Owner::new();
         let (sender, events) = mpsc::channel();
+        let edits = Arc::new(AtomicU64::new(0));
+        let reported = Arc::clone(&edits);
         let handle = owner.window;
         // Like the archive window, the owner opens the form and goes on.
         let window = owner
             .run(move || {
                 FormWindow::open_with_font(handle, form, modal, points, move |event| {
+                    if matches!(event, FormEvent::Edit { .. }) {
+                        reported.fetch_add(1, Ordering::SeqCst);
+                    }
                     let _ = sender.send(event);
                 })
             })
@@ -182,6 +194,7 @@ impl Shown {
             window: Some(window),
             dialog,
             events,
+            edits,
             owner,
             _desktop: desktop,
         };
@@ -212,8 +225,15 @@ impl Shown {
         }
     }
 
+    /// Answer with `form` after every event so far.
     fn update(&self, form: &Form) {
-        self.window().update(form.clone());
+        self.answer(form, self.edits.load(Ordering::SeqCst));
+    }
+
+    /// Answer with a form from after `edits` texts.
+    fn answer(&self, form: &Form, edits: u64) {
+        let form = form.clone();
+        self.window().update(Form { edits, ..form });
         self.settle();
     }
 
@@ -554,6 +574,7 @@ fn text_row(key: u16, label: &str, value: &str) -> Row {
     let control = Value::Text {
         value: value.into(),
         hint: "The archive's folder".into(),
+        live: false,
     };
     row(key, label, "Empty means the archive's own folder.", control)
 }
@@ -601,12 +622,14 @@ fn formats() -> Table {
         ],
         empty: "No format is enabled.".into(),
         shows_detail: true,
+        short: false,
     }
 }
 
 fn settings() -> Form {
     Form {
         title: "Settings".into(),
+        subtitle: String::new(),
         pages: vec![
             Page {
                 title: "General".into(),
@@ -649,6 +672,7 @@ fn settings() -> Form {
         page: 0,
         search_hint: "Search settings".into(),
         accept: None,
+        edits: 0,
     }
 }
 
@@ -666,6 +690,125 @@ fn table_window(rows: Vec<TableRow>) -> Form {
             rows: vec![row(FORMATS, "Activity", "", Value::Table(table))],
         }],
         search_hint: "Filter".into(),
+        ..Form::default()
+    }
+}
+
+const RULES: u16 = 50;
+const AFFECTED: u16 = 51;
+const VALUE: u16 = 55;
+
+/// One page with two lists, as Select by filter is: the rules, the fields of
+/// the selected rule, and what the rules take.
+fn rules_window() -> Form {
+    let lines = |lines: &[&[&str]]| {
+        lines
+            .iter()
+            .zip(1..)
+            .map(|(cells, key)| TableRow {
+                key,
+                cells: cells.iter().map(|cell| (*cell).into()).collect(),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect()
+    };
+    let columns = |columns: &[(&str, u8)]| {
+        columns
+            .iter()
+            .map(|(title, width)| Column {
+                title: (*title).into(),
+                width: *width,
+            })
+            .collect()
+    };
+    let buttons = |titles: &[&str]| {
+        titles
+            .iter()
+            .zip(1..)
+            .map(|(title, key)| TableButton {
+                key,
+                title: (*title).into(),
+                enabled: true,
+            })
+            .collect()
+    };
+    const PHOTO: &[&str] = &["photos/2026/a.jpg", "JPEG image", "2.1 MB", "In photos"];
+    let mut name = text_row(53, "Save as", "");
+    name.detail.clear();
+    if let Value::Text { hint, .. } = &mut name.control {
+        *hint = "Name for a new saved filter".into();
+    }
+    let mut rule = text_row(VALUE, "Value", "photos");
+    if let Value::Text { live, .. } = &mut rule.control {
+        *live = true;
+    }
+    rule.detail = "The name of the file or folder, without its path.".into();
+    Form {
+        title: "Select by filter".into(),
+        pages: vec![Page {
+            title: "Select by filter".into(),
+            symbol: "",
+            rows: vec![
+                row(
+                    52,
+                    "Filter",
+                    "",
+                    Value::Choice {
+                        options: vec!["New filter".into(), "Holiday photos".into()],
+                        selected: 1,
+                    },
+                ),
+                name,
+                row(
+                    RULES,
+                    "Rules",
+                    "A folder that matches brings everything in it. Select a rule to change it.",
+                    Value::Table(Table {
+                        columns: columns(&[("", 100)]),
+                        rows: lines(&[
+                            &["Take entries that match all of these:"],
+                            &["    Name is “photos”"],
+                            &["Leave out entries that match any of these:"],
+                            &["    Name matches pattern “*.txt”"],
+                        ]),
+                        selected: Some(1),
+                        buttons: buttons(&[
+                            "Add rule",
+                            "Add group",
+                            "Remove",
+                            "Start over",
+                            "Save changes",
+                        ]),
+                        short: true,
+                        ..Table::default()
+                    }),
+                ),
+                row(
+                    54,
+                    "Rule",
+                    "",
+                    Value::Choice {
+                        options: vec!["Name is".into(), "Name matches regular expression".into()],
+                        selected: 0,
+                    },
+                ),
+                rule,
+                row(56, "Match case", "", Value::Toggle(false)),
+                row(
+                    AFFECTED,
+                    "Affected entries: 28 files and 2 folders, 61.3 MB",
+                    "28 of the files are taken through a matching folder.",
+                    Value::Table(Table {
+                        columns: columns(&[("Path", 50), ("Kind", 16), ("Size", 12), ("Why", 22)]),
+                        rows: lines(&[PHOTO; 30]),
+                        filters: vec!["Affected (30)".into(), "Undecided (2)".into()],
+                        buttons: buttons(&["Select", "Extract…", "Delete"]),
+                        ..Table::default()
+                    }),
+                ),
+            ],
+        }],
         ..Form::default()
     }
 }
@@ -932,6 +1075,216 @@ fn form_updates_keep_the_focus_and_an_unfinished_text() {
     assert_eq!(shown.next(), edit("E:\\"));
     assert_eq!(shown.next(), FormEvent::Closed);
     shown.ends();
+}
+
+/// A text that counts while it is typed (#788). The workspace is slower than
+/// a fast user, and none of its answers may change what was typed since.
+#[test]
+fn form_text_counts_while_it_is_typed_and_no_answer_disturbs_it() {
+    let mut form = rules_window();
+    let answer = |form: &mut Form, text: &str| {
+        if let Value::Text { value, .. } = &mut control(form, VALUE).control {
+            *value = text.into();
+        }
+    };
+    answer(&mut form, "");
+    let shown = Shown::new(form.clone());
+    let edit = |row: u16, typed: &str| FormEvent::Edit {
+        row,
+        text: typed.into(),
+    };
+    let caret = |field: OwnerWindow| {
+        let both = send(field, EM_GETSEL, 0, 0);
+        (both & 0xffff, both >> 16)
+    };
+    let field = shown.named("Value");
+    shown.focus(field);
+    let letter = |letter: char| {
+        send(field, WM_CHAR, u32::from(letter) as usize, 0);
+    };
+    const BACKSPACE: char = '\u{8}';
+    for (typed, whole) in [('a', "a"), ('b', "ab"), (BACKSPACE, "a"), ('c', "ac")] {
+        letter(typed);
+        assert_eq!(shown.only(), edit(VALUE, whole));
+    }
+    // The answers come one after the other. Two of them have a text that the
+    // field had before, and it has another one now.
+    for (edits, known) in [(0, ""), (1, "a"), (2, "ab"), (3, "a"), (4, "ac")] {
+        answer(&mut form, known);
+        shown.answer(&form, edits);
+        assert_eq!((text(field), caret(field)), ("ac".into(), (2, 2)));
+    }
+    shown.nothing();
+
+    // The caret stays in the middle, also when the page gets new controls.
+    send(field, EM_SETSEL, 1, 1);
+    letter('b');
+    assert_eq!(shown.only(), edit(VALUE, "abc"));
+    answer(&mut form, "abc");
+    let filters = |form: &mut Form, filters: &[&str]| {
+        if let Value::Table(table) = &mut control(form, AFFECTED).control {
+            table.filters = filters.iter().map(|title| (*title).into()).collect();
+        }
+    };
+    filters(&mut form, &[]);
+    shown.update(&form);
+    assert!(!alive(field), "the page has new controls");
+    let field = shown.named("Value");
+    assert_eq!(shown.focused(), field);
+    assert_eq!((text(field), caret(field)), ("abc".into(), (2, 2)));
+    // So it does when the answer is older than the last letter.
+    send(field, WM_CHAR, usize::from(b'!'), 0);
+    assert_eq!(shown.only(), edit(VALUE, "ab!c"));
+    filters(&mut form, &["Affected 1–1,000", "Affected 1,001–1,200"]);
+    shown.answer(&form, 5);
+    assert!(!alive(field), "the page has new controls");
+    let field = shown.named("Value");
+    assert_eq!((text(field), caret(field)), ("ab!c".into(), (3, 3)));
+    answer(&mut form, "ab!c");
+    shown.update(&form);
+    assert_eq!((text(field), caret(field)), ("ab!c".into(), (3, 3)));
+    // An explanation that comes and goes takes no new controls.
+    for detail in ["", "2 files have no recorded size."] {
+        control(&mut form, AFFECTED).detail = detail.into();
+        shown.update(&form);
+        assert_eq!(shown.focused(), field);
+    }
+
+    // Return and leaving the field report nothing that is known already.
+    shown.key(VK_RETURN);
+    shown.nothing();
+    let name = shown.named("Save as");
+    shown.focus(name);
+    shown.nothing();
+    // The workspace may show another rule here.
+    shown.focus(field);
+    answer(&mut form, "*.jpg");
+    shown.update(&form);
+    assert_eq!(text(field), "*.jpg");
+    shown.nothing();
+
+    // The name of a saved filter counts when it is complete.
+    shown.focus(name);
+    for letter in "Raw".encode_utf16() {
+        send(name, WM_CHAR, usize::from(letter), 0);
+    }
+    shown.nothing();
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), edit(53, "Raw"));
+}
+
+/// New controls would end the text that an input method has not finished.
+#[test]
+fn form_waits_for_an_input_method_before_it_makes_new_controls() {
+    struct Composes;
+    impl Drop for Composes {
+        fn drop(&mut self) {
+            COMPOSES.store(false, Ordering::SeqCst);
+        }
+    }
+    let mut form = rules_window();
+    let shown = Shown::new(form.clone());
+    let field = shown.named("Value");
+    shown.focus(field);
+    let composes = Composes;
+    COMPOSES.store(true, Ordering::SeqCst);
+    if let Value::Table(table) = &mut control(&mut form, AFFECTED).control {
+        table.filters.clear();
+    }
+    control(&mut form, AFFECTED).label = "Affected entries: none".into();
+    shown.update(&form);
+    assert!(alive(field));
+    assert_eq!(shown.focused(), field);
+    drop(composes);
+    until("the new controls", || !alive(field));
+    shown.settle();
+    shown.named("Affected entries: none");
+    let field = shown.named("Value");
+    assert_eq!(
+        (shown.focused(), text(field)),
+        (field, String::from("photos"))
+    );
+    shown.nothing();
+}
+
+/// A list that comes with new controls is scrolled only as far as its
+/// selected row needs.
+#[test]
+fn form_a_new_list_starts_at_its_first_row() {
+    let rules = |form: &mut Form, at: usize| {
+        let Value::Table(table) = &mut control(form, RULES).control else {
+            panic!("the rules are a table")
+        };
+        let more = (5..10).map(|key| TableRow {
+            key,
+            cells: vec![format!("    Name is “{key}”")],
+            enabled: true,
+            ..TableRow::default()
+        });
+        table.rows.truncate(4);
+        table.rows.extend(more);
+        table.selected = Some(at);
+    };
+    let mut form = rules_window();
+    rules(&mut form, 1);
+    let shown = Shown::new(form.clone());
+    let top = || send(shown.list(), LVM_GETTOPINDEX, 0, 0);
+    let selected = || selected_in(shown.list());
+    assert_eq!((top(), selected()), (0, Some(1)));
+
+    let list = shown.list();
+    if let Value::Table(table) = &mut control(&mut form, AFFECTED).control {
+        table.filters.clear();
+    }
+    shown.update(&form);
+    assert!(!alive(list), "the page has new controls");
+    assert_eq!((top(), selected()), (0, Some(1)));
+
+    // The last row of a new list is in view all the same.
+    drop(shown);
+    let mut form = rules_window();
+    rules(&mut form, 8);
+    let shown = Shown::new(form);
+    let list = shown.list();
+    let page = send(list, LVM_GETCOUNTPERPAGE, 0, 0);
+    let first = send(list, LVM_GETTOPINDEX, 0, 0);
+    assert_eq!(selected_in(list), Some(8));
+    assert!(page >= 5, "a short list shows {page} rules");
+    assert!(
+        (first..first + page).contains(&8),
+        "{first} and {page} rows"
+    );
+}
+
+/// Alt with the letter goes to the list, however much the list has.
+#[test]
+fn form_the_access_key_of_a_list_is_not_in_its_count() {
+    let mut form = rules_window();
+    let shown = Shown::new(form.clone());
+    let mut keys = Vec::new();
+    for label in [
+        "Affected entries",
+        "Affected entries: finding them…",
+        "Affected entries: 28 files, 61.3 MB",
+        "Affected entries: none",
+        "Affected entries: R&D",
+    ] {
+        control(&mut form, AFFECTED).label = label.into();
+        shown.update(&form);
+        let labels = children(shown.pane()).into_iter();
+        let marked: Vec<_> = labels
+            .filter(|&one| plain(one) == label)
+            .map(text)
+            .collect();
+        let [marked] = &marked[..] else {
+            panic!("{label}: {marked:?}")
+        };
+        let at = marked.find('&').expect("an access key");
+        assert!(at < "Affected entries".len(), "{marked}");
+        keys.push(at);
+    }
+    keys.dedup();
+    assert_eq!(keys.len(), 1, "the key moved: {keys:?}");
 }
 
 /// The workspace answers every event, also with the form from before it.
@@ -1677,6 +2030,27 @@ fn form_layout_holds_at_every_scale_and_size() {
                 check_layout(&shown, &format!("{what}, large"));
             }
         }
+        {
+            let shown = Shown::with(rules_window(), false, points);
+            let what = format!("{dpi} DPI, two lists");
+            check_layout(&shown, &what);
+            let pane = client(shown.pane());
+            let mut lists = shown.of_class("SysListView32");
+            lists.retain(|&list| visible(list));
+            let [rules, affected] = lists[..] else {
+                panic!("{what}: {} lists", lists.len())
+            };
+            let [rules, affected] = [rules, affected].map(|list| rect(list, shown.pane()));
+            assert!(rules.bottom < affected.top, "{what}");
+            // At 96 DPI a screen of 768 lines has room for the whole page.
+            if dpi == 96 {
+                let last = shown.named("Delete");
+                let last = rect(last, shown.pane()).bottom;
+                assert!(last <= pane.bottom, "{what}: {last} of {}", pane.bottom);
+                let [short, rest] = [rules, affected].map(|list| list.bottom - list.top);
+                assert!(short <= rest, "{what}: {short} and {rest}");
+            }
+        }
         for accept in [false, true] {
             let mut form = table_window(log(0..30));
             form.accept = accept.then(|| Accept {
@@ -1884,6 +2258,7 @@ fn form_pictures() {
             ("long", long_settings()),
             ("activity", activity.clone()),
             ("finder", finder.clone()),
+            ("rules", rules_window()),
             ("empty", table_window(Vec::new())),
         ] {
             let shown = Shown::with(form, false, points);
@@ -1905,7 +2280,12 @@ fn form_pictures() {
     }
 }
 
-fn picture(window: OwnerWindow, file: &std::path::Path) {
+pub(in crate::windows) fn picture(window: OwnerWindow, file: &std::path::Path) {
+    std::fs::write(file, bitmap(window)).unwrap();
+}
+
+/// What `window` draws, as the bytes of a BMP file.
+pub(in crate::windows) fn bitmap(window: OwnerWindow) -> Vec<u8> {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
         DeleteDC, DeleteObject, GdiFlush, SelectObject,
@@ -1957,5 +2337,5 @@ fn picture(window: OwnerWindow, file: &std::path::Path) {
         DeleteObject(bitmap);
         DeleteDC(dc);
     }
-    std::fs::write(file, bytes).unwrap();
+    bytes
 }

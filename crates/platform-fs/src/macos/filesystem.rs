@@ -1,9 +1,10 @@
 //! Darwin filesystem operations. This module has no AppKit dependencies.
 
-use std::ffi::{c_int, c_void};
-use std::io;
+use std::ffi::{c_int, c_uint, c_void};
 use std::os::fd::{AsFd, AsRawFd};
+use std::os::macos::fs::MetadataExt;
 use std::ptr::{self, NonNull};
+use std::{fs, io};
 
 // Darwin sys/acl.h. The ACL handle belongs to the platform C library.
 const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
@@ -17,7 +18,15 @@ const ONLY_INHERIT: c_int = 1 << 8;
 // and synchronize. Treat unknown permissions as potentially modifying.
 const READ_ONLY_GRANTS: u64 = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 20);
 
+// Darwin sys/stat.h: the lock that the user sets, in the Finder or with
+// `chflags`, and the one of the system.
+const UF_IMMUTABLE: u32 = 0x0000_0002;
+const UF_APPEND: u32 = 0x0000_0004;
+const SF_IMMUTABLE: u32 = 0x0002_0000;
+const SF_APPEND: u32 = 0x0004_0000;
+
 unsafe extern "C" {
+    fn fchflags(fd: c_int, flags: c_uint) -> c_int;
     fn acl_init(count: c_int) -> *mut c_void;
     fn acl_get_fd_np(fd: c_int, acl_type: c_int) -> *mut c_void;
     fn acl_set_fd_np(fd: c_int, acl: *mut c_void, acl_type: c_int) -> c_int;
@@ -39,6 +48,23 @@ fn status(value: c_int) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Whether the item `metadata` is of cannot be removed or renamed, or a
+/// folder cannot lose an item, whatever its permissions say.
+pub fn is_locked(metadata: &fs::Metadata) -> bool {
+    metadata.st_flags() & (UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND) != 0
+}
+
+/// Take the user's lock off `file`, when it has one.
+pub fn unlock(file: &fs::File) -> io::Result<()> {
+    let flags = file.metadata()?.st_flags();
+    let unlocked = flags & !(UF_IMMUTABLE | UF_APPEND);
+    if flags == unlocked {
+        return Ok(());
+    }
+    // SAFETY: The fd remains open through the call, which takes plain values.
+    status(unsafe { fchflags(file.as_raw_fd(), unlocked) })
 }
 
 struct Acl(NonNull<c_void>);

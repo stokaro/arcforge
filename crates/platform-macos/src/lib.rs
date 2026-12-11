@@ -461,6 +461,26 @@ pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)
     }
 }
 
+/// The titles of a menu and what each item does.
+#[doc(hidden)]
+pub type MenuCommands = Vec<(String, Option<Command>)>;
+
+/// The presets and what follows them in File > New Archive with Preset, File >
+/// Extract with Preset and the toolbar's Extract menu, after each of `states`
+/// in turn. For a test, on the main thread.
+#[doc(hidden)]
+pub fn preset_menu_items(states: &[State]) -> Result<Vec<MenuCommands>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::preset_menu_items(states)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = states;
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The application bundle this process runs from, if it runs from one.
 pub fn own_bundle() -> Option<std::path::PathBuf> {
     let program = std::env::current_exe().ok()?;
@@ -540,6 +560,35 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("/usr/bin/open returned {status}"))
+    }
+}
+
+/// Why ArcForge cannot show a notification, or `None` when it can. The first
+/// one can still wait for the user: macOS asks then. Blocks until macOS
+/// answers, so call it off the main thread.
+pub fn notifications_unavailable() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::notifications_unavailable()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Some("Notification Center is only on macOS".into())
+    }
+}
+
+/// Show a notification of ArcForge, also while it is in front. macOS asks the
+/// user before the first one, and this waits for the answer for half a
+/// minute, or until `stopped`. Call it off the main thread.
+pub fn notify(title: &str, body: &str, stopped: &dyn Fn() -> bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::notify(title, body, stopped)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (title, body, stopped);
+        Err("Notification Center is only on macOS".into())
     }
 }
 
@@ -786,6 +835,13 @@ pub enum Command {
     ExportSelectionText,
     ExtractAll,
     ExtractSelected,
+    /// File > New Archive with Preset: a saved preset by its position in
+    /// `State::create_presets`, or none of them.
+    NewArchiveWith(Option<usize>),
+    /// Extract with Preset, by its position in `State::extract_presets`.
+    ExtractWith(Option<usize>),
+    /// Edit Presets…: Settings at the saved presets.
+    EditPresets,
     TestArchive,
     /// File > Repair Archive: a repaired copy of the open RAR.
     RepairArchive,
@@ -839,6 +895,8 @@ pub enum Command {
     RefreshSelectedPlace,
     SelectAll,
     ClearSelection,
+    /// Edit > Select by Filter….
+    SelectByFilter,
     Cut,
     Copy,
     Paste,
@@ -996,6 +1054,7 @@ pub struct State {
     pub can_quick_look: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
+    pub can_select_by_filter: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
@@ -1040,6 +1099,17 @@ pub struct State {
     pub can_trash_archive: bool,
     /// The folders the user added, with whether each is there.
     pub move_places: Vec<(String, bool)>,
+    /// The saved presets for a new archive and for an extraction.
+    pub create_presets: PresetTitles,
+    pub extract_presets: PresetTitles,
+}
+
+/// The presets a menu lists for one operation.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PresetTitles {
+    pub titles: Vec<String>,
+    /// One of them is the default, so the menu also offers none.
+    pub has_default: bool,
 }
 
 /// The window's subtitle under its title: "Edited" while changes are
@@ -1091,6 +1161,7 @@ impl Default for State {
             can_quick_look: false,
             can_select_all: false,
             can_clear_selection: false,
+            can_select_by_filter: false,
             can_cancel: false,
             can_search: false,
             can_search_files: true,
@@ -1127,6 +1198,8 @@ impl Default for State {
             can_move_archive: false,
             can_trash_archive: false,
             move_places: Vec::new(),
+            create_presets: PresetTitles::default(),
+            extract_presets: PresetTitles::default(),
         }
     }
 }

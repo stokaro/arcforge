@@ -15,7 +15,7 @@ use crate::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, create_stream_a
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
     ArchiveError, CancellationToken, CreateFormat, CreateOptions, CreateProgress, CreateReport,
-    InputLimits, MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits,
+    InputFilter, InputLimits, MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits,
     check_creation_options,
 };
 
@@ -110,15 +110,17 @@ pub struct CreatedArchiveBatch {
 /// Plan one `output` for each selected root, named after it with the
 /// output's suffix. Preserve duplicate basenames with stable numbered
 /// outputs, keeping naturally available names first. For a stream, a
-/// selected folder is listed as a skipped problem and is not read.
+/// selected folder is listed as a skipped problem and is not read. An output
+/// `filter` leaves nothing for has no name and is not written.
 pub fn plan_create_batch(
     sources: &[PathBuf],
     output: BatchOutput,
+    filter: Option<&InputFilter>,
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<CreateBatchPlan, ArchiveError> {
     let files_only = matches!(output, BatchOutput::Stream(_));
-    let plans = plan_archive_roots(sources, files_only, limits, cancel)?;
+    let plans = plan_archive_roots(sources, filter, files_only, limits, cancel)?;
     let suffix = format!(".{}", output.extension());
     let mut archives = Vec::with_capacity(plans.len());
     let mut reserved = BTreeSet::new();

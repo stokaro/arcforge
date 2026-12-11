@@ -43,10 +43,12 @@ pub enum ActivityKind {
     ExportListing,
     Repair,
     RebuildVolumes,
+    /// What ran after one of the others, because the user asked for it.
+    PostActions,
 }
 
 impl ActivityKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Extract,
         Self::Create,
         Self::Save,
@@ -54,6 +56,7 @@ impl ActivityKind {
         Self::ExportListing,
         Self::Repair,
         Self::RebuildVolumes,
+        Self::PostActions,
     ];
 
     fn key(self) -> &'static str {
@@ -65,19 +68,25 @@ impl ActivityKind {
             Self::ExportListing => "export_listing",
             Self::Repair => "repair",
             Self::RebuildVolumes => "rebuild_volumes",
+            Self::PostActions => "post_actions",
         }
     }
 
-    /// The operation as a list names it.
+    /// The operation as a list names it, in the case of the platform's menus:
+    /// Windows writes commands in sentence case.
     pub fn label(self) -> &'static str {
         match self {
             Self::Extract => "Extract",
+            Self::Create if cfg!(windows) => "New archive",
             Self::Create => "New Archive",
             Self::Save => "Save",
             Self::Test => "Test",
+            Self::ExportListing if cfg!(windows) => "Export listing",
             Self::ExportListing => "Export Listing",
             Self::Repair => "Repair",
+            Self::RebuildVolumes if cfg!(windows) => "Rebuild volumes",
             Self::RebuildVolumes => "Rebuild Volumes",
+            Self::PostActions => "Afterward",
         }
     }
 }
@@ -536,12 +545,13 @@ fn private_file(options: &mut fs::OpenOptions) -> &mut fs::OpenOptions {
     options
 }
 
-/// The lock of the log, held while it lives. A file system without locks
-/// leaves the log unlocked: losing an entry is better than losing the log.
-struct Lock(Option<fs::File>);
+/// The lock of the log or of the settings, held while it lives. It is a
+/// file beside `path`. A file system without locks leaves it unlocked:
+/// losing an entry is better than losing the log.
+pub(crate) struct Lock(Option<fs::File>);
 
 impl Lock {
-    fn take(path: &Path) -> io::Result<Self> {
+    pub(crate) fn take(path: &Path) -> io::Result<Self> {
         let file = private_file(
             fs::OpenOptions::new()
                 .write(true)

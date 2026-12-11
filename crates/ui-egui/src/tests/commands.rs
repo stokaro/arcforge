@@ -24,6 +24,7 @@ macro_rules! commands {
 }
 
 const IN_A_MENU: Option<&str> = None;
+const ONE_PER_PRESET: Option<&str> = Some("one for each preset the user saved");
 const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
     Some("AppKit customizes the toolbar in its own sheet")
 } else {
@@ -33,6 +34,9 @@ const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
 commands! {
     C::PortableCleanup => C::PortableCleanup, IN_A_MENU;
     C::NewArchive => C::NewArchive, IN_A_MENU;
+    C::NewArchiveWith(_) => C::NewArchiveWith(PresetChoice::Nothing), ONE_PER_PRESET;
+    C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET;
+    C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU;
     C::OpenArchive => C::OpenArchive, IN_A_MENU;
     C::OpenByPath => C::OpenByPath, IN_A_MENU;
     C::OpenAs => C::OpenAs, IN_A_MENU;
@@ -85,6 +89,10 @@ commands! {
     C::SortBy(_) => C::SortBy(None), IN_A_MENU;
     C::SortDescending(_) => C::SortDescending(true), IN_A_MENU;
     C::ToggleColumn(_) => C::ToggleColumn(Column::ALL[1]), IN_A_MENU;
+    C::MoveColumn { .. } => C::MoveColumn {
+        column: Column::Size,
+        left: true,
+    }, Some("the menu of a column heading");
     C::ToggleAutoSizeColumns => C::ToggleAutoSizeColumns, IN_A_MENU;
     C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU;
     C::GoBack => C::GoBack, IN_A_MENU;
@@ -105,6 +113,7 @@ commands! {
     C::RefreshSelectedPlace => C::RefreshSelectedPlace, IN_A_MENU;
     C::SelectAll => C::SelectAll, IN_A_MENU;
     C::ClearSelection => C::ClearSelection, IN_A_MENU;
+    C::SelectByFilter(_) => C::SelectByFilter(FilterStart::Last), IN_A_MENU;
     C::CancelOperation => C::CancelOperation, IN_A_MENU;
     C::Cut => C::Cut, IN_A_MENU;
     C::Copy => C::Copy, IN_A_MENU;
@@ -197,6 +206,10 @@ fn the_menus_follow_the_toolbar_state() {
                 (C::PreviewSelected, state.can_preview),
                 (C::OpenPreviewWindow, state.can_open_preview_window),
                 (C::ClearSelection, state.can_clear_selection),
+                (
+                    C::SelectByFilter(FilterStart::Last),
+                    state.can_select_by_filter,
+                ),
                 (C::RefreshSelectedPlace, state.can_refresh_files),
                 (
                     C::MoveArchive(MoveTarget::ChooseFolder),

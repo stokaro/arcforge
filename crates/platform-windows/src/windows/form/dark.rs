@@ -39,13 +39,16 @@ use super::controls::{BUTTON, COMBO, Control, EDIT, LIST_VIEW, STATIC, wide};
 use crate::system_contrast_colors;
 
 /// Gray levels near those of Explorer's dark windows.
-pub(super) const BACK: u32 = 0x20_20_20;
-pub(super) const FIELD: u32 = 0x2b_2b_2b;
-pub(super) const TEXT: u32 = 0xff_ff_ff;
+pub(in crate::windows) const BACK: u32 = 0x20_20_20;
+pub(in crate::windows) const FIELD: u32 = 0x2b_2b_2b;
+pub(in crate::windows) const TEXT: u32 = 0xff_ff_ff;
 pub(super) const MUTED: u32 = 0xab_ab_ab;
 pub(super) const OFF: u32 = 0x80_80_80;
 /// Behind the selected row of a list, on a system without themes.
 const PICKED: u32 = 0x4a_4a_4a;
+
+/// The class name of a progress bar.
+const PROGRESS: &str = "msctls_progress32";
 
 /// Whether the dark controls are in use. ArcForge has one appearance for its
 /// menus and windows.
@@ -118,6 +121,10 @@ pub(super) fn dress(control: Control, dark: bool) {
         }
     } else if is(STATIC) {
         set_proc(control, label_proc, true);
+    } else if is(PROGRESS) {
+        // The class of the windows in which Explorer copies files. Without
+        // it the part that is not done yet is almost white.
+        set_theme(control.0, dark.then_some("DarkMode_CopyEngine"));
     }
 }
 

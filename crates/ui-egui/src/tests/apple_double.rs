@@ -792,6 +792,8 @@ fn the_review_reports_reading_macos_metadata() {
                 apple_double: AppleDoubleChoice::Skip,
                 ..ExtractionOptions::default()
             },
+            filter: None,
+            after: None,
             #[cfg(feature = "native-capture")]
             capture_checkpoint: None,
         },

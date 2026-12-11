@@ -396,6 +396,7 @@ impl ArchiveWorkspace {
                 buttons,
                 empty: "No format matches.".into(),
                 shows_detail: true,
+                short: false,
             }),
         }
     }

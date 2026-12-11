@@ -26,6 +26,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | ArcForge | Show All |  |
 | ArcForge | Quit ArcForge | Command-Q |
 | File | New Archive… | Command-N |
+| File › New Archive with Preset | Edit Presets… |  |
 | File | Open… | Command-O |
 | File | Open by Path… |  |
 | File | Open As… |  |
@@ -33,6 +34,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Close Archive | Command-W |
 | File | Extract All… | Command-R |
 | File | Extract Selected… | Shift-Command-R |
+| File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
 | File | ZIP Write Limits… |  |
@@ -72,6 +74,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete Selected |  |
 | Edit | Select All | Command-A |
 | Edit | Deselect All | Option-Command-A |
+| Edit | Select by Filter… |  |
 | Edit | Find… | Command-F |
 | Edit | Search in Files | Option-Command-F |
 | View | as Outline | Command-2 |
@@ -157,6 +160,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New archive… | Ctrl+N |
+| File › New archive with preset | Edit presets… |  |
 | File | Open archive… | Ctrl+O |
 | File | Open by path… |  |
 | File | Open as… |  |
@@ -170,6 +174,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Save as… | Ctrl+Shift+S |
 | File › Extract | Extract selected… |  |
 | File › Extract | Extract all… |  |
+| File › Extract with preset | Edit presets… |  |
 | File | Test archive | Ctrl+T |
 | File | Repair archive… |  |
 | File | Rebuild volumes… |  |
@@ -204,6 +209,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete | Delete |
 | Edit | Select all | Ctrl+A |
 | Edit | Select none |  |
+| Edit | Select by filter… |  |
 | Edit | Search archive | Ctrl+F |
 | Edit | Search in Files | Ctrl+Shift+F |
 | View | Outline | Ctrl+2 |
@@ -275,6 +281,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Menu | Command | Shortcut |
 | --- | --- | --- |
 | File | New Archive… | Ctrl+N |
+| File › New Archive with Preset | Edit Presets… |  |
 | File | Open Archive… | Ctrl+O |
 | File | Open by Path… |  |
 | File | Open As… |  |
@@ -288,6 +295,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | File | Save As… | Ctrl+Shift+S |
 | File › Extract | Extract Selected… |  |
 | File › Extract | Extract All… |  |
+| File › Extract with Preset | Edit Presets… |  |
 | File | Test Archive | Ctrl+T |
 | File | Repair Archive… |  |
 | File | Rebuild Volumes… |  |
@@ -322,6 +330,7 @@ Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspec
 | Edit | Delete | Delete |
 | Edit | Select All | Ctrl+A |
 | Edit | Select None |  |
+| Edit | Select by Filter… |  |
 | Edit | Search Archive | Ctrl+F |
 | Edit | Search in Files | Ctrl+Shift+F |
 | View | Outline | Ctrl+2 |

@@ -51,6 +51,18 @@ class TreeDigestTests(unittest.TestCase):
                 check.tree_digest(app)
 
 
+class MissedDragTests(unittest.TestCase):
+    def test_finds_the_app_where_a_missed_drag_can_drop_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            self.assertEqual(check.strays(home), [])
+            for folder in ("Applications", "Desktop", "Downloads"):
+                (home / folder / check.APP_NAME).mkdir(parents=True)
+            (home / "Documents").mkdir()
+            self.assertEqual(check.strays(home),
+                             [home / "Desktop" / check.APP_NAME, home / "Downloads" / check.APP_NAME])
+
+
 class SafetyTests(unittest.TestCase):
     def test_only_a_github_hosted_runner_or_a_marked_vm_is_disposable(self):
         self.assertTrue(check.disposable_mac({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}))

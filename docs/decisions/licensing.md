@@ -25,8 +25,11 @@ or macOS on the MIT parts; the owner accepted that.
   `NOTICE` says which folders are under which.
 - `arcforge-cli` and the Linux packages contain ArcForge code under MIT only.
 - PolyForm Strict allows no commercial use and no sharing of copies. It applies
-  to the free macOS build too. The paid editions need terms of their own for
-  their buyers ([#641](https://github.com/stokaro/arcforge/issues/641)).
+  to the free macOS build and to the Windows application. The paid editions
+  need terms of their own for their buyers: macOS in
+  [#641](https://github.com/stokaro/arcforge/issues/641), and Windows, where a
+  paid edition is planned, in
+  [#807](https://github.com/stokaro/arcforge/issues/807).
 - What was published before this change stays under MIT.
 
 ## Rules for new code

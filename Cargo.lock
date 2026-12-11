@@ -263,6 +263,7 @@ dependencies = [
  "arboard",
  "arcforge-core",
  "arcforge-form",
+ "arcforge-platform-fs",
  "arcforge-platform-linux",
  "arcforge-platform-macos",
  "arcforge-platform-windows",
@@ -324,6 +325,7 @@ dependencies = [
  "jiff",
  "lzma-rust2",
  "rars",
+ "regex-automata",
  "rustix 1.1.6",
  "rustix-linux-procfs",
  "ruzstd",
@@ -347,7 +349,11 @@ version = "0.1.0-dev"
 dependencies = [
  "async-io",
  "futures-lite",
+ "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "zbus",
 ]
@@ -378,6 +384,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
+ "objc2-user-notifications 0.3.2",
  "raw-window-handle",
  "tempfile",
 ]
@@ -441,6 +448,7 @@ dependencies = [
  "png",
  "raw-window-handle",
  "rfd",
+ "serde_json",
  "skrifa 0.44.0",
  "tempfile",
  "tiff",
@@ -3469,7 +3477,7 @@ dependencies = [
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
  "objc2-uniform-type-identifiers 0.2.2",
- "objc2-user-notifications",
+ "objc2-user-notifications 0.2.2",
 ]
 
 [[package]]
@@ -3516,6 +3524,18 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

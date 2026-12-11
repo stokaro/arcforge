@@ -10,6 +10,7 @@
 mod contents;
 mod controls;
 pub(super) mod dark;
+pub(super) mod dark_dialog;
 mod layout;
 mod list;
 mod messages;
@@ -17,7 +18,7 @@ mod rows;
 mod session;
 mod table;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use std::num::NonZeroIsize;
 use std::os::windows::io::AsRawHandle;

@@ -27,7 +27,7 @@ const UPDATE_TIMER: usize = 1;
 const HEADING: u16 = 100;
 const DESTINATION: u16 = 101;
 pub(super) const PHASE: u16 = 102;
-const PROGRESS: u16 = 103;
+pub(super) const PROGRESS: u16 = 103;
 const COUNTS: u16 = 104;
 const ITEM: u16 = 105;
 const NOTICE: u16 = 106;
@@ -128,6 +128,7 @@ unsafe extern "system" fn dialog_proc(
                 let progress = control(dialog, PROGRESS);
                 SendMessageW(progress, PBM_SETRANGE32, 0, 1000);
                 render(dialog, state, &state.initial);
+                super::form::dark_dialog::dress(dialog);
                 let first = if state.initial.can_cancel {
                     IDCANCEL as u16
                 } else {

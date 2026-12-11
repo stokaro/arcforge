@@ -32,6 +32,7 @@ cap-fs-ext.workspace = true
 getrandom.workspace = true
 caseless.workspace = true
 unicode-normalization.workspace = true
+regex-automata.workspace = true
 jiff.workspace = true
 rars.workspace = true
 zeroize.workspace = true

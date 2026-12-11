@@ -16,6 +16,13 @@ mod capture;
 mod form_windows;
 mod open_requests;
 mod platform;
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    target_os = "linux",
+    target_os = "freebsd"
+))]
+mod post_actions;
 mod startup_failure;
 #[cfg(feature = "native-capture")]
 mod type_capture;
@@ -288,6 +295,8 @@ impl eframe::App for DesktopApp {
         if let Some(size) = self.window_size.flush() {
             self.workspace.save_window_size(size, &context);
         }
+        #[cfg(windows)]
+        arcforge_platform_windows::remove_notifications();
     }
 
     fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {

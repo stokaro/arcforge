@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Manifest, Target, build_info, inspect_package, source_state};
+use super::{Delivery, Manifest, Target, inspect, source_state};
 use crate::{Options, Result};
 
 const SCHEMA: &str = "arcforge.package-performance";
@@ -387,8 +387,12 @@ pub fn bench_package(root: &Path, options: &Options) -> Result<()> {
         return Err(format!("the benchmark runs {0}; host is {host}", target.target).into());
     };
     let (commit, dirty) = source_state(root)?;
-    let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
-    let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+    let Delivery {
+        directory,
+        digest,
+        build: expected_build,
+        ..
+    } = inspect(root, &dist, &manifest, target, commit.as_deref(), dirty)?;
     fs::create_dir(report_directory).map_err(|error| {
         format!(
             "--report needs a new directory: {}: {error}",

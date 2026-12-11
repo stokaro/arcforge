@@ -28,11 +28,24 @@ struct Outcome {
     menu: Option<(Vec<MenuEntry>, egui::Response)>,
 }
 
+impl Outcome {
+    /// The text that the user gave `row` in this frame. egui may draw a
+    /// frame twice, and the form has the text from before it both times.
+    fn typed(&self, row: u16) -> Option<&str> {
+        self.events.iter().rev().find_map(|event| match event {
+            FormEvent::Edit { row: edited, text } if *edited == row => Some(text.as_str()),
+            _ => None,
+        })
+    }
+}
+
 pub(in crate::forms) fn viewport(window: FormWindow) -> egui::ViewportId {
     egui::ViewportId::from_hash_of(match window {
         FormWindow::Settings => "arcforge-settings",
         FormWindow::Activity => "arcforge-activity",
         FormWindow::Commands => "arcforge-commands",
+        FormWindow::Filter => "arcforge-filter",
+        FormWindow::Preset => "arcforge-preset",
     })
 }
 
@@ -41,6 +54,8 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Settings => ([780.0, 560.0], [560.0, 360.0]),
         FormWindow::Activity => ([860.0, 600.0], [520.0, 360.0]),
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
+        FormWindow::Filter => ([680.0, 780.0], [560.0, 400.0]),
+        FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
     }
 }
 
@@ -50,7 +65,7 @@ impl ArchiveWorkspace {
         if self.forms.host != FormHost::Drawn {
             return;
         }
-        self.reopen_settings();
+        self.reopen_forms(context);
         for window in FormWindow::ALL {
             let id = viewport(window);
             let activate = std::mem::take(&mut self.forms.activate[window as usize]);
@@ -146,7 +161,8 @@ fn closes(context: &egui::Context, query: &mut String) -> bool {
     context.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W))
 }
 
-/// The id of a text field, which also holds its text while it is typed.
+/// The id of a text field. It also holds a text that counts only when the
+/// user ends the editing, until then.
 fn text_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-text", window, key))
 }
@@ -175,6 +191,9 @@ fn contents(
 ) {
     if form.is_table() {
         table_window(ui, window, form, query, outcome);
+    } else if let [page] = form.pages.as_slice() {
+        // The title of the window names the page.
+        page_rows(ui, window, page, outcome);
     } else {
         pages_window(ui, window, form, query, outcome);
     }
@@ -353,14 +372,37 @@ fn page_contents(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &m
         table_contents(ui, window, row, table, None, ui.available_height(), outcome);
         return;
     }
+    page_rows(ui, window, page, outcome);
+}
+
+/// The height of a list that shares its page, and the least one of a list
+/// that takes the rest of it.
+const LIST_HEIGHT: f32 = 190.0;
+/// The same for a list with few rows.
+const SHORT_LIST_HEIGHT: f32 = 144.0;
+
+fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut Outcome) {
+    const BETWEEN: f32 = 12.0;
+    let room = ui.available_height();
+    // A scroll bar that is shown stands beside the page, not over its lists.
+    let over = ui.spacing().scroll.floating_allocated_width;
+    ui.spacing_mut().scroll.floating_allocated_width = 12.0;
     egui::ScrollArea::vertical()
         .id_salt(("form-page", window, &page.title))
         .auto_shrink([false, false])
         .show_contrasted(ui, |ui| {
-            for row in &page.rows {
-                form_row(ui, window, row, outcome);
-                ui.add_space(12.0);
+            ui.spacing_mut().scroll.floating_allocated_width = over;
+            let top = ui.cursor().top();
+            // What the last row leaves under itself, so that a page that
+            // fits has no scroll bar.
+            let under = BETWEEN + ui.spacing().item_spacing.y;
+            for (index, row) in page.rows.iter().enumerate() {
+                let rest = (index + 1 == page.rows.len())
+                    .then(|| room - (ui.cursor().top() - top) - under);
+                form_row(ui, window, row, rest, outcome);
+                ui.add_space(BETWEEN);
             }
+            appearance::reveal_focus(ui);
         });
 }
 
@@ -379,7 +421,15 @@ fn describe(ui: &egui::Ui, control: egui::Id, row: &Row) {
     }
 }
 
-fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outcome) {
+/// One row of a page. `rest` is the height the page has left for the last
+/// one, which a table takes.
+fn form_row(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    row: &Row,
+    rest: Option<f32>,
+    outcome: &mut Outcome,
+) {
     match &row.control {
         Control::Heading => {
             ui.add_space(4.0);
@@ -430,16 +480,24 @@ fn form_row(ui: &mut egui::Ui, window: FormWindow, row: &Row, outcome: &mut Outc
                 outcome.events.push(FormEvent::Press { row: row.key });
             }
         }),
-        Control::Text { value, hint } => labeled(ui, row, |ui| {
-            if let Some(text) = text_field(ui, window, row, value, hint) {
+        Control::Text { value, hint, live } => labeled(ui, row, |ui| {
+            let value = outcome.typed(row.key).unwrap_or(value).to_owned();
+            if let Some(text) = text_field(ui, window, row, &value, hint, *live) {
                 outcome.events.push(FormEvent::Edit { row: row.key, text });
             }
         }),
         Control::Table(table) => {
+            let top = ui.cursor().top();
             ui.label(appearance::window_text(ui, row.label.as_str()));
             note(ui, &row.detail);
             ui.add_space(4.0);
-            table_contents(ui, window, row, table, None, 190.0, outcome);
+            let list = if table.short {
+                SHORT_LIST_HEIGHT
+            } else {
+                LIST_HEIGHT
+            };
+            let height = rest.map_or(list, |rest| (rest - (ui.cursor().top() - top)).max(list));
+            table_contents(ui, window, row, table, None, height, outcome);
         }
     }
 }
@@ -464,14 +522,16 @@ fn labeled(ui: &mut egui::Ui, row: &Row, control: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
-/// A field whose text counts when the user leaves it or presses Return, as
-/// a settings file should not get every letter. Returns the new text.
+/// A field whose text counts while it is typed if it is `live`. Otherwise it
+/// counts when the user leaves the field or presses Return, as a settings
+/// file should not get every letter. Returns the new text.
 fn text_field(
     ui: &mut egui::Ui,
     window: FormWindow,
     row: &Row,
     value: &str,
     hint: &str,
+    live: bool,
 ) -> Option<String> {
     let id = text_id(window, row.key);
     let mut text = ui
@@ -491,7 +551,10 @@ fn text_field(
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_label(row.label.as_str()));
     describe(ui, id, row);
-    if response.has_focus() {
+    if live {
+        // The next frame's form has this text, so nothing is kept here.
+        (text != value).then_some(text)
+    } else if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(id, text));
         None
     } else {

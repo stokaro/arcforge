@@ -1091,6 +1091,7 @@ impl<'p> Output<'_, 'p> {
     ) -> Option<io::Error> {
         match placed {
             Placed::Created { name: written, how } => {
+                self.report.outputs.push(join(parent_actual, &written));
                 match how {
                     LinkHow::New => {}
                     LinkHow::KeepBoth => self.report.kept_both.push(RenamedOutput {

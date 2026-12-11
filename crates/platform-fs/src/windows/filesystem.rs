@@ -21,9 +21,10 @@ use windows_sys::Wdk::System::SystemServices::{
     FILE_REMOTE_DEVICE_VSMB, RtlValidRelativeSecurityDescriptor,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
-    ERROR_NOT_SUPPORTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree, NTSTATUS, OBJ_CASE_INSENSITIVE,
-    OBJ_DONT_REPARSE, RtlNtStatusToDosError, STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION,
+    ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+    NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, RtlNtStatusToDosError,
+    STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
@@ -38,12 +39,14 @@ use windows_sys::Win32::Security::{
     TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
-    FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
-    FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE,
+    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_FLAG_DELETE,
+    FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_ID_INFO,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo, FileDispositionInfo,
+    FileDispositionInfoEx, FileIdInfo, GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE,
     SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
@@ -132,6 +135,28 @@ pub fn open_input_metadata(path: &Path) -> io::Result<fs::File> {
         .access_mode(INPUT_METADATA_ACCESS)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
+}
+
+/// Open a file or a folder by its path to rename it with
+/// [`publish_open_file`] or to remove it with [`remove_open_item`], without
+/// following a final reparse point. Its identity can be checked on the same
+/// handle first, so the action is never on another item at that path.
+pub fn open_to_move(path: &Path) -> io::Result<fs::File> {
+    let open = |access| {
+        fs::File::options()
+            .access_mode(access)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    };
+    // On some file systems only a change of the attributes lets a read-only
+    // item be removed. Not everybody who may remove an item may change them.
+    open(PUBLICATION_ACCESS | FILE_WRITE_ATTRIBUTES).or_else(|error| {
+        if is_one_of(&error, &[ERROR_ACCESS_DENIED]) {
+            open(PUBLICATION_ACCESS)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 /// Query the identity on the handle that supplies the reviewed metadata or
@@ -499,6 +524,89 @@ pub fn discard_open_file(file: &impl AsHandle) -> io::Result<()> {
             FileDispositionInfo,
             ptr::from_ref(&info).cast(),
             size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Remove the file or empty folder behind `item`, also a read-only one, as
+/// the other systems do. Its name is free once the handle closes, even while
+/// another program still has the file open.
+pub fn remove_open_item(item: &fs::File) -> io::Result<()> {
+    let info = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE
+            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    };
+    // SAFETY: `info` has the requested layout and remains live for the call.
+    // The borrowed file handle remains valid until the operation returns.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            item.as_raw_handle(),
+            FileDispositionInfoEx,
+            ptr::from_ref(&info).cast(),
+            size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
+        )
+    };
+    if ok != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    // FAT, some servers and Windows before version 1809.
+    let unsupported = [
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+        ERROR_INVALID_FUNCTION,
+    ];
+    if is_one_of(&error, &unsupported) {
+        remove_without_flags(item)
+    } else {
+        Err(error)
+    }
+}
+
+fn is_one_of(error: &io::Error, codes: &[u32]) -> bool {
+    codes
+        .iter()
+        .any(|&code| error.raw_os_error() == Some(code as i32))
+}
+
+/// [`remove_open_item`] on a file system that knows no flags for it: the
+/// read-only attribute goes first, and comes back if the item then stays.
+fn remove_without_flags(item: &fs::File) -> io::Result<()> {
+    let Err(error) = discard_open_file(item) else {
+        return Ok(());
+    };
+    let attributes = file_attributes(item)?;
+    if !is_one_of(&error, &[ERROR_ACCESS_DENIED]) || attributes & FILE_ATTRIBUTE_READONLY == 0 {
+        return Err(error);
+    }
+    set_attributes(item, attributes & !FILE_ATTRIBUTE_READONLY)?;
+    discard_open_file(item).inspect_err(|_| {
+        let _ = set_attributes(item, attributes);
+    })
+}
+
+fn set_attributes(item: &fs::File, attributes: u32) -> io::Result<()> {
+    // Zero means no change, here for the times.
+    let info = FILE_BASIC_INFO {
+        FileAttributes: match attributes {
+            0 => FILE_ATTRIBUTE_NORMAL,
+            attributes => attributes,
+        },
+        ..FILE_BASIC_INFO::default()
+    };
+    // SAFETY: `info` has the requested layout and remains live for the call.
+    // The borrowed file handle remains valid until the operation returns.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            item.as_raw_handle(),
+            FileBasicInfo,
+            ptr::from_ref(&info).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
         )
     };
     if ok == 0 {
@@ -891,6 +999,77 @@ fn append_inherited_entries(
         return Err(invalid_acl());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+
+    type Remove = fn(&fs::File) -> io::Result<()>;
+
+    fn read_only(path: &Path) {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+
+    /// The second way is for a file system without the flags, and works on
+    /// one with them too.
+    #[test]
+    fn a_read_only_item_is_removed_with_and_without_the_flags() {
+        let ways: [(&str, Remove); 2] = [
+            ("flags", remove_open_item),
+            ("no flags", remove_without_flags),
+        ];
+        for (name, remove) in ways {
+            let folder = std::env::temp_dir().join(format!(
+                "arcforge-remove-{}-{}",
+                std::process::id(),
+                name.len()
+            ));
+            fs::create_dir_all(&folder).unwrap();
+            for item in ["plain.txt", "read only.txt"] {
+                let file = folder.join(item);
+                fs::write(&file, b"data").unwrap();
+                if item.starts_with("read") {
+                    read_only(&file);
+                }
+                let removed = remove(&open_to_move(&file).unwrap());
+                assert!(removed.is_ok(), "{name}: {item}: {removed:?}");
+                assert!(!file.exists(), "{name}: {item}");
+            }
+            // A folder with something in it stays as it was.
+            let file = folder.join("left.txt");
+            fs::write(&file, b"data").unwrap();
+            read_only(&folder);
+            assert!(remove(&open_to_move(&folder).unwrap()).is_err(), "{name}");
+            assert!(file.exists(), "{name}");
+            assert!(
+                fs::metadata(&folder).unwrap().permissions().readonly(),
+                "{name}"
+            );
+            fs::remove_file(&file).unwrap();
+            let removed = remove(&open_to_move(&folder).unwrap());
+            assert!(removed.is_ok(), "{name}: {removed:?}");
+            assert!(!folder.exists(), "{name}");
+        }
+    }
+
+    /// Another program, such as a virus scanner, has the file open and lets
+    /// others delete it. Its folder must be empty afterward.
+    #[test]
+    fn an_open_file_leaves_its_folder() {
+        let folder =
+            std::env::temp_dir().join(format!("arcforge-remove-open-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("open.txt");
+        fs::write(&file, b"data").unwrap();
+        let other = fs::File::open(&file).unwrap();
+        remove_open_item(&open_to_move(&file).unwrap()).unwrap();
+        remove_open_item(&open_to_move(&folder).unwrap()).unwrap();
+        assert!(!folder.exists());
+        drop(other);
+    }
 }
 
 #[cfg(test)]

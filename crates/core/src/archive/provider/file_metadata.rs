@@ -522,7 +522,7 @@ fn no_attribute() -> i32 {
 /// Attribute names, retrying when another process changes the list between
 /// the size query and the read.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn list_attributes(file: &File) -> io::Result<Vec<Vec<u8>>> {
+pub(in crate::archive) fn list_attributes(file: &File) -> io::Result<Vec<Vec<u8>>> {
     list_attributes_bounded(file, usize::MAX)
 }
 
@@ -558,7 +558,7 @@ fn list_attributes_bounded(file: &File, max_bytes: usize) -> io::Result<Vec<Vec<
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
+pub(in crate::archive) fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
     for _ in 0..4 {
         let size = rustix::fs::fgetxattr_query(file, name)?;
         #[cfg(target_os = "macos")]

@@ -11,8 +11,8 @@ pub use windows::{
     REPLACEMENT_ACCESS, REPLACEMENT_SHARING, STAGED_ACCESS, VolumeSpace, create_metadata_directory,
     create_stage_directory, current_user_sid, discard_open_file, file_attributes, file_change_time,
     file_inheritance, input_file_identity, make_private_directory, open_directory_security,
-    open_for_removal, open_input_metadata, owned_by_current_user, publish_open_file, remote_volume,
-    replace_open_file, volume_space,
+    open_for_removal, open_input_metadata, open_to_move, owned_by_current_user, publish_open_file,
+    remote_volume, remove_open_item, replace_open_file, volume_space,
 };
 
 #[cfg(windows)]
@@ -33,7 +33,7 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
     InheritedAcl, clear_staging_acl, directory_has_mutating_grants,
-    directory_inherits_mutating_grants, has_extended_acl, inherited_acl,
+    directory_inherits_mutating_grants, has_extended_acl, inherited_acl, is_locked, unlock,
 };
 
 #[cfg(target_os = "macos")]
@@ -65,6 +65,66 @@ mod windows_memory;
 #[cfg(target_os = "linux")]
 #[path = "linux/memory.rs"]
 mod linux_memory;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "macos/processes.rs"]
+mod macos_processes;
+
+/// The running processes, to end a program with everything it started, and
+/// the signals this process ignores.
+#[cfg(target_os = "macos")]
+pub use macos_processes::{RunningProcess, running_processes, signal_is_ignored};
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "windows/job.rs"]
+mod windows_job;
+
+/// A program in a job object, to end it with everything it started.
+#[cfg(windows)]
+pub use windows_job::ProcessJob;
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "macos/trash.rs"]
+mod system_trash;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "windows/recycle_bin.rs"]
+mod system_trash;
+#[cfg(target_os = "linux")]
+#[path = "../../platform-linux/src/trash.rs"]
+mod system_trash;
+
+/// Why [`move_to_trash`] cannot work on this system, or `None` when it can be
+/// tried. A volume can still refuse an item.
+pub fn trash_unavailable() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return system_trash::trash_unavailable();
+    #[cfg(any(target_os = "macos", windows))]
+    return None;
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    return Some("this system has no Trash that ArcForge knows".into());
+}
+
+/// Move a file or a folder to the Trash, or to the Recycle Bin, and say
+/// where it is there when the system tells. It shows nothing and asks
+/// nothing. An item the Trash does not take is an error and stays; nothing
+/// is ever deleted for good. The error is a sentence for the user.
+pub fn move_to_trash(path: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+    #[cfg(target_os = "macos")]
+    return system_trash::trash(path);
+    #[cfg(windows)]
+    return system_trash::recycle(path);
+    #[cfg(target_os = "linux")]
+    return system_trash::trash(path).map(|()| None);
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    {
+        let _ = path;
+        Err("This system has no Trash that ArcForge knows".into())
+    }
+}
 
 // The physical memory this process can take now without making the
 // system page other memory out, as each platform measures it; `None`

@@ -91,8 +91,8 @@ pub(crate) fn validate(evidence: &Value, directory: &Path, target: &Target) -> R
 }
 
 /// The Quick Look extension: its Info.plist agrees with the app's on the
-/// version and the minimum macOS, its executable is a thin Mach-O file of
-/// the target's architecture built for that minimum, and the app carries
+/// version and the minimum macOS, its executable holds code for exactly the
+/// target's architectures, each built for that minimum, and the app carries
 /// the notices.
 fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
     let minimum = target.minimum_macos()?;
@@ -141,30 +141,41 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
     );
     let executable = directory.join(&relative);
     regular_file(&executable)?;
-    let header = MachO::read(&executable)?;
-    let architecture = match header.cpu {
-        macho::CPU_ARM64 => "aarch64",
-        macho::CPU_X86_64 => "x86_64",
-        other => {
-            return Err(format!("the Quick Look extension has CPU type {other:#x}").into());
-        }
+    let images = MachO::read_all(&executable)?;
+    let architectures = images
+        .iter()
+        .map(|(slice, _)| macho::architecture(slice.cpu).map(|(architecture, _)| architecture))
+        .collect::<Result<Vec<_>>>()
+        .map_err(|error| format!("the Quick Look extension: {error}"))?;
+    let expected = target
+        .evidence_hosts()
+        .into_iter()
+        .map(architecture_of)
+        .collect::<Result<Vec<_>>>()?;
+    let sorted = |names: &[&str]| {
+        let mut names: Vec<_> = names.iter().map(|&name| name.to_owned()).collect();
+        names.sort_unstable();
+        names.join(" and ")
     };
-    let expected = architecture_of(target)?;
-    if architecture != expected {
+    if sorted(&architectures) != sorted(&expected) {
         return Err(format!(
-            "the Quick Look extension is built for {architecture}, the package for {expected}"
+            "the Quick Look extension is built for {}, the package for {}",
+            sorted(&architectures),
+            sorted(&expected)
         )
         .into());
     }
-    let built_for = header
-        .minimum
-        .map(|version| version.to_string())
-        .ok_or("the Quick Look extension records no deployment target")?;
-    if built_for != minimum {
-        return Err(format!(
-            "the Quick Look extension runs on macOS {built_for} and later; the package publishes {minimum}"
-        )
-        .into());
+    for (_, image) in &images {
+        let built_for = image
+            .minimum
+            .map(|version| version.to_string())
+            .ok_or("the Quick Look extension records no deployment target")?;
+        if built_for != minimum {
+            return Err(format!(
+                "the Quick Look extension runs on macOS {built_for} and later; the package publishes {minimum}"
+            )
+            .into());
+        }
     }
 
     let notices = notices(directory, &format!("{RESOURCES}/"))?;
@@ -182,7 +193,7 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
         "identifier": identifier,
         "version": version,
         "build": build,
-        "architecture": architecture,
+        "architecture": architecture_of(&target.target)?,
         "minimum_os": minimum,
         "executable_sha256": crate::package::hash_file(&executable)?,
         "declared_types": quicklook::CONTENT_TYPES,
@@ -223,7 +234,7 @@ fn explorer(directory: &Path, target: &Target) -> Result<Value> {
         "executable": library.file,
         "identifier": explorer_preview::CLASS_ID,
         "version": super::VERSION,
-        "architecture": architecture_of(target)?,
+        "architecture": architecture_of(&target.target)?,
         "minimum_os": MINIMUM_WINDOWS,
         "executable_sha256": crate::package::hash_file(&executable)?,
         "license": LICENSE,
@@ -240,9 +251,8 @@ fn explorer(directory: &Path, target: &Target) -> Result<Value> {
     }))
 }
 
-fn architecture_of(target: &Target) -> Result<&str> {
+fn architecture_of(target: &str) -> Result<&str> {
     Ok(target
-        .target
         .split_once('-')
         .map(|(architecture, _)| architecture)
         .ok_or("invalid target")?)
@@ -341,15 +351,15 @@ mod tests {
             contents.join("Info.plist"),
             quicklook::info_plist(&sdk(), minimum),
         )?;
-        let cpu = if target.target.starts_with("aarch64") {
-            macho::CPU_ARM64
+        let image = |cpu| executable(cpu, 0x000b_0000);
+        let bytes = if target.is_universal() {
+            macho::fixtures::universal(&[image(macho::CPU_X86_64), image(macho::CPU_ARM64)])
+        } else if target.target.starts_with("aarch64") {
+            image(macho::CPU_ARM64)
         } else {
-            macho::CPU_X86_64
+            image(macho::CPU_X86_64)
         };
-        fs::write(
-            contents.join("MacOS").join(quicklook::EXECUTABLE),
-            executable(cpu, 0x000b_0000),
-        )?;
+        fs::write(contents.join("MacOS").join(quicklook::EXECUTABLE), bytes)?;
         Ok(directory)
     }
 
@@ -363,6 +373,7 @@ mod tests {
         for (name, architecture) in [
             ("aarch64-apple-darwin", "aarch64"),
             ("x86_64-apple-darwin", "x86_64"),
+            ("universal-apple-darwin", "universal"),
         ] {
             let target = manifest.target(name)?;
             let directory = bundle(target)?;
@@ -524,6 +535,17 @@ mod tests {
         // A deployment target that is not the published minimum.
         fs::write(&binary, executable(macho::CPU_ARM64, 0x000c_0000))?;
         let error = records(&directory.0, target).unwrap_err().to_string();
+        assert!(error.contains("macOS 12.0 and later"), "{error}");
+
+        // In the universal bundle, each architecture counts.
+        let universal = manifest.target("universal-apple-darwin")?;
+        let intel = executable(macho::CPU_X86_64, 0x000b_0000);
+        let newer = executable(macho::CPU_ARM64, 0x000c_0000);
+        fs::write(&binary, &intel)?;
+        let error = records(&directory.0, universal).unwrap_err().to_string();
+        assert!(error.contains("for aarch64 and x86_64"), "{error}");
+        fs::write(&binary, macho::fixtures::universal(&[intel, newer]))?;
+        let error = records(&directory.0, universal).unwrap_err().to_string();
         assert!(error.contains("macOS 12.0 and later"), "{error}");
 
         // An extension of another app, and missing notices.

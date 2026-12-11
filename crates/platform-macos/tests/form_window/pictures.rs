@@ -55,6 +55,7 @@ pub(crate) fn write(mtm: MainThreadMarker, directory: &Path) {
         save(activity, "activity", &|_| {});
         save(forms::activity(0), "activity-empty", &|_| {});
         save(forms::chooser(), "chooser", &|_| {});
+        save(forms::rules(), "rules", &|_| {});
     }
 }
 

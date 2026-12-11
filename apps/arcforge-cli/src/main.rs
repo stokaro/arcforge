@@ -1,10 +1,13 @@
 mod create;
+mod filter;
 mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
 mod open_progress;
 mod password;
 mod portable_cleanup;
+mod post_actions;
+mod preset;
 mod quicklook;
 mod recovery;
 mod rewrite_review;
@@ -16,24 +19,28 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
+use arcforge_core::archive::preset::{Destination, ExtractPreset, ExtractRequest, PasswordPolicy};
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
     CommentChoice, ConflictChoice, DecoderMemory, EntryId, ExtractionLimits, ExtractionOptions,
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope,
-    NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction, PasswordStatus, Placement,
-    PlanSummary, Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy,
-    SidecarReference, StagedFiles, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
-    archive_properties, builtin_registry, check_apple_double, container_listing, diagnose_open,
-    entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    FilenameEncoding, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
+    InputRequest, IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest,
+    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy,
+    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
+    PasswordStatus, Placement, PlanSummary, Publication, RenameTarget, RewriteMetadataPreview,
+    SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits, TraversalBudget,
+    TraversalLimits, UpdateMode, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
+    export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
@@ -120,12 +127,22 @@ Usage: arcforge-cli <command> [arguments]
   test ZIP [--entry ID]...   Read all or selected entries and report each one
   hash ZIP [--entry ID]...   Print a sha256sum list of all or selected files' contents
   hash ZIP --check FILE      Check a sha256sum list against the archive's files
+  preset list | show NAME    Show the presets the desktop and --preset use
+  preset import FILE [--keep-names]
+                             Add every preset of a file, or none; one whose name is in
+                             use gets a number, or with --keep-names the import fails
+  preset export [NAME]... [--output FILE]
+                             Write all or the named presets as JSON, to a new FILE. It
+                             has folders and program arguments in it, and no password
+  preset rename NAME NEW-NAME | duplicate NAME [NEW-NAME] | remove NAME...
+  preset default [NAME | --clear create|extract]
+                             Show, choose or clear the preset the desktop offers first
 
 Options:
   -h, --help                 Show this help
   -V, --version              Show application version
   --json                     Structured output (archive and planned command failures go to stderr)
-  --csv                      Stream a UTF-8 CSV listing to stdout (list only)
+  --csv                      Stream a UTF-8 CSV listing to stdout (list and --list-affected)
   --container                Provider-neutral entries (list --json only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
@@ -137,6 +154,28 @@ Options:
   --view-revision SHA256     Require the inventory revision for export-entry
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
+  --include PATTERN          Instead of --entry, choose by rules (list, test, hash, extract,
+                             delete) or take only these files from disk (create, update).
+                             The pattern is a glob with *, ?, [a-z] and {a,b}, for the
+                             name, or for the whole path when it has a slash, where **
+                             is any folders. A slash at the end means folders only. A
+                             folder brings what it contains. Repeat for any of several
+  --exclude PATTERN          Leave these out of what the other filter options choose;
+                             repeatable
+  --kind KIND                file, folder, empty-folder, link or special; repeatable
+  --larger-than SIZE         Only files larger than SIZE (k, m, g; KiB, MiB, GiB)
+  --smaller-than SIZE        Only files smaller than SIZE
+  --older-than AGE|DATE      Only files changed before that: 12h, 30d, 2w or 2026-01-31
+  --newer-than AGE|DATE      Only files changed since then. A file without a date is
+                             neither older nor newer and is left out
+  --match-case               Tell capital from small letters in --include and --exclude
+  --filter FILE              Choose by the rules in this JSON file, instead of the filter
+                             options above
+  --list-affected            Print the exact entries the filter chooses, with their IDs,
+                             and stop; with --json or --csv for scripts. Create and
+                             update show what is left out with --dry-run
+  --gitignore                Leave out .git and what .gitignore files name (create, update).
+                             What you select yourself goes in all the same
   --expect SHA256            Verify the expected digest (hash of one entry)
   --check FILE               sha256sum list to check against the archive (hash)
   --folder PATH              Rename, move or copy this folder and all its descendants;
@@ -174,6 +213,14 @@ Options:
                              --max-memory-bytes; a read or time
                              limit is one budget for the open, with every --inner
                              layer, and the work after it
+  --preset NAME              Use the settings of this preset (create, extract). Every
+                             option given beside it wins over it, and what neither says
+                             comes from the settings of the desktop, then from the
+                             defaults here. --dry-run shows each value and its origin
+  --preset-file FILE         Use a preset from an exported file instead, without saving
+                             it; add --preset NAME when the file has several
+  --allow-programs           Run the programs of the preset, which nobody approved on
+                             this computer, once
   --zip-write-limits NAME    Limits of a ZIP create or save only (create, edit commands,
                              portable-cleanup): no-limits (default), standard (100,000
                              entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
@@ -257,8 +304,39 @@ Options:
                              NAME, such as a volume of a set that is in another folder or
                              has another name; repeat for each. On Linux NAME may be
                              any bytes, as a file name there may be
+  --after-trash-sources      After create, extract or update: move the sources to the
+                             Trash (Windows: the Recycle Bin), never deleting them for
+                             good. The sources are the files and folders put into the
+                             archive, or with extract the archive with every volume
+  --after-move-sources DIR   The same, into the existing folder DIR; nothing in it is
+                             replaced, and to another volume a source is copied,
+                             compared and then removed
+  --after-run PROGRAM        After create, extract or a save: run PROGRAM, a path that is
+                             not looked up in PATH, without a shell. It gets a JSON
+                             document about the operation on standard input. The sources
+                             go only after it ended with exit code 0
+  --after-run-argument TEXT  One argument of PROGRAM; repeat in order. {archive}, {result}
+                             and {operation} as a whole argument stand for that value
+  --after-run-limit SECONDS  End PROGRAM and everything it started after this time
+                             (default 600)
+  --after-reveal             Show the result in the file manager
+  --after-notify             Show a notification (macOS and Linux)
+  --after-plan FILE          Read all of this from a JSON plan instead, which can also run
+                             several programs
   --                         End options; use before an option-like archive path
 
+A preset is used only when it is named; no default preset applies here. Without one, no
+settings are read. They are in settings.json in ArcForge's folder of your configuration,
+or in the folder that ARCFORGE_PORTABLE_HOME names. A preset has no password in it: it
+says to ask for one, or where the system's credential store has one. Without a terminal
+such a create needs --password-stdin. A preset that cannot work here, such as one with a
+folder that is gone, exits with 2 and names each setting; a preset command that fails
+exits with 4 and changes nothing.
+
+Filter names are compared without regard to case or Unicode form. An entry whose name,
+size or date is missing where a rule needs it is never chosen, and is reported. A test,
+hash or extract whose filter chooses nothing fails with exit code 4; a delete changes
+nothing and succeeds.
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
 Metadata revisions bind retained central/local metadata; they are not whole-file hashes.
 Use list --json to inspect original header evidence and selectable name candidates.
@@ -302,9 +380,10 @@ reserve and an entry that repeats an archive it is inside.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage (also a --volume-size too
 small for a volume's headers), 3 operation not implemented, 4 archive operation
-failed, 130 stopped by Ctrl+C and 143 by SIGTERM (on Unix the process ends by the
-signal, which a shell reports as that status; on Windows Ctrl+C, Ctrl+Break and
-closing the console exit with 130; JSON exit_code is the same).
+failed, 130 stopped by Ctrl+C, 143 by SIGTERM and 129 by SIGHUP, when the terminal
+closes (on Unix the process ends by the signal, which a shell reports as that
+status; on Windows Ctrl+C, Ctrl+Break and closing the console exit with 130; JSON
+exit_code is the same).
 A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
@@ -316,6 +395,8 @@ read in more than one way; choose one with --open-as, or with --inner ID=. 17: a
 the archive needs beside it, such as its next volume, is missing; name it with
 --sidecar NAME=PATH. 18: a file the archive refers to was refused: outside its folder,
 a device, a link or a cycle.
+19: the archive work succeeded, but an --after-* action was not done; the output says
+which, and what was kept.
 check-volumes exits with 10 when a volume is missing or damaged.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
@@ -323,6 +404,11 @@ missing from the archive, or a listing from --scan-entries, which no directory
 confirms) or hash had to leave a path out of its list, and 12 when a limit
 stopped them first. An entry the password does not decrypt is reported as
 Wrong password, apart from Encrypted (no password given) and Damaged.
+No --after-* action runs unless the archive work succeeded, and none is on by default.
+They are shown before the work, and with --dry-run. A source is moved only after the new
+archive was read back and compared with it, or after everything in the archive was
+extracted: an --entry selection or a skipped file keeps the archive. One that changed or
+was replaced meanwhile stays. Never put a password into an argument or a plan.
 No interactive prompts or stdin reads, except for the password that --ask-password
 or --password-stdin asks for.
 ";
@@ -388,7 +474,8 @@ fn main() -> ExitCode {
     let mut stdout = io::stdout().lock();
     let output = run(&args, &mut stdout);
     interrupt::finish();
-    let result = if output.code == 0 {
+    // With a failed action after it, the archive work still has its result.
+    let result = if matches!(output.code, 0 | post_actions::EXIT_CODE) {
         stdout.write_all(output.text.as_bytes())
     } else {
         io::stderr().lock().write_all(output.text.as_bytes())
@@ -459,6 +546,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     if matches!(name, "split" | "join") {
         return split_join::run(name, &args[1..]);
     }
+    if name == "preset" {
+        return preset::run(&args[1..]);
+    }
     if matches!(name, "check-volumes" | "rebuild-volumes" | "repair") {
         return recovery::run(name, &args[1..], stdout);
     }
@@ -497,9 +587,24 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     if let Command::Archive(operation) = command
         && operation.capability().is_some()
     {
-        return match archive_options(operation, &args[1..]) {
-            Ok(options) => archive_operation(operation, options, stdout),
-            Err(error) => usage_error(&error),
+        let options = match archive_options(operation, &args[1..]) {
+            Ok(options) => options,
+            Err(error) => return usage_error(&error),
+        };
+        if let Some(plan) = &options.preset
+            && !options.dry_run
+            && !options.json
+        {
+            plan.show();
+        }
+        let after = options.after.clone();
+        if let Err(refused) = options.prepare_post_actions(operation) {
+            return refused;
+        }
+        let output = archive_operation(operation, options, stdout);
+        return match after {
+            Some(after) => after.finish(output),
+            None => output,
         };
     }
     // Planned commands reject before interpreting or opening any input paths.
@@ -738,6 +843,13 @@ struct ArchiveOptions {
     /// such as the volumes of a set, by the name as the file system has
     /// it.
     sidecars: Vec<(OsString, PathBuf)>,
+    /// The entries to work on by rules instead of IDs, or for `update` the
+    /// files to take.
+    filter: filter::Filter,
+    /// The plan the preset of an extraction gave.
+    preset: Option<preset::Plan>,
+    /// What follows a successful extraction or save (`--after-*`).
+    after: Option<Rc<post_actions::Actions>>,
 }
 
 /// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
@@ -804,6 +916,9 @@ fn archive_options(
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
     let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
+    let mut filter = filter::FilterArguments::default();
+    let mut preset = preset::PresetArguments::default();
+    let mut after = post_actions::Options::default();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -815,6 +930,9 @@ fn archive_options(
         let option = argument.to_str();
         if !positional && option.is_some_and(|value| value.starts_with('-')) {
             let option = option.expect("checked UTF-8 option");
+            if after.take(option, &mut args)? {
+                continue;
+            }
             if !matches!(
                 option,
                 "--entry-encoding"
@@ -825,9 +943,32 @@ fn archive_options(
                     | "--choice"
                     | "--inner"
                     | "--sidecar"
-            ) && !seen.insert(option)
+            ) && !filter::FilterArguments::REPEATABLE.contains(&option)
+                && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
+            }
+            if let Some(takes_value) = filter::FilterArguments::takes_value(option) {
+                let value = match takes_value {
+                    true => args
+                        .next()
+                        .ok_or_else(|| format!("{option} requires a value"))?
+                        .as_os_str(),
+                    false => OsStr::new(""),
+                };
+                filter.set(option, value)?;
+                continue;
+            }
+            if let Some(takes_value) = preset::PresetArguments::takes_value(option) {
+                let value = match takes_value {
+                    true => args
+                        .next()
+                        .ok_or_else(|| format!("{option} requires a value"))?
+                        .as_os_str(),
+                    false => OsStr::new(""),
+                };
+                preset.set(option, value)?;
+                continue;
             }
             if option == "--json" {
                 json = true;
@@ -1192,6 +1333,64 @@ fn archive_options(
     let path = path
         .filter(|path| !path.as_os_str().is_empty())
         .ok_or("an archive path is required")?;
+    let mut plan = None;
+    if preset.is_used() {
+        if operation != ArchiveOperation::Extract {
+            return Err(
+                "--preset, --preset-file and --allow-programs are create and extract options"
+                    .into(),
+            );
+        }
+        let given = |option: &str| seen.contains(option);
+        let (resolved, shown) = preset.load()?.extract(
+            ExtractRequest {
+                explicit: ExtractPreset {
+                    placement: output.as_ref().map(|_| extraction.placement),
+                    existing_files: given("--if-exists").then_some(extraction.files),
+                    existing_folders: given("--folders").then_some(extraction.folders),
+                    flat: given("--flat").then_some(true),
+                    skip_empty_folders: given("--skip-empty-folders").then_some(true),
+                    preserve_metadata: given("--preserve-metadata").then_some(true),
+                    apple_double: given("--apple-double").then_some(extraction.apple_double),
+                    leave_out_download_mark: given("--leave-out-download-mark").then_some(true),
+                    filter: filter.chosen_rules()?,
+                    after: std::mem::take(&mut after).into_plan()?,
+                    ..ExtractPreset::default()
+                },
+                path: output.take(),
+                password_given: password != PasswordSource::None,
+                preset: None,
+                archive: &path,
+            },
+            dry_run || filter.wants_list(),
+        )?;
+        output = match resolved.destination {
+            Destination::Path(path) => Some(path),
+            Destination::Ask if filter.wants_list() => None,
+            Destination::Ask => {
+                return Err(
+                    "the preset asks for the destination: add --output with a new folder or --into with an existing one"
+                        .into(),
+                );
+            }
+        };
+        extraction = ExtractionOptions {
+            choices: extraction.choices,
+            ..resolved.options
+        };
+        let gitignore = filter.wants_inputs();
+        filter.resolve(resolved.filter, gitignore);
+        after.resolve(resolved.after);
+        // Without a terminal nothing is asked, and an archive that needs a
+        // password says so. One that needs none is extracted.
+        if resolved.password != PasswordPolicy::None
+            && password == PasswordSource::None
+            && password::terminal_available()
+        {
+            password = PasswordSource::Terminal;
+        }
+        plan = Some(shown);
+    }
     let saves = matches!(
         operation,
         ArchiveOperation::Delete
@@ -1203,6 +1402,9 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
+    if after.given() && !saves && operation != ArchiveOperation::Extract {
+        return Err(post_actions::WRONG_COMMAND.into());
+    }
     if zip_profile.is_some() && !saves {
         return Err(format!(
             "{ZIP_WRITE_LIMITS} is an option of create and of the commands that save a ZIP"
@@ -1280,10 +1482,48 @@ fn archive_options(
     if expected_rewrite.is_some() && (!saves || dry_run || !save_target_given) {
         return Err("--expect-rewrite requires a ZIP edit with --output or --in-place and cannot be combined with --dry-run".into());
     }
-    if csv && (json || operation != ArchiveOperation::List) {
-        return Err("--csv is a list option and cannot be combined with --json".into());
+    let filters_entries = matches!(
+        operation,
+        ArchiveOperation::List
+            | ArchiveOperation::Test
+            | ArchiveOperation::Hash
+            | ArchiveOperation::Extract
+            | ArchiveOperation::Delete
+    );
+    if filter.has_rules() && !filters_entries && operation != ArchiveOperation::Update {
+        return Err(
+            "a filter is an option of list, test, hash, extract, delete, create and update".into(),
+        );
     }
-    if container && (!json || operation != ArchiveOperation::List) {
+    if filter.has_rules() && filters_entries && !entries.is_empty() {
+        return Err("choose entries with --entry or with a filter, not with both".into());
+    }
+    if filter.has_rules() && (checksum_file.is_some() || expected_sha256.is_some()) {
+        return Err("--check and --expect cannot be combined with a filter".into());
+    }
+    if filter.wants_inputs() && operation != ArchiveOperation::Update {
+        return Err("--gitignore is a create and update option".into());
+    }
+    let list_affected = filter.wants_list();
+    if list_affected && !filters_entries {
+        return Err(
+            "--list-affected is a list, test, hash, extract and delete option; for create and update use --dry-run"
+                .into(),
+        );
+    }
+    if operation == ArchiveOperation::Delete && filter.has_rules() && !filter.includes_something() {
+        return Err(
+            "delete needs a filter that says what to delete, such as --include; --exclude alone would delete everything else"
+                .into(),
+        );
+    }
+    if csv && (json || operation != ArchiveOperation::List && !list_affected) {
+        return Err(
+            "--csv is an option of list and of --list-affected, and cannot be combined with --json"
+                .into(),
+        );
+    }
+    if container && (!json || operation != ArchiveOperation::List || list_affected) {
         return Err("--container is a list option and requires --json".into());
     }
     if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
@@ -1304,15 +1544,18 @@ fn archive_options(
         ArchiveOperation::Preview if entries.len() != 1 => {
             return Err("preview requires exactly one --entry ID".into());
         }
-        ArchiveOperation::Extract if output.is_none() => {
+        ArchiveOperation::Extract if output.is_none() && !list_affected => {
             return Err(
                 "extract requires --output with a new directory path or --into with an existing directory"
                     .into(),
             );
         }
-        ArchiveOperation::Delete if !save_target_given || entries.is_empty() => {
+        ArchiveOperation::Delete
+            if !list_affected
+                && (!save_target_given || entries.is_empty() && !filter.has_rules()) =>
+        {
             return Err(
-                "delete requires at least one --entry ID and --output with a new ZIP path, or --in-place".into(),
+                "delete requires at least one --entry ID or a filter, and --output with a new ZIP path, or --in-place".into(),
             );
         }
         ArchiveOperation::FilenameProfile if output.is_none() => {
@@ -1529,6 +1772,15 @@ fn archive_options(
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
     }
     let checksums = checksum_file;
+    let filter = filter.finish()?;
+    let after = after.into_actions(json, dry_run)?;
+    if mode == UpdateMode::Synchronize && after.as_ref().is_some_and(|after| after.moves_sources())
+    {
+        return Err(
+            "with --mode sync the archive follows the folder, so the folder cannot be moved away after it"
+                .into(),
+        );
+    }
     Ok(ArchiveOptions {
         path,
         json,
@@ -1566,6 +1818,9 @@ fn archive_options(
         inner,
         max_spool_bytes,
         sidecars,
+        filter,
+        preset: plan,
+        after,
     })
 }
 
@@ -1601,6 +1856,7 @@ pub(crate) fn split_sidecar(value: &OsStr) -> Option<(OsString, PathBuf)> {
 fn update_archive(
     snapshot: &ArchiveSnapshot,
     options: &ArchiveOptions,
+    filter: Option<&InputFilter>,
     cancel: &CancellationToken,
 ) -> Output {
     let no_removed = BTreeSet::new();
@@ -1622,6 +1878,7 @@ fn update_archive(
             .unwrap_or_default()
             .trim_end_matches('/'),
         mode: options.mode,
+        filter,
     };
     let plan = match plan_inputs(
         snapshot,
@@ -1683,6 +1940,11 @@ fn update_archive(
                 ),
             }
         };
+    }
+    if let Some(after) = &options.after
+        && let Err(error) = after.add_inputs(&plan)
+    {
+        return archive_error(error, options.json);
     }
     let mut removed = BTreeSet::new();
     let mut files = StagedFiles::new();
@@ -1994,6 +2256,31 @@ fn archive_operation(
     {
         return archive_error(error, options.json);
     }
+    let mut affected = None;
+    if operation != ArchiveOperation::Update
+        && let Some(program) = &options.filter.program
+    {
+        let found = match filter::Affected::find(program, &snapshot, &cancel) {
+            Ok(found) => found,
+            Err(error) => return archive_error(error, options.json),
+        };
+        if options.filter.list {
+            return found.list(&snapshot, options.json, options.csv, stdout);
+        }
+        if let Some(note) = found.undecided_note() {
+            let _ = writeln!(io::stderr().lock(), "{note}");
+        }
+        if operation == ArchiveOperation::List {
+            snapshot
+                .entries
+                .retain(|entry| found.entries.contains(&entry.id));
+        } else if found.entries.is_empty() {
+            return filter::nothing_taken(operation.name(), options.json);
+        } else {
+            options.entries = found.entries.iter().copied().collect();
+        }
+        affected = Some(found);
+    }
     match operation {
         ArchiveOperation::FilenamePreview => {
             filename_commands::preview(snapshot, &options, &cancel)
@@ -2054,20 +2341,7 @@ fn archive_operation(
             }
         }
         ArchiveOperation::List if options.csv => {
-            match listing_csv::write_listing(&snapshot, stdout) {
-                Ok(()) => Output {
-                    code: 0,
-                    text: String::new(),
-                },
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Output {
-                    code: 0,
-                    text: String::new(),
-                },
-                Err(error) => Output {
-                    code: 1,
-                    text: format!("arcforge-cli: CSV output failed: {error}\n"),
-                },
-            }
+            listing_csv::output(listing_csv::write_listing(&snapshot, stdout))
         }
         ArchiveOperation::List if options.container => json_output(
             &serde_json::json!({"kind":"container","data":container_listing(&snapshot)}),
@@ -2093,8 +2367,12 @@ fn archive_operation(
         ArchiveOperation::List => {
             // ZIP lists its method number; another provider, its codec.
             let zip = snapshot.capabilities().provider.starts_with("zip");
+            let filter = affected
+                .as_ref()
+                .map(|affected| format!("Filter: {}\n", affected.summary()))
+                .unwrap_or_default();
             let mut text = format!(
-                "Snapshot: {}\nMetadata revision: {}\nID\tSize\tPacked\tMethod\tName status\tName\n",
+                "Snapshot: {}\nMetadata revision: {}\n{filter}ID\tSize\tPacked\tMethod\tName status\tName\n",
                 snapshot.id, snapshot.metadata_revision
             );
             for entry in &snapshot.entries {
@@ -2352,6 +2630,9 @@ fn archive_operation(
         ArchiveOperation::Extract => {
             let selection = if options.entries.is_empty() {
                 ExtractionSelection::All
+            } else if affected.is_some() {
+                // A folder the filter takes came with what it contains.
+                ExtractionSelection::ExactEntries(options.entries)
             } else {
                 ExtractionSelection::Entries(options.entries)
             };
@@ -2363,6 +2644,13 @@ fn archive_operation(
                 stream: options.stream_limits.clone(),
                 ..ExtractionLimits::default()
             };
+            if let Some(after) = &options.after
+                && let Err(refused) = after.prepare(|plan, host| {
+                    PreparedPostActions::for_extraction(plan, &snapshot, destination, host)
+                })
+            {
+                return refused;
+            }
             if options.dry_run {
                 extraction_preview_output(
                     &snapshot,
@@ -2371,6 +2659,7 @@ fn archive_operation(
                     (&options.extraction, &limits),
                     &cancel,
                     options.json,
+                    options.preset.as_ref(),
                 )
             } else {
                 extraction_output(
@@ -2379,7 +2668,8 @@ fn archive_operation(
                     destination,
                     (&options.extraction, &limits),
                     &cancel,
-                    options.json,
+                    (options.json, options.after.as_deref()),
+                    options.preset.as_ref(),
                 )
             }
         }
@@ -2546,7 +2836,10 @@ fn archive_operation(
             }
         }
         ArchiveOperation::Copy => copy_entries(&snapshot, &options, &cancel),
-        ArchiveOperation::Update => update_archive(&snapshot, &options, &cancel),
+        ArchiveOperation::Update => {
+            let filter = std::mem::take(&mut options.filter).into_input();
+            update_archive(&snapshot, &options, filter.as_ref(), &cancel)
+        }
         ArchiveOperation::NewFolder => {
             let removed = BTreeSet::new();
             let no_folders = NewFolders::new();
@@ -2722,7 +3015,8 @@ fn extraction_output(
     destination: &Path,
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
-    json: bool,
+    (json, after): (bool, Option<&post_actions::Actions>),
+    plan: Option<&preset::Plan>,
 ) -> Output {
     let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
     let extracted = extract_archive_with(
@@ -2737,7 +3031,16 @@ fn extraction_output(
     drop(line);
     match extracted {
         Ok(report) => {
-            extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
+            if let Some(after) = after {
+                after.extracted(snapshot, &report);
+            }
+            extraction_report_output(
+                &snapshot.id,
+                &snapshot.metadata_revision,
+                report,
+                json,
+                plan,
+            )
         }
         Err(error) => filename_commands::operation_error(snapshot, error, json),
     }
@@ -2750,6 +3053,7 @@ fn extraction_preview_output(
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
     json: bool,
+    plan: Option<&preset::Plan>,
 ) -> Output {
     let line = work_progress::WorkLine::counting("Reading macOS metadata", "._ files");
     let previewed = preview_extraction_with_progress(
@@ -2767,12 +3071,13 @@ fn extraction_preview_output(
         Err(error) => return filename_commands::operation_error(snapshot, error, json),
     };
     if json {
-        return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
+        let mut document = serde_json::json!({"kind":"extract_preview","data":preview});
+        preset::Plan::add_to(plan, &mut document);
+        return json_output(&document);
     }
-    Output {
-        code: 0,
-        text: preview_text(&preview),
-    }
+    let mut text = plan.map_or_else(String::new, |plan| plan.text().to_owned());
+    text.push_str(&preview_text(&preview));
+    Output { code: 0, text }
 }
 
 fn preview_text(preview: &ExtractionPreview) -> String {
@@ -2914,14 +3219,17 @@ fn extraction_report_output(
     metadata_revision: &str,
     report: ExtractionReport,
     json: bool,
+    plan: Option<&preset::Plan>,
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
         return if json {
-            json_output(&serde_json::json!({"kind":"extract","data":{
+            let mut document = serde_json::json!({"kind":"extract","data":{
                 "snapshot_id":snapshot_id,
                 "metadata_revision":metadata_revision,
                 "report":report,
-            }}))
+            }});
+            preset::Plan::add_to(plan, &mut document);
+            json_output(&document)
         } else {
             Output {
                 code: 0,
@@ -3239,6 +3547,32 @@ impl ArchiveOptions {
         }
     }
 
+    /// Check the plan of a save before the archive opens. An extraction
+    /// needs the archive for that and checks its own.
+    fn prepare_post_actions(&self, operation: ArchiveOperation) -> Result<(), Output> {
+        let Some(after) = &self.after else {
+            return Ok(());
+        };
+        let target = match self.publication {
+            Publication::ReplaceSource => &self.path,
+            _ => self.output.as_ref().unwrap_or(&self.path),
+        };
+        match operation {
+            ArchiveOperation::Extract => Ok(()),
+            ArchiveOperation::Update => after.prepare(|plan, host| {
+                PreparedPostActions::for_inputs(
+                    plan,
+                    PostActionOperation::Update,
+                    &self.sources,
+                    std::slice::from_ref(target),
+                    target,
+                    host,
+                )
+            }),
+            _ => after.prepare(|plan, host| PreparedPostActions::for_edit(plan, target, host)),
+        }
+    }
+
     fn has_save_target(&self) -> bool {
         self.output.is_some() || self.publication == Publication::ReplaceSource
     }
@@ -3264,14 +3598,18 @@ impl ArchiveOptions {
         edits: ArchiveEdits<'_>,
         cancel: &CancellationToken,
     ) -> Result<arcforge_core::archive::SavedArchive, ArchiveError> {
-        rewrite_review::save(
+        let saved = rewrite_review::save(
             snapshot,
             edits,
             self.save_target(),
             self.save_limits(snapshot)?,
             cancel,
             self.expected_rewrite.as_deref(),
-        )
+        )?;
+        if let Some(after) = &self.after {
+            after.wrote(&saved.snapshot);
+        }
+        Ok(saved)
     }
 
     /// The limits of a save of `snapshot`: the ones the command set. Every
@@ -3421,6 +3759,12 @@ fn open_with_password(
     );
     let prompt = format!("Password for “{}”: ", escape_display(&name));
     let terminal = options.password == PasswordSource::Terminal;
+    // A preset's password in the credential store, read when the archive
+    // turns out to need one, and once.
+    let mut stored = options
+        .preset
+        .as_ref()
+        .and_then(|plan| plan.stored.as_ref());
     let mut given = match options.password {
         PasswordSource::Stdin => Some(password::read_stdin().map_err(|error| usage_error(&error))?),
         PasswordSource::Terminal if !password::terminal_available() => {
@@ -3453,7 +3797,7 @@ fn open_with_password(
         match opened {
             Ok(snapshot) => break snapshot,
             Err(error)
-                if terminal
+                if (terminal || stored.is_some())
                     && attempts < password::TERMINAL_ATTEMPTS
                     && match &error {
                         ArchiveError::PasswordRequired { .. } => given.is_none(),
@@ -3461,6 +3805,10 @@ fn open_with_password(
                         _ => false,
                     } =>
             {
+                if let Some(id) = stored.take() {
+                    given = preset::system_password(id);
+                    continue;
+                }
                 if matches!(error, ArchiveError::WrongPassword { .. }) {
                     let diagnosis = diagnose_open(&options.path, &error);
                     password::say(&diagnosis.failure.summary(&name))
@@ -3480,6 +3828,21 @@ fn open_with_password(
     // Opening an --inner entry reads the entry's data.
     let uses_password =
         reads_entry_data(operation) || saves_with_password(operation) || !options.inner.is_empty();
+    if uses_password
+        && let Some(id) = stored
+        && snapshot.password_status() == PasswordStatus::Missing
+        && let Some(password) = preset::system_password(id)
+    {
+        match snapshot.unlock(&password, None, cancel) {
+            Ok(()) => given = Some(password),
+            Err(error @ ArchiveError::WrongPassword { .. }) if terminal => {
+                let diagnosis = diagnose_open(&options.path, &error);
+                password::say(&diagnosis.failure.summary(&name))
+                    .map_err(|error| usage_error(&error))?;
+            }
+            Err(error) => return Err(archive_error(error, options.json)),
+        }
+    }
     if terminal && uses_password && snapshot.password_status() == PasswordStatus::Missing {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
@@ -3959,8 +4322,8 @@ fn memory_option(given: bool, limits: &StreamLimits) -> Option<u64> {
 /// wrong password, 15 for a password that was needed and not given, 16 for
 /// a file that needs --open-as or --inner ID=, 17 for a missing file the
 /// archive needs beside it, 18 for one that was refused, the status the
-/// shell sees when a signal stopped it (130 for Ctrl+C, 143 for SIGTERM),
-/// else 4.
+/// shell sees when a signal stopped it (130 for Ctrl+C, 143 for SIGTERM,
+/// 129 for SIGHUP), else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::VolumeTooSmall { .. } => 2,
@@ -4356,6 +4719,7 @@ mod tests {
                 directories_merged: 0,
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
+                outputs: Vec::new(),
                 skipped: Vec::new(),
                 bytes_written: 23,
                 crc32_verified: false,
@@ -4373,7 +4737,7 @@ mod tests {
                 apple_double: Vec::new(),
             };
             let expected = serde_json::to_value(&report).unwrap();
-            let output = extraction_report_output("snapshot", "revision", report, true);
+            let output = extraction_report_output("snapshot", "revision", report, true, None);
             // Without a signal, a cancelled extraction reports 130, as
             // after Ctrl+C.
             let code = if status == ExtractionStatus::Cancelled {
@@ -4406,6 +4770,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 11,
             crc32_verified: false,
@@ -4424,7 +4789,7 @@ mod tests {
             warnings: Vec::new(),
             apple_double: Vec::new(),
         };
-        let output = extraction_report_output("snapshot", "revision", report, false);
+        let output = extraction_report_output("snapshot", "revision", report, false, None);
         assert_eq!(output.code, 4);
         for line in [
             "arcforge-cli: extraction failed: archive I/O failed: \"b.txt\" could not be flushed to the network volume: Disk quota exceeded\n",
@@ -4450,6 +4815,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 4,
             crc32_verified: true,
@@ -4463,7 +4829,8 @@ mod tests {
             apple_double: Vec::new(),
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {
-            let output = extraction_report_output("snapshot", "revision", report(status), false);
+            let output =
+                extraction_report_output("snapshot", "revision", report(status), false, None);
             assert!(
                 output
                     .text

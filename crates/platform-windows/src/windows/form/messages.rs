@@ -165,6 +165,7 @@ pub(super) unsafe extern "system" fn frame_proc(
                 session.close();
             } else {
                 session.follow_appearance();
+                session.release();
             }
         }
         WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT

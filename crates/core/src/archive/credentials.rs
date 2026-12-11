@@ -13,6 +13,9 @@
 //! archive's canonical path, so the store, which other programs and its own
 //! management window may list, never shows where the archive is. The
 //! schema and its migration rule are in docs/architecture.md.
+//!
+//! A preset can also name a password that belongs to no archive (#48). Its
+//! item is found by a random [`CredentialId`], which is all a preset holds.
 
 use std::fmt;
 use std::io;
@@ -153,9 +156,53 @@ impl CredentialKey {
         Self(account)
     }
 
+    /// The key of a password that belongs to no archive: one a preset
+    /// names (#48).
+    pub fn for_preset(id: &CredentialId) -> Self {
+        Self(format!("preset:v1:{}", id.0))
+    }
+
     /// The account name the store keeps.
     pub fn account(&self) -> &str {
         &self.0
+    }
+}
+
+/// The name of a password in the store that a preset refers to: 128 random
+/// bits, so it says nothing about the password or what it is for. The
+/// password itself is only in the store.
+#[derive(Clone, Eq, PartialEq)]
+pub struct CredentialId(String);
+
+impl CredentialId {
+    /// A new name. It fails without the system's random numbers: a name
+    /// that could be guessed would let another preset use the password.
+    pub fn new() -> io::Result<Self> {
+        let mut random = [0_u8; 16];
+        getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+        Ok(Self(
+            random.iter().map(|byte| format!("{byte:02x}")).collect(),
+        ))
+    }
+
+    /// Read the 32 lowercase hexadecimal digits of [`Self::as_str`].
+    /// Anything else, such as a password someone wrote there, is `None`.
+    pub fn parse(text: &str) -> Option<Self> {
+        (text.len() == 32
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+        .then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for CredentialId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("CredentialId").field(&self.0).finish()
     }
 }
 
@@ -459,6 +506,30 @@ mod tests {
             CredentialKey::of_canonical(Path::new("/Users/someone/Secret plans/locked2.rar")),
             key
         );
+    }
+
+    #[test]
+    fn a_presets_password_has_a_random_name_and_no_archives_key() {
+        let id = CredentialId::new().unwrap();
+        assert_ne!(CredentialId::new().unwrap(), id);
+        assert_eq!(CredentialId::parse(id.as_str()).as_ref(), Some(&id));
+        for text in ["", SENTINEL, &"A".repeat(32), &"a".repeat(33)] {
+            assert_eq!(CredentialId::parse(text), None, "{text}");
+        }
+        let store = Arc::new(MemoryStore::new(StoreKind::Keychain));
+        let remembered = RememberedPasswords::new(store.clone());
+        let key = CredentialKey::for_preset(&id);
+        remembered.remember(&key, &password(SENTINEL)).unwrap();
+        assert_eq!(store.accounts(), [format!("preset:v1:{}", id.as_str())]);
+        assert!(
+            remembered
+                .find(&key)
+                .unwrap()
+                .unwrap()
+                .matches(SENTINEL.as_bytes())
+        );
+        // Forget All Remembered Passwords reaches it.
+        assert_eq!(remembered.forget_all().unwrap(), 1);
     }
 
     #[test]

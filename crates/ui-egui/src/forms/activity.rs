@@ -235,12 +235,14 @@ impl ArchiveWorkspace {
                             "Nothing has run yet.".into()
                         },
                         shows_detail: true,
+                        short: false,
                     }),
                 }],
             }],
             page: 0,
             search_hint: "Search".into(),
             accept: None,
+            ..Form::default()
         })
     }
 

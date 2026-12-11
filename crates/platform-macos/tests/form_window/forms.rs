@@ -11,6 +11,10 @@ pub(crate) const MARKS: u16 = 10;
 pub(crate) const FORMATS: u16 = 20;
 pub(crate) const REVEAL: u16 = 21;
 pub(crate) const ACTIVITY: u16 = 30;
+pub(crate) const RULES: u16 = 50;
+pub(crate) const AFFECTED: u16 = 51;
+pub(crate) const SAVE_AS: u16 = 53;
+pub(crate) const VALUE: u16 = 55;
 pub(crate) const COPY: u16 = 1;
 pub(crate) const CLEAR: u16 = 2;
 
@@ -42,6 +46,7 @@ fn value(value: &str, hint: &str) -> Control {
     Control::Text {
         value: value.into(),
         hint: hint.into(),
+        live: false,
     }
 }
 
@@ -84,9 +89,11 @@ pub(crate) fn settings() -> Form {
     quarantine.enabled = false;
     Form {
         title: "ArcForge Settings".into(),
+        subtitle: String::new(),
         search_hint: "Search settings".into(),
         page: 0,
         accept: None,
+        edits: 0,
         pages: vec![
             Page {
                 title: "General".into(),
@@ -220,6 +227,101 @@ pub(crate) fn formats_page() -> Page {
     }
 }
 
+/// One page with two lists, as Select by Filter is: the rules, the fields of
+/// the selected rule, and what the rules take.
+pub(crate) fn rules() -> Form {
+    let lines = |lines: &[&[&str]]| {
+        lines
+            .iter()
+            .zip(1..)
+            .map(|(cells, key)| TableRow {
+                key,
+                cells: cells.iter().map(|cell| (*cell).into()).collect(),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect()
+    };
+    const PHOTO: &[&str] = &["photos/2026/a.jpg", "JPEG image", "2.1 MB", "In photos"];
+    Form {
+        title: "Select by Filter".into(),
+        pages: vec![Page {
+            title: "Select by Filter".into(),
+            symbol: "line.3.horizontal.decrease.circle",
+            rows: vec![
+                row(
+                    52,
+                    "Filter",
+                    "",
+                    choice(&["New Filter", "Holiday Photos"], 1),
+                ),
+                row(
+                    SAVE_AS,
+                    "Save as",
+                    "",
+                    value("", "Name for a new saved filter"),
+                ),
+                row(
+                    RULES,
+                    "Rules",
+                    "A folder that matches brings everything in it. Select a rule to change it.",
+                    Control::Table(Table {
+                        columns: columns(&[("", 100)]),
+                        rows: lines(&[
+                            &["Take entries that match all of these:"],
+                            &["    Name is “photos”"],
+                            &["Leave out entries that match any of these:"],
+                            &["    Name matches pattern “*.txt”"],
+                        ]),
+                        selected: Some(1),
+                        buttons: buttons(&[
+                            (1, "Add Rule", true),
+                            (2, "Add Group", true),
+                            (3, "Remove", true),
+                        ]),
+                        short: true,
+                        ..Table::default()
+                    }),
+                ),
+                row(
+                    54,
+                    "Rule",
+                    "",
+                    choice(&["Name is", "Name matches regular expression"], 0),
+                ),
+                row(
+                    VALUE,
+                    "Value",
+                    "The name of the file or folder, without its path.",
+                    Control::Text {
+                        value: "photos".into(),
+                        hint: String::new(),
+                        live: true,
+                    },
+                ),
+                row(56, "Match case", "", Control::Toggle(false)),
+                row(
+                    AFFECTED,
+                    "Affected entries: 28 files and 2 folders, 61.3 MB",
+                    "28 of the files are taken through a matching folder.",
+                    Control::Table(Table {
+                        columns: columns(&[("Path", 50), ("Kind", 16), ("Size", 12), ("Why", 22)]),
+                        rows: lines(&[PHOTO; 30]),
+                        filters: vec!["Affected (30)".into(), "Undecided (2)".into()],
+                        buttons: buttons(&[
+                            (4, "Select", true),
+                            (5, "Extract…", true),
+                            (6, "Delete", true),
+                        ]),
+                        ..Table::default()
+                    }),
+                ),
+            ],
+        }],
+        ..Form::default()
+    }
+}
+
 /// One table with a report under it.
 pub(crate) fn activity(count: u32) -> Form {
     let rows = (0..count).map(|index| {
@@ -243,9 +345,11 @@ pub(crate) fn activity(count: u32) -> Form {
     });
     Form {
         title: "Activity".into(),
+        subtitle: String::new(),
         search_hint: "Search activity".into(),
         page: 0,
         accept: None,
+        edits: 0,
         pages: vec![Page {
             title: "Activity".into(),
             symbol: "",

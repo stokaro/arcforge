@@ -1,7 +1,7 @@
 //! What a secondary window shows, for each platform's native controls.
 //!
-//! Settings (#142), its Formats page (#144), Activity (#147) and Find a
-//! Command (#146) are windows of the same kind: pages with labeled controls
+//! Settings (#142), its Formats page (#144), Activity (#147), Find a Command
+//! (#146) and Select by Filter (#47) are windows of the same kind: pages with labeled controls
 //! and tables. The workspace describes such a window as a [`Form`]. AppKit,
 //! Win32 and the Linux workspace window each draw a form with their own
 //! controls and report what the user did as a [`FormEvent`]. The workspace
@@ -21,6 +21,9 @@
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Form {
     pub title: String,
+    /// What the pages are about, for a system that names the window after
+    /// its page. The others have it in the title.
+    pub subtitle: String,
     /// More than one page gets a list of pages beside the contents.
     pub pages: Vec<Page>,
     /// The page on screen.
@@ -30,6 +33,10 @@ pub struct Form {
     /// The command of the button that Return presses, for a window that
     /// exists to choose something. Otherwise the default button closes it.
     pub accept: Option<Accept>,
+    /// How many [`FormEvent::Edit`]s the workspace had applied when it made
+    /// this form. A window that has sent more since then shows texts that
+    /// this form does not know, and keeps them.
+    pub edits: u64,
 }
 
 /// The default button of a window that chooses a row of its table.
@@ -76,10 +83,14 @@ pub enum Control {
     Button {
         title: String,
     },
-    /// One line of text. The event comes when the user ends the editing.
+    /// One line of text.
     Text {
         value: String,
         hint: String,
+        /// Whether each change of the text is an event, for a text whose
+        /// effect is on screen while it is typed. Otherwise the event comes
+        /// when the user ends the editing.
+        live: bool,
     },
     Table(Table),
 }
@@ -104,6 +115,9 @@ pub struct Table {
     pub empty: String,
     /// Whether the selected row's `detail` has a text field under the list.
     pub shows_detail: bool,
+    /// The list has few rows, so it takes less height than others where it
+    /// shares its page. The last list of a page takes what is left.
+    pub short: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -262,6 +276,12 @@ impl Form {
             .iter()
             .flat_map(|page| &page.rows)
             .find(|row| row.key == key)
+    }
+
+    /// Whether the text of the row with `key` counts while it is typed.
+    pub fn is_live(&self, key: u16) -> bool {
+        self.row(key)
+            .is_some_and(|row| matches!(row.control, Control::Text { live: true, .. }))
     }
 
     /// Whether the window is one table, whose search field filters it.

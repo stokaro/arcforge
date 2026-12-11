@@ -12,7 +12,8 @@ use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize,
     NSControlStateValueOff, NSControlStateValueOn, NSFont, NSLineBreakMode, NSMenuItem,
-    NSPopUpButton, NSSearchField, NSSwitch, NSTextField, NSTitlePosition, NSView, NSWindow,
+    NSPopUpButton, NSSearchField, NSSwitch, NSTextField, NSTextInputClient, NSTextView,
+    NSTitlePosition, NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSRange, NSRect, NSSize};
 
@@ -41,7 +42,11 @@ const WIDE_SHARE: f64 = 0.65;
 /// The list of a table that shares its page, and the least height of one
 /// that takes the rest of the page.
 const LIST_HEIGHT: f64 = 200.0;
-const LEAST_PANE: f64 = 220.0;
+/// The same for a list with few rows.
+const SHORT_LIST_HEIGHT: f64 = 122.0;
+/// The last list with its title and buttons gets smaller than this only with
+/// the page. The notes of the rows above it take up to three lines.
+const LEAST_PANE: f64 = 170.0;
 
 /// The views of the page on screen.
 pub(super) struct Shown {
@@ -93,7 +98,7 @@ enum ControlView {
     },
 }
 
-/// The view with the keyboard, and the edit in it.
+/// The view with the keyboard, and the text in it if it is a field.
 pub(super) struct Focus {
     pub(super) identifier: String,
     edit: Option<Edit>,
@@ -102,7 +107,7 @@ pub(super) struct Focus {
 struct Edit {
     settled: String,
     typed: String,
-    selection: NSRange,
+    selection: Option<NSRange>,
 }
 
 /// The selected option of `row`.
@@ -195,15 +200,23 @@ impl Shown {
                 })
     }
 
-    /// Put the values of `page` in the views. True when one of them now
-    /// needs another size.
-    pub(super) fn apply(&self, host: &FormHost, page: &Page, form: &Form, query: &str) -> bool {
+    /// Put the values of `page` in the views. `answered` is false for a form
+    /// that is older than a text the user typed. True when one of the views
+    /// now needs another size.
+    pub(super) fn apply(
+        &self,
+        host: &FormHost,
+        page: &Page,
+        form: &Form,
+        query: &str,
+        answered: bool,
+    ) -> bool {
         let mut moved = false;
         let mut above = page.title.as_str();
         for (views, row) in self.rows.iter().zip(&page.rows) {
             moved |= match views {
                 RowViews::Heading(labels) => labels.apply(row),
-                RowViews::Setting(setting) => setting.apply(row),
+                RowViews::Setting(setting) => setting.apply(row, answered),
                 RowViews::Table(pane) => {
                     // A heading or a title that already names the table.
                     let named = form.is_table() || row.label == above;
@@ -263,7 +276,12 @@ impl Shown {
                     let tall = if last {
                         rest.max(LEAST_PANE)
                     } else {
-                        pane.height(LIST_HEIGHT, inner)
+                        let list = if pane.short {
+                            SHORT_LIST_HEIGHT
+                        } else {
+                            LIST_HEIGHT
+                        };
+                        pane.height(list, inner)
                     };
                     pane.lay_out(rect(left, top, inner, tall));
                     top += tall;
@@ -322,16 +340,44 @@ impl Shown {
         views
     }
 
+    /// The user changed the text of `field`. The event for its row when the
+    /// text counts while it is typed.
+    pub(super) fn type_text(&self, field: &NSTextField, form: &Form) -> Option<FormEvent> {
+        self.settings()
+            .find(|setting| setting.is(field))
+            .filter(|setting| form.is_live(setting.key))?
+            .take_edit()
+    }
+
     /// The user left `field`. The event for its row when the text changed;
     /// otherwise the field shows the form's value again.
-    pub(super) fn end_edit(&self, field: &NSTextField, form: &Form) -> Option<FormEvent> {
+    pub(super) fn end_edit(
+        &self,
+        field: &NSTextField,
+        form: &Form,
+        answered: bool,
+    ) -> Option<FormEvent> {
         let setting = self.settings().find(|setting| setting.is(field))?;
         setting.take_edit().or_else(|| {
             if let Some(row) = form.row(setting.key) {
-                setting.apply(row);
+                setting.apply(row, answered);
             }
             None
         })
+    }
+
+    /// Whether an input method has unfinished text in a field of the page.
+    pub(super) fn composes(&self) -> bool {
+        self.settings()
+            .filter_map(|setting| match &setting.control {
+                ControlView::Text { field, .. } => field.currentEditor(),
+                _ => None,
+            })
+            .any(|editor| {
+                editor
+                    .downcast_ref::<NSTextView>()
+                    .is_some_and(|editor| editor.hasMarkedText())
+            })
     }
 
     /// The events of the text fields whose edit has not ended. The edits
@@ -391,24 +437,18 @@ impl Shown {
             .find(|stop| focused.isDescendantOf(stop))?;
         let identifier = stop.accessibilityIdentifier()?.to_string();
         let edit = self.settings().find_map(|setting| match &setting.control {
-            ControlView::Text { field, settled } if is_same(field, &stop) => {
-                let typed = field.stringValue().to_string();
-                let settled = settled.borrow().clone();
-                (typed != settled).then(|| Edit {
-                    settled,
-                    typed,
-                    selection: field
-                        .currentEditor()
-                        .map_or(NSRange::new(0, 0), |editor| editor.selectedRange()),
-                })
-            }
+            ControlView::Text { field, settled } if is_same(field, &stop) => Some(Edit {
+                settled: settled.borrow().clone(),
+                typed: field.stringValue().to_string(),
+                selection: field.currentEditor().map(|editor| editor.selectedRange()),
+            }),
             _ => None,
         });
         Some(Focus { identifier, edit })
     }
 
     /// Give the keyboard, and the edit, to the same control of these views.
-    pub(super) fn restore_focus(&self, window: &NSWindow, focus: Focus) {
+    pub(super) fn restore_focus(&self, window: &NSWindow, focus: Focus, answered: bool) {
         let Some(stop) = self.stops().into_iter().find(|stop| {
             stop.accessibilityIdentifier()
                 .is_some_and(|identifier| identifier.to_string() == focus.identifier)
@@ -423,10 +463,16 @@ impl Shown {
             if let ControlView::Text { field, settled } = &setting.control
                 && is_same(field, &stop)
             {
-                settled.replace(edit.settled.clone());
-                field.setStringValue(&text(&edit.typed));
-                if let Some(editor) = field.currentEditor() {
-                    editor.setSelectedRange(edit.selection);
+                // The form does not know this text yet.
+                if !answered || edit.typed != edit.settled {
+                    settled.replace(edit.settled.clone());
+                    field.setStringValue(&text(&edit.typed));
+                }
+                if let Some(editor) = field.currentEditor()
+                    && let Some(selection) = edit.selection
+                    && field.stringValue().to_string() == edit.typed
+                {
+                    editor.setSelectedRange(selection);
                 }
             }
         }
@@ -559,8 +605,8 @@ impl Setting {
             )
     }
 
-    fn apply(&self, row: &Row) -> bool {
-        let moved = self.labels.apply(row) | self.control.apply(&row.control);
+    fn apply(&self, row: &Row, answered: bool) -> bool {
+        let moved = self.labels.apply(row) | self.control.apply(&row.control, answered);
         let view = self.control.view();
         if view.isEnabled() != row.enabled {
             view.setEnabled(row.enabled);
@@ -667,6 +713,8 @@ impl ControlView {
                     );
                     button.setTarget(Some(host));
                     button.setAction(Some(sel!(formChoose:)));
+                    // The end of a path says more than its middle.
+                    button.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
                     Self::Choice {
                         button,
                         options: RefCell::new(Vec::new()),
@@ -702,7 +750,7 @@ impl ControlView {
         }
     }
 
-    fn apply(&self, control: &Control) -> bool {
+    fn apply(&self, control: &Control, answered: bool) -> bool {
         match (self, control) {
             (Self::Toggle(switch), Control::Toggle(on)) => {
                 let state = if *on {
@@ -743,9 +791,9 @@ impl ControlView {
                 }
                 changed
             }
-            (Self::Text { field, settled }, Control::Text { value, hint }) => {
+            (Self::Text { field, settled }, Control::Text { value, hint, .. }) => {
                 let unfinished = field.stringValue().to_string() != *settled.borrow();
-                if !unfinished && *settled.borrow() != *value {
+                if answered && !unfinished && *settled.borrow() != *value {
                     field.setStringValue(&text(value));
                     settled.replace(value.clone());
                 }

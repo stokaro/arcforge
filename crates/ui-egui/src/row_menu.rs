@@ -73,10 +73,14 @@ pub(super) fn popup_button(
             // `add_sized` centers the space it is given in the row. A button
             // taller than that space would hang below the row's center.
             let height = super::extract_into::control_height(ui);
+            // The end of a path says more than its middle (#793).
+            let spacing = ui.spacing();
+            let room = width - 2.0 * spacing.button_padding.x - spacing.icon_spacing - 8.0;
+            let shown = super::elide(ui, value, room, super::Elision::Middle);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.add_sized(
                     egui::vec2(width, height),
-                    egui::Button::new(value).truncate().right_text(disclosure),
+                    egui::Button::new(shown).truncate().right_text(disclosure),
                 )
             })
             .inner
@@ -1279,8 +1283,10 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn archive_column_menu(&self) -> Vec<MenuEntry> {
+    pub(super) fn archive_column_menu(&self, heading: Option<super::Column>) -> Vec<MenuEntry> {
         super::columns::menu(
+            heading,
+            self.column_order,
             self.column_mask,
             self.auto_size_columns,
             self.applied_list_order.folders_first,
@@ -1307,7 +1313,7 @@ impl ArchiveWorkspace {
     pub(super) fn keyboard_context_menu(
         &mut self,
         context: &egui::Context,
-        column_header: Option<(egui::Id, egui::Pos2)>,
+        column_header: Option<(egui::Id, super::Column, egui::Pos2)>,
     ) {
         // Only use a row or header drawn in this layout pass.
         let selected_rect = self.selected_row_rect.take();
@@ -1317,8 +1323,8 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
-        if let Some((id, anchor)) = column_header {
-            self.open_keyboard_menu(self.archive_column_menu(), anchor, Some(id));
+        if let Some((id, column, anchor)) = column_header {
+            self.open_keyboard_menu(self.archive_column_menu(Some(column)), anchor, Some(id));
             return;
         }
         let list = self.list_rect;

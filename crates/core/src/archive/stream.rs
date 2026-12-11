@@ -160,6 +160,15 @@ impl StreamFormat {
         }
     }
 
+    /// The format whose files end in `suffix`, also as a short TAR suffix.
+    pub(crate) fn of_suffix(suffix: &str) -> Option<Self> {
+        let suffix = suffix.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|format| {
+            let mut own = format.suffixes().iter().chain(format.tar_suffixes());
+            own.any(|own| *own == suffix)
+        })
+    }
+
     /// The codec in the format's support record.
     pub const fn codec(self) -> &'static str {
         match self {

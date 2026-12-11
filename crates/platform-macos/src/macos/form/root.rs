@@ -110,7 +110,7 @@ impl Kind {
     fn sizes(self) -> (NSSize, NSSize) {
         match self {
             Self::Pages => (NSSize::new(800.0, 540.0), NSSize::new(680.0, 400.0)),
-            Self::Page => (NSSize::new(540.0, 420.0), NSSize::new(420.0, 240.0)),
+            Self::Page => (NSSize::new(640.0, 740.0), NSSize::new(480.0, 400.0)),
             Self::Table => (NSSize::new(720.0, 480.0), NSSize::new(480.0, 320.0)),
         }
     }
@@ -147,6 +147,9 @@ impl FormHost {
         };
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
+        }
+        if window.subtitle().to_string() != form.subtitle {
+            window.setSubtitle(&text(&form.subtitle));
         }
         if let Some(field) = &root.search
             && field

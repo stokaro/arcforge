@@ -106,13 +106,14 @@ and COM interfaces on the same thread.
   revision. The dialog shows the full review notice in a scrollable,
   read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
 
-- Settings, Activity and Find a Command show an `arcforge-form` `Form` in a
-  resizable dialog with system controls. `FormWindow` runs each one on a
-  thread of its own with its own message loop. The archive window leaves a
-  new form in a mailbox and posts a message. Nothing waits for the other
-  thread, except `close`, which returns when the window is gone and its owner
-  is on again. It answers sent messages meanwhile, because enabling and
-  activating the owner sends some to the archive window's thread.
+- Settings, Activity, Find a Command and Select by Filter show an
+  `arcforge-form` `Form` in a resizable dialog with system controls.
+  `FormWindow` runs each one on a thread of its own with its own message loop.
+  The archive window leaves a new form in a mailbox and posts a message.
+  Nothing waits for the other thread, except `close`, which returns when the
+  window is gone and its owner is on again. It answers sent messages
+  meanwhile, because enabling and activating the owner sends some to the
+  archive window's thread.
 - Both dialog procedures read their session from `DWLP_USER`, which the
   creation parameter sets. The session outlives its windows and is cleared
   with their last message. Nothing in it stays borrowed across a call that
@@ -122,6 +123,13 @@ and COM interfaces on the same thread.
   timer looks whether the owner still exists. A window that is the owner of a
   question lends its handle through `HasWindowHandle`; user32 refuses it once
   the window is gone.
+- A text field can report each change instead of the finished text. The
+  window's thread can then read a form that is older than the text, so each
+  form has the number of edits it knows, and an older one leaves the texts
+  alone. While an input method has unfinished text in a field, new controls
+  for the same page wait. `ImmGetContext`, `ImmGetCompositionStringW` without
+  a buffer and `ImmReleaseContext` ask for that text on the window's thread,
+  which releases the context before anything else runs.
 - Screen readers get the name of a field or a list from the label before it
   in the Tab order. Controls without a visible label have a hidden one.
   `form_pictures` draws the windows into files, for a look at them without a
@@ -134,8 +142,11 @@ and COM interfaces on the same thread.
   messages color the rest. It is on only where the dark menus below work. A
   contrast theme keeps its own colors. `dark.rs` draws the parts for which
   the theme has no readable color: the title of a check box, the hint of an
-  empty field and, in both appearances, a label that is off. The other
-  dialogs of this crate and the task dialogs stay light.
+  empty field and, in both appearances, a label that is off. The task dialogs
+  stay light.
+- The dialogs made from a template (Open by Path, the options, conflicts and
+  progress of an extraction, and the passwords) get the same dark look in
+  `dark_dialog.rs` when they open, and keep it until they close (#804).
 
 - Extraction progress uses an owned dialog with a native progress-bar
   control and Cancel button. A workspace stage owns each dialog session.
@@ -227,6 +238,16 @@ and COM interfaces on the same thread.
   this app" checkbox (`OAIF_ALLOW_REGISTRATION`, `OAIF_REGISTER_EXT`), as
   Explorer does; a cancelled dialog is not an error.
 
+- Notifications (#64) are an icon in the notification area with its text
+  (`Shell_NotifyIconW`). Each has a thread of its own with a message-only
+  window, which takes a click and brings the archive window to the front. The
+  icon goes away with a click, when ArcForge is in front again after ten
+  seconds, or when it quits (`remove_notifications`): Windows drops the text
+  with the icon. The texts are copied into fixed arrays, cut between
+  characters. A toast needs an application identity, which a portable copy
+  cannot have without a registry key or a shortcut.
+  [Notifications and the notification area](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
+
 - New Archive's save panel (#502) is the common item Save dialog,
   `IFileSaveDialog` from the `windows` crate. Its "Save as type" list is
   the archive type: `SetFileTypes` lists each type with the pattern
@@ -264,7 +285,8 @@ The crate depends on `windows` 0.62 (`Win32_Foundation`,
 `Win32_System_LibraryLoader`, `Win32_System_Recovery`, `Win32_System_Shutdown`,
 `Win32_System_StationsAndDesktops`, `Win32_System_SystemInformation`, `Win32_System_Threading`,
 `Win32_UI_Accessibility`, `Win32_UI_Controls`, `Win32_UI_HiDpi`,
-`Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell`, and `Win32_UI_WindowsAndMessaging`).
+`Win32_UI_Input_Ime`, `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell`, and
+`Win32_UI_WindowsAndMessaging`).
 The desktop executable's Common Controls v6 manifest provides `TaskDialogIndirect`
 and the themed edit and button controls.
 

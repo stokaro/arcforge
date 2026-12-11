@@ -22,6 +22,17 @@ commands. Never reconstruct a native path from the display path returned by
 caller that checks exit codes, parses the response envelopes, and verifies
 output bytes.
 
+## Work after an archive operation
+
+A script that only waits for an archive to be finished can let the CLI do the
+next step: `--after-run` starts a program with an argument array and gives it a
+JSON document with the native paths of the archives and their sources.
+`--after-trash-sources` and `--after-move-sources` move the sources once the
+result is verified. Exit code 19 says that the archive is finished and something
+after it was not done, so a caller does not repeat the archive work.
+[Post-actions](post-actions.md) describes the options, the plan file and both JSON
+documents.
+
 ## Proposed operation contract
 
 The facade owns request validation, view and job identity, and terminal
@@ -38,7 +49,8 @@ GUI and headless clients use the same outcomes.
 | Test or hash content | `test_archive`, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
 | Publish an archive edit or filename conversion | Current staged edits, verified save transaction and UTF-8-copy APIs; publish only a supported variant |
 | Create a new archive | `plan_new_archive_inputs` and `create_archive` stream confirmed disk inputs and publish a verified ZIP |
-| Format conversion and preset management | Planned. Discovery and submission return that state without performing an archive operation |
+| Preset management | Implemented as the `preset` command, with `--preset` and `--preset-file` for `create` and `extract`. See [presets](presets.md) |
+| Format conversion | Planned. Discovery and submission return that state without performing an archive operation |
 | Poll, cancel or subscribe | Proposed terminal/job facade with the current `CancellationToken`, report and progress types; the experiment exercises the shared core |
 
 ### Paths, selections and options

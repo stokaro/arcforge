@@ -4,6 +4,8 @@
 //! winit reports no system appearance on X11 or Wayland. GTK 4, libadwaita
 //! and Qt read it from the XDG Settings portal, and so does ArcForge.
 //!
+//! A notification goes to the desktop's own service over D-Bus.
+//!
 //! Open With reads the applications for a type from the freedesktop
 //! databases, starts one through `gio launch`, and shows the desktop's own
 //! chooser through the OpenURI portal.
@@ -18,9 +20,15 @@ mod file_chooser;
 #[cfg(target_os = "linux")]
 mod file_icons;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod notification;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
+mod trash;
 mod window;
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use notification::{notifications_unavailable, notify};
+pub use trash::{trash, trash_unavailable};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::export_window_async;
 #[cfg(target_os = "linux")]
@@ -85,29 +93,6 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("gio open returned {status}"))
-    }
-}
-
-/// Move `path` to the desktop's Trash with `gio trash`, which follows the
-/// freedesktop Trash specification. A volume without a Trash folder makes it
-/// fail rather than delete the file.
-pub fn trash(path: &std::path::Path) -> Result<(), String> {
-    let output = std::process::Command::new("gio")
-        .arg("trash")
-        .arg("--")
-        .arg(path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .map_err(|error| format!("gio: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let message = String::from_utf8_lossy(&output.stderr);
-    match message.lines().next().map(str::trim) {
-        Some(line) if !line.is_empty() => Err(line.to_owned()),
-        _ => Err(format!("gio trash returned {}", output.status)),
     }
 }
 

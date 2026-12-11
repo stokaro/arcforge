@@ -35,6 +35,34 @@ pub(super) fn decode(
         .then(|| decode_image(bytes, format, cancel).map(color_image))
 }
 
+/// Whether the name is that of an image this build decodes.
+pub(super) fn has_image_name(name: &str) -> bool {
+    ImageFormat::from_path(name).is_ok_and(|format| format.reading_enabled())
+}
+
+/// The image within `side` pixels, or at its own size when it is smaller.
+/// None when the bytes are not an image this build decodes.
+pub(super) fn thumbnail(
+    bytes: &[u8],
+    name: &str,
+    side: u32,
+    cancel: &CancellationToken,
+) -> Option<egui::ColorImage> {
+    let format = image::guess_format(bytes)
+        .ok()
+        .or_else(|| {
+            ImageFormat::from_path(name)
+                .ok()
+                .filter(|format| *format == ImageFormat::Tga)
+        })
+        .filter(ImageFormat::reading_enabled)?;
+    let mut decoded = decode_image(bytes, format, cancel).ok()?;
+    if decoded.width().max(decoded.height()) > side {
+        decoded = decoded.thumbnail(side, side);
+    }
+    Some(color_image(decoded))
+}
+
 fn decode_image(
     bytes: &[u8],
     format: ImageFormat,

@@ -124,6 +124,33 @@ fn a_save_a_test_and_an_export_add_one_entry_each_with_the_sentence_shown() {
     assert_eq!(workspace.activity.linked("Something else"), None);
 }
 
+/// On Windows the menus say "New archive", so the log does too (#806).
+#[test]
+fn the_log_names_the_operations_as_the_menus_of_the_platform_do() {
+    let names = [
+        (ActivityKind::Create, "New Archive"),
+        (ActivityKind::ExportListing, "Export Listing"),
+        (ActivityKind::RebuildVolumes, "Rebuild Volumes"),
+    ];
+    for (kind, name) in names {
+        let name = crate::new_archive::platform_case(name);
+        assert_eq!(kind.label(), name);
+        let entry = ActivityEntry {
+            kind,
+            outcome: ActivityOutcome::Completed,
+            source: None,
+            destination: None,
+            started: 1,
+            finished: 2,
+            summary: String::new(),
+            warnings: Vec::new(),
+            report: String::new(),
+        };
+        let text = entry.text("now", |path| path.display().to_string());
+        assert!(text.starts_with(&format!("{name} · Completed\n")), "{text}");
+    }
+}
+
 #[test]
 fn a_canceled_operation_is_logged_as_canceled() {
     let fixture = Fixture::new(b"unused.txt");
@@ -287,6 +314,7 @@ fn a_failed_creation_with_hidden_names_is_logged_without_them() {
                 encrypt_names,
             })),
             mode: ViewMode::Outline,
+            after: None,
         };
         let mut workspace = ArchiveWorkspace::default();
         workspace.activity.running(Running::new(ticket, &task));

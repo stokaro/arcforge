@@ -17,6 +17,7 @@ mod editing;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;
+mod filter;
 mod free_space;
 mod inputs;
 mod integrity;
@@ -38,6 +39,8 @@ pub mod passphrase;
 mod password;
 mod placement;
 mod portable_cleanup;
+pub mod post_action;
+pub mod preset;
 mod preview_host;
 mod preview_model;
 mod provider;
@@ -96,11 +99,13 @@ pub use editing::{
 pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
+pub use filter::*;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
     MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
-    StagedFiles, StagedInput, UpdateMode, plan_inputs, plan_new_archive_inputs,
+    StagedFiles, StagedInput, UpdateMode, plan_filtered_archive_inputs, plan_inputs,
+    plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
@@ -875,6 +880,9 @@ pub enum ArchiveError {
     /// An entry reference from another snapshot, source revision or
     /// provider. Reopen the archive and select the entry again.
     StaleEntryReference(EntryId),
+    /// A filter chose entries of an earlier state of the document: its names,
+    /// its staged changes or the archive changed since.
+    StaleSelection,
     /// The format is supported by a provider that is not available on this
     /// machine, such as an optional helper that is not installed. This is
     /// not a statement about the input.
@@ -910,6 +918,11 @@ pub enum ArchiveError {
         entries: Vec<EntryId>,
     },
     InvalidDestination(String),
+    /// The actions after the operation cannot be done as they were planned.
+    /// Found before the work, so nothing was written.
+    PostActions(String),
+    /// The filter for an extraction takes none of the selected entries.
+    FilterTakesNothing,
     DestinationExists(String),
     DestinationChanged,
     /// Extraction into an existing folder stopped before writing because
@@ -1046,6 +1059,9 @@ impl fmt::Display for ArchiveError {
                 f,
                 "entry {id} was selected in an earlier view of this archive; reopen it and select the entry again"
             ),
+            Self::StaleSelection => f.write_str(
+                "the archive changed after the filter was applied; apply the filter again",
+            ),
             Self::ProviderUnavailable { provider, reason } => {
                 write!(f, "the {provider} provider is not available: {reason}")
             }
@@ -1101,6 +1117,12 @@ impl fmt::Display for ArchiveError {
                 "{} archive entries map to the same output path {path:?}",
                 entries.len()
             ),
+            Self::FilterTakesNothing => {
+                f.write_str("the filter takes none of these entries, so nothing was extracted")
+            }
+            Self::PostActions(message) => {
+                write!(f, "the actions afterward are not possible: {message}")
+            }
             Self::InvalidDestination(message) => {
                 write!(f, "invalid destination: {message}")
             }

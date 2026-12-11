@@ -26,6 +26,9 @@ mod file_icons;
 mod file_picker;
 mod filename_review;
 mod filesystem;
+mod filter_preview;
+mod filter_rules;
+mod filter_selection;
 mod folder_list;
 mod forms;
 pub mod gtk_alert;
@@ -50,7 +53,9 @@ mod open_path;
 mod open_with;
 mod password_prompt;
 mod portable_cleanup;
+mod post_actions;
 mod preferences;
+mod preset_use;
 mod preview_image;
 mod preview_pdf;
 mod preview_syntax;
@@ -73,6 +78,7 @@ mod system_open;
 mod tab_strip;
 mod temporary_copies;
 mod testing;
+mod thumbnails;
 pub mod typography;
 pub mod zenity;
 
@@ -95,7 +101,7 @@ pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
-pub use forms::{FormHost, FormUpdate, FormWindow, SettingsPage};
+pub use forms::{FilterStart, FormHost, FormUpdate, FormWindow, SettingsPage};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
 pub use open_path::{
@@ -104,7 +110,9 @@ pub use open_path::{
 pub use open_with::{
     Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
 };
+pub use post_actions::SharedPostActionHost;
 pub use preferences::settings_path;
+pub use preset_use::{EDIT_PRESETS, NO_PRESET, PresetChoice, PresetMenu};
 pub use relocation::{MOVE_TO_TRASH, MovePlace, MoveTarget, Place};
 pub use row_menu::{ChecksumAlgorithm, ContextMenu, FilesAction, MenuCommand, MenuEntry};
 pub use system_clipboard::{ClipboardError, SystemClipboard, install_clipboard};
@@ -140,6 +148,7 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::VERSION;
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
+use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase,
@@ -182,7 +191,14 @@ impl Wake for PickerRepaint {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceCommand {
     PortableCleanup,
+    /// With the default preset, if there is one.
     NewArchive,
+    /// File > New Archive with Preset (#48).
+    NewArchiveWith(PresetChoice),
+    /// Extract with Preset: everything, as Extract All does.
+    ExtractWith(PresetChoice),
+    /// Settings at the saved presets.
+    OpenPresetSettings,
     OpenArchive,
     OpenByPath,
     /// File > Open As: ask which other interpretation of the open file to
@@ -257,6 +273,11 @@ pub enum WorkspaceCommand {
     SortDescending(bool),
     /// View > Columns and the column header menu.
     ToggleColumn(Column),
+    /// Move a column of the archive list one place.
+    MoveColumn {
+        column: Column,
+        left: bool,
+    },
     ToggleAutoSizeColumns,
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
@@ -281,6 +302,8 @@ pub enum WorkspaceCommand {
     RefreshSelectedPlace,
     SelectAll,
     ClearSelection,
+    /// Edit > Select by Filter: choose entries by rules (#47).
+    SelectByFilter(FilterStart),
     CancelOperation,
     Cut,
     Copy,
@@ -352,6 +375,7 @@ pub struct ToolbarState {
     pub can_open_preview_window: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
+    pub can_select_by_filter: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
@@ -399,6 +423,9 @@ pub struct ToolbarState {
     pub can_trash_archive: bool,
     /// The folders the user added to Files, which the Move menu lists too.
     pub move_places: Vec<MovePlace>,
+    /// The saved presets for a new archive and for an extraction (#48).
+    pub create_presets: PresetMenu,
+    pub extract_presets: PresetMenu,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -453,6 +480,11 @@ enum NativePickerPurpose {
     /// value's original bytes (#554); what it writes waits in
     /// `apple_double_view::AppleDoubleViews::export`.
     ExportAppleDoubleValue,
+    /// A folder, a program or a file for the saved preset `id` (#48).
+    Preset {
+        purpose: forms::PresetPath,
+        id: String,
+    },
 }
 
 #[derive(Default)]
@@ -473,6 +505,8 @@ enum ExtractionState {
 #[derive(Default)]
 struct ExtractionDialog {
     open: bool,
+    /// The preset the form was filled in with (#48).
+    preset: Option<preset_use::ExtractionPreset>,
     scope: ExtractionScope,
     /// The new folder for `Placement::NewDirectory`; its parent is the folder
     /// chosen in the panel.
@@ -529,6 +563,10 @@ struct ExtractionRequest {
     folders: BTreeSet<String>,
     destination: PathBuf,
     options: ExtractionOptions,
+    /// Of these only what the preset's filter takes (#48).
+    filter: Option<arcforge_core::archive::FilterRules>,
+    /// What follows once everything is extracted (#64).
+    after: Option<preset_use::FollowUp>,
 }
 
 #[derive(Clone, Copy)]
@@ -606,6 +644,13 @@ pub struct NativeWorkspaceColors {
 }
 
 #[derive(Clone, Copy)]
+struct ColumnMove {
+    column: Column,
+    /// From the heading's left edge to the pointer.
+    grip: f32,
+}
+
+#[derive(Clone, Copy)]
 struct ColumnResize {
     column: Column,
     press_x: f32,
@@ -654,6 +699,9 @@ pub struct ArchiveWorkspace {
     /// A command chosen while the inline editor was open; it runs once the
     /// typed name is staged.
     command_after_rename: Option<WorkspaceCommand>,
+    saved_filters: arcforge_core::settings::saved::SavedList<arcforge_core::archive::FilterRules>,
+    /// What Select by Filter chose, until the list shows it.
+    selecting: Option<filter_selection::Selecting>,
     /// A folder New Folder just added; the next frame selects it and opens
     /// its name editor.
     created_folder: Option<String>,
@@ -773,6 +821,8 @@ pub struct ArchiveWorkspace {
     favorites_content_width: f32,
     favorites_names_only: bool,
     file_icons: Option<file_icons::FileIcons>,
+    /// Started by the first Icons view.
+    thumbnails: Option<thumbnails::Thumbnails>,
     show_sidebar: bool,
     /// Favorites and Inspector visibility as last saved.
     saved_panes: (bool, bool),
@@ -785,6 +835,9 @@ pub struct ArchiveWorkspace {
     auto_size_columns: bool,
     column_widths: [u16; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
     column_resize: Option<ColumnResize>,
+    column_order: columns::ColumnOrder,
+    /// The heading being dragged to another place.
+    column_move: Option<ColumnMove>,
     list_order: columns::Order,
     applied_list_order: columns::Order,
     saved_folders_first: bool,
@@ -998,6 +1051,23 @@ pub struct ArchiveWorkspace {
     appearance: Appearance,
     settings_path: Option<PathBuf>,
     settings_saver: Option<preferences::SettingsSaver>,
+    /// The settings file as this window knows it, with every change it made
+    /// since.
+    stored: arcforge_core::settings::Settings,
+    /// The saved presets (#48), as `stored` has them.
+    presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
+    preset_work: forms::PresetWork,
+    /// The preset the next new archive starts with (#48).
+    next_preset: Option<preset_use::Used<arcforge_core::archive::preset::CreatePreset>>,
+    /// The preset the next extraction form is filled in with.
+    next_extraction_preset: Option<preset_use::Used<arcforge_core::archive::preset::ExtractPreset>>,
+    /// Why the default preset was left out of the operation that starts.
+    preset_left_out: Option<String>,
+    /// The actions after an operation whose result was just applied.
+    actions_ready: Option<arcforge_core::archive::post_action::PostActions>,
+    /// The window had the keyboard in the last frame. When it comes back
+    /// the command line may have changed the presets.
+    had_focus: bool,
     /// Favorites list hidden entries. Off by default, as in the platform's
     /// file manager.
     show_hidden_files: bool,
@@ -1033,6 +1103,7 @@ pub struct ArchiveWorkspace {
     help: help::Help,
     /// The archive file being moved or trashed.
     relocating: Option<relocation::Relocating>,
+    post_actions: post_actions::PostActionRuns,
     /// The folder the Rename and Move save panel opens in.
     move_panel_folder: Option<PathBuf>,
     /// What the status bar says once the moved archive is open again.
@@ -1132,6 +1203,8 @@ impl ArchiveWorkspace {
             apple_double: apple_double_view::AppleDoubleViews::default(),
             apple_double_section_height: 0.0,
             command_after_rename: None,
+            saved_filters: Settings::default().saved(),
+            selecting: None,
             created_folder: None,
             comment_draft: None,
             clipboard: None,
@@ -1217,6 +1290,7 @@ impl ArchiveWorkspace {
             favorites_content_width: 0.0,
             favorites_names_only: false,
             file_icons: None,
+            thumbnails: None,
             show_sidebar: true,
             saved_panes: (true, true),
             settings_unreadable: false,
@@ -1226,6 +1300,8 @@ impl ArchiveWorkspace {
             auto_size_columns: true,
             column_widths: [0; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
             column_resize: None,
+            column_order: columns::ColumnOrder::default(),
+            column_move: None,
             list_order: columns::Order::default(),
             applied_list_order: columns::Order::default(),
             saved_folders_first: false,
@@ -1380,6 +1456,14 @@ impl ArchiveWorkspace {
             appearance: Appearance::System,
             settings_path: None,
             settings_saver: None,
+            stored: arcforge_core::settings::Settings::default(),
+            presets: Settings::default().presets(),
+            preset_work: forms::PresetWork::default(),
+            next_preset: None,
+            next_extraction_preset: None,
+            preset_left_out: None,
+            actions_ready: None,
+            had_focus: true,
             show_hidden_files: false,
             opening_file: None,
             temporary: temporary_copies::TemporaryWork::default(),
@@ -1396,6 +1480,7 @@ impl ArchiveWorkspace {
             open_with_context: None,
             help: help::Help::default(),
             relocating: None,
+            post_actions: post_actions::PostActionRuns::default(),
             move_panel_folder: None,
             relocated_status: None,
             trash_request: None,
@@ -1557,12 +1642,14 @@ impl ArchiveWorkspace {
                 && self.selected_folder.is_none(),
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
+            can_select_by_filter: has_archive && self.can_open_settings(),
             can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
                     .as_ref()
                     .is_some_and(|review| !review.alert_open())
                 || self.relocating.is_some()
+                || self.post_actions.can_stop()
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
@@ -1636,6 +1723,8 @@ impl ArchiveWorkspace {
             can_move_archive: self.can_move_archive(),
             can_trash_archive: self.can_trash_archive(),
             move_places: self.move_places(),
+            create_presets: self.preset_menu(arcforge_core::archive::preset::PresetKind::Create),
+            extract_presets: self.preset_menu(arcforge_core::archive::preset::PresetKind::Extract),
         }
     }
 
@@ -2100,6 +2189,7 @@ impl ArchiveWorkspace {
                 mask: self.column_mask,
                 auto_size: self.auto_size_columns,
                 widths: self.column_widths,
+                order: self.column_order.saved(),
             },
             context,
         );
@@ -2161,6 +2251,83 @@ impl ArchiveWorkspace {
                 self.save_archive_columns(&response.ctx);
             }
         }
+    }
+
+    pub(crate) fn set_auto_size_columns(&mut self, on: bool, context: &egui::Context) {
+        self.column_resize = None;
+        self.auto_size_columns = on;
+        self.save_archive_columns(context);
+    }
+
+    /// Move the heading that is dragged. `headings` are those on screen, from
+    /// left to right. Name stays the first.
+    fn drag_archive_column(
+        &mut self,
+        ui: &egui::Ui,
+        header: egui::Rect,
+        headings: &[(Column, egui::Rect)],
+    ) {
+        let Some(dragged) = self.column_move else {
+            return;
+        };
+        let Some((_, rect)) = headings
+            .iter()
+            .find(|(column, _)| *column == dragged.column)
+        else {
+            self.column_move = None;
+            return;
+        };
+        let (pointer, down) =
+            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let Some(pointer) = pointer else {
+            return;
+        };
+        let before = headings
+            .iter()
+            .skip(1)
+            .find(|(_, rect)| pointer.x < rect.center().x);
+        if !down {
+            self.column_move = None;
+            if self
+                .column_order
+                .move_before(dragged.column, before.map(|(column, _)| *column))
+            {
+                self.save_archive_columns(ui.ctx());
+            }
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let clip = ui.clip_rect();
+        if !clip.x_range().contains(pointer.x) {
+            let edge = egui::Rect::from_center_size(
+                egui::pos2(pointer.x, header.center().y),
+                egui::vec2(24.0, header.height()),
+            );
+            ui.scroll_to_rect_animation(edge, None, egui::style::ScrollAnimation::none());
+            ui.ctx().request_repaint();
+        }
+        let ghost = egui::Rect::from_min_size(
+            egui::pos2(pointer.x - dragged.grip, header.top()),
+            rect.size(),
+        );
+        // The heading below must not show through the text of this one.
+        ui.painter().rect_filled(ghost, 3, ui.visuals().window_fill);
+        ui.painter()
+            .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
+        paint_header_cell(ui, ghost, dragged.column, None);
+        let gap = before.map_or_else(
+            || {
+                headings
+                    .last()
+                    .map_or(header.right(), |(_, rect)| rect.right())
+            },
+            |(_, rect)| rect.left(),
+        );
+        ui.painter().vline(
+            gap,
+            header.y_range(),
+            egui::Stroke::new(2.0, workspace_selection_color(ui)),
+        );
     }
 
     fn can_change_folder_order(&self) -> bool {
@@ -2298,7 +2465,16 @@ impl ArchiveWorkspace {
         }
         match command {
             WorkspaceCommand::NewArchive if self.workspace_idle() => {
-                self.request_transition(Transition::NewArchive, context);
+                self.request_new_archive(None, context);
+            }
+            WorkspaceCommand::NewArchiveWith(choice) if self.workspace_idle() => {
+                self.request_new_archive(Some(choice), context);
+            }
+            WorkspaceCommand::ExtractWith(choice) => {
+                self.open_extraction_with(ExtractionScope::All, Some(choice));
+            }
+            WorkspaceCommand::OpenPresetSettings => {
+                self.open_settings(Some(SettingsPage::Presets));
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
             WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
@@ -2492,10 +2668,15 @@ impl ArchiveWorkspace {
                 self.column_mask ^= column.bit();
                 self.save_archive_columns(context);
             }
+            WorkspaceCommand::MoveColumn { column, left } => {
+                if let Some(before) = self.column_order.step(column, left, self.column_mask)
+                    && self.column_order.move_before(column, before)
+                {
+                    self.save_archive_columns(context);
+                }
+            }
             WorkspaceCommand::ToggleAutoSizeColumns => {
-                self.column_resize = None;
-                self.auto_size_columns = !self.auto_size_columns;
-                self.save_archive_columns(context);
+                self.set_auto_size_columns(!self.auto_size_columns, context);
             }
             WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
                 self.show_changes = !self.show_changes;
@@ -2584,6 +2765,13 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ClearSelection if !self.blocks_selection && self.workspace_idle() => {
                 self.clear_selection();
             }
+            // Settings opens a filter to edit it, which needs no archive.
+            WorkspaceCommand::SelectByFilter(start)
+                if self.can_open_settings()
+                    && (self.document.is_some() || start != FilterStart::Last) =>
+            {
+                self.open_filter(start);
+            }
             WorkspaceCommand::SelectAll if self.preview_window_focused(context) => {
                 self.preview_all_text_selected = true;
                 context.request_repaint();
@@ -2616,6 +2804,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
+            }
+            WorkspaceCommand::CancelOperation if self.post_actions.can_stop() => {
+                self.stop_post_actions()
             }
             // Outside a text field, Cut, Copy and Paste move and copy archive
             // items.
@@ -2682,7 +2873,9 @@ impl ArchiveWorkspace {
         self.service_password_prompt(parent, context);
         self.service_store_jobs();
         self.service_forget_all(parent, context);
+        self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
+        self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
@@ -2692,6 +2885,9 @@ impl ArchiveWorkspace {
         self.service_reset_settings(parent, context);
         self.service_clear_log(parent, context);
         self.service_extraction_metadata(parent, context);
+        if let Some(actions) = self.actions_ready.take() {
+            self.run_post_actions(actions, context);
+        }
         self.service_extraction_report(parent, context);
         self.service_temporary_work(parent, context);
         self.present_native_picker(parent, context);
@@ -2816,6 +3012,9 @@ impl ArchiveWorkspace {
                 }
                 NativePickerPurpose::ExportAppleDoubleValue => {
                     new_archive::platform_case("Export Value")
+                }
+                NativePickerPurpose::Preset { purpose, .. } => {
+                    new_archive::platform_case(purpose.title())
                 }
             };
             let recovery_folder = match purpose {
@@ -2958,6 +3157,22 @@ impl ArchiveWorkspace {
                         name: export.name.clone(),
                     }
                 }
+                NativePickerPurpose::Preset { purpose, id } => match purpose {
+                    forms::PresetPath::Destination | forms::PresetPath::Sources => {
+                        Folders { multiple: false }
+                    }
+                    forms::PresetPath::Program => Files { multiple: false },
+                    forms::PresetPath::Import => {
+                        filter = Some(("Presets".into(), "json".into()));
+                        Files { multiple: false }
+                    }
+                    forms::PresetPath::Export => {
+                        filter = Some(("Presets".into(), "json".into()));
+                        Save {
+                            name: self.preset_file_name(id),
+                        }
+                    }
+                },
             };
             let request = FilePickerRequest {
                 title,
@@ -3076,6 +3291,9 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::ExportAppleDoubleValue, None) => {
                         self.apple_double.export = None;
                     }
+                    (NativePickerPurpose::Preset { purpose, id }, Some(path)) => {
+                        self.preset_path_picked(purpose, &id, path, context);
+                    }
                     (_, None)
                     | (
                         NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
@@ -3127,13 +3345,22 @@ impl ArchiveWorkspace {
         self.poll();
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
+        self.poll_presets(ui.ctx());
+        let focused = ui.input(|input| input.focused);
+        if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
+            self.refresh_presets(ui.ctx());
+        }
         self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
         if let Some(icons) = &mut self.file_icons {
             icons.poll(ui.ctx());
         }
+        if let Some(thumbnails) = &mut self.thumbnails {
+            thumbnails.poll(self.document.as_deref(), ui.ctx());
+        }
         self.poll_help();
         self.poll_relocation(ui.ctx());
+        self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -3148,6 +3375,7 @@ impl ArchiveWorkspace {
         {
             self.dispatch_command(command, ui.ctx());
         }
+        self.finish_filter_selection(ui.ctx());
         self.finish_reveal(ui.ctx());
         self.poll_apple_double(ui.ctx());
         if let Some(folder) = self.created_folder.take() {
@@ -3441,6 +3669,7 @@ impl ArchiveWorkspace {
         {
             if self.marquee.is_some() {
                 self.cancel_marquee();
+            } else if self.column_move.take().is_some() {
             } else if self.inline_rename.is_some() {
                 self.finish_inline_rename(ui.ctx(), false);
             } else if let Some(menu) = self.drawn_menu.take() {
@@ -3842,17 +4071,23 @@ impl ArchiveWorkspace {
             self.ask_memory(needed, limit, resume);
         }
         match result {
-            Ok(Completed::CreationPlanned(inputs, summary)) => {
-                self.creation_plan_ready(inputs, summary)
+            Ok(Completed::CreationPlanned(inputs, summary, preset)) => {
+                self.creation_plan_ready(inputs, summary, preset)
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
-            Ok(Completed::CreatedBatch(batch)) => self.creation_batch_finished(batch),
+            Ok(Completed::CreatedBatch(batch)) => {
+                self.hold_creation_actions();
+                self.creation_batch_finished(batch);
+            }
             Ok(Completed::Created {
                 report,
                 path,
                 mode,
                 view,
-            }) => self.creation_finished(report, &path, mode, view),
+            }) => {
+                self.hold_creation_actions();
+                self.creation_finished(report, &path, mode, view);
+            }
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
@@ -3969,7 +4204,11 @@ impl ArchiveWorkspace {
                 mode,
                 expanded,
                 changed_only,
+                marked,
             }) => {
+                if let Some(selecting) = &mut self.selecting {
+                    selecting.marked = marked;
+                }
                 self.show_changes = changed_only;
                 self.applied_show_changes = changed_only;
                 self.status = view_status(
@@ -4043,6 +4282,7 @@ impl ArchiveWorkspace {
                     ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
                 };
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
+                self.hold_extraction_actions();
                 self.extraction.open = true;
                 self.extraction.checking = false;
                 self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
@@ -4436,6 +4676,7 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -4499,6 +4740,7 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.selection_anchor = None;
         self.keyboard_row = None;
+        self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
@@ -4645,6 +4887,15 @@ impl ArchiveWorkspace {
     }
 
     fn filter(&mut self, context: &egui::Context) {
+        self.filter_and_select(None, context);
+    }
+
+    /// Make the list again, and find the rows in it of what a filter takes.
+    fn filter_and_select(
+        &mut self,
+        select: Option<Arc<filter_preview::Preview>>,
+        context: &egui::Context,
+    ) {
         if self.edit_pending
             || self.transition.is_some()
             || self.reverting.is_some()
@@ -4700,6 +4951,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
                 changed_only: self.show_changes,
+                select,
             }
         };
         self.submit(task, true, "Filtering entries…", context);
@@ -5503,6 +5755,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
+            || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
             || self.native_open_path_draft().is_some()
@@ -5575,21 +5828,49 @@ impl ArchiveWorkspace {
     }
 
     fn open_extraction(&mut self, scope: ExtractionScope) {
+        self.open_extraction_with(scope, None);
+    }
+
+    /// Extract with the preset of `choice`, or with the default one.
+    fn open_extraction_with(&mut self, scope: ExtractionScope, choice: Option<PresetChoice>) {
+        self.open_extraction_by(scope, choice, |_| {});
+    }
+
+    /// The same, with the preset as `change` leaves it for this extraction.
+    fn open_extraction_by(
+        &mut self,
+        scope: ExtractionScope,
+        choice: Option<PresetChoice>,
+        change: impl FnOnce(&mut arcforge_core::archive::preset::ExtractPreset),
+    ) {
+        if !self.can_open_extraction(scope) {
+            return;
+        }
+        self.preset_left_out = None;
+        let Ok(mut preset) = self.extraction_preset(choice) else {
+            return;
+        };
+        if let Some(preset) = &mut preset {
+            change(&mut preset.values);
+        }
+        self.next_extraction_preset = preset;
         self.request_extraction_parent(scope, false);
     }
 
+    fn can_open_extraction(&self, scope: ExtractionScope) -> bool {
+        self.workspace_idle()
+            && !self.blocks_selection
+            && !self.source_changed
+            && self.document.as_ref().is_some_and(|doc| {
+                doc.snapshot
+                    .capabilities()
+                    .supports(ArchiveCapability::Extract)
+            })
+            && (scope == ExtractionScope::Selected || self.toolbar_state().can_extract_all)
+    }
+
     fn request_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
-        if !self.workspace_idle() || self.blocks_selection || self.source_changed {
-            return;
-        }
-        if !self.document.as_ref().is_some_and(|doc| {
-            doc.snapshot
-                .capabilities()
-                .supports(ArchiveCapability::Extract)
-        }) {
-            return;
-        }
-        if scope == ExtractionScope::All && !self.toolbar_state().can_extract_all {
+        if !self.can_open_extraction(scope) {
             return;
         }
         if self.selected_entries.is_empty()
@@ -5611,9 +5892,18 @@ impl ArchiveWorkspace {
                 keep_name,
             });
         } else {
-            self.native_picker_request =
-                Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+            self.ask_extraction_parent(scope, keep_name);
         }
+    }
+
+    /// Ask where the files go, unless the preset of this extraction says it.
+    fn ask_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
+        if !keep_name && let Some(parent) = self.extraction_preset_parent() {
+            self.review_extraction_parent(scope, parent, false);
+            return;
+        }
+        self.native_picker_request =
+            Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
     }
 
     fn review_extraction_parent(
@@ -5637,20 +5927,27 @@ impl ArchiveWorkspace {
         .unwrap_or(OsStr::new("Archive-extracted"))
         .to_os_string();
         let destination = parent.join(&name);
-        let top_level = self.extraction_top_level(scope);
         if !keep_name {
+            self.forget_extraction_preset();
             self.extraction_defaults.forget_replacing();
+            self.extraction.preset = self.fill_in_extraction_preset();
         }
+        let top_level = self.extraction_top_level(scope);
+        let preset = self.extraction.preset.take();
         // Choosing another folder keeps a placement the user picked.
-        let (placement, placement_chosen) = if keep_name {
-            (self.extraction.placement, self.extraction.placement_chosen)
-        } else {
-            (top_level.placement(self.extraction_defaults.flatten), false)
+        let chosen = preset
+            .as_ref()
+            .and_then(|preset| preset.used.values.placement);
+        let (placement, placement_chosen) = match chosen {
+            _ if keep_name => (self.extraction.placement, self.extraction.placement_chosen),
+            Some(placement) => (placement, true),
+            None => (top_level.placement(self.extraction_defaults.flatten), false),
         };
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         self.extraction = ExtractionDialog {
             open: true,
+            preset,
             scope,
             name_input: name.to_string_lossy().into_owned(),
             destination,
@@ -5727,27 +6024,28 @@ impl ArchiveWorkspace {
 
     /// The top-level outputs of extracting `scope`, for the placement.
     fn extraction_top_level(&self, scope: ExtractionScope) -> extract_into::TopLevel {
+        let apple_double = self.extraction_apple_double();
         let Some(document) = &self.document else {
             return extract_into::TopLevel::Nothing;
         };
         let metadata = if scope == ExtractionScope::All {
             BTreeSet::new()
         } else {
-            extract_into::metadata_folders(document, self.apple_double_choice)
+            extract_into::metadata_folders(document, apple_double)
         };
         let entries = self
             .selected_entries
             .iter()
             .filter(|id| !metadata.contains(id))
             .filter_map(|id| document.entry(*id))
-            .filter(|entry| extract_into::is_output(document, entry, self.apple_double_choice))
+            .filter(|entry| extract_into::is_output(document, entry, apple_double))
             .map(|entry| entry.name.display.as_str());
         let folders = self.selected_folders.iter().map(String::as_str);
         extract_into::top_level(
             document,
             entries.chain(folders),
             scope == ExtractionScope::All,
-            self.apple_double_choice,
+            apple_double,
         )
     }
 
@@ -5798,11 +6096,26 @@ impl ArchiveWorkspace {
             return;
         }
         self.error = None;
+        let preset = self.extraction.preset.as_ref();
+        let apple_double_choice = self.extraction_apple_double();
+        let choices = preset.map(|preset| &preset.used.values);
+        let preserve = choices.and_then(|values| values.preserve_metadata);
         let options = ExtractionOptions {
-            leave_out_download_mark: self.leave_out_download_mark,
+            leave_out_download_mark: choices
+                .and_then(|values| values.leave_out_download_mark)
+                .unwrap_or(self.leave_out_download_mark),
+            preserve_metadata: preserve.unwrap_or(false),
             ..self
                 .extraction_defaults
-                .options(self.extraction.placement, self.apple_double_choice)
+                .options(self.extraction.placement, apple_double_choice)
+        };
+        let filter = choices.and_then(|values| values.filter.clone());
+        let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
+            Some(Err(reason)) => {
+                self.error = Some(reason);
+                return;
+            }
+            after => after.and_then(Result::ok).flatten(),
         };
         let policy = options.metadata_policy(&document.snapshot);
         // A TAR from macOS tar: say what happens to its `._` members and
@@ -5810,16 +6123,21 @@ impl ArchiveWorkspace {
         let apple_double = document
             .snapshot
             .has_apple_double()
-            .then(|| preferences::mac_metadata_line(self.apple_double_choice));
+            .then(|| preferences::mac_metadata_line(apple_double_choice));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
             folders: self.selected_folders.clone(),
             destination: self.extraction.target(),
             options,
+            filter,
+            after,
         });
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
+        } else if let Some(preserve) = preserve {
+            // The preset answered what the review asks first.
+            self.run_extraction(preserve, context);
         } else {
             self.extraction.metadata_review =
                 Some(extraction_metadata::Review::choose(policy, apple_double));
@@ -5864,6 +6182,8 @@ impl ArchiveWorkspace {
                 folders: request.folders,
                 destination: request.destination,
                 options: request.options,
+                filter: request.filter,
+                after: request.after,
                 #[cfg(feature = "native-capture")]
                 capture_checkpoint: self
                     .capture_extraction_progress
@@ -5882,6 +6202,8 @@ impl ArchiveWorkspace {
                 folders: request.folders,
                 destination: request.destination,
                 options: request.options,
+                filter: request.filter,
+                after: request.after,
             }
         };
         let status = if checking_metadata {
@@ -7340,6 +7662,7 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
+        self.post_action_row(ui);
         let mut toggle_changes = false;
         // A separator goes between two items, never after the
         // last one: the status may be empty.
@@ -7443,6 +7766,7 @@ impl ArchiveWorkspace {
             || self.system_open.is_some()
             || self.source_changed
             || self.testing.running.is_some()
+            || self.post_actions.progress_shown()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the
@@ -8964,7 +9288,7 @@ impl ArchiveWorkspace {
                         ui,
                         &document,
                         &self.rows,
-                        self.column_mask,
+                        (self.column_order, self.column_mask),
                         self.auto_size_columns,
                         (self.generation, self.request, self.current.is_some()),
                         (display_mode == ViewMode::List).then_some(icon_size),
@@ -8991,6 +9315,7 @@ impl ArchiveWorkspace {
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
                     let context_menu_active = self.drawn_menu_open() || self.context_menu.is_some();
+                    let mut headings = Vec::with_capacity(columns.len());
                     for (index, &(column, cell_width)) in columns.iter().enumerate() {
                         let rect = egui::Rect::from_min_size(
                             egui::pos2(x, header.top()),
@@ -9004,7 +9329,22 @@ impl ArchiveWorkspace {
                         sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
                         sort_rect.max.x -= RESIZE_HANDLE;
                         let id = ui.scope_id().with(("archive-column", column as u8));
-                        let response = interact_focusable_on_request(ui, sort_rect, id);
+                        let drag = if index == 0 {
+                            egui::Sense::empty()
+                        } else {
+                            egui::Sense::DRAG
+                        };
+                        let response = interact_focusable_on_request(ui, sort_rect, id, drag);
+                        headings.push((column, rect));
+                        if response.drag_started_by(egui::PointerButton::Primary)
+                            && !context_menu_active
+                            && let Some(press) = ui.input(|input| input.pointer.press_origin())
+                        {
+                            self.column_move = Some(ColumnMove {
+                                column,
+                                grip: press.x - rect.left(),
+                            });
+                        }
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::ColumnHeader,
@@ -9015,7 +9355,7 @@ impl ArchiveWorkspace {
                         paint_header_cell(ui, rect, column, sort);
                         if response.has_focus() && response.interact_rect.is_positive() {
                             focused_column_header =
-                                Some((response.id, response.interact_rect.left_bottom()));
+                                Some((response.id, column, response.interact_rect.left_bottom()));
                             if !context_menu_active {
                                 ui.painter().rect_stroke(
                                     response.interact_rect,
@@ -9033,7 +9373,9 @@ impl ArchiveWorkspace {
                             sort_click = Some(column);
                         }
                         if response.secondary_clicked() {
-                            columns_menu = response.interact_pointer_pos();
+                            columns_menu = response
+                                .interact_pointer_pos()
+                                .map(|anchor| (column, anchor));
                         }
                         x += cell_width;
                         let divider = egui::Rect::from_x_y_ranges(
@@ -9047,7 +9389,8 @@ impl ArchiveWorkspace {
                         )
                         .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
                         if resize.secondary_clicked() {
-                            columns_menu = resize.interact_pointer_pos();
+                            columns_menu =
+                                resize.interact_pointer_pos().map(|anchor| (column, anchor));
                         }
                         self.resize_archive_column(column, cell_width, &columns, &resize);
                         side_pane::paint_vertical_hairline(
@@ -9057,6 +9400,7 @@ impl ArchiveWorkspace {
                             true,
                         );
                     }
+                    self.drag_archive_column(ui, header, &headings);
                     if self.rows.is_empty() {
                         ui.add_space(12.0);
                         ui.weak(if document.totals.entries == 0 {
@@ -9639,8 +9983,8 @@ impl ArchiveWorkspace {
                     });
                 });
                 self.finish_marquee_frame(ui, &document);
-                if let Some(anchor) = columns_menu {
-                    self.open_context_menu(self.archive_column_menu(), anchor);
+                if let Some((column, anchor)) = columns_menu {
+                    self.open_context_menu(self.archive_column_menu(Some(column)), anchor);
                 }
                 if let Some(column) = sort_click {
                     self.sort_archive_rows(column, ui.ctx());
@@ -11540,6 +11884,11 @@ fn configure_style(context: &egui::Context) {
             style.visuals.widgets.inactive.bg_stroke =
                 egui::Stroke::new(1.0, egui::Color32::from_rgb(210, 213, 217));
         }
+        // The keyboard focus is a border in the accent color, as in editors.
+        // egui's own colors are those of a pressed button.
+        let widgets = &mut style.visuals.widgets;
+        widgets.active.weak_bg_fill = widgets.inactive.weak_bg_fill;
+        widgets.active.bg_stroke = egui::Stroke::new(2.0, selection_color());
     });
 }
 
@@ -11728,11 +12077,16 @@ fn focused_or_requested(ui: &egui::Ui, id: egui::Id) -> bool {
 /// A control that assistive technology can focus but Tab passes over, as
 /// a native column header: it is focusable only while it has focus or an
 /// accessibility client asks to focus it (#703).
-fn interact_focusable_on_request(ui: &egui::Ui, rect: egui::Rect, id: egui::Id) -> egui::Response {
+fn interact_focusable_on_request(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    drag: egui::Sense,
+) -> egui::Response {
     if focused_or_requested(ui, id) {
-        return ui.interact(rect, id, egui::Sense::click());
+        return ui.interact(rect, id, egui::Sense::click() | drag);
     }
-    let response = ui.interact(rect, id, egui::Sense::CLICK);
+    let response = ui.interact(rect, id, egui::Sense::CLICK | drag);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.add_action(egui::accesskit::Action::Focus);
     });
@@ -12467,7 +12821,7 @@ fn table_columns(
     ui: &egui::Ui,
     document: &PreparedDocument,
     rows: &[ViewRow],
-    mask: u16,
+    (order, mask): (columns::ColumnOrder, u16),
     auto_size: bool,
     view_revision: (u64, u64, bool),
     list_icon_size: Option<f32>,
@@ -12479,9 +12833,15 @@ fn table_columns(
         minimum: f32,
     }
 
-    type LayoutKey = (u16, bool, (u64, u64, bool), Option<f32>);
+    type LayoutKey = (
+        columns::ColumnOrder,
+        u16,
+        bool,
+        (u64, u64, bool),
+        Option<f32>,
+    );
     let key = ui.scope_id().with("archive-column-widths");
-    let signature = (mask, auto_size, view_revision, list_icon_size);
+    let signature = (order, mask, auto_size, view_revision, list_icon_size);
     let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
     let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
     let body_font = typography::regular(METRICS.body);
@@ -12498,9 +12858,8 @@ fn table_columns(
         .and_then(|(previous, widths)| (previous == signature).then_some(widths))
         .unwrap_or_else(|| {
             let scale = METRICS.body / 13.0;
-            let widths: Vec<_> = Column::ALL
-                .into_iter()
-                .filter(|column| mask & column.bit() != 0)
+            let widths: Vec<_> = order
+                .shown(mask)
                 .map(|column| {
                     let mut content = if column == Column::Modified {
                         measure("8888-88-88 88:88:88".into(), body_font.clone())
@@ -13937,12 +14296,7 @@ fn default_extraction_destination(source: &Path) -> PathBuf {
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut leaf = source
-        .file_stem()
-        .unwrap_or(OsStr::new("archive"))
-        .to_os_string();
-    leaf.push("-extracted");
-    parent.join(leaf)
+    parent.join(proposed_extraction_folder(source))
 }
 
 const AUTOMATIC_ENCODING: &str = "Automatic (use filename evidence)";

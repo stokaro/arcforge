@@ -1,6 +1,6 @@
 //! Uses a form window as a person does, through its AppKit views.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use arcforge_form::{Form, FormEvent};
@@ -10,9 +10,10 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{DowncastTarget, Message};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
-    NSSearchField, NSTableView, NSText, NSTextField, NSView, NSWindow,
+    NSSearchField, NSTableView, NSText, NSTextField, NSTextInputClient, NSTextView, NSView,
+    NSWindow,
 };
-use objc2_foundation::{NSDate, NSIndexSet, NSPoint, NSRunLoop, NSString};
+use objc2_foundation::{NSDate, NSIndexSet, NSNotFound, NSPoint, NSRange, NSRunLoop, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// A window that was never put on screen, and the events it sent.
@@ -20,6 +21,8 @@ pub(crate) struct Driven {
     pub(crate) form: Rc<FormWindow>,
     pub(crate) window: Retained<NSWindow>,
     events: Rc<RefCell<Vec<FormEvent>>>,
+    /// How many texts the window has reported.
+    pub(crate) edits: Rc<Cell<u64>>,
 }
 
 impl Driven {
@@ -34,9 +37,14 @@ impl Driven {
     ) -> Self {
         let events = Rc::new(RefCell::new(Vec::new()));
         let sent = events.clone();
+        let edits = Rc::new(Cell::new(0));
+        let reported = edits.clone();
         let form = Rc::new_cyclic(|itself: &Weak<FormWindow>| {
             let itself = itself.clone();
             FormWindow::prepare(None, "", contents, move |event| {
+                if matches!(event, FormEvent::Edit { .. }) {
+                    reported.set(reported.get() + 1);
+                }
                 sent.borrow_mut().push(event.clone());
                 if let Some(form) = itself.upgrade() {
                     answer(&form, &event);
@@ -50,10 +58,21 @@ impl Driven {
             form,
             window,
             events,
+            edits,
         };
         assert_eq!(driven.events(), [], "opening is not an event");
         assert!(!driven.form.is_visible(), "the window must stay hidden");
         driven
+    }
+
+    /// Answer with `form` after every event so far.
+    pub(crate) fn update(&self, form: Form) {
+        self.answer(form, self.edits.get());
+    }
+
+    /// Answer with a form from after `edits` texts.
+    pub(crate) fn answer(&self, form: Form, edits: u64) {
+        self.form.update(Form { edits, ..form });
     }
 
     /// The events since the last call.
@@ -111,6 +130,26 @@ impl Driven {
             let editor = self.editor();
             let _: () = objc2::msg_send![&*editor, insertText: &*NSString::from_str(text)];
         }
+    }
+
+    /// Show `text` as the unfinished text of an input method, in place of
+    /// the one before it.
+    pub(crate) fn compose(&self, text: &str) {
+        let editor = self.editor().downcast::<NSTextView>().unwrap();
+        let end = NSRange::new(text.encode_utf16().count(), 0);
+        // SAFETY: The text is a string, as the method documents.
+        unsafe {
+            editor.setMarkedText_selectedRange_replacementRange(
+                &NSString::from_str(text),
+                end,
+                NSRange::new(NSNotFound as usize, 0),
+            )
+        };
+    }
+
+    pub(crate) fn composes(&self) -> bool {
+        let editor = self.editor().downcast::<NSTextView>().unwrap();
+        editor.hasMarkedText()
     }
 
     /// Send a command to the text with the keyboard, as AppKit's key

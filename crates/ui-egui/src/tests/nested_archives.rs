@@ -472,12 +472,19 @@ fn stop_during_a_nested_open_keeps_the_parent_as_it_was_and_no_copy() {
     );
     assert!(workspace.error.is_none());
 
-    // The one worker takes the next job only after the stopped one has
-    // returned; its reply, and the copy it made, are then dropped.
+    // The stopped open ends on a thread of its own, beside the next job. Its
+    // reply, and the copy it made, are then dropped.
     workspace.navigate(None, &context);
     finish_job(&mut workspace);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while workspace.worker.as_ref().unwrap().opens_running() > 0
+        || !copies_named("stopped-nested-copy").is_empty()
+    {
+        assert!(std::time::Instant::now() < deadline, "the copy stays");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        workspace.poll();
+    }
     assert_eq!(workspace.levels.depth(), 0);
-    assert!(copies_named("stopped-nested-copy").is_empty());
 }
 
 /// The open of an entry the test holds: its job waits until the test runs

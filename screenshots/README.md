@@ -49,6 +49,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, the activity log, the command search and the menus, with the accessible controls of each window |
+| [Select by Filter and presets on Linux](filters-presets/linux/README.md) | Saved filters, presets, what they do after an extraction and a creation, their pages in Settings, and Activity, in light and dark on Plasma |
+| [Select by Filter and presets on macOS](filters-presets/macos/README.md) | The same windows in AppKit on macOS 15 and 26 at 2×, a value that counts while it is typed, and a failed action with its second try |
+| [Select by filter and presets on Windows](filters-presets/windows/README.md) | The same windows and menus of Win32 in light and dark on Windows Server 2025, with the control that has the focus after each step |
 | [Command availability](command-availability/README.md) | Before Find a Command: owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |

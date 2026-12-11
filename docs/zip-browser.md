@@ -16,7 +16,7 @@ The current Linux window backend delivers disk drops on X11. Native Wayland file
 
 The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
-Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
+Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder, with a small picture in place of the type icon for an image that needs no password and is not larger than 16 MiB. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
 
 Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
@@ -32,7 +32,7 @@ view does the same on macOS 15.8 and 26.7. ArcForge differs from the AppKit
 view in one point: Down there starts at the first row of the outline. File
 Explorer's tree selects the folder instead.
 
-**View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
+**View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar, the context menus and ArcForge's own dialogs (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
 ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. A window larger than its monitor is reduced to fit, and the window manager places it, since a saved position can be off every screen once a display is gone (#214).
 
@@ -104,7 +104,11 @@ the list are not Tab stops. A screen reader can still focus a heading;
 **Shift+F10** or the **Menu** key then opens its menu, and Escape returns
 focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
-turned back on. **Name** always stays visible. Auto sizing samples the
+turned back on. Drag a heading itself to move its column, with a line that
+shows where it goes, or choose **Move Left** or **Move Right** in the
+heading's menu. Escape puts a dragged heading back. **Settings > Columns**
+has the same choices as a list, with **Move Up** and **Move Down**, for the
+keyboard. **Name** always stays visible and is the first column. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
 metadata columns use less space when the pane narrows. Name keeps its usual
@@ -218,6 +222,10 @@ page (#705). On macOS the page control, Search Files with its Refresh
 button, and the path bar below the list are AppKit controls next to the
 workspace view, so VoiceOver reaches them in the window's accessibility
 tree.
+
+### Select by rules
+
+**Edit > Select by Filter…** chooses entries by name, path, kind, size and date, with exceptions, and lists every entry it takes before anything happens to them. From there they can be selected, extracted or staged for deletion. [Filters](filters.md) describes the rules, the patterns and the saved filters.
 
 ### Open a file in the default app
 
@@ -541,8 +549,11 @@ Plasma, KDE's new-password dialog has its own match line and strength meter
 and no Suggest button. The prompt also offers to remember the password,
 which is stored once the new archive is written and verified.
 
-The CLI does not use the store: it reads a password only when a command asks
-for one, as described below.
+The CLI does not look for an archive's remembered password in the store: it
+reads a password only when a command asks for one, as described below. It
+reads the store in one case, the [preset](presets.md#passwords) of a `create`
+or `extract` that names a password kept there. **Forget All Remembered
+Passwords** deletes those too.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
@@ -565,8 +576,11 @@ level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
 Files and Names…**. The last one also encrypts the headers. The password is
 typed twice in the platform's prompt, and the read-back that verifies every
 new RAR archive decrypts it with that password. ZIP encryption is not
-written ([#77](https://github.com/stokaro/arcforge/issues/77)). Editing and
-saving an encrypted archive stay off, with the reason in Info.
+written ([#77](https://github.com/stokaro/arcforge/issues/77)). A type
+other than RAR keeps the password that was typed but writes nothing: the
+review says that the type has none, and waits for RAR again or for **No
+Password** in **Options…**. Editing and saving an encrypted archive stay off,
+with the reason in Info.
 
 The CLI reads a password only when asked to: `--ask-password` prompts on
 the terminal without echo, up to three times after a wrong password, and
@@ -649,17 +663,20 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | --- | --- |
 | General | Appearance, how sizes are written (KB of 1,000 bytes or KiB of 1,024), relative dates, hidden items in Files, every volume of a set |
 | Toolbar (Windows and Linux) | Whether the toolbar is shown, its labels, and which buttons it has in which order. macOS has its own Customize Toolbar |
+| Columns | Which columns the archive list has, and their order |
 | Extracting | Leave out the download mark, what Extract does with macOS metadata |
 | Creating and Saving | The ZIP write limit |
 | Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
 | Formats | What ArcForge can do with each format, what does it, and which application opens it |
 | Places | The folders you added to Files and the Move menu: add, remove, reorder and rename |
+| Filters | The saved [filters](filters.md): make, edit, rename, duplicate, remove and copy as JSON |
+| Presets | The saved [presets](presets.md) for new archives and for extractions: make, edit, duplicate, remove, import and export, and choose the defaults |
 | Passwords | Forget every remembered password, where the system has a password store |
 | Advanced | How long the activity log is kept, Show Activity, Reset Settings |
 
 The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
 
-**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
+**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, removes the saved filters, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
 
 #### Formats
 
@@ -722,6 +739,7 @@ arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
+arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
 arcforge-cli extract archive.zip --into Downloads --dry-run
 arcforge-cli extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
 arcforge-cli extract archive.zip --output photos --flat --if-exists keep-both
@@ -740,16 +758,24 @@ arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --j
 arcforge-cli comment archive.zip --text-file notes.txt --in-place
 arcforge-cli comment archive.zip --clear --output plain.zip
 arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+arcforge-cli create Photos --preset Release --dry-run
+arcforge-cli extract archive.zip --preset Inbox
+arcforge-cli preset list
 arcforge-cli check-volumes Photos.part01.rar --json
 arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
 arcforge-cli repair damaged.rar --output repaired.rar --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
+arcforge-cli create Reports --output Reports.zip --after-move-sources Archived
 arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+`--preset` uses the named settings the desktop saved. [Presets](presets.md) has their format, which value wins, and how programs in them are approved.
+
+`list`, `test`, `hash`, `extract`, `delete`, `create` and `update` also choose by rules: names, paths, kinds, sizes and dates. [Filters](filters.md#on-the-command-line) has the options and the JSON form. `--list-affected` prints the entry IDs a filter takes and does nothing else.
 
 Each `list --json` entry also has a `container` object with the provider-neutral facts: `size`, `packed_size`, `checksums` and `codec`, where `null` means the format does not record the value. `list --container --json` prints the [container entry model](architecture.md#container-entry-model) instead: parents, explicit synthetic folders for paths without a directory record, and the same facts. `formats` prints the [format support records](formats.md) with this machine's provider availability.
 
@@ -822,7 +848,11 @@ characters can be the complete filename. The directory must be owned by the user
 `0700`, and the empty placeholder must be a mode-`0600` regular file owned by
 the same user with one link. macOS also checks for extended ACLs. The adapter
 must obtain these paths from the host callback. Filesystem checks establish
-the write boundary and the caller supplies the host context.
+the write boundary and the caller supplies the host context. The open file
+takes an exclusive `flock`. A lock that is held is tried again for up to two
+seconds, because a process that another thread starts holds a copy of every
+open file until it runs its program; a lock held longer is another writer, and
+the export does not start.
 
 `export_entry_to_mc_temporary` checks the same entry ID, revision, stream
 limits, and CRC as ordinary entry export. It decodes to a private stage,
@@ -913,7 +943,8 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |
 | 17 | A file the archive needs beside it, such as its next volume, is missing (`missing_sidecar`). |
 | 18 | A file the archive refers to was refused: a path with a folder or `..`, an absolute, drive or device path, a link, a file with more than one name, a folder ArcForge may not read, or a cycle (`sidecar_denied`). |
-| 130, 143 | A signal stopped the command (`cancelled`): 130 for Ctrl+C, 143 for SIGTERM. On Unix the process then ends by the signal, and this is the status a shell reports for it; on Windows Ctrl+C, Ctrl+Break and closing the console window exit with 130. The JSON `exit_code` is the same number. |
+| 19 | The archive work succeeded, and an action the user asked for after it was not done. The result is on stdout, with each action in `data.post_actions` ([post-actions](post-actions.md)). |
+| 130, 143, 129 | A signal stopped the command (`cancelled`): 130 for Ctrl+C, 143 for SIGTERM, 129 for SIGHUP, which the terminal sends when it closes. On Unix the process then ends by the signal, and this is the status a shell reports for it; on Windows Ctrl+C, Ctrl+Break and closing the console window exit with 130. The JSON `exit_code` is the same number. |
 
 Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose with Choose File… or `--sidecar NAME=PATH`; RAR volume sets and numbered byte splits (#84) use it, so their missing parts give 17 and refused ones 18. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a file that changed while it was read (`changed`) or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
@@ -1602,7 +1633,7 @@ Work the user starts over an opened archive has no entry, size, read or time lim
 | New 7z archive | 100,000 entries and a 2 MiB header | Any number of entries; a header up to the 128 MiB an open the user starts accepts |
 | Progress of a ZIP or RAR save | The status line and Stop, without a count | The entries checked, written and read back, with the bytes written |
 
-Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C or SIGTERM in `arcforge-cli` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C and 143 for SIGTERM, and on Windows with exit code 130. A second signal, or an operation that has not stopped within two seconds, for example one waiting in a blocked system call, makes the handler remove the private copies and the session folder and end the command at once. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored on Linux, such as SIGINT for a command that a shell without job control runs in the background with `&`. macOS offers no way to ask for that without unsafe code, which the command line does not use, so there the command takes the signal even then; this is a known limitation. A limit flag that a command accepts still bounds it, so `convert-filenames --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
+Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C, SIGTERM or SIGHUP (the terminal closed) in `arcforge-cli` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal, or an operation that has not stopped within two seconds, for example one waiting in a blocked system call, makes the handler end the programs the command runs after its work, remove the private copies and the session folder and end the command at once. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored, such as SIGINT for a command that a shell without job control runs in the background with `&`, and SIGHUP for one that `nohup` started. A limit flag that a command accepts still bounds it, so `convert-filenames --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
 
 These limits remain:
 
@@ -2224,7 +2255,11 @@ An error returned **before destination creation** means this invocation created 
 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
-The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C or SIGTERM (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C and 143 for SIGTERM, and on Windows with exit code 130. A second signal, or a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal, or a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+
+### What follows an extraction or a save
+
+`create`, `extract` and the commands that save an archive can run a program, move the sources to the Trash or a folder, show the result and show a notification afterward. Nothing is on by default, and a partial extraction never moves the archive. [Post-actions](post-actions.md) has the options, the conditions and the report.
 
 ### Default extraction limits
 

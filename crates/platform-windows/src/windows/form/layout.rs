@@ -15,6 +15,8 @@ use super::table::{TableControls, widest};
 
 /// The height of a list that shares its page with other rows.
 const LIST: i32 = 90;
+/// The same for a list with few rows: five of them.
+const SHORT_LIST: i32 = 54;
 /// The least height of a list that takes what the page leaves.
 const LIST_MIN: i32 = 56;
 /// The height of the field with a row's full text.
@@ -186,7 +188,7 @@ impl Room<'_> {
 
     /// The line of explanation under a control.
     fn explain(&self, to: &mut Arranged, row: &Row, controls: &RowControls, x: i32) {
-        if controls.detail.exists() {
+        if !row.detail.is_empty() {
             to.height += self.ruler.y(2);
             let height = self.explanation(row, x);
             self.put(to, controls.detail, x, [self.width - x, height]);
@@ -239,7 +241,7 @@ impl Room<'_> {
         } else {
             y + line + ruler.y(4)
         };
-        let explanation = if controls.detail.exists() {
+        let explanation = if !row.detail.is_empty() {
             self.explanation(row, 0) + ruler.y(4)
         } else {
             0
@@ -250,7 +252,8 @@ impl Room<'_> {
         // The last row takes the rest of the page. A row's full text gets a
         // third of what it shares with the list.
         let under = buttons_height + explanation + detail_gap;
-        let (mut list, mut detail) = (ruler.y(LIST), table.whole_lines(ruler, ruler.y(DETAIL)));
+        let shared = if contents.short { SHORT_LIST } else { LIST };
+        let (mut list, mut detail) = (ruler.y(shared), table.whole_lines(ruler, ruler.y(DETAIL)));
         if last {
             let rest = self.height - to.height - under;
             if has_detail {
@@ -283,7 +286,7 @@ impl Room<'_> {
             }
         }
         to.height += buttons_height;
-        if controls.detail.exists() {
+        if !row.detail.is_empty() {
             to.height += ruler.y(4);
             let size = [self.width, self.explanation(row, 0)];
             self.put(to, controls.detail, 0, size);

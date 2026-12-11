@@ -408,6 +408,7 @@ impl Session<'_> {
             );
             self.update_match(window);
         }
+        super::form::dark_dialog::dress(window);
         self.relayout(window);
         self.center(window);
     }

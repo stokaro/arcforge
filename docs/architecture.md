@@ -77,18 +77,18 @@ states while keeping metadata availability separate from provider-approved
 payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
-Settings, Activity and Find a Command are forms: `arcforge-form` describes a
-window as pages of rows, each with a label, one line of explanation, a control
-and search words. The workspace builds a form from its state in each frame and
-applies the events of a window by the key of a row. A host shows the form with
-the controls of the platform: AppKit in `arcforge-platform-macos`, Win32 in
-`arcforge-platform-windows`, and the workspace renderer in a separate window on
-Linux. The search is part of the model, so a query finds the same settings on
-every system. A host gets a new form when something changed and after each event
-it reported, because a control may show a text that the workspace refused or
-wrote in another way. Settings and Find a Command hold the archive window on
-Windows, as dialogs do there; a question over the archive window waits until
-such a window has closed.
+Settings, Activity, Find a Command and Select by Filter are forms:
+`arcforge-form` describes a window as pages of rows, each with a label, one
+line of explanation, a control and search words. The workspace builds a form
+from its state in each frame and applies the events of a window by the key of
+a row. A host shows the form with the controls of the platform: AppKit in
+`arcforge-platform-macos`, Win32 in `arcforge-platform-windows`, and the
+workspace renderer in a separate window on Linux. The search is part of the
+model, so a query finds the same settings on every system. A host gets a new
+form when something changed and after each event it reported, because a
+control may show a text that the workspace refused or wrote in another way.
+All but Activity hold the archive window on Windows, as dialogs do there; a
+question over the archive window waits until such a window has closed.
 
 Every command is in a menu. A test goes through all commands and asks for a
 reason when one has no menu item, and another compares the menus with
@@ -102,6 +102,10 @@ keeps them secret. A thread of its own appends it to `activity.jsonl` beside
 `settings.json`, under a lock that another ArcForge window respects. The file
 is bounded by the number of entries the user keeps; a damaged file is renamed
 and its readable entries are kept.
+
+A change of the settings reads `settings.json`, changes it and replaces it
+under a lock of its own (`settings.lock`), so changes that two processes make
+at the same moment are both kept.
 
 `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
@@ -225,6 +229,8 @@ Start each indexing, search, preview, metadata, or validation job against a defi
 
 Apply results only while the captured document generation and relevant request remain current. Perform that comparison at the state-update boundary, together with checking cancellation, so a result cannot pass an earlier check and then overwrite a later edit. Request identity also matters when a user changes a search query or selected preview without changing document contents. Ignore stale progress and completion events, release resources owned by that job, and leave current UI/document state untouched. Cancellation is cooperative; its arrival does not prove a worker has stopped or undo a completed filesystem write. The inspector's SHA-256 action uses the integrity worker with a single saved entry ID. Its result is shown or copied only for that selected entry and document generation while the source remains current.
 
+The entries a [filter](filters.md) takes belong to one state of one document. `filter_archive` in the core runs the compiled rules over the archive's records and the staged changes, and its `FilterSelection` gives the entry IDs only for the `FilterScope` it was made for: the snapshot, the metadata revision and the caller's own count. Select by Filter raises that count whenever the workspace has another prepared document, which covers a staged change, an Undo, another reading of the filenames and a reload. It stops the run it had started, turns its buttons off and starts another one. Each run has a thread of its own and not the worker's, because the worker takes no such work during an operation, and the window must answer while one runs. A button uses the selection that was on screen: if the document changed since, `StaleSelection` refuses it, so nothing happens to entries the user has not seen. Select and Extract mark the rows once the list of the same request has arrived, and then compare the rows with the selection. If the list cannot show all of it, nothing is selected.
+
 A nested layer (#53) is a snapshot of its own, with its own identity and entry IDs, opened from a parent snapshot and bound to it through its `SourceLocation`. Its private copy checks the source it was copied from, so once the selected file is replaced or changed, every operation on a nested snapshot that reads (`check_backing`, streams, previews, extraction, a test, reinterpretation) fails with `SourceChanged`, and so does opening another child from the parent. `check_entry` answers from retained metadata and reads no file, so the interface can ask it while drawing. Revalidating a nested snapshot by reopening its path is refused; the enclosing document reopens it. The budget belongs to whoever owns the chain: a desktop document or one CLI invocation. Neither a child nor a provider retry can reset it. The CLI keeps one budget for the whole invocation, across password retries, `--open-as` and every `--inner` layer. The desktop sets no traversal limits, so a later attempt, after a password or another choice, runs as a job of its own with its own budget and Cancel.
 
 A desktop window shows one level of a chain at a time (#54, [archives inside the archive](zip-browser.md#archives-inside-the-archive)). The core's `nesting::Levels` keeps the levels behind the current one, outermost first, each with its folder history (`FolderHistory`), the entry the next level came from (`NestedEntry`: entry ID, display path, its place among the parent's entries with that path and their number (`NameOrdinal`), the chosen interpretation and the parent's metadata revision) and what the window keeps of it, an opaque value the core never reads. In one revision the entry ID alone names the entry, so a reinterpretation of the parent's filenames keeps it; a parent read again with other metadata must also show the same name under that ID, as the same one of as many entries with that name. A ZIP entry's ID is its record's index, so after an entry before two with the same name is removed, the ID names the other one, and Forward refuses it as no longer in the archive. It also keeps the child the current level left last, with that child's history and its own child, so Forward opens the chain again; showing a new folder or opening another entry drops it. The window opens a child with a job of its own (`Task::OpenNested`) against the parent document it captured, with blocking selection, and installs it only while that ticket is current. Until the job ends the window treats it as a file operation and starts no other job, since the single worker would cancel the copy for it; the controls that would start one are dimmed, and a drop, the Files sidebar or another open that reaches the window says to wait or request cancellation; the copy takes the decoder memory the user agreed to for the parent, through `OpenRequest::copy_memory`, and the child's own open takes only what the user agreed to for the child, which a new copy starts without. Installing the child advances the generation and gives it a document token of its own, so no job, copy or alert of the parent applies to it. Leaving a level advances the generation again, shows the kept parent as it was, with its folder, selection, inspector tab and preview, and releases the child's document, its decrypted copies and, once no snapshot reads it, its spool. Every copy from a level inside an encrypted one counts as decrypted: the child's `LayerEntry` records whether its entry or its parent's list of files was encrypted, and `ArchiveSnapshot::inside_encrypted_layer` asks every layer down to it; for the same reason such a level's filename choices stay in the session, and remembering them returns `PrivateArchive`. Opening another file, closing the window or reopening the file releases every level. A level is read-only, and a change found inside it marks the parent's file as changed too.
@@ -246,6 +252,10 @@ An archive password (#49) is session state, not document state. `ArchivePassword
 Current headless tests cover stale read/preview completions, newer requests, cancellation, close, interpretation/search state, exclusive extraction, and retained terminal reports. Extend this coverage to edit/undo and provider replacement when those operations are implemented. Assert that current state and unrelated files remain intact, including when completion and invalidation race.
 
 A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-save-and-save-as).
+
+### Post-actions
+
+`archive::post_action` holds what may follow a successful operation ([contract](post-actions.md)). The caller gives a `PostActionPlan` and gets a `PreparedPostActions` before the work, which checks the plan, describes it in plain words and records the sources as they are. After the work it becomes a `PostActions`, which runs each action once, reports it apart from the archive's result and can retry one. Trash, file manager and notifications come through the `PostActionHost` trait, so the core has no UI dependency and the tests use a host that never touches the real Trash. The run blocks, so `ArchiveWorkspace::run_post_actions` gives each one a thread of its own: the window's worker has one job at a time and a new one replaces it, while a program may run for an hour. It passes a `CancellationToken`, shows the `PostActionProgress` it receives, and holds a closing window until the actions have ended. The desktop gives the host through `Desktop::post_actions`.
 
 ### Save transaction
 
@@ -377,7 +387,9 @@ Schema version 1, the same on every store:
 | Secret | The password's UTF-8 bytes |
 | Secret Service attributes | `xdg:schema` = `org.stokaro.arcforge.ArchivePassword`, `service`, `account` |
 
-The account does not show where the archive is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
+A [preset](presets.md#passwords) can name a password that belongs to no archive. Its account is `preset:v1:` and 32 random hexadecimal digits (`CredentialId`), which is all the preset holds; the other fields are the same. An extraction with the preset tries it after the archive's own one and before the prompt, once. The item goes with the last preset that refers to it.
+
+The account of an archive does not show where it is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
 
 ## Large files and checked offsets
 
