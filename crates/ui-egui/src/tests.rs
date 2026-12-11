@@ -13682,9 +13682,60 @@ fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
     });
     assert_eq!(settle(&mut workspace), Ok(FilesSearch));
 
+    // The same backward, when Shift is up before the control is asked.
+    context.memory_mut(|memory| memory.request_focus(Pane::Files.id()));
+    frame(&mut workspace, vec![]);
+    let back = archive_key(egui::Key::Tab, egui::Modifiers::SHIFT);
+    for _ in 0..2 {
+        frame(&mut workspace, back.clone());
+        frame(&mut workspace, vec![]);
+    }
+    workspace.enter_native_control(&context, |control| {
+        assert_eq!(control, FilesRefresh);
+        false
+    });
+    assert_eq!(settle(&mut workspace), Ok(FilesSearch));
+
     // From a control that is no longer in the window, Tab goes to the list.
     workspace.leave_native_control(NativeControl::OpenArchive, true, &context);
     assert_eq!(settle(&mut workspace), drawn("Archive list"));
+}
+
+/// The window can lose the keyboard just after Tab. No control takes it then,
+/// and the workspace must not ask them in turn until the window has it again.
+#[cfg(target_os = "macos")]
+#[test]
+fn tab_asks_each_appkit_control_only_once() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        show_sidebar: false,
+        show_inspector: false,
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1100.0, 700.0);
+    for _ in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    }
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        let mut asked = Vec::new();
+        let mut events = archive_key(egui::Key::Tab, modifiers);
+        for _ in 0..20 {
+            let events = std::mem::take(&mut events);
+            native_workspace_frame(&context, &mut workspace, size, 1, events);
+            workspace.enter_native_control(&context, |control| {
+                asked.push(control);
+                false
+            });
+        }
+        assert!(!asked.is_empty());
+        let once = asked.iter().map(|control| *control as u8);
+        assert_eq!(
+            asked.len(),
+            once.collect::<BTreeSet<_>>().len(),
+            "{asked:?}"
+        );
+    }
 }
 
 /// The VoiceOver cursor goes into named groups only, so each row and control
