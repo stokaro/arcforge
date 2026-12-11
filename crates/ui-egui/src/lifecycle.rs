@@ -818,12 +818,14 @@ impl ArchiveWorkspace {
                 |document| archive_label(document.snapshot.path()),
             );
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
+            let alert = NativeAlert {
+                appearance: self.appearance,
+                ..prompt.native_alert(&name)
+            };
+            #[cfg(test)]
+            super::alert_inventory::record(&alert);
             let future: Pin<Box<dyn Future<Output = Decision> + Send>> =
                 if let Some(present) = &mut self.native_alerts {
-                    let alert = NativeAlert {
-                        appearance: self.appearance,
-                        ..prompt.native_alert(&name)
-                    };
                     let answer = present(alert, AlertParent::of(parent));
                     Box::pin(async move {
                         let answer = answer.await;
@@ -995,6 +997,8 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
     alert: NativeAlert,
     parent: &W,
 ) -> Option<NativeAlertFuture> {
+    #[cfg(test)]
+    super::alert_inventory::record(&alert);
     if let Some(present) = presenter {
         return Some(present(alert, AlertParent::of(parent)));
     }
@@ -1179,7 +1183,7 @@ mod tests {
         assert!(!has_window(&NoWindow));
         let mut answer = present_alert(
             &mut None,
-            alert(&["Scan for Entries"], Dismiss::Cancel),
+            Prompt::SaveChanges.native_alert("report.zip"),
             &NoWindow,
         )
         .expect("an alert with a question");

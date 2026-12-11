@@ -116,7 +116,6 @@ impl ArchiveWorkspace {
             || self.native_picker_pending()
             || self.password_pending()
             || self.modal_archive_alert_pending()
-            || self.memory_prompt_on_screen()
         {
             return None;
         }

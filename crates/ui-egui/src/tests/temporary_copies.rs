@@ -1226,6 +1226,35 @@ fn a_copy_another_app_holds_open_is_reported_and_asked_about_when_quitting() {
     drop(held);
 }
 
+/// A folder without write permission holds its files.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_cannot_be_removed_is_asked_about_when_quitting() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(1)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let folder = path.parent().unwrap().to_owned();
+    let permissions = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    fs::set_permissions(&folder, permissions).unwrap();
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "Try Again, then Quit Anyway: {asked:?}");
+    assert_eq!(
+        asked[0].question,
+        "ArcForge could not remove the remaining temporary copies."
+    );
+    assert!(workspace.temporary.exit_done());
+}
+
 /// An alert that stays on screen until the test answers it.
 #[cfg(feature = "native-capture")]
 struct Held(Arc<Mutex<Option<NativeAlertAnswer>>>);

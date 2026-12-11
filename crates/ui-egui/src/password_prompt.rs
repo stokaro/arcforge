@@ -640,6 +640,11 @@ impl ArchiveWorkspace {
         self.password_prompt.is_some() || self.unlocking.is_some()
     }
 
+    /// The prompt is on the screen, over the window.
+    pub(super) fn password_on_screen(&self) -> bool {
+        matches!(self.password_prompt, Some(Pending::Asking { .. }))
+    }
+
     /// Present the prompt, take its answer, and hand the password to the
     /// worker when it is free.
     pub(super) fn service_password_prompt<W: HasWindowHandle + HasDisplayHandle + ?Sized>(

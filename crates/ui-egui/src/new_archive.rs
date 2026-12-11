@@ -1388,30 +1388,33 @@ impl NewArchive {
             ),
             _ => return None,
         };
-        Some((
-            NativeAlert {
-                question: platform_case(question),
-                detail,
-                details,
-                actions: actions
-                    .iter()
-                    .map(|(label, access_key, _)| AlertAction {
-                        label: platform_case(label).into(),
-                        access_key: *access_key,
-                    })
-                    .collect(),
-                close_requested: None,
-                loses_data: false,
-                destructive: None,
-                document_close: false,
-                kind: if warning {
-                    AlertKind::Warning
-                } else {
-                    AlertKind::Question
-                },
-                dismiss,
-                appearance,
+        let alert = NativeAlert {
+            question: platform_case(question),
+            detail,
+            details,
+            actions: actions
+                .iter()
+                .map(|(label, access_key, _)| AlertAction {
+                    label: platform_case(label).into(),
+                    access_key: *access_key,
+                })
+                .collect(),
+            close_requested: None,
+            loses_data: false,
+            destructive: None,
+            document_close: false,
+            kind: if warning {
+                AlertKind::Warning
+            } else {
+                AlertKind::Question
             },
+            dismiss,
+            appearance,
+        };
+        #[cfg(test)]
+        super::alert_inventory::record_offered(&alert, scroll);
+        Some((
+            alert,
             actions.into_iter().map(|(_, _, choice)| choice).collect(),
         ))
     }

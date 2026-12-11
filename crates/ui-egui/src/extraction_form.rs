@@ -92,7 +92,6 @@ impl ArchiveWorkspace {
             && self.extraction.open
             && matches!(self.extraction.state, ExtractionState::Editing)
             && !self.extraction.recheck
-            && self.extraction.metadata_review.is_none()
             && !self.native_picker_pending()
             && !self.password_pending()
             && !self.modal_archive_alert_pending()

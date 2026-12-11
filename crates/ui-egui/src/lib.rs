@@ -2,6 +2,8 @@
 
 mod accessible_bounds;
 mod add_inputs;
+#[cfg(test)]
+mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
@@ -859,6 +861,9 @@ pub struct ArchiveWorkspace {
     /// Store calls whose answers are reported when they come.
     store_jobs: Vec<credentials::StoreJob>,
     /// File > Forget All Remembered Passwords is asking to confirm.
+    /// The replay of the alert inventory shows an alert.
+    #[cfg(feature = "native-capture")]
+    native_capture_alert: bool,
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
@@ -1273,6 +1278,8 @@ impl ArchiveWorkspace {
             password_prompt: None,
             credentials: None,
             store_jobs: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            native_capture_alert: false,
             forget_all_dialog: None,
             password_open: None,
             password_source: None,
@@ -2210,11 +2217,7 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
-        if self.write_limits_dialog.is_some()
-            || self.mac_metadata_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-            || self.modal_archive_alert_pending()
-        {
+        if self.modal_archive_alert_pending() {
             return;
         }
         if matches!(
@@ -5341,9 +5344,58 @@ impl ArchiveWorkspace {
         self.workspace_idle() && !self.blocks_selection
     }
 
-    /// Some compositors still route input to the workspace behind a native alert.
+    /// A native dialog is over the window. X11 and some compositors still
+    /// send the window input then, so it takes none and its commands look
+    /// unavailable.
     fn modal_archive_alert_pending(&self) -> bool {
+        self.native_alert_pending() || self.password_on_screen()
+    }
+
+    /// Take the clicks, the wheel and the keys out of `input` while a native
+    /// dialog is over the window. For the X11 desktops, where only the
+    /// toolkit of a window keeps input from it under a modal dialog.
+    pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
+        if self.modal_archive_alert_pending() {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::PointerButton { pressed: true, .. }
+                        | egui::Event::MouseWheel { .. }
+                        | egui::Event::Zoom(_)
+                        | egui::Event::Key { pressed: true, .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::Cut
+                        | egui::Event::Copy
+                        | egui::Event::Paste(_)
+                )
+            });
+        }
+    }
+
+    /// An alert waits for its answer. Unlike the password prompt, which a
+    /// file opened from outside withdraws, it keeps the document and the
+    /// window as they are.
+    fn native_alert_pending(&self) -> bool {
+        #[cfg(feature = "native-capture")]
+        if self.native_capture_alert {
+            return true;
+        }
         self.alert_pending()
+            || self.write_limits_dialog.is_some()
+            || self.mac_metadata_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+            || self.forget_all_dialog.is_some()
+            || self.save_review.is_some()
+            || self.extraction.metadata_review.is_some()
+            || self.add_confirmation_open()
+            || self
+                .cleanup_review
+                .as_ref()
+                .is_some_and(portable_cleanup::CleanupReview::alert_open)
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
@@ -5372,25 +5424,15 @@ impl ArchiveWorkspace {
             && !self.filename_review.open
             && self.add_review.is_none()
             && self.cleanup_review.is_none()
-            && self.extraction.metadata_review.is_none()
             // The job holding its decoder for the review still runs.
             && self.extraction.held.is_none()
             && self.new_archive.is_none()
-            && self.write_limits_dialog.is_none()
-            && self.mac_metadata_dialog.is_none()
-            && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.write_limits_dialog.is_some()
-            || self.mac_metadata_dialog.is_some()
-            || self.reset_settings_dialog.is_some()
-            || self.extraction.metadata_review.is_some()
-            || self.save_review.is_some()
-            || self.modal_archive_alert_pending()
-        {
+        if self.native_alert_pending() {
             true
         } else if let Some(held) = &self.extraction.held {
             self.error = Some(if held.waiting() {

@@ -37,9 +37,7 @@ impl ArchiveWorkspace {
             || !self.extraction.open
             || self.native_picker_pending()
             || self.password_pending()
-            || self.extraction.metadata_review.is_some()
             || self.modal_archive_alert_pending()
-            || self.memory_prompt_on_screen()
         {
             return None;
         }

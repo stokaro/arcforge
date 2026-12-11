@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
+mod alerts;
 mod extraction_form;
 mod extraction_progress;
 mod filename_workflow;
