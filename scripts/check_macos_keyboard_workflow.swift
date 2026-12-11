@@ -5,8 +5,13 @@
 // and no pointer input. Accessibility is used to observe the
 // state after each step, never to press or focus anything. At the states a
 // screen reader must handle (the workspace with the Inspector, Settings, the
-// unsaved-changes alert, the extraction options, review and report) the
-// separate check_macos_accessibility_tree tool records the AX tree.
+// unsaved-changes alert, the Save panel, the extraction options, review and
+// report) the separate check_macos_accessibility_tree tool records the AX tree.
+//
+// Then ArcForge starts again with Full Keyboard Access, and Tab must reach
+// each enabled control of Settings, the filename review, Open by Path, the
+// extraction options, New Archive and its password sheet. Open by Path has no
+// shortcut, so that one command is chosen with AXPress.
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
@@ -190,7 +195,7 @@ var report: [String: Any] = [
     "os": ProcessInfo.processInfo.operatingSystemVersionString,
     "display_points": [display.width, display.height],
     "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
-    "input": "Quartz keyboard events posted to the HID event tap; no pointer events and no AX actions",
+    "input": "Quartz keyboard events posted to the HID event tap; no pointer events. One AXPress, on File > Open by Path…, after the workflow",
 ]
 var steps: [[String: Any]] = []
 var frames: [String] = []
@@ -769,6 +774,34 @@ func isSelected(_ name: String) -> Bool {
 
 func focusIsTextField() -> Bool {
     ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(describe(focused())["role"] as? String ?? "")
+}
+
+/// The controls that Tab reaches, from the focused one until it comes back
+/// to it, and the enabled controls of the window or sheet that it passes by.
+/// Full Keyboard Access must be on.
+func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [String], missed: [String]) {
+    func name(_ node: AXUIElement) -> String { "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")" }
+    var visited: [String] = []
+    if let first = focused() {
+        visited.append(name(first))
+        for _ in 0..<maximum {
+            try key(Key.tab, name: "Tab")
+            guard let next = focused() else {
+                visited.append("no focused element")
+                continue
+            }
+            if CFEqual(next, first) { break }
+            visited.append(name(next))
+        }
+    }
+    let controls: Set<String> = ["AXButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField"]
+    let ofTheWindow: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
+                                    "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"]
+    let enabled = descendants(root, limit: 1500).filter {
+        controls.contains(text($0, "AXRole") ?? "") && text($0, "AXEnabled") == "true"
+            && !ofTheWindow.contains(text($0, "AXSubrole") ?? "") && label($0) != nil
+    }.map(name)
+    return (visited, enabled.filter { !visited.contains($0) })
 }
 
 /// The pop-up buttons below an element, with the name and the value that an
@@ -1580,37 +1613,91 @@ do {
                 "full_keyboard_access": NSApplication.shared.isFullKeyboardAccessEnabled]
     }
 
-    try step("filename review from Settings > Review…", recover: escapeSheets) {
+    var reviewFromSettings = false
+    try step("Tab through Settings", recover: escapeSheets) {
         try key(Key.comma, .maskCommand, name: "Command-Comma")
-        _ = try awaitState("Command-Comma did not show the Settings window") { () -> Bool? in
+        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
             guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return nil }
-            return CFEqual(window, main) ? nil : true
+            return CFEqual(window, main) ? nil : window
         }
         pause(0.4)
-        let order = try tabTo(["Review…"], maximum: 12)
-        try key(Key.space, name: "Space (Review…)")
-        let form = try awaitState("Review… did not show the filename review") { sheet(withButton: ["Apply"]) }
+        let order = try tabOrder(in: settings)
+        reviewFromSettings = order.visited.contains("AXButton: Review…")
+        try require(order.missed.isEmpty, "Tab does not reach \(order.missed) in Settings; it visits \(order.visited)")
+        return ["tab_order": order.visited]
+    }
+
+    try step("filename review", recover: escapeSheets) {
+        if reviewFromSettings {
+            _ = try tabTo(["Review…"], maximum: 12)
+            try key(Key.space, name: "Space (Review…)")
+        } else {
+            for _ in 0..<3 where !focusedWindowIsMain() { try key(Key.escape, name: "Escape (close Settings)") }
+            try key(14, [.maskCommand, .maskShift], name: "Command-Shift-E")
+        }
+        let form = try awaitState("The filename review did not open") { sheet(withButton: ["Apply"]) }
         pause(0.5)
         let popUps = popUpButtons(form)
-        let detail: [String: Any] = ["tab_order_in_settings": order, "sheet_buttons": buttons(form),
-                                     "pop_up_buttons": popUps, "focus": describe(focused())]
+        let formButtons = buttons(form)
+        let focus = describe(focused())
         audit("filename-review")
         capture("22-filename-review")
+        let order = try tabOrder(in: form)
         try key(Key.escape, name: "Escape (Cancel)")
         _ = try awaitState("Escape did not close the filename review") {
             sheets().isEmpty && focusedWindowIsMain() ? true : nil
         }
         try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
         try requireNames(popUps, in: "The filename review")
-        return detail
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the filename review; it visits \(order.visited)")
+        return ["opened_from": reviewFromSettings ? "Settings > Review…" : "File > Filename Encoding…",
+                "sheet_buttons": formButtons, "pop_up_buttons": popUps, "focus": focus, "tab_order": order.visited]
+    }
+
+    // The menu bar is not part of this check, and Control-F2 fails on some
+    // runners, so this one command is chosen through accessibility.
+    try step("Tab through Open by Path", recover: escapeSheets) {
+        let file = try awaitState("The File menu is not in the AX tree") { () -> AXUIElement? in
+            guard let bar = element(appElement, "AXMenuBar") else { return nil }
+            return children(bar).first { text($0, "AXTitle") == "File" }
+        }
+        guard let item = children(file).flatMap({ children($0) }).first(where: { text($0, "AXTitle") == "Open by Path…" }) else {
+            throw Failure("The File menu has no Open by Path…")
+        }
+        keyLog.append("AXPress on File > Open by Path…")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        let alert = try awaitState("Open by Path did not show its alert") { sheet(withButton: ["Open"]) }
+        pause(0.4)
+        try type("x", name: "x")
+        let order = try tabOrder(in: alert)
+        capture("24-open-by-path")
+        try escapeSheets()
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in Open by Path; it visits \(order.visited)")
+        return ["tab_order": order.visited]
+    }
+
+    try step("Tab through the extraction options", recover: escapeSheets) {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        pause(0.8)
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        let form = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
+        pause(0.4)
+        let order = try tabOrder(in: form)
+        try escapeSheets()
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the extraction options; it visits \(order.visited)")
+        return ["tab_order": order.visited]
     }
 
     try step("Save panel of New Archive", recover: escapeSheets) {
         try key(45, .maskCommand, name: "Command-N")
         let sources = try awaitState("Command-N did not ask for the inputs") { sheet(withButton: ["Review Contents…"]) }
-        let sourceButtons = buttons(sources)
         pause(0.4)
-        let order = try tabTo(["Review Contents…"], maximum: 12)
+        let sourceOrder = try tabOrder(in: sources)
+        _ = try tabTo(["Review Contents…"], maximum: 12)
         try key(Key.space, name: "Space (Review Contents…)")
         let review = try awaitState("Review Contents… did not show the review") { sheet(withButton: ["Choose Destination…"]) }
         let reviewButtons = buttons(review)
@@ -1619,18 +1706,57 @@ do {
         let panel = try awaitState("Choose Destination… did not show the Save panel") { sheet(withButton: ["Save"]) }
         pause(0.6)
         let popUps = popUpButtons(panel)
-        let detail: [String: Any] = ["source_buttons": sourceButtons, "tab_order": order, "review_buttons": reviewButtons,
-                                     "panel_buttons": buttons(panel), "pop_up_buttons": popUps,
-                                     "focus": describe(focused())]
+        let panelButtons = buttons(panel)
+        let focus = describe(focused())
         audit("new-archive-save-panel")
         capture("23-new-archive-save-panel")
-        try escapeSheets()
-        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        let order = try tabOrder(in: panel)
         // Where belongs to the panel of the system; Format is ArcForge's.
         let formats = popUps.filter { $0["value"]?.hasPrefix("ZIP") == true }
         try require(formats.count == 1, "The Save panel does not have one Format pop-up button: \(popUps)")
         try requireNames(formats, in: "The Save panel of New Archive")
-        return detail
+        try require(sourceOrder.missed.isEmpty,
+                    "Tab does not reach \(sourceOrder.missed) in New Archive; it visits \(sourceOrder.visited)")
+        try require(order.visited.contains("AXPopUpButton: Format"),
+                    "Tab does not reach Format in the Save panel; it visits \(order.visited)")
+        return ["tab_order_of_the_first_alert": sourceOrder.visited, "review_buttons": reviewButtons,
+                "panel_buttons": panelButtons, "pop_up_buttons": popUps, "focus": focus, "tab_order": order.visited]
+    }
+
+    // A name with the suffix of RAR makes it a RAR archive, whose options
+    // have a password. Nothing is written.
+    try step("Tab through the password sheet of a new RAR archive", recover: escapeSheets) {
+        _ = try tabTo(["Save As:"], maximum: 20)
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type("Locked.rar", name: "Locked.rar")
+        try key(Key.returnKey, name: "Return (Save)")
+        for _ in 0..<6 where sheet(withButton: ["Choose Destination…"]) == nil {
+            pause(1)
+            if sheet(withButton: ["Choose Destination…"]) == nil, !sheets().isEmpty {
+                try key(Key.returnKey, name: "Return (default)")
+            }
+        }
+        _ = try awaitState("The review of the RAR archive did not appear") { sheet(withButton: ["Choose Destination…"]) }
+        for (button, next) in [("Options…", "Password…"), ("Password…", "Encrypt Files…"), ("Encrypt Files…", "OK")] {
+            pause(0.4)
+            _ = try tabTo([button], maximum: 12)
+            try key(Key.space, name: "Space (\(button))")
+            _ = try awaitState("\(button) did not show \(next)") { sheet(withButton: [next]) }
+        }
+        pause(0.4)
+        let form = try awaitState("The password sheet did not appear") { sheet(withButton: ["OK"]) }
+        capture("25-new-archive-password")
+        audit("new-archive-password")
+        let order = try tabOrder(in: form)
+        for _ in 0..<6 where !sheets().isEmpty {
+            try key(Key.escape, name: "Escape (leave New Archive)")
+            pause(0.5)
+        }
+        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the password sheet; it visits \(order.visited)")
+        return ["tab_order": order.visited]
     }
     if !failures.isEmpty { report["status"] = "failed" }
 } catch {
