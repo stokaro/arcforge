@@ -308,6 +308,11 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
     desk.choose("Password", "Ask each time");
     desk.choose("Encrypt the names", "On");
     desk.choose("Format", "ZIP");
+    // A ZIP keeps the password, and cannot hide the names.
+    assert_eq!(selected(&desk.row(PRESET, "Password")), "Ask each time");
+    let names = desk.row(PRESET, "Encrypt the names");
+    assert!(!names.enabled);
+    assert!(names.detail.contains("cannot hide"), "{}", names.detail);
     desk.choose("Archives", "One archive for each item");
     desk.choose("Format", "7z");
     let Preset::Create(values) = desk.preset("New archive") else {
