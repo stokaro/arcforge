@@ -324,7 +324,7 @@ Actions after several operations can run at once.
 | Actions run longer than 400 ms | The status bar names the action, with Stop |
 | Every action succeeded | One sentence in the status bar, one entry in Activity |
 | An action failed | An alert says what failed, which sources stay and why. Try Again repeats the failed actions only |
-| Stop | The actions end, and the sources that have not moved stay. No alert |
+| Stop | The actions end, and the sources that have not moved stay. An alert comes only when a source could not move for another reason, or a copy of one is left |
 | Stop during the archive work, but the archive was complete already | No action runs and nothing moves. The status bar and Activity say so |
 | The window closes or ArcForge quits | The actions are stopped as with Stop. The window waits until they have ended |
 | The archive in the window moved into a folder | The window shows it at its new place |

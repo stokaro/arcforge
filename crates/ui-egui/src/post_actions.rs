@@ -61,7 +61,8 @@ const fn try_again() -> &'static str {
 #[derive(Default)]
 pub(super) struct PostActionRuns {
     running: Vec<Run>,
-    /// Failures that wait for their alert, the oldest first.
+    /// Failures, and stops that left something to look at, which wait for
+    /// their alert, the oldest first.
     failed: VecDeque<Failure>,
     asking: Option<Asking>,
     /// The archive in the window was one of the sources that moved: where it
@@ -279,7 +280,7 @@ impl ArchiveWorkspace {
     }
 
     /// Whether the window has to stay open: actions still run, which this
-    /// stops, or the user has not seen yet that one failed.
+    /// stops, or the user has not seen yet what became of some.
     pub(super) fn hold_for_post_actions(&mut self) -> bool {
         for run in &self.post_actions.running {
             run.cancel.cancel();
@@ -376,17 +377,19 @@ impl ArchiveWorkspace {
             },
             actions.hides_names(),
         ));
-        if failed {
-            let alert = self.post_action_alert(&actions);
+        // A stop is no news to the user, but a source that could not go, or
+        // a copy that is left, is.
+        if failed || text::for_attention(&actions) != 0 {
+            let alert = self.post_action_alert(self.status.clone(), &actions);
             self.post_actions
                 .failed
                 .push_back(Failure { alert, actions });
         }
     }
 
-    fn post_action_alert(&self, actions: &PostActions) -> NativeAlert {
+    fn post_action_alert(&self, question: String, actions: &PostActions) -> NativeAlert {
         NativeAlert {
-            question: text::failure(actions),
+            question,
             detail: text::problems(actions),
             details: Some(text::log(actions).join("\n")),
             actions: (!actions.retryable().is_empty())
