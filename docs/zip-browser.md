@@ -140,6 +140,9 @@ rows and controls are in three groups, "Files sidebar", "Archive" and
 of it as in any other group (#717). While nothing is selected, as after an
 archive opens, a screen reader is on the list and not on the window (#728).
 
+A screen reader that moves to one row of a larger selection gives that row the
+keyboard, and all rows stay selected (#733).
+
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
 heading has the keyboard, Left and Right move between the headings, not in the

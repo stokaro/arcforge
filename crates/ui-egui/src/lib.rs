@@ -616,8 +616,9 @@ pub struct ArchiveWorkspace {
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
-    /// Where the arrow keys go on from after a folder closed over the row
-    /// they were on. This row is not selected.
+    /// Where the arrow keys go on from if that is not the row selected last:
+    /// the folder that closed over the row they were on, which is not
+    /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
     inline_rename_ime_discard: bool,
@@ -8954,14 +8955,11 @@ impl ArchiveWorkspace {
                                     });
                                     // The list takes the focus and the row becomes
                                     // the one it follows (#712).
-                                    if ui.is_enabled() && focus_requested(ui, response.id) {
-                                        self.focus_pane_from_row(
-                                            pane_focus::Pane::Archive,
-                                            ui.ctx(),
-                                        );
-                                        if !selected {
-                                            clicked = Some((index, egui::Modifiers::NONE));
-                                        }
+                                    if ui.is_enabled()
+                                        && focus_requested(ui, response.id)
+                                        && !self.focus_selected_row(&key, ui.ctx())
+                                    {
+                                        clicked = Some((index, egui::Modifiers::NONE));
                                     }
                                     if let Some((holder, active)) = &active_row
                                         && *active == key

@@ -445,13 +445,12 @@ impl ArchiveWorkspace {
         });
         // The view takes the focus and the item becomes the one it follows
         // (#712).
-        let reader_focus = ui.is_enabled() && super::focus_requested(ui, response.id);
-        if reader_focus {
-            self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
-        }
+        let reader_selects = ui.is_enabled()
+            && super::focus_requested(ui, response.id)
+            && !self.focus_selected_row(&key, ui.ctx());
         // Screen readers follow the keyboard-selected item (#681).
         if selected
-            && self.active_row_key().as_ref() == Some(&key)
+            && self.keyboard_row_key().as_ref() == Some(&key)
             && let Some(holder) = self.archive_focus_holder(ui.ctx())
         {
             let item = response.id.accesskit_id();
@@ -491,7 +490,7 @@ impl ArchiveWorkspace {
             response.dnd_set_drag_payload(payload);
         }
         if !response.clicked() && !response.double_clicked() {
-            if reader_focus && !selected && !self.end_inline_rename_elsewhere(ui.ctx()) {
+            if reader_selects && !self.end_inline_rename_elsewhere(ui.ctx()) {
                 self.select_row_for_browsing(index, Modifiers::NONE, ui.ctx());
             }
             return;
@@ -588,6 +587,19 @@ impl ArchiveWorkspace {
             .or_else(|| self.selected.map(RowKey::Entry))
             .or_else(|| self.selection_anchor.clone())
             .filter(|key| self.row_selected(key))
+    }
+
+    /// A screen reader put the focus on this row, and the list takes it. A
+    /// selected row becomes the keyboard's row and the selection stays, also
+    /// with other rows in it (#733). Returns false for another row, which the
+    /// caller selects.
+    pub(super) fn focus_selected_row(&mut self, key: &RowKey, context: &egui::Context) -> bool {
+        self.focus_pane_from_row(super::pane_focus::Pane::Archive, context);
+        let selected = self.row_selected(key);
+        if selected {
+            self.keyboard_row = Some(key.clone());
+        }
+        selected
     }
 
     /// The row that the arrow keys start from, which is the one that screen

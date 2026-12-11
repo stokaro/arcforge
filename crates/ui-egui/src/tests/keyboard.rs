@@ -448,3 +448,53 @@ fn a_readers_focus_on_a_row_takes_the_keyboard_from_an_appkit_field() {
         assert!(!window.workspace.take_render_view_request());
     }
 }
+
+/// With several rows selected, the row a reader chooses gets the keyboard and
+/// all rows stay selected (#733).
+#[test]
+fn a_readers_focus_on_a_selected_row_keeps_the_selection() {
+    for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
+        let mut window = Window::new();
+        window.workspace.set_view(mode, &window.context);
+        finish_job(&mut window.workspace);
+        window.draw(vec![]);
+        let select = Modifiers::COMMAND;
+        window
+            .workspace
+            .select_row_for_browsing(0, Modifiers::NONE, &window.context);
+        finish_job(&mut window.workspace);
+        window
+            .workspace
+            .select_row_for_browsing(1, select, &window.context);
+        finish_job(&mut window.workspace);
+        let update = nodes(window.draw(vec![]));
+        let (first, _) = *named(&update, "first.txt");
+        assert_eq!(
+            reader_place(&update).label(),
+            Some("second.txt"),
+            "{mode:?}"
+        );
+
+        window.reader_focus(first);
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(reader_place(&update).label(), Some("first.txt"), "{mode:?}");
+        assert_eq!(window.workspace.selection_count(), 2, "{mode:?}");
+        for name in ["first.txt", "second.txt"] {
+            let selected = named(&update, name).1.is_selected();
+            assert_eq!(selected, Some(true), "{name} in {mode:?}");
+        }
+        // The arrow keys go on from the chosen row.
+        let next = if mode == ViewMode::Icons {
+            Key::ArrowRight
+        } else {
+            Key::ArrowDown
+        };
+        let update = nodes(window.press(next, Modifiers::NONE));
+        assert_eq!(
+            reader_place(&update).label(),
+            Some("second.txt"),
+            "{mode:?}"
+        );
+        assert_eq!(window.workspace.selection_count(), 1, "{mode:?}");
+    }
+}
