@@ -65,11 +65,11 @@ def settings(appearance, home):
                 "version": 1,
                 "include": {"path": {"test": "glob", "value": "Photos/**"}},
                 "exclude": {"any": [{"name": {"test": "glob", "value": "*.jpg"}},
-                                    {"name": {"test": "equals", "value": ".DS_Store"}}]}}),
+                                    {"name": {"test": "is", "value": ".DS_Store"}}]}}),
             saved("Large files of this year", {
                 "version": 1,
                 "include": {"all": [{"size": {"test": "larger_than", "value": 50000}},
-                                    {"modified": {"test": "newer_than", "value": "2026-01-01"}}]}}),
+                                    {"modified": {"test": "since", "value": "2026-01-01"}}]}}),
         ],
         "presets": [
             saved("Notes for the shelf", {

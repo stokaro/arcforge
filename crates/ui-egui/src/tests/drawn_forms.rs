@@ -5,6 +5,13 @@ use egui::{Event, Key, Modifiers};
 use super::*;
 use crate::{FormHost, FormWindow};
 
+thread_local! {
+    static WINDOW: std::cell::Cell<egui::Vec2> = const { std::cell::Cell::new(egui::Vec2::ZERO) };
+    static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 struct Drawn {
     context: egui::Context,
     workspace: ArchiveWorkspace,
@@ -40,6 +47,33 @@ impl Drawn {
         );
         output.textures_delta.clear();
         output.platform_output.accesskit_update.unwrap()
+    }
+
+    /// Show each form in a window of the system of this size, as the app does.
+    fn give_windows(&self, size: egui::Vec2) {
+        WINDOW.set(size);
+        egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
+            let mut input = egui::RawInput {
+                viewport_id: viewport.ids.this,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW.get())),
+                events: EVENTS.take(),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .insert(viewport.ids.this, Default::default());
+            let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+            output.textures_delta.clear();
+            TREE.set(output.platform_output.accesskit_update);
+        });
+        self.context.set_embed_viewports(false);
+    }
+
+    /// A frame of the form in its own window.
+    fn window_frame(&mut self, events: Vec<Event>) -> egui::accesskit::TreeUpdate {
+        EVENTS.set(events);
+        self.frame(Vec::new());
+        TREE.take().expect("the window is drawn")
     }
 
     fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -359,39 +393,42 @@ fn the_filter_window_fits_and_its_buttons_work() {
     assert_eq!(drawn.workspace.selected_entries, BTreeSet::from([0]));
 }
 
+/// The filter window opens as high as its page, which then has no scroll bar.
+#[test]
+fn the_page_of_the_filter_window_does_not_scroll() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn.press(Key::Escape, Modifiers::NONE);
+    drawn.workspace.open(fixture.path.clone(), &drawn.context);
+    finish_job(&mut drawn.workspace);
+    drawn.workspace.dispatch_command(
+        WorkspaceCommand::SelectByFilter(crate::FilterStart::Last),
+        &drawn.context,
+    );
+    let mut page_bars = |height: f32| {
+        drawn.give_windows(egui::vec2(680.0, height));
+        for _ in 0..3 {
+            drawn.window_frame(Vec::new());
+        }
+        let tree = drawn.window_frame(Vec::new());
+        (tree.nodes.iter())
+            .filter(|(_, node)| node.label() == Some("Vertical scroll bar"))
+            .filter_map(|(_, node)| node.bounds())
+            .filter(|bar| bar.y1 - bar.y0 > f64::from(height) / 2.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(page_bars(780.0), []);
+    assert_eq!(page_bars(900.0), []);
+    assert_eq!(page_bars(500.0).len(), 1, "a low window scrolls");
+}
+
 /// Each window of the workspace is a window of the system in the app, and a
 /// button there has its menu over it, not over the archive.
 #[test]
 fn the_menu_of_a_button_opens_in_the_window_of_the_button() {
-    thread_local! {
-        static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
-        static TREE: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>> =
-            const { std::cell::RefCell::new(None) };
-    }
     let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
-    egui::Context::set_immediate_viewport_renderer(|context, mut viewport| {
-        let mut input = egui::RawInput {
-            viewport_id: viewport.ids.this,
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(780.0, 560.0),
-            )),
-            events: EVENTS.take(),
-            ..Default::default()
-        };
-        input
-            .viewports
-            .insert(viewport.ids.this, Default::default());
-        let mut output = context.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
-        output.textures_delta.clear();
-        TREE.set(output.platform_output.accesskit_update);
-    });
-    drawn.context.set_embed_viewports(false);
-    let mut frame = |events: Vec<Event>| {
-        EVENTS.set(events);
-        drawn.frame(Vec::new());
-        TREE.take().expect("the window is drawn")
-    };
+    drawn.give_windows(egui::vec2(780.0, 560.0));
+    let mut frame = |events: Vec<Event>| drawn.window_frame(events);
     for _ in 0..3 {
         frame(Vec::new());
     }

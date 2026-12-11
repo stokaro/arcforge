@@ -381,9 +381,12 @@ fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut O
         .show_contrasted(ui, |ui| {
             ui.spacing_mut().scroll.floating_allocated_width = over;
             let top = ui.cursor().top();
+            // What the last row leaves under itself, so that a page that
+            // fits has no scroll bar.
+            let under = BETWEEN + ui.spacing().item_spacing.y;
             for (index, row) in page.rows.iter().enumerate() {
                 let rest = (index + 1 == page.rows.len())
-                    .then(|| room - (ui.cursor().top() - top) - BETWEEN);
+                    .then(|| room - (ui.cursor().top() - top) - under);
                 form_row(ui, window, row, rest, outcome);
                 ui.add_space(BETWEEN);
             }
