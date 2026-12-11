@@ -20,6 +20,7 @@ mod extracted;
 mod files;
 mod host;
 mod interpreter;
+mod outputs;
 pub(in crate::archive) mod path;
 mod plan;
 mod process_tree;

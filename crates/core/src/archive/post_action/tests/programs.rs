@@ -588,3 +588,40 @@ fn an_interpreter_needs_a_script_that_is_there_before() {
     }
 }
 
+#[test]
+fn a_program_that_deletes_the_result_keeps_the_archive() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let archive = archive_with_script(&folder, &folder.at("ran"));
+    let destination = folder.at("out/data");
+    let snapshot = open(&archive);
+    let upload = script(&folder, "upload", "rm -r \"$1\"");
+    let prepared = PreparedPostActions::for_extraction(
+        &program_plan(ProgramAction {
+            arguments: vec![ProgramArgument::Placeholder(Placeholder::Result)],
+            ..ProgramAction::new(upload)
+        }),
+        &snapshot,
+        &destination,
+        &host,
+    )
+    .unwrap();
+    let extraction = crate::archive::extract_archive_with(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionOptions::default(),
+        &extraction_limits(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let report = run(
+        &mut prepared.after_extraction(&snapshot, &extraction),
+        &host,
+    );
+    assert_eq!(report.steps[0].outcome, StepOutcome::Succeeded);
+    assert_eq!(kept(&report, &archive).0, KeptReason::NotVerified);
+    assert!(archive.exists());
+    assert_eq!(host.trashed.get(), 0);
+}

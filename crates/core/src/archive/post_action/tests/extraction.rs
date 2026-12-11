@@ -531,6 +531,85 @@ fn an_archive_gone_or_replaced_before_its_extraction_is_not_moved() {
     }
 }
 
+/// The program that runs first, or anybody else, takes away or changes what
+/// was extracted. The archive is the only whole copy then.
+#[test]
+fn an_archive_stays_when_what_was_extracted_is_gone_or_changed() {
+    type Change = fn(&Path);
+    let changes: [(&str, Change); 5] = [
+        ("all gone", |out| fs::remove_dir_all(out).unwrap()),
+        ("file gone", |out| {
+            fs::remove_file(out.join("Project/notes.txt")).unwrap();
+        }),
+        ("folder gone", |out| {
+            fs::remove_dir(out.join("Project/Empty Folder")).unwrap();
+        }),
+        ("shorter", |out| {
+            fs::write(out.join("Project/big.bin"), b"cut").unwrap();
+        }),
+        ("a folder now", |out| {
+            let file = out.join("letter.txt");
+            fs::remove_file(&file).unwrap();
+            fs::create_dir(&file).unwrap();
+        }),
+    ];
+    for (what, change) in changes {
+        let folder = Folder::new();
+        let host = FakeHost::new(&folder);
+        let path = archive(&folder);
+        let before = census(&folder.at("in"));
+        let mut actions = extracted(&folder, &host, &trash_plan(), &open(&path));
+        // As a program that runs before, or between a refusal and a retry.
+        host.refuse_after.set(Some(0));
+        let report = run(&mut actions, &host);
+        assert_eq!(kept(&report, &path).0, KeptReason::Refused);
+        host.refuse_after.set(None);
+        change(&folder.at("out/data"));
+        let report = retry(&mut actions, PostActionStep::Sources, &host);
+        let (reason, detail) = kept(&report, &path);
+        assert_eq!(reason, KeptReason::NotVerified, "{what}: {detail}");
+        assert_eq!(census(&folder.at("in")), before, "{what}");
+        assert_eq!(host.trashed.get(), 0, "{what}");
+    }
+}
+
+/// New names the extraction chose are the ones that are looked at.
+#[test]
+fn a_renamed_output_is_looked_at_under_its_new_name() {
+    for gone in [false, true] {
+        let folder = Folder::new();
+        let host = FakeHost::new(&folder);
+        let path = archive(&folder);
+        let snapshot = open(&path);
+        let destination = folder.at("out/data");
+        folder.write("out/data/letter.txt", b"an older letter");
+        let options = ExtractionOptions {
+            placement: Placement::ExistingDirectory,
+            files: ConflictChoice::KeepBoth,
+            ..ExtractionOptions::default()
+        };
+        let plan = trash_plan();
+        let prepared =
+            PreparedPostActions::for_extraction(&plan, &snapshot, &destination, &host).unwrap();
+        let extraction = extract(
+            &snapshot,
+            &ExtractionSelection::All,
+            &destination,
+            &options,
+            &CancellationToken::new(),
+        );
+        let mut actions = prepared.after_extraction(&snapshot, &extraction);
+        // The older file is not of the archive, and its end means nothing.
+        fs::remove_file(destination.join("letter.txt")).unwrap();
+        if gone {
+            fs::remove_file(destination.join(&extraction.kept_both[0].written)).unwrap();
+        }
+        let report = run(&mut actions, &host);
+        assert_eq!(report.succeeded(), !gone, "{report:?}");
+        assert_eq!(path.exists(), gone);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_archive_opened_through_a_link_is_not_moved() {

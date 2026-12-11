@@ -76,6 +76,12 @@ attributes that macOS gives each file itself (`com.apple.provenance`,
 file, folder and link. A warning alone, for example about a time that could not be
 set, does not keep the archive either.
 
+Right before the archive moves, ArcForge looks at everything that came out of it
+again. Each file must still be there with the size and time it had after the
+extraction, and each folder and link too. A program of the plan ran in between,
+and Try Again can come much later. When something is gone or has changed, the
+archive stays, because it may be the only whole copy.
+
 Some archives never move, and the command is refused before it starts: one inside
 another archive, a list recovered by a scan, an archive after a program or other
 data in its file, a TAR without its end marker, an archive with data after its
