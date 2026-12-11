@@ -21,6 +21,9 @@ pub trait Formats {
     fn size_column(&self, bytes: u64) -> String;
     /// The short date and time, or None when the time cannot be shown.
     fn date(&self, time: ModifiedTime) -> Option<String>;
+    /// The time `date` shows, as seconds since 1970-01-01 00:00 on the
+    /// user's clock, so that the column sorts as it reads.
+    fn clock_seconds(&self, time: ModifiedTime) -> Option<i64>;
     /// The short date alone, for a Date modified column too narrow for
     /// the time, or None when the date cannot be shown.
     fn short_date(&self, time: ModifiedTime) -> Option<String>;

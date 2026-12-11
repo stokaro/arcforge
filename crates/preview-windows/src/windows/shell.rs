@@ -16,7 +16,9 @@ use windows_api::Win32::Globalization::{
 use windows_api::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES,
 };
-use windows_api::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows_api::Win32::System::Time::{
+    FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+};
 use windows_api::Win32::UI::Controls::HIMAGELIST;
 use windows_api::Win32::UI::Shell::{
     SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT, SHFILEINFOW, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
@@ -191,11 +193,13 @@ impl Shell {
     }
 }
 
+/// 1970-01-01 00:00 in seconds since 1601-01-01, where a FILETIME starts.
+const UNIX_TO_FILETIME_SECONDS: i64 = 11_644_473_600;
+
 /// The local wall-clock time of `time`. A UTC time is converted with the
 /// user's time zone; an MS-DOS time already is local to whoever wrote it
 /// and is shown as recorded, as Explorer shows it.
 fn local_time(time: ModifiedTime) -> Option<SYSTEMTIME> {
-    const UNIX_TO_FILETIME_SECONDS: i64 = 11_644_473_600;
     if let Some(seconds) = time.utc_seconds {
         let ticks = seconds
             .checked_add(UNIX_TO_FILETIME_SECONDS)?
@@ -320,6 +324,15 @@ impl Formats for Shell {
     fn date(&self, time: ModifiedTime) -> Option<String> {
         let local = local_time(time)?;
         Some(format!("{} {}", format_date(&local)?, format_time(&local)?))
+    }
+
+    fn clock_seconds(&self, time: ModifiedTime) -> Option<i64> {
+        let local = local_time(time)?;
+        let mut filetime = FILETIME::default();
+        // SAFETY: Both structures are valid for the call.
+        unsafe { SystemTimeToFileTime(&local, &mut filetime) }.ok()?;
+        let ticks = u64::from(filetime.dwHighDateTime) << 32 | u64::from(filetime.dwLowDateTime);
+        Some(i64::try_from(ticks / 10_000_000).ok()? - UNIX_TO_FILETIME_SECONDS)
     }
 
     fn short_date(&self, time: ModifiedTime) -> Option<String> {
