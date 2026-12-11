@@ -109,6 +109,8 @@ fn executable_machine_check_rejects_mislabeled_target_artifacts() -> Result<()> 
                 })
                 .to_le_bytes(),
             );
+            // CPU_SUBTYPE_X86_64_ALL; CPU_SUBTYPE_ARM64_ALL is zero.
+            bytes[8] = if arm { 0 } else { 3 };
         } else {
             bytes[..2].copy_from_slice(b"MZ");
             bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());
@@ -142,6 +144,7 @@ fn macho_fixture(cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = vec![0_u8; 32];
     bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
     bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+    bytes[8] = if cpu == macho::CPU_X86_64 { 3 } else { 0 };
     bytes[16..20].copy_from_slice(&(commands.len() as u32).to_le_bytes());
     bytes[20..24].copy_from_slice(&(size as u32).to_le_bytes());
     commands

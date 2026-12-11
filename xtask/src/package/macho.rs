@@ -158,12 +158,10 @@ pub(crate) fn verify_architectures(path: &Path, target: &str) -> Result<()> {
     let slices = slices(path)?;
     let mut found: Vec<u32> = slices.iter().map(|slice| slice.cpu).collect();
     found.sort_unstable();
-    // CPU_SUBTYPE_X86_64_ALL and CPU_SUBTYPE_ARM64_ALL. Fixtures and some
-    // linkers leave the subtype zero on x86_64.
-    let plain = slices.iter().all(|slice| match slice.cpu {
-        CPU_X86_64 => matches!(slice.subtype, 0 | 3),
-        _ => slice.subtype == 0,
-    });
+    // CPU_SUBTYPE_X86_64_ALL and CPU_SUBTYPE_ARM64_ALL.
+    let plain = slices
+        .iter()
+        .all(|slice| slice.subtype == if slice.cpu == CPU_X86_64 { 3 } else { 0 });
     if found == cpus(target) && plain {
         return Ok(());
     }
