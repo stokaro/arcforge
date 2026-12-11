@@ -142,8 +142,8 @@ On both runners, the standard Settings selector offered at most 125% on the
 1024 × 768. A new per-monitor-aware window and the Win32 reference list
 reported 120 DPI, and ArcForge reported 1.25 native pixels per point.
 An [earlier hosted ARM64 run](https://github.com/stokaro/arcforge/actions/runs/46531264891/artifacts/15432152149)
-listed scales through 175% in one mode. The 192 DPI comparison remains open
-in [#186](https://github.com/stokaro/arcforge/issues/186).
+listed scales through 175% in one mode. The comparison at
+[192 DPI](#windows-at-200) therefore runs in a Remote Desktop session.
 
 Both captures used probe commit `f00568ea7ee7466d0b18c5192f06ac212129ab99`,
 with product and comparison code identical to `4e741c1c`. ArcForge
@@ -193,6 +193,41 @@ with smoothing even though the reference layout width stayed at 75 px.
 
 The pixel widths use the original half-peak luminance threshold. The
 ClearType light capture still exceeds the current word-width tolerance.
+
+### Windows at 200%
+
+A hosted runner's own desktop stops at 125%, so the
+[200% run](https://github.com/stokaro/arcforge/actions/runs/48722153226)
+logs on to the same Windows Server 2025 x64 machine over Remote Desktop, with
+a 2560 × 1600 desktop at 200%, and runs `cargo xtask type-capture` there. The
+Win32 list reported 192 DPI and ArcForge 2 native pixels per point. Product
+and comparison code are those of `5c2f402d`; ArcForge drew with Mesa's
+software OpenGL.
+
+| Appearance | Cap height, ArcForge / native (px) | Stem edge (px) | Stem strength | Word width (px) | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [Light](comparison/windows-192-dpi/compare-light.png) | 17.00 / 16.92 | 1 / 1 | 1.00 / 0.98 | 117 / 119 | Passed |
+| [Dark](comparison/windows-192-dpi/compare-dark.png) | 17.00 / 16.95 | 0 / 1 | 1.00 / 0.99 | 117 / 119 | Passed |
+
+![ArcForge and the Win32 list at 200%, light](comparison/windows-192-dpi/compare-light.png)
+
+GDI rounds the advance of each letter to a whole pixel and ArcForge does not.
+`Documents` is 122 px with GDI's advances and 120.68 px with the font's own,
+so 1.32 px of the 2 px between the two words is that rounding. The comparison
+takes the measured rounding off the native width before it applies its one
+pixel of tolerance
+([method](../../docs/native-captures.md#type-comparison-with-the-native-list)).
+
+[Measurements](comparison/windows-192-dpi/comparison.json) ·
+[build, fixture and runtime](comparison/windows-192-dpi/type-capture-run.json) ·
+originals for [ArcForge light](comparison/windows-192-dpi/arcforge-light.png),
+[ArcForge dark](comparison/windows-192-dpi/arcforge-dark.png),
+[Win32 light](comparison/windows-192-dpi/native-light.png) and
+[Win32 dark](comparison/windows-192-dpi/native-dark.png)
+
+Run it again with the `Windows list text at 200%` workflow.
+`scripts/run_scaled_windows_session.ps1` refuses any other machine than a
+hosted runner, because it turns Remote Desktop on and sets a password.
 
 ### AppKit file-list ink and pane scrollers
 

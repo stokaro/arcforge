@@ -180,8 +180,23 @@ At a measured 120 DPI on Windows Server 2025 x64 and Windows 11 ARM64,
 the light word width was 74 px in ArcForge and 72 px in the Win32 list.
 Cap height, stem edge, and stem strength passed their tolerances. The
 dark comparison passed all measures, including word widths of 74 and
-73 px. The 192 DPI comparison remains open.
+73 px.
 [125% captures and measurements](../../screenshots/native-type-metrics/README.md#windows-at-a-measured-125-scale)
+
+At 2x the strokes are wide enough to reach full coverage, so the transfer
+function no longer decides the stem strength, and ArcForge and the native list
+agree on every platform:
+
+| Platform at 2x | Native light | ArcForge light | Native dark | ArcForge dark |
+| --- | --- | --- | --- | --- |
+| macOS 26 and 27, AppKit | 1.00 | 1.00 | 1.00 | 1.00 |
+| Windows Server 2025 at 192 DPI, Win32 | 0.98 | 1.00 | 0.99 | 1.00 |
+| Linux, GTK 4.8 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+At 192 DPI the cap height is 17.00 px against 16.92 px in light and 16.95 px
+in dark. The Win32 word is 119 px wide and ArcForge's 117 px, because GDI
+rounds each letter's advance to a whole pixel.
+[200% captures and measurements](../../screenshots/native-type-metrics/README.md#windows-at-200)
 
 The 120 DPI label layout widths were 75.43 px in ArcForge and 75 px in the
 Win32 list. On the same Win32 control, ClearType and grayscale changed

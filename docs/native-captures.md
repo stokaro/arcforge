@@ -830,7 +830,10 @@ wider, its stem within 0.15 of the native one, weaker or heavier, and the full
 word's ink extent within one pixel. The word-width check keeps a fractional
 glyph origin from turning one threshold-crossing edge pixel into a false
 failure while still rejecting tracking or coverage changes repeated across
-the label. The first glyph ends at the lightest column between 0.6 and 1.4 cap
+the label. GDI gives each letter a whole-pixel advance in the Win32 list, so
+the Windows helper also reports the word's width with GDI's advances and with
+the font's own, and the comparison takes that difference off the native width
+first. The first glyph ends at the lightest column between 0.6 and 1.4 cap
 heights from its left edge, because at 1x the "D" and the "o" share
 anti-aliased pixels. Any other result fails the command; each run keeps
 both images, `compare-light.png` and `compare-dark.png` (the two words side by
@@ -840,6 +843,9 @@ Linux runs twice, at `WINIT_X11_SCALE_FACTOR`/`GDK_SCALE` 1 and 2, so the
 comparison includes 2x. On macOS CI the helper first asks CoreGraphics for a
 HiDPI mode, listed with `kCGDisplayShowDuplicateLowResolutionModes`, and
 records whether the runner offered one; Windows runs at the desktop's DPI.
+The `Windows list text at 200%` workflow runs it by hand at 192 DPI:
+`scripts/run_scaled_windows_session.ps1` logs on over Remote Desktop to a
+session of that scale, because a hosted runner's own desktop stops at 125%.
 CI runs the comparison after the scene captures in every native job that
 captures and keeps it in the same artifact under `type-capture/`.
 
