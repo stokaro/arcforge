@@ -134,6 +134,17 @@ pub fn open_input_metadata(path: &Path) -> io::Result<fs::File> {
         .open(path)
 }
 
+/// Open a file or a folder by its path to rename it with
+/// [`publish_open_file`] or to remove it with [`discard_open_file`], without
+/// following a final reparse point. Its identity can be checked on the same
+/// handle first, so the action is never on another item at that path.
+pub fn open_to_move(path: &Path) -> io::Result<fs::File> {
+    fs::File::options()
+        .access_mode(PUBLICATION_ACCESS)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
 /// Query the identity on the handle that supplies the reviewed metadata or
 /// payload. Every kind of reparse point is refused.
 pub fn input_file_identity(file: &fs::File) -> io::Result<FileIdentity> {

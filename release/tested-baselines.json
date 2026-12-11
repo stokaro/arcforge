@@ -12,10 +12,15 @@
       "checks": {
         "keyboard": [
           "screenshots/workspace-pane-focus/README.md",
-          "screenshots/desktop-history/README.md"
+          "screenshots/desktop-history/README.md",
+          "screenshots/macos-keyboard-workflow/README.md"
         ],
-        "accessibility-tree": ["screenshots/macos-compact-preview-control/README.md"],
+        "accessibility-tree": [
+          "screenshots/macos-compact-preview-control/README.md",
+          "screenshots/macos-accessibility-tree/README.md"
+        ],
         "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["screenshots/macos-accessibility-tree/README.md"],
         "ime": ["screenshots/zip-rename/macos-26-ime/README.md"],
         "native-dialogs": ["screenshots/native-archive-workflow/README.md"]
       }
@@ -29,7 +34,11 @@
       "session": "aqua",
       "scales": [1.0],
       "checks": {
+        "keyboard": ["screenshots/macos-keyboard-workflow/README.md"],
+        "accessibility-tree": ["screenshots/macos-accessibility-tree/README.md"],
         "announcements": ["docs/architecture.md#ui-and-platform-decisions"],
+        "screen-reader-speech": ["screenshots/macos-accessibility-tree/README.md"],
+        "native-dialogs": ["screenshots/macos-keyboard-workflow/README.md"],
         "package": ["screenshots/macos-dmg/README.md"]
       }
     },

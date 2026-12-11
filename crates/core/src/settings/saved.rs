@@ -46,6 +46,23 @@ pub struct Saved<T> {
     raw: Map<String, Value>,
 }
 
+impl<T> Saved<T> {
+    /// The value as the file has it, also one this version cannot read. A
+    /// new item has none before it was saved.
+    pub fn stored_value(&self) -> Option<&Value> {
+        self.raw.get(VALUE)
+    }
+
+    /// What the item has in the file beside its ID, name and value. It is
+    /// from a newer ArcForge, and stays there when the list is saved.
+    pub fn unknown_fields(&self) -> impl Iterator<Item = &str> {
+        self.raw
+            .keys()
+            .map(String::as_str)
+            .filter(|key| ![ID, NAME, VALUE].contains(key))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedList<T> {
     items: Vec<Saved<T>>,
@@ -96,7 +113,11 @@ impl<T: SavedValue> SavedList<T> {
     fn read(list: &[Value]) -> Self {
         let mut items: Vec<Saved<T>> = Vec::new();
         for (position, item) in list.iter().enumerate() {
-            let raw = item.as_object().cloned().unwrap_or_default();
+            // Something that is no item keeps its content as the value.
+            let raw = item
+                .as_object()
+                .cloned()
+                .unwrap_or_else(|| Map::from_iter([(VALUE.to_owned(), item.clone())]));
             let text = |key: &str| raw.get(key).and_then(Value::as_str);
             let id = text(ID)
                 .filter(|id| !items.iter().any(|item| item.id == *id))

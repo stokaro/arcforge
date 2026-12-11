@@ -1,0 +1,962 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::archive::credentials::StoreKind;
+use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
+use crate::archive::rar::RarVersion;
+use crate::archive::stream::StreamFormat;
+use crate::archive::{FilterRule, TextRule, TextTest, escape_display};
+use crate::settings::{Settings, ZipWriteProfile};
+
+const SECRET: &str = "correct horse battery staple";
+
+/// A full path on this system.
+fn full(path: &str) -> PathBuf {
+    std::env::temp_dir().join(path)
+}
+
+fn every_create_setting() -> CreatePreset {
+    CreatePreset {
+        format: Some(PresetFormat::Rar(RarVersion::Rar5)),
+        level: Some(PresetLevel::Smallest),
+        compression: None,
+        zip64: None,
+        tar_format: None,
+        solid: Some(true),
+        volume_size: Some(100_000_000),
+        recovery_record: Some(5),
+        recovery_volumes: Some(RarRecoveryVolumes::Percent(10)),
+        outputs: Some(CreateOutputs::One),
+        destination: Some(DestinationPolicy::Folder(full("backup"))),
+        filter: Some(
+            FilterRules::from_json(
+                br#"{"version":1,"include":{"name":{"test":"glob","value":"*.txt"}}}"#,
+            )
+            .unwrap(),
+        ),
+        gitignore: Some(true),
+        password: Some(PasswordPolicy::Stored(
+            CredentialId::parse("0123456789abcdef0123456789abcdef").unwrap(),
+        )),
+        encrypt_names: Some(true),
+        after: Some(PostActionPlan {
+            programs: vec![ProgramAction {
+                arguments: vec![ProgramArgument::parse("{archive}").unwrap()],
+                ..ProgramAction::new(full("upload"))
+            }],
+            sources: SourceAction::Trash,
+            reveal: true,
+            notify: true,
+        }),
+    }
+}
+
+fn every_extract_setting() -> ExtractPreset {
+    ExtractPreset {
+        destination: Some(DestinationPolicy::Beside),
+        placement: Some(Placement::ExistingDirectory),
+        existing_files: Some(ConflictChoice::KeepNewer),
+        existing_folders: Some(ConflictChoice::KeepBoth),
+        flat: Some(true),
+        skip_empty_folders: Some(true),
+        preserve_metadata: Some(true),
+        apple_double: Some(AppleDoubleChoice::Keep),
+        leave_out_download_mark: Some(true),
+        filter: every_create_setting().filter,
+        password: Some(PasswordPolicy::Ask),
+        after: Some(PostActionPlan {
+            reveal: true,
+            ..PostActionPlan::default()
+        }),
+    }
+}
+
+fn create<'a>(values: &'a CreatePreset, inputs: &'a [PathBuf]) -> CreateRequest<'a> {
+    CreateRequest {
+        preset: Some(UsedPreset {
+            name: "Release",
+            values,
+            programs_approved: false,
+        }),
+        inputs,
+        ..CreateRequest::default()
+    }
+}
+
+fn extract<'a>(values: &'a ExtractPreset, archive: &'a Path) -> ExtractRequest<'a> {
+    ExtractRequest {
+        explicit: ExtractPreset::default(),
+        path: None,
+        password_given: false,
+        preset: Some(UsedPreset {
+            name: "Inbox",
+            values,
+            programs_approved: false,
+        }),
+        archive,
+    }
+}
+
+fn problem_at(problems: &[PresetProblem], setting: PresetSetting) -> &str {
+    problems
+        .iter()
+        .find(|problem| problem.setting == setting)
+        .map(|problem| problem.reason.as_str())
+        .unwrap_or_else(|| panic!("no problem at {setting:?}: {problems:?}"))
+}
+
+fn from(values: &[ResolvedValue], setting: PresetSetting) -> (Value, Origin) {
+    values
+        .iter()
+        .find(|value| value.setting == setting)
+        .map(|value| (value.value.clone(), value.from))
+        .unwrap_or_else(|| panic!("{setting:?} is not shown"))
+}
+
+#[test]
+fn every_setting_survives_json() {
+    for preset in [
+        Preset::Create(every_create_setting()),
+        Preset::Create(CreatePreset::default()),
+        Preset::Create(CreatePreset {
+            compression: Some(ZipCompression::Stored),
+            zip64: Some(false),
+            tar_format: Some(TarVariant::Gnu),
+            level: Some(PresetLevel::Number(9)),
+            recovery_volumes: Some(RarRecoveryVolumes::Count(2)),
+            outputs: Some(CreateOutputs::Each),
+            destination: Some(DestinationPolicy::Ask),
+            password: Some(PasswordPolicy::None),
+            ..CreatePreset::default()
+        }),
+        Preset::Extract(every_extract_setting()),
+        Preset::Extract(ExtractPreset::default()),
+    ] {
+        let text = preset.to_value().to_string();
+        let read: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(Preset::from_value(&read), Ok(preset), "{text}");
+    }
+}
+
+/// Files with these words are on people's disks.
+#[test]
+fn the_words_in_the_json_stay() {
+    let mut create = every_create_setting();
+    create.destination = Some(DestinationPolicy::Beside);
+    create.filter = None;
+    create.after = None;
+    assert_eq!(
+        Preset::Create(create).to_value(),
+        json!({
+            "version": 1,
+            "kind": "create",
+            "format": "rar",
+            "level": "smallest",
+            "solid": true,
+            "volume_size": 100_000_000,
+            "recovery_record": 5,
+            "recovery_volumes": {"percent": 10},
+            "outputs": "one",
+            "destination": {"place": "beside"},
+            "password": {"use": "stored", "id": "0123456789abcdef0123456789abcdef"},
+            "encrypt_names": true,
+            "gitignore": true,
+        })
+    );
+    let mut extract = every_extract_setting();
+    extract.filter = None;
+    extract.after = None;
+    assert_eq!(
+        Preset::Extract(extract).to_value(),
+        json!({
+            "version": 1,
+            "kind": "extract",
+            "destination": {"place": "beside"},
+            "placement": "existing_folder",
+            "existing_files": "keep_newer",
+            "existing_folders": "keep_both",
+            "flat": true,
+            "skip_empty_folders": true,
+            "preserve_metadata": true,
+            "apple_double": "keep",
+            "leave_out_download_mark": true,
+            "password": {"use": "ask"},
+        })
+    );
+    let words: Vec<_> = PresetFormat::writable()
+        .into_iter()
+        .map(PresetFormat::name)
+        .collect();
+    for word in ["zip", "7z", "rar", "rar4", "tar", "tar.gz", "tar.zst"] {
+        assert!(words.iter().any(|known| known == word), "{word}: {words:?}");
+    }
+    for format in PresetFormat::all() {
+        assert_eq!(PresetFormat::parse(&format.name()), Some(format));
+    }
+}
+
+#[test]
+fn what_is_not_a_preset_is_refused_with_the_setting() {
+    for (stored, reason) in [
+        (json!({"kind": "create"}), "version"),
+        (json!({"version": 0, "kind": "create"}), "version"),
+        (json!({"version": "1", "kind": "create"}), "version"),
+        (json!({"version": 1}), "create or extract"),
+        (json!({"version": 1, "kind": "rename"}), "create or extract"),
+        (json!([1, 2]), "version"),
+        (
+            json!({"version": 1, "kind": "create", "rename": "{n}"}),
+            "rename",
+        ),
+        // A setting of the other kind.
+        (
+            json!({"version": 1, "kind": "extract", "format": "zip"}),
+            "format",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "format": "arj"}),
+            "format",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "level": "best"}),
+            "level",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "destination": {"place": "folder"}}),
+            "destination",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "destination": {"place": "ask", "folder": "/a"}}),
+            "destination",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "filter": {"version": 1, "include": "x"}}),
+            "filter",
+        ),
+        (
+            json!({"version": 1, "kind": "create", "after": {"version": 1, "shell": "x"}}),
+            "after",
+        ),
+    ] {
+        match Preset::from_value(&stored) {
+            Err(PresetError::Invalid { reason: said }) => {
+                assert!(said.contains(reason), "{stored}: {said}");
+            }
+            other => panic!("{stored}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        Preset::from_value(&json!({"version": 2, "kind": "sync", "new": true})),
+        Err(PresetError::NewerVersion { version: 2 })
+    );
+}
+
+#[test]
+fn a_password_in_a_preset_is_refused_and_not_repeated() {
+    for password in [
+        json!(SECRET),
+        json!([SECRET]),
+        json!({"use": SECRET}),
+        json!({"use": "ask", "value": SECRET}),
+        json!({"use": "ask", "id": SECRET}),
+        json!({"use": "stored", "id": SECRET}),
+        json!({"use": "stored", "id": [SECRET]}),
+        json!({"use": "stored"}),
+        json!({(SECRET): 1}),
+        json!({}),
+    ] {
+        for kind in ["create", "extract"] {
+            let error =
+                Preset::from_value(&json!({"version": 1, "kind": kind, "password": password}))
+                    .unwrap_err();
+            let said = format!("{error} {error:?} {}", json!(error));
+            assert!(said.contains("never holds a password"), "{said}");
+            assert!(!said.contains(SECRET), "{said}");
+        }
+    }
+}
+
+#[test]
+fn the_options_of_the_writer_make_a_preset_that_gives_them_back() {
+    for format in PresetFormat::writable() {
+        let mut preset = CreatePreset {
+            format: Some(format),
+            level: format.default_level(),
+            ..CreatePreset::default()
+        };
+        if matches!(format, PresetFormat::Rar(_)) {
+            preset.solid = Some(true);
+            preset.recovery_record = Some(3);
+        }
+        let request = CreateRequest {
+            explicit: preset,
+            ..CreateRequest::default()
+        };
+        let resolved = resolve_create(&request, &Settings::default());
+        assert_eq!(resolved.problems(None), [], "{format:?}");
+        let again = CreatePreset::of(&resolved.options);
+        let second = resolve_create(&create(&again, &[]), &Settings::default());
+        assert_eq!(second.options, resolved.options, "{format:?}");
+    }
+    let options = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        files: ConflictChoice::Replace,
+        folders: ConflictChoice::Skip,
+        flatten: true,
+        ..ExtractionOptions::default()
+    };
+    let preset = ExtractPreset::of(&options);
+    let archive = full("notes.zip");
+    let resolved = resolve_extract(&extract(&preset, &archive), &Settings::default());
+    assert_eq!(resolved.options, options);
+}
+
+#[test]
+fn an_option_wins_over_the_preset_the_preset_over_the_settings() {
+    let mut settings = Settings::default();
+    settings.set_zip_write_profile(ZipWriteProfile::LargeArchives);
+    settings.set_leave_out_download_mark(true);
+    let values = CreatePreset {
+        level: Some(PresetLevel::Number(9)),
+        zip64: Some(false),
+        ..CreatePreset::default()
+    };
+    let request = CreateRequest {
+        explicit: CreatePreset {
+            zip64: Some(true),
+            ..CreatePreset::default()
+        },
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &settings);
+    assert_eq!(resolved.options.size_mode, ZipSizeMode::AllowZip64);
+    assert_eq!(
+        resolved.options.compression,
+        CreateCompression::Deflate { level: 9 }
+    );
+    assert_eq!(resolved.zip_limits, ZipWriteProfile::LargeArchives);
+    let values = &resolved.values;
+    assert_eq!(
+        from(values, PresetSetting::Zip64),
+        (json!(true), Origin::Option)
+    );
+    assert_eq!(
+        from(values, PresetSetting::Level),
+        (json!(9), Origin::Preset)
+    );
+    assert_eq!(
+        from(values, PresetSetting::ZipWriteLimits),
+        (json!("large_archives"), Origin::Settings)
+    );
+    assert_eq!(
+        from(values, PresetSetting::Format),
+        (json!("zip"), Origin::Default)
+    );
+
+    let archive = full("notes.zip");
+    let values = ExtractPreset::default();
+    let resolved = resolve_extract(&extract(&values, &archive), &settings);
+    assert!(resolved.options.leave_out_download_mark);
+    assert_eq!(
+        from(&resolved.values, PresetSetting::LeaveOutDownloadMark),
+        (json!(true), Origin::Settings)
+    );
+    let values = ExtractPreset {
+        leave_out_download_mark: Some(false),
+        ..ExtractPreset::default()
+    };
+    let resolved = resolve_extract(&extract(&values, &archive), &settings);
+    assert!(!resolved.options.leave_out_download_mark);
+    assert_eq!(
+        from(&resolved.values, PresetSetting::LeaveOutDownloadMark),
+        (json!(false), Origin::Preset)
+    );
+}
+
+/// Without a preset and without settings, the plan is what the writers do
+/// on their own.
+#[test]
+fn nothing_chosen_gives_the_defaults() {
+    let resolved = resolve_create(&CreateRequest::default(), &Settings::default());
+    assert_eq!(resolved.options, CreateOptions::default());
+    assert_eq!(resolved.destination, Destination::Ask);
+    assert_eq!(resolved.password, PasswordPolicy::None);
+    assert!(resolved.after.is_empty());
+    assert!(
+        resolved
+            .values
+            .iter()
+            .all(|value| value.from == Origin::Default)
+    );
+    let archive = full("notes.zip");
+    let unused = ExtractPreset::default();
+    let request = ExtractRequest {
+        preset: None,
+        ..extract(&unused, &archive)
+    };
+    let resolved = resolve_extract(&request, &Settings::default());
+    assert_eq!(resolved.options, ExtractionOptions::default());
+}
+
+#[test]
+fn the_format_options_of_a_preset_belong_to_its_format() {
+    let values = CreatePreset {
+        password: None,
+        encrypt_names: None,
+        after: None,
+        ..every_create_setting()
+    };
+    let request = CreateRequest {
+        explicit: CreatePreset {
+            format: Some(PresetFormat::SevenZip),
+            ..CreatePreset::default()
+        },
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.static_problems, []);
+    assert_eq!(
+        from(&resolved.values, PresetSetting::Level),
+        (json!(5), Origin::Default)
+    );
+    // The filter is not an option of the format.
+    assert_eq!(resolved.filter, values.filter);
+
+    // A password is not dropped without a word.
+    let values = every_create_setting();
+    let request = CreateRequest {
+        explicit: request.explicit.clone(),
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    let reason = problem_at(&resolved.static_problems, PresetSetting::Password);
+    assert!(reason.contains("7z"), "{reason}");
+
+    // An option given for this operation is not dropped either.
+    let request = CreateRequest {
+        explicit: CreatePreset {
+            format: Some(PresetFormat::SevenZip),
+            solid: Some(true),
+            ..CreatePreset::default()
+        },
+        ..CreateRequest::default()
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    problem_at(&resolved.static_problems, PresetSetting::Solid);
+}
+
+#[test]
+fn stored_and_a_level_follow_the_choice_for_the_operation() {
+    let stored = CreatePreset {
+        compression: Some(ZipCompression::Stored),
+        ..CreatePreset::default()
+    };
+    let level = CreatePreset {
+        level: Some(PresetLevel::Number(3)),
+        ..CreatePreset::default()
+    };
+    for (explicit, values, expected) in [
+        (
+            level.clone(),
+            &stored,
+            CreateCompression::Deflate { level: 3 },
+        ),
+        (stored.clone(), &level, CreateCompression::Stored),
+    ] {
+        let request = CreateRequest {
+            explicit,
+            ..create(values, &[])
+        };
+        let resolved = resolve_create(&request, &Settings::default());
+        assert_eq!(resolved.options.compression, expected);
+        assert_eq!(resolved.static_problems, []);
+    }
+    let both = CreatePreset {
+        compression: Some(ZipCompression::Stored),
+        ..level
+    };
+    let resolved = resolve_create(&create(&both, &[]), &Settings::default());
+    problem_at(&resolved.static_problems, PresetSetting::Level);
+}
+
+#[test]
+fn a_setting_that_cannot_be_used_is_named_before_the_work() {
+    let rar5 = Some(PresetFormat::Rar(RarVersion::Rar5));
+    let rar4 = Some(PresetFormat::Rar(RarVersion::Rar4));
+    let empty = CreatePreset::default;
+    for (values, setting, reason) in [
+        (
+            CreatePreset {
+                format: Some(PresetFormat::Stream(StreamFormat::Compress)),
+                ..empty()
+            },
+            PresetSetting::Format,
+            "does not write",
+        ),
+        (
+            CreatePreset {
+                level: Some(PresetLevel::Number(0)),
+                ..empty()
+            },
+            PresetSetting::Level,
+            "levels 1 to 9",
+        ),
+        // 6 is what Smallest is inside ArcForge, not a level of RAR.
+        (
+            CreatePreset {
+                format: rar5,
+                level: Some(PresetLevel::Number(6)),
+                ..empty()
+            },
+            PresetSetting::Level,
+            "levels 0 to 5",
+        ),
+        (
+            CreatePreset {
+                format: rar4,
+                level: Some(PresetLevel::Smallest),
+                ..empty()
+            },
+            PresetSetting::Level,
+            "only RAR 5",
+        ),
+        (
+            CreatePreset {
+                format: Some(PresetFormat::Tar(None)),
+                level: Some(PresetLevel::Number(6)),
+                ..empty()
+            },
+            PresetSetting::Level,
+            "no level",
+        ),
+        (
+            CreatePreset {
+                volume_size: Some(1 << 20),
+                ..empty()
+            },
+            PresetSetting::VolumeSize,
+            "option of RAR",
+        ),
+        (
+            CreatePreset {
+                format: rar5,
+                volume_size: Some(0),
+                ..empty()
+            },
+            PresetSetting::VolumeSize,
+            "at least one byte",
+        ),
+        (
+            CreatePreset {
+                format: rar5,
+                recovery_record: Some(101),
+                ..empty()
+            },
+            PresetSetting::RecoveryRecord,
+            "recovery record",
+        ),
+        (
+            CreatePreset {
+                format: rar5,
+                recovery_volumes: Some(RarRecoveryVolumes::Count(1)),
+                ..empty()
+            },
+            PresetSetting::RecoveryVolumes,
+            "volume",
+        ),
+        (
+            CreatePreset {
+                format: rar4,
+                volume_size: Some(1 << 20),
+                password: Some(PasswordPolicy::Ask),
+                ..empty()
+            },
+            PresetSetting::VolumeSize,
+            "RAR 5",
+        ),
+        (
+            CreatePreset {
+                format: rar5,
+                outputs: Some(CreateOutputs::Each),
+                ..empty()
+            },
+            PresetSetting::Outputs,
+            "RAR 5",
+        ),
+        (
+            CreatePreset {
+                password: Some(PasswordPolicy::Ask),
+                ..empty()
+            },
+            PresetSetting::Password,
+            "Choose RAR",
+        ),
+        (
+            CreatePreset {
+                format: rar5,
+                encrypt_names: Some(true),
+                ..empty()
+            },
+            PresetSetting::EncryptNames,
+            "needs a password",
+        ),
+    ] {
+        let resolved = resolve_create(&create(&values, &[]), &Settings::default());
+        let problems = resolved.problems(Some(StoreKind::SecretService));
+        let said = problem_at(&problems, setting);
+        assert!(said.contains(reason), "{setting:?}: {said}");
+        assert!(!said.ends_with('.'), "{said}");
+    }
+
+    let archive = full("notes.zip");
+    for (values, setting) in [
+        (
+            ExtractPreset {
+                existing_files: Some(ConflictChoice::Merge),
+                ..ExtractPreset::default()
+            },
+            PresetSetting::ExistingFiles,
+        ),
+        (
+            ExtractPreset {
+                existing_folders: Some(ConflictChoice::Replace),
+                ..ExtractPreset::default()
+            },
+            PresetSetting::ExistingFolders,
+        ),
+    ] {
+        let resolved = resolve_extract(&extract(&values, &archive), &Settings::default());
+        problem_at(&resolved.problems(None), setting);
+    }
+    let values = ExtractPreset {
+        apple_double: Some(AppleDoubleChoice::Apply),
+        ..ExtractPreset::default()
+    };
+    let resolved = resolve_extract(&extract(&values, &archive), &Settings::default());
+    assert_eq!(
+        resolved.problems(None).is_empty(),
+        AppleDoubleChoice::Apply.is_available()
+    );
+}
+
+/// Reading a preset refuses such rules; an editor can still put them
+/// together.
+#[test]
+fn a_filter_that_cannot_run_is_named() {
+    let values = CreatePreset {
+        filter: Some(FilterRules::new(
+            FilterRule::Name(TextRule {
+                test: TextTest::Regex,
+                value: "(".into(),
+                match_case: false,
+            }),
+            None,
+        )),
+        ..CreatePreset::default()
+    };
+    let resolved = resolve_create(&create(&values, &[]), &Settings::default());
+    problem_at(&resolved.problems(None), PresetSetting::Filter);
+}
+
+#[test]
+fn a_folder_that_is_gone_and_a_store_that_is_missing_are_named() {
+    let folder = full(&format!("arcforge-preset-gone-{}", std::process::id()));
+    let values = CreatePreset {
+        format: Some(PresetFormat::Rar(RarVersion::Rar5)),
+        destination: Some(DestinationPolicy::Folder(folder.clone())),
+        password: every_create_setting().password,
+        ..CreatePreset::default()
+    };
+    let inputs = [full("work/notes.txt")];
+    let resolved = resolve_create(&create(&values, &inputs), &Settings::default());
+    assert_eq!(
+        resolved.destination,
+        Destination::Path(folder.join("notes.txt.rar"))
+    );
+    let problems = resolved.problems(None);
+    assert!(problem_at(&problems, PresetSetting::Destination).contains("not there"));
+    assert!(problem_at(&problems, PresetSetting::Password).contains("credential store"));
+
+    std::fs::create_dir(&folder).unwrap();
+    let here = resolved.problems(Some(StoreKind::Keychain));
+    std::fs::remove_dir(&folder).unwrap();
+    assert_eq!(here, []);
+
+    // A path of another system, or one that depends on the current folder.
+    let values = CreatePreset {
+        destination: Some(DestinationPolicy::Folder("../../etc".into())),
+        ..CreatePreset::default()
+    };
+    let resolved = resolve_create(&create(&values, &inputs), &Settings::default());
+    assert!(
+        problem_at(&resolved.problems(None), PresetSetting::Destination)
+            .contains("not a full path")
+    );
+
+    // The folder is not used when the path is given for this operation.
+    let request = CreateRequest {
+        path: Some(full("out.zip")),
+        ..create(&values, &inputs)
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.destination, Destination::Path(full("out.zip")));
+    assert_eq!(resolved.problems(None), []);
+    assert_eq!(
+        from(&resolved.values, PresetSetting::Destination).1,
+        Origin::Option
+    );
+}
+
+#[test]
+fn a_destination_beside_the_source_gets_the_name_the_desktop_proposes() {
+    let beside = CreatePreset {
+        destination: Some(DestinationPolicy::Beside),
+        ..CreatePreset::default()
+    };
+    let work = full("work");
+    let notes = work.join("notes.txt");
+    let more = work.join("more");
+    let far = full("other").join("far.txt");
+    for (inputs, outputs, expected) in [
+        (vec![notes.clone()], None, work.join("notes.txt.zip")),
+        (
+            vec![notes.clone(), more.clone()],
+            None,
+            work.join("work.zip"),
+        ),
+        (vec![notes.clone(), far], None, work.join("Archive.zip")),
+        (vec![notes, more], Some(CreateOutputs::Each), work.clone()),
+    ] {
+        let values = CreatePreset {
+            outputs,
+            ..beside.clone()
+        };
+        let resolved = resolve_create(&create(&values, &inputs), &Settings::default());
+        assert_eq!(resolved.destination, Destination::Path(expected));
+    }
+    let values = ExtractPreset {
+        destination: Some(DestinationPolicy::Beside),
+        ..ExtractPreset::default()
+    };
+    let archive = work.join("backup.zip");
+    let mut request = extract(&values, &archive);
+    let resolved = resolve_extract(&request, &Settings::default());
+    assert_eq!(
+        resolved.destination,
+        Destination::Path(work.join("backup-extracted"))
+    );
+    request.explicit.placement = Some(Placement::ExistingDirectory);
+    let resolved = resolve_extract(&request, &Settings::default());
+    assert_eq!(resolved.destination, Destination::Path(work));
+}
+
+#[test]
+fn programs_of_a_preset_wait_for_approval_and_typed_ones_do_not() {
+    let values = every_create_setting();
+    let mut request = create(&values, &[]);
+    let programs = values.after.clone().unwrap().programs;
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.unapproved_programs, programs);
+    let shown = from(&resolved.values, PresetSetting::After);
+    assert_eq!(shown.1, Origin::Preset);
+    assert_eq!(shown.0["sources"]["action"], "trash");
+    assert_eq!(
+        resolved.to_json()["unapproved_programs"][0]["arguments"][0],
+        "{archive}"
+    );
+
+    request.preset.as_mut().unwrap().programs_approved = true;
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.unapproved_programs, []);
+
+    request.preset.as_mut().unwrap().programs_approved = false;
+    request.explicit.after = Some(PostActionPlan {
+        programs: programs.clone(),
+        ..PostActionPlan::default()
+    });
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.unapproved_programs, []);
+    assert_eq!(resolved.after.programs, programs);
+    // One plan replaces the other whole: the trash was the preset's choice.
+    assert_eq!(resolved.after.sources, SourceAction::Keep);
+}
+
+#[test]
+fn a_password_given_for_the_operation_is_shown_without_its_text() {
+    let values = CreatePreset {
+        encrypt_names: Some(true),
+        ..every_create_setting()
+    };
+    let request = CreateRequest {
+        password_given: true,
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    assert_eq!(resolved.password, PasswordPolicy::Ask);
+    assert!(resolved.encrypt_names);
+    assert_eq!(
+        from(&resolved.values, PresetSetting::Password),
+        (json!({"use": "given"}), Origin::Option)
+    );
+    // No password for this operation: the names are not a problem then.
+    let request = CreateRequest {
+        explicit: CreatePreset {
+            password: Some(PasswordPolicy::None),
+            ..CreatePreset::default()
+        },
+        ..create(&values, &[])
+    };
+    let resolved = resolve_create(&request, &Settings::default());
+    assert!(!resolved.encrypt_names);
+    assert!(
+        resolved
+            .static_problems
+            .iter()
+            .all(|problem| problem.setting != PresetSetting::EncryptNames)
+    );
+}
+
+#[test]
+fn a_summary_has_what_the_preset_sets_and_nothing_else() {
+    let text = |preset: &Preset, setting: PresetSetting| {
+        preset
+            .summary()
+            .into_iter()
+            .find(|value| value.setting == setting)
+            .map(|value| value.text)
+    };
+    assert_eq!(Preset::Create(CreatePreset::default()).summary(), []);
+    assert_eq!(Preset::Extract(ExtractPreset::default()).summary(), []);
+    let create = Preset::Create(every_create_setting());
+    assert_eq!(
+        text(&create, PresetSetting::Destination).unwrap(),
+        escape_display(&full("backup").to_string_lossy())
+    );
+    assert_eq!(
+        text(&create, PresetSetting::Level).as_deref(),
+        Some("Smallest")
+    );
+    let extract = Preset::Extract(every_extract_setting());
+    assert_eq!(
+        text(&extract, PresetSetting::Destination).as_deref(),
+        Some("Beside the archive")
+    );
+    assert_eq!(extract.summary().len(), 12);
+}
+
+#[test]
+fn a_file_gives_back_its_presets() {
+    let mut settings = Settings::default();
+    let mut presets = settings.presets();
+    for (name, preset) in [
+        ("Release", Preset::Create(every_create_setting())),
+        ("Inbox", Preset::Extract(every_extract_setting())),
+    ] {
+        presets.add(name, preset).unwrap();
+    }
+    settings.set_presets(&presets);
+    let presets = settings.presets();
+    let items: Vec<_> = presets.items().iter().collect();
+    let text = PresetFile::export(&items).unwrap();
+    let read = PresetFile::from_json(text.as_bytes()).unwrap();
+    assert_eq!(
+        read.presets,
+        [
+            NamedPreset {
+                name: "Release".into(),
+                preset: Preset::Create(every_create_setting()),
+            },
+            NamedPreset {
+                name: "Inbox".into(),
+                preset: Preset::Extract(every_extract_setting()),
+            },
+        ]
+    );
+    // What belongs to this computer is not in the file.
+    for item in &items {
+        assert!(!text.contains(&item.id));
+    }
+}
+
+/// People copy the example.
+#[test]
+fn the_example_in_the_docs_is_a_preset_file_that_works() {
+    let docs = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/presets.md"
+    ));
+    let (_, example) = docs.split_once("```json").unwrap();
+    let (example, _) = example.split_once("```").unwrap();
+    let file = PresetFile::from_json(example.as_bytes()).unwrap();
+    let Preset::Create(values) = &file.presets[0].preset else {
+        panic!("the example creates");
+    };
+    let resolved = resolve_create(&create(values, &[]), &Settings::default());
+    assert_eq!(resolved.static_problems, []);
+}
+
+#[test]
+fn a_file_that_is_no_preset_file_is_refused_whole() {
+    let good = json!({"name": "Good", "preset": {"version": 1, "kind": "create"}});
+    for (text, reason) in [
+        ("".to_owned(), "not a preset"),
+        ("{\"version\":1,\"presets\":[".to_owned(), "not a preset"),
+        ("[]".to_owned(), "version"),
+        (json!({"version": 1}).to_string(), "no presets"),
+        (
+            json!({"version": 1, "presets": []}).to_string(),
+            "no presets",
+        ),
+        (
+            json!({"version": 1, "presets": [good], "run": "x"}).to_string(),
+            "run",
+        ),
+        (
+            json!({"version": 7, "sets": {}}).to_string(),
+            "newer ArcForge",
+        ),
+        (
+            json!({"version": 1, "presets": [good, {"name": " ", "preset": {}}]}).to_string(),
+            "preset 2",
+        ),
+        (
+            json!({"version": 1, "presets": [good, {
+                "name": "Secret",
+                "preset": {"version": 1, "kind": "create", "password": SECRET},
+            }]})
+            .to_string(),
+            "preset 2 (“Secret”)",
+        ),
+        (
+            json!({"version": 1, "presets": [good, {
+                "name": "Later",
+                "preset": {"version": 2, "kind": "create"},
+            }]})
+            .to_string(),
+            "newer ArcForge",
+        ),
+        (
+            json!({"version": 1, "presets": vec![good.clone(); 101]}).to_string(),
+            "at most 100",
+        ),
+        (
+            json!({"version": 1, "presets": [{"name": "x".repeat(201), "preset": {}}]}).to_string(),
+            "longer than",
+        ),
+        (" ".repeat(MAX_PRESET_FILE_BYTES + 1), "at most 1024 KiB"),
+    ] {
+        let error = PresetFile::from_json(text.as_bytes()).unwrap_err();
+        let said = error.to_string();
+        assert!(said.contains(reason), "{reason}: {said}");
+        assert!(!said.contains(SECRET), "{said}");
+    }
+    // Nesting that would end the stack of a reader without a limit.
+    let deep = format!(
+        "{{\"version\":1,\"presets\":{}{}}}",
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    assert!(PresetFile::from_json(deep.as_bytes()).is_err());
+}

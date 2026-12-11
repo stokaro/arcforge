@@ -6,7 +6,6 @@
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -54,6 +53,7 @@ pub(super) enum Change {
         mask: u16,
         auto_size: bool,
         widths: [u16; ARCHIVE_COLUMN_SLOTS],
+        order: Vec<u8>,
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
@@ -95,9 +95,11 @@ impl Change {
                 mask,
                 auto_size,
                 widths,
+                order,
             } => {
                 settings.set_archive_columns(*mask, *auto_size);
                 settings.set_archive_column_widths(*widths);
+                settings.set_archive_column_order(order);
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
@@ -210,24 +212,10 @@ impl Drop for SettingsSaver {
 /// portable home. A malformed portable request disables persistence rather
 /// than unexpectedly writing into the per-user profile.
 pub fn settings_path() -> Result<Option<PathBuf>, String> {
-    settings_path_for(
+    settings::location(
         dirs::config_dir(),
-        std::env::var_os("ARCFORGE_PORTABLE_HOME").as_deref(),
+        std::env::var_os(settings::PORTABLE_HOME).as_deref(),
     )
-}
-
-fn settings_path_for(
-    config: Option<PathBuf>,
-    portable_home: Option<&OsStr>,
-) -> Result<Option<PathBuf>, String> {
-    if let Some(portable_home) = portable_home {
-        let portable_home = Path::new(portable_home);
-        if portable_home.as_os_str().is_empty() || !portable_home.is_absolute() {
-            return Err("ARCFORGE_PORTABLE_HOME must be an absolute directory".into());
-        }
-        return Ok(Some(portable_home.join("settings.json")));
-    }
-    Ok(config.map(|path| path.join("ArcForge").join("settings.json")))
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
@@ -674,7 +662,9 @@ impl ArchiveWorkspace {
         self.column_mask = super::Column::DEFAULT_MASK;
         self.auto_size_columns = true;
         self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
+        self.column_order = super::columns::ColumnOrder::default();
         self.column_resize = None;
+        self.column_move = None;
         let reorder = self.list_order.folders_first && self.document.is_some();
         self.list_order.folders_first = false;
         self.saved_folders_first = false;
@@ -827,6 +817,8 @@ impl ArchiveWorkspace {
                     | super::Column::Name.bit();
                 self.auto_size_columns = settings.auto_size_columns();
                 self.column_widths = settings.archive_column_widths();
+                self.column_order =
+                    super::columns::ColumnOrder::from_saved(&settings.archive_column_order());
                 self.list_order.folders_first = settings.folders_first();
                 self.saved_folders_first = settings.folders_first();
                 if self.document.is_none() {
@@ -935,26 +927,5 @@ impl ArchiveWorkspace {
         if let Some(error) = saver.results.try_iter().filter_map(Result::err).last() {
             self.status = error;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_location_is_per_user_unless_an_absolute_portable_home_is_explicit() {
-        let base = std::env::current_dir().unwrap();
-        let profile = base.join("profile");
-        assert_eq!(
-            settings_path_for(Some(profile.clone()), None).unwrap(),
-            Some(profile.join("ArcForge/settings.json"))
-        );
-        let portable = base.join("portable");
-        assert_eq!(
-            settings_path_for(Some(profile), Some(portable.as_os_str())).unwrap(),
-            Some(portable.join("settings.json"))
-        );
-        assert!(settings_path_for(None, Some(OsStr::new("relative"))).is_err());
     }
 }

@@ -15,9 +15,10 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, LVIF_TEXT, LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR,
-    LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
-    LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
+    BST_CHECKED, EM_GETRECT, EM_LINEINDEX, EM_POSFROMCHAR, LVIF_TEXT, LVIR_BOUNDS,
+    LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETITEMCOUNT, LVM_GETITEMRECT,
+    LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM, LVM_GETTOPINDEX, LVM_SCROLL,
+    LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
@@ -27,11 +28,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, BS_TYPEMASK, CB_GETCURSEL, CB_SHOWDROPDOWN,
     CreateWindowExW, DestroyWindow, DispatchMessageW, GUITHREADINFO, GW_CHILD, GW_HWNDNEXT,
     GWL_STYLE, GetClassNameW, GetClientRect, GetDlgItem, GetGUIThreadInfo, GetMessageW, GetParent,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindow, MINMAXINFO, MSG, PostMessageW, PostThreadMessageW, SW_SHOW,
-    SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos, ShowWindow, WM_APP, WM_CHAR, WM_CLOSE,
-    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NEXTDLGCTL,
-    WM_NULL, WM_QUIT, WM_SETTEXT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    GetScrollInfo, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, MINMAXINFO, MSG, PostMessageW,
+    PostThreadMessageW, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_RANGE, SPI_GETWORKAREA, SW_SHOW,
+    SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    WM_APP, WM_CHAR, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_NEXTDLGCTL, WM_NULL, WM_QUIT, WM_SETTEXT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 use super::FormWindow;
@@ -183,6 +185,10 @@ impl Shown {
             owner,
             _desktop: desktop,
         };
+        // The window is visible before a control gets the focus.
+        until("a focused control", || {
+            ![0, dialog].contains(&shown.focused())
+        });
         shown.settle();
         shown
     }
@@ -302,9 +308,12 @@ impl Shown {
     }
 
     /// Press a key where the focus is. It passes the message loop.
+    #[track_caller]
     fn key(&self, key: VIRTUAL_KEY) {
+        let focus = self.focused();
+        assert_ne!(focus, 0, "another window took the focus");
         // SAFETY: The message carries a virtual key code.
-        unsafe { PostMessageW(self.focused() as HWND, WM_KEYDOWN, usize::from(key), 0) };
+        unsafe { PostMessageW(focus as HWND, WM_KEYDOWN, usize::from(key), 0) };
         send(self.dialog, WM_NULL, 0, 0);
         std::thread::sleep(Duration::from_millis(30));
     }
@@ -1219,11 +1228,18 @@ fn form_table_selects_checks_filters_and_presses_buttons() {
 
 #[test]
 fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
-    let commands = ["Open…", "Extract…", "Extract here", "Test"];
+    let commands = [
+        "Extract selected…",
+        "Extract…",
+        "Extract here",
+        "Open…",
+        "Test",
+    ];
+    let off = ["Extract selected…", "Test"];
     let rows = commands.iter().zip(20..).map(|(name, key)| TableRow {
         key,
         cells: vec![(*name).into(), "File".into()],
-        enabled: *name != "Test",
+        enabled: !off.contains(name),
         ..TableRow::default()
     });
     let mut form = table_window(rows.collect());
@@ -1249,10 +1265,10 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
         "Run stands for this button: {titles:?}"
     );
 
-    // Typing selects the first match, and Return chooses it, also before the
-    // workspace has turned the button on for it.
+    // Typing selects the first match that can be chosen, and Return chooses
+    // it, also before the workspace has turned the button on for it.
     shown.type_in(search, "extract");
-    assert_eq!((shown.rows(), shown.selected()), (2, Some(0)));
+    assert_eq!((shown.rows(), shown.selected()), (3, Some(1)));
     let select = |item| FormEvent::Select { row: FORMATS, item };
     assert_eq!(shown.only(), select(Some(21)));
     assert!(enabled(run));
@@ -1268,8 +1284,8 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
     table(&mut form).selected = Some(1);
     table(&mut form).buttons[1].enabled = true;
     shown.update(&form);
-    assert_eq!((shown.rows(), shown.selected()), (2, Some(0)));
-    shown.click_row(1, 20, DOUBLE_CLICK);
+    assert_eq!((shown.rows(), shown.selected()), (3, Some(1)));
+    shown.click_row(2, 20, DOUBLE_CLICK);
     assert_eq!(shown.next(), select(Some(22)));
     assert_eq!(shown.only(), accept(22));
     table(&mut form).selected = Some(2);
@@ -1290,15 +1306,25 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
     click(run, 5, 5, CLICK);
     assert_eq!(shown.only(), accept(22), "the button");
 
+    // More typing starts again at the first one.
+    shown.type_in(search, "extr");
+    assert_eq!(shown.only(), select(Some(21)));
     // A command that is off cannot be chosen.
+    shown.focus(search);
+    shown.key(VK_UP);
+    assert_eq!(shown.only(), select(Some(20)));
+    assert!(!enabled(run));
+    shown.key(VK_RETURN);
+    shown.nothing();
     shown.type_in(search, "test");
-    assert_eq!(shown.only(), select(Some(23)));
+    assert_eq!((shown.rows(), shown.selected()), (1, None));
+    assert_eq!(shown.only(), select(None));
     assert!(!enabled(run));
     shown.key(VK_RETURN);
     shown.nothing();
     // Without a match there is nothing to choose.
     shown.type_in(search, "nothing like this");
-    assert_eq!(shown.only(), select(None));
+    shown.nothing();
     shown.key(VK_RETURN);
     shown.nothing();
     let message = children(shown.pane())
@@ -1307,8 +1333,8 @@ fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
         .unwrap();
     assert!(visible(message));
     shown.key(VK_ESCAPE);
-    assert_eq!(shown.only(), select(Some(20)), "every row is back");
-    assert_eq!(shown.rows(), 4);
+    assert_eq!(shown.only(), select(Some(21)), "every row is back");
+    assert_eq!(shown.rows(), 5);
 }
 
 fn log(rows: std::ops::Range<u32>) -> Vec<TableRow> {
@@ -1682,6 +1708,27 @@ fn ideal_size(control: OwnerWindow) -> i32 {
     if class(control) == "Button" { 4 } else { 0 }
 }
 
+/// The part of the desktop that windows may use.
+fn work_area() -> RECT {
+    let mut area = RECT::default();
+    // SAFETY: Receives the rectangle.
+    let read = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
+    assert_ne!(read, 0);
+    area
+}
+
+/// The height of what `window` scrolls, and how much of it shows.
+fn scroll_range(window: OwnerWindow) -> (i32, i32) {
+    let mut info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE,
+        ..SCROLLINFO::default()
+    };
+    // SAFETY: The structure states its size and receives plain data.
+    unsafe { GetScrollInfo(window as HWND, SB_VERT, &raw mut info) };
+    (info.nMax + 1, info.nPage as i32)
+}
+
 fn resize(shown: &Shown, width: i32, height: i32) {
     // SAFETY: Changes the size of a window of this process.
     unsafe {
@@ -1775,12 +1822,26 @@ fn form_layout_holds_at_every_scale_and_size() {
                 .into_iter()
                 .filter(|&child| visible(child))
                 .map(|child| rect(child, shown.pane()).bottom)
-                .max();
-            assert_eq!(
-                last,
-                Some(pane.bottom),
-                "{what}: the table fills the window"
-            );
+                .max()
+                .unwrap();
+            if last > pane.bottom {
+                // The window stays inside the desktop. One of 768 pixels with
+                // a taskbar is too low for the table at 192 DPI.
+                let window = rect(shown.dialog, 0);
+                let desktop = work_area();
+                assert_eq!(
+                    (window.top, window.bottom),
+                    (desktop.top, desktop.bottom),
+                    "{what}: the window could be higher"
+                );
+                assert_eq!(
+                    scroll_range(shown.pane()),
+                    (last, pane.bottom),
+                    "{what}: the page scrolls to its end"
+                );
+            } else {
+                assert_eq!(last, pane.bottom, "{what}: the table fills the window");
+            }
         }
     }
 }
@@ -1881,9 +1942,50 @@ fn form_follows_the_dark_appearance() {
     let shown = Shown::new(form);
     assert_eq!(back(shown.list()), dark::FIELD, "a new window");
     dark::set(false);
-    until("a light list", || back(shown.list()) == light);
-    assert_eq!(back(shown.item(PAGES)), light);
+    until("a light list", || back(shown.item(PAGES)) == light);
+    shown.settle();
+    assert_eq!(back(shown.list()), light);
     shown.nothing();
+}
+
+#[test]
+fn form_report_ends_with_a_whole_line() {
+    struct Light;
+    impl Drop for Light {
+        fn drop(&mut self) {
+            dark::set(false);
+        }
+    }
+    let _light = Light;
+    let mut form = table_window(log(0..3));
+    table(&mut form).selected = Some(0);
+    table(&mut form).rows[0].detail = "A line of the report.\n".repeat(40);
+    for (look, points) in [(false, 9), (true, 9), (false, 14), (true, 14)] {
+        dark::set(look);
+        let shown = Shown::with(form.clone(), false, points);
+        let window = rect(shown.dialog, 0);
+        for more in [0, 7, 22] {
+            let height = window.bottom - window.top - more;
+            resize(&shown, window.right - window.left, height);
+            let detail = *shown.of_class("Edit").last().unwrap();
+            let mut room = RECT::default();
+            // SAFETY: Both threads are in this process.
+            unsafe { SendMessageW(detail as HWND, EM_GETRECT, 0, (&raw mut room) as isize) };
+            let top = |line| {
+                let start = send(detail, EM_LINEINDEX, line, 0) as usize;
+                send(detail, EM_POSFROMCHAR, start, 0) >> 16
+            };
+            let line = (top(1) - top(0)) as i32;
+            assert_eq!(
+                (room.bottom - room.top) % line,
+                0,
+                "{points} points, dark {look}, {more} pixels less: {} pixels of text, {line} a \
+                 line, {} inside the border",
+                room.bottom - room.top,
+                client(detail).bottom
+            );
+        }
+    }
 }
 
 /// Draw windows into files, to look at them where there is no desktop. The

@@ -1,0 +1,200 @@
+//! The formats a preset can name, and what each can be set to.
+
+use std::ops::RangeInclusive;
+
+use super::PresetSetting;
+use crate::archive::rar::{
+    RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
+};
+use crate::archive::sevenz::{SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS};
+use crate::archive::stream::StreamFormat;
+use crate::archive::{CreateFormat, ZIP_DEFLATE_LEVELS};
+
+/// The format of a new archive, as one choice of a menu or one word of a
+/// preset.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PresetFormat {
+    #[default]
+    Zip,
+    SevenZip,
+    Rar(RarVersion),
+    /// A TAR, raw or in a compressed stream.
+    Tar(Option<StreamFormat>),
+    /// One file on its own in a compressed stream.
+    Stream(StreamFormat),
+}
+
+/// Whether a ZIP compresses its files.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ZipCompression {
+    Stored,
+    #[default]
+    Deflate,
+}
+
+/// How hard to compress.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PresetLevel {
+    /// The format's own number.
+    Number(u32),
+    /// ArcForge's level past RAR's Best, for RAR 5 only. It is a word: the
+    /// number it has inside ArcForge is not RAR's.
+    Smallest,
+}
+
+impl PresetLevel {
+    pub(super) fn of_rar(level: u8) -> Self {
+        if level == RAR_SMALLEST_LEVEL {
+            Self::Smallest
+        } else {
+            Self::Number(level.into())
+        }
+    }
+}
+
+impl PresetFormat {
+    /// Every format a preset can name, in the order of a menu. Some are
+    /// only read by this build: see [`Self::writes`].
+    pub fn all() -> Vec<Self> {
+        [
+            Self::Zip,
+            Self::SevenZip,
+            Self::Rar(RarVersion::Rar5),
+            Self::Rar(RarVersion::Rar4),
+            Self::Tar(None),
+        ]
+        .into_iter()
+        .chain(StreamFormat::ALL.map(|stream| Self::Tar(Some(stream))))
+        .chain(StreamFormat::ALL.map(Self::Stream))
+        .collect()
+    }
+
+    /// The formats this build writes.
+    pub fn writable() -> Vec<Self> {
+        Self::all()
+            .into_iter()
+            .filter(|format| format.writes())
+            .collect()
+    }
+
+    pub const fn writes(self) -> bool {
+        match self {
+            Self::Zip | Self::SevenZip | Self::Rar(_) | Self::Tar(None) => true,
+            Self::Tar(Some(stream)) | Self::Stream(stream) => stream.writes(),
+        }
+    }
+
+    /// The word in a preset, the same as after `--format` on the command
+    /// line: `zip`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz`, `gzip`.
+    pub fn name(self) -> String {
+        match self {
+            Self::Zip => "zip".into(),
+            Self::SevenZip => "7z".into(),
+            Self::Rar(RarVersion::Rar5) => "rar".into(),
+            Self::Rar(RarVersion::Rar4) => "rar4".into(),
+            Self::Tar(None) => "tar".into(),
+            Self::Tar(Some(stream)) => format!("tar.{}", stream.extension()),
+            Self::Stream(stream) => stream.id().into(),
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::all().into_iter().find(|format| format.name() == name)
+    }
+
+    pub fn of(format: &CreateFormat) -> Self {
+        match format {
+            CreateFormat::Zip => Self::Zip,
+            CreateFormat::SevenZip(_) => Self::SevenZip,
+            CreateFormat::Rar(rar) => Self::Rar(rar.version),
+            CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|stream| stream.format)),
+            CreateFormat::Stream(stream) => Self::Stream(stream.format),
+        }
+    }
+
+    /// "ZIP", "RAR 5", "TAR, gzip", "gzip, one file".
+    pub fn label(self) -> String {
+        match self {
+            Self::Zip => "ZIP".into(),
+            Self::SevenZip => "7z".into(),
+            Self::Rar(version) => version.name().into(),
+            Self::Tar(None) => "TAR".into(),
+            Self::Tar(Some(stream)) => format!("TAR, {}", stream.name()),
+            Self::Stream(stream) => format!("{}, one file", stream.name()),
+        }
+    }
+
+    /// The suffix of a new file, without the leading dot.
+    pub fn extension(self) -> String {
+        match self {
+            Self::Rar(_) => "rar".into(),
+            Self::Stream(stream) => stream.extension().into(),
+            Self::Zip | Self::SevenZip | Self::Tar(_) => self.name(),
+        }
+    }
+
+    /// The numbers its level can have, or `None` without a level.
+    /// [`PresetLevel::Smallest`] is one more choice of RAR 5.
+    pub fn levels(self) -> Option<RangeInclusive<u32>> {
+        let wide = |levels: RangeInclusive<u8>| {
+            Some(u32::from(*levels.start())..=u32::from(*levels.end()))
+        };
+        match self {
+            Self::Zip => wide(ZIP_DEFLATE_LEVELS),
+            Self::SevenZip => wide(SEVENZ_LEVELS),
+            Self::Rar(_) => wide(RAR_LEVELS),
+            Self::Tar(None) => None,
+            Self::Tar(Some(stream)) | Self::Stream(stream) => stream.levels(),
+        }
+    }
+
+    /// The level used when nothing chose one.
+    pub fn default_level(self) -> Option<PresetLevel> {
+        let number = match self {
+            Self::Zip => 6,
+            Self::SevenZip => SEVENZ_DEFAULT_LEVEL.into(),
+            Self::Rar(_) => RAR_DEFAULT_LEVEL.into(),
+            Self::Tar(None) => return None,
+            Self::Tar(Some(stream)) | Self::Stream(stream) => stream.default_level()?,
+        };
+        Some(PresetLevel::Number(number))
+    }
+
+    /// The level's name: "Normal" for RAR, "Level 6" elsewhere.
+    pub fn level_label(self, level: PresetLevel) -> String {
+        let number = match level {
+            PresetLevel::Number(number) => number,
+            PresetLevel::Smallest => RAR_SMALLEST_LEVEL.into(),
+        };
+        match self {
+            Self::Rar(_) => u8::try_from(number)
+                .ok()
+                .and_then(RarWriteOptions::level_name)
+                .map(str::to_owned),
+            Self::SevenZip if number == 0 => Some("Store".into()),
+            _ => None,
+        }
+        .unwrap_or_else(|| format!("Level {number}"))
+    }
+
+    /// Whether the setting means something for this format, so that an
+    /// editor shows only what can be set.
+    pub fn takes(self, setting: PresetSetting) -> bool {
+        use PresetSetting as S;
+        let rar = matches!(self, Self::Rar(_));
+        match setting {
+            S::Compression | S::Zip64 | S::ZipWriteLimits => self == Self::Zip,
+            S::Level => self.levels().is_some(),
+            S::TarFormat => matches!(self, Self::Tar(_)),
+            S::Solid | S::VolumeSize | S::RecoveryRecord => rar,
+            S::RecoveryVolumes => self == Self::Rar(RarVersion::Rar5),
+            S::Password | S::EncryptNames => rar,
+            _ => true,
+        }
+    }
+
+    /// Whether one archive for each selected item can have this format.
+    pub const fn writes_each(self) -> bool {
+        matches!(self, Self::Zip | Self::Stream(_))
+    }
+}

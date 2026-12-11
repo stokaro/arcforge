@@ -1,0 +1,2045 @@
+// Replay the primary archive workflow on macOS with the keyboard only (#41).
+//
+// Open, browse, the Tab trail through the archive list, search, rename,
+// Save As, Extract, View > Sort By and Close, with Quartz keyboard events
+// and no pointer input. Accessibility is used to observe the
+// state after each step, never to press or focus anything. At the states a
+// screen reader must handle (the workspace with the Inspector, Settings, the
+// unsaved-changes alert, the Save panel, the extraction options, review and
+// report) the separate check_macos_accessibility_tree tool records the AX tree.
+//
+// Then ArcForge starts again with Full Keyboard Access, and Tab must reach
+// each enabled control of Settings, the filename review, Open by Path, the
+// extraction options, conflicts and progress, New Archive and its password
+// sheet. Open by Path has no shortcut, so that one command is chosen with AXPress.
+//
+// Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
+// Run it only on a disposable hosted runner: it drives the real desktop.
+
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func text(_ node: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(node, name) else { return nil }
+    if CFGetTypeID(value) == CFStringGetTypeID() {
+        let string = value as! String
+        return string.isEmpty ? nil : string
+    }
+    if CFGetTypeID(value) == CFNumberGetTypeID() { return (value as! NSNumber).stringValue }
+    if CFGetTypeID(value) == CFBooleanGetTypeID() { return CFBooleanGetValue((value as! CFBoolean)) ? "true" : "false" }
+    return nil
+}
+
+func element(_ node: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(node, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func children(_ node: AXUIElement, _ name: String = "AXChildren") -> [AXUIElement] {
+    attribute(node, name) as? [AXUIElement] ?? []
+}
+
+func descendants(_ root: AXUIElement, limit: Int = 4000) -> [AXUIElement] {
+    var nodes = [root]
+    var index = 0
+    while index < nodes.count && nodes.count < limit {
+        let role = text(nodes[index], "AXRole")
+        if role != "AXMenuBar" {
+            nodes += children(nodes[index])
+        }
+        index += 1
+    }
+    return nodes
+}
+
+func label(_ node: AXUIElement) -> String? {
+    if let title = text(node, "AXTitle") { return title }
+    if let description = text(node, "AXDescription") { return description }
+    if let titled = element(node, "AXTitleUIElement"), let title = text(titled, "AXValue") ?? text(titled, "AXTitle") {
+        return title
+    }
+    let role = text(node, "AXRole")
+    if role == "AXStaticText" || role == "AXRow", let value = text(node, "AXValue"),
+       !["true", "false", "0", "1"].contains(value) {
+        return value
+    }
+    if role == "AXRow" {
+        for child in descendants(node, limit: 40).dropFirst() {
+            if let name = text(child, "AXTitle") ?? text(child, "AXDescription")
+                ?? (text(child, "AXRole") == "AXStaticText" ? text(child, "AXValue") : nil) {
+                return name
+            }
+        }
+    }
+    return nil
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+    else { return nil }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+          dimensions.width > 0, dimensions.height > 0 else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+func describe(_ node: AXUIElement?) -> [String: Any] {
+    guard let node else { return ["role": "none"] }
+    var entry: [String: Any] = ["role": text(node, "AXRole") ?? "unknown"]
+    if let subrole = text(node, "AXSubrole") { entry["subrole"] = subrole }
+    if let name = label(node) { entry["label"] = String(name.prefix(120)) }
+    if let value = text(node, "AXValue") { entry["value"] = String(value.prefix(120)) }
+    return entry
+}
+
+// US ANSI virtual key codes for the ASCII the replay types.
+let keyCodes: [Character: (CGKeyCode, Bool)] = {
+    var map: [Character: (CGKeyCode, Bool)] = [:]
+    let letters: [(Character, CGKeyCode)] = [
+        ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8),
+        ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17),
+        ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46),
+    ]
+    for (character, code) in letters {
+        map[character] = (code, false)
+        map[Character(character.uppercased())] = (code, true)
+    }
+    let digits: [(Character, CGKeyCode)] = [
+        ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("6", 22), ("5", 23), ("9", 25), ("7", 26), ("8", 28), ("0", 29),
+    ]
+    for (character, code) in digits { map[character] = (code, false) }
+    for (character, code, shift) in [
+        (Character(" "), CGKeyCode(49), false), (".", 47, false), ("-", 27, false), ("_", 27, true),
+        ("/", 44, false), (",", 43, false),
+    ] as [(Character, CGKeyCode, Bool)] {
+        map[character] = (code, shift)
+    }
+    return map
+}()
+
+enum Key {
+    static let returnKey: CGKeyCode = 36
+    static let tab: CGKeyCode = 48
+    static let space: CGKeyCode = 49
+    static let backspace: CGKeyCode = 51
+    static let escape: CGKeyCode = 53
+    static let left: CGKeyCode = 123
+    static let right: CGKeyCode = 124
+    static let down: CGKeyCode = 125
+    static let up: CGKeyCode = 126
+    static let home: CGKeyCode = 115
+    static let end: CGKeyCode = 119
+    static let comma: CGKeyCode = 43
+    static let f: CGKeyCode = 3
+    static let g: CGKeyCode = 5
+    static let o: CGKeyCode = 31
+    static let r: CGKeyCode = 15
+    static let s: CGKeyCode = 1
+    static let v: CGKeyCode = 9
+    static let w: CGKeyCode = 13
+    static let f2: CGKeyCode = 120
+}
+
+let environment = ProcessInfo.processInfo.environment
+try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "Run this replay only on a disposable hosted runner")
+try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+            "Accessibility, input or screen capture permission is unavailable")
+try require(CommandLine.arguments.count == 4, "Pass ArcForge, the AX audit tool and an output directory")
+
+let auditTool = CommandLine.arguments[2]
+let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
+let archiveName = "Desktop smoke.zip"
+let savedName = "Desktop smoke edited.zip"
+let guide = "Guide.txt"
+let notes = "Notes.txt"
+let renamed = "Notes renamed.txt"
+let contents: [String: String] = [
+    guide: "ArcForge native desktop smoke test.\n",
+    notes: "Rename this staged entry.\n",
+]
+let fixtures = output.appendingPathComponent("Archive fixtures", isDirectory: true)
+let original = fixtures.appendingPathComponent(archiveName)
+let saved = fixtures.appendingPathComponent(savedName)
+let destination = fixtures.appendingPathComponent("Extracted", isDirectory: true)
+let preferences = output.appendingPathComponent("settings", isDirectory: true)
+let display = CGDisplayBounds(CGMainDisplayID())
+var application = Process()
+
+var report: [String: Any] = [
+    "status": "failed",
+    "source_commit": environment["REPLAY_SOURCE"] ?? "unknown",
+    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    "display_points": [display.width, display.height],
+    "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
+    "input": "Quartz keyboard events posted to the HID event tap; no pointer events. One AXPress, on File > Open by Path…, after the workflow",
+]
+var steps: [[String: Any]] = []
+var frames: [String] = []
+var audits: [[String: Any]] = []
+var failures: [String] = []
+
+func python(_ source: String, _ arguments: [String]) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    process.arguments = ["-I", "-c", source] + arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try process.run()
+    process.waitUntilExit()
+    let result = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    try require(process.terminationStatus == 0, "Python check failed: \(result)")
+    return result.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Entry names and the SHA-256 of each payload, read by Python's zipfile.
+func zipEntries(_ archive: URL) throws -> [String: String] {
+    let listing = try python("""
+    import hashlib, json, sys, zipfile
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        assert archive.testzip() is None
+        print(json.dumps({info.filename: hashlib.sha256(archive.read(info)).hexdigest() for info in archive.infolist()}))
+    """, [archive.path])
+    return try JSONSerialization.jsonObject(with: Data(listing.utf8)) as? [String: String] ?? [:]
+}
+
+func sha256(_ text: String) throws -> String {
+    try python("import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())", [text])
+}
+
+func makeFixture() throws {
+    try FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        archive.writestr(zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0)), sys.argv[3])
+        archive.writestr(zipfile.ZipInfo(sys.argv[4], (2026, 1, 15, 10, 30, 0)), sys.argv[5])
+    """, [original.path, guide, contents[guide]!, notes, contents[notes]!])
+}
+
+func foreground() -> Bool {
+    application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+}
+
+let eventSource = CGEventSource(stateID: .hidSystemState)
+let modifierKeys: [(CGEventFlags, CGKeyCode)] = [
+    (.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55),
+]
+
+/// Press or release the modifiers as key events of their own.
+func postModifiers(_ flags: CGEventFlags, down: Bool) {
+    let held = modifierKeys.filter { flags.contains($0.0) }
+    var state: CGEventFlags = down ? [] : CGEventFlags(held.map { $0.0 })
+    for (flag, key) in down ? held : held.reversed() {
+        if down { state.insert(flag) } else { state.remove(flag) }
+        let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down)
+        event?.type = .flagsChanged
+        event?.flags = state
+        event?.post(tap: .cghidEventTap)
+        pause(0.02)
+    }
+}
+
+func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toArcForge: Bool = true) throws {
+    try require(!toArcForge || foreground(), "ArcForge lost foreground focus before keyboard input")
+    postModifiers(flags, down: true)
+    defer { postModifiers(flags, down: false) }
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down) else {
+            throw Failure("Could not construct a Quartz keyboard event")
+        }
+        event.flags = flags
+        if let unicode {
+            let units = Array(unicode.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
+}
+
+var keyLog: [String] = []
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = [], name: String) throws {
+    keyLog.append(name)
+    try post(code, flags)
+    pause(0.2)
+}
+
+func type(_ value: String, name: String) throws {
+    keyLog.append("type \(name)")
+    for character in value {
+        guard let (code, shift) = keyCodes[character] else { throw Failure("No key code for \(character)") }
+        try post(code, shift ? .maskShift : [], unicode: String(character))
+        pause(0.04)
+    }
+    pause(0.2)
+}
+
+/// Enter a path in a file panel's Go to Folder field: the driver puts the
+/// path on the pasteboard and pastes it with Command-V.
+func paste(_ path: String, name: String) throws {
+    NSPasteboard.general.clearContents()
+    try require(NSPasteboard.general.setString(path, forType: .string), "Could not set the path pasteboard")
+    try key(Key.v, .maskCommand, name: "Command-V \(name)")
+}
+
+func awaitState<T>(_ description: String, timeout: TimeInterval = 12, _ state: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if let result = state() { return result }
+        pause(0.15)
+    }
+    throw Failure(description)
+}
+
+defer { NSPasteboard.general.clearContents() }
+
+var appElement: AXUIElement!
+var stage = "launch"
+
+func mainWindow() -> AXUIElement? {
+    if let window = element(appElement, "AXMainWindow") { return window }
+    return children(appElement, "AXWindows").first { text($0, "AXSubrole") == "AXStandardWindow" }
+}
+
+func windowTitle() -> String { mainWindow().flatMap { text($0, "AXTitle") } ?? "" }
+
+func focused() -> AXUIElement? { element(appElement, "AXFocusedUIElement") }
+
+func focusedWindowIsMain() -> Bool {
+    guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return false }
+    return foreground() && CFEqual(window, main)
+}
+
+func sheets() -> [AXUIElement] {
+    guard let window = mainWindow() else { return [] }
+    let attached = children(window, "AXSheets")
+    if !attached.isEmpty { return attached }
+    return children(window).filter { text($0, "AXRole") == "AXSheet" }
+}
+
+func buttons(_ root: AXUIElement) -> [String] {
+    descendants(root, limit: 1500).filter { text($0, "AXRole") == "AXButton" }.compactMap(label)
+}
+
+func sheet(withButton names: Set<String>) -> AXUIElement? {
+    sheets().first { !Set(buttons($0)).isDisjoint(with: names) }
+}
+
+/// The names of the archive rows the outline exposes, with their AX state.
+/// The rows of the archive list. Files has rows of its own (#707).
+func archiveRows() -> [AXUIElement] {
+    guard let list = contentsList() else { return [] }
+    return descendants(list).filter { text($0, "AXRole") == "AXRow" }
+}
+
+func rows() -> [String: [String: Any]] {
+    var found: [String: [String: Any]] = [:]
+    for node in archiveRows() {
+        guard let name = label(node) else { continue }
+        found[name] = describe(node).merging([
+            "selected": text(node, "AXSelected") ?? "unknown",
+            "value": text(node, "AXValue") ?? "none",
+        ]) { _, new in new }
+    }
+    return found
+}
+
+func rowNamed(_ name: String, in found: [String: [String: Any]]) -> [String: Any]? {
+    found.first { $0.key == name || $0.key.hasPrefix(name + ", ") }?.value
+}
+
+func shown(_ name: String) -> Bool { rowNamed(name, in: rows()) != nil }
+
+/// The pop-up buttons in the archive window, such as the Inspector's
+/// checksum algorithm, with the name and value VoiceOver reads.
+func popUps() -> [[String: Any]] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { text($0, "AXRole") == "AXPopUpButton" }.map { node in
+        var entry = describe(node)
+        entry["title"] = text(node, "AXTitle") ?? ""
+        entry["description"] = text(node, "AXDescription") ?? ""
+        return entry
+    }
+}
+
+/// The selected row's container and AX state: the row should be an
+/// AXOutlineRow inside the "Archive contents" outline, and keyboard focus
+/// should follow the selection.
+func selectedRowState() -> [String: Any] {
+    for node in archiveRows() where text(node, "AXSelected") == "true" {
+        var entry = describe(node)
+        entry["subrole"] = text(node, "AXSubrole") ?? ""
+        entry["selected"] = true
+        if let parent = element(node, "AXParent") {
+            entry["container_role"] = text(parent, "AXRole") ?? ""
+            entry["container_label"] = label(parent) ?? ""
+        }
+        if let focus = focused() {
+            entry["is_focused_element"] = CFEqual(focus, node)
+        }
+        return entry
+    }
+    return [:]
+}
+
+/// The archive list ("Archive contents", an AXOutline or AXTable) that is
+/// the node or one of its ancestors.
+func archiveContents(containing node: AXUIElement) -> AXUIElement? {
+    var current: AXUIElement? = node
+    for _ in 0..<12 {
+        guard let item = current else { return nil }
+        if ["AXOutline", "AXTable"].contains(text(item, "AXRole") ?? ""), label(item) == "Archive contents" {
+            return item
+        }
+        current = element(item, "AXParent")
+    }
+    return nil
+}
+
+func nodesNamed(_ name: String) -> [AXUIElement] {
+    guard let window = mainWindow() else { return [] }
+    return descendants(window).filter { label($0) == name }
+}
+
+/// The archive list: the element named "Archive contents" that has a size.
+func contentsList() -> AXUIElement? {
+    nodesNamed("Archive contents").first {
+        ["AXOutline", "AXTable"].contains(text($0, "AXRole") ?? "") && bounds($0) != nil
+    }
+}
+
+func filesTree() -> AXUIElement? { nodesNamed("Files").first { text($0, "AXRole") == "AXOutline" } }
+
+func isInside(_ container: AXUIElement?, _ node: AXUIElement?) -> Bool {
+    guard let container else { return false }
+    var current = node
+    for _ in 0..<12 {
+        guard let item = current else { return false }
+        if CFEqual(item, container) { return true }
+        current = element(item, "AXParent")
+    }
+    return false
+}
+
+/// The Files rows from top to bottom with what a screen reader gets.
+func filesRows() -> [[String: Any]] {
+    guard let tree = filesTree() else { return [] }
+    return descendants(tree).filter { text($0, "AXRole") == "AXRow" }
+        .sorted { (bounds($0)?.minY ?? 0) < (bounds($1)?.minY ?? 0) }
+        .map { row in
+            var entry = describe(row)
+            for (key, name) in [("selected", "AXSelected"), ("level", "AXDisclosureLevel"), ("expanded", "AXDisclosing")] {
+                entry[key] = text(row, name) ?? "none"
+            }
+            return entry
+        }
+}
+
+/// Where keyboard focus is, in the terms of the Tab checks.
+func focusPlace() -> String {
+    guard let node = focused() else { return "none" }
+    if isInside(contentsList(), node) { return "archive list" }
+    if isInside(filesTree(), node) { return "Files tree" }
+    if text(node, "AXSubrole") == "AXSearchField" || text(node, "AXRole") == "AXTextField" {
+        return label(node) == "Search Files" ? "Search Files" : "toolbar search"
+    }
+    if isArchiveNameButton(node) { return "archive name" }
+    return "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")"
+}
+
+/// Whether the focused element is the archive list itself: with nothing
+/// selected a screen reader must be on the list, not on the window (#728).
+func focusIsTheListItself() -> Bool {
+    focused().map { text($0, "AXRole") == "AXOutline" && label($0) == "Archive contents" } ?? false
+}
+
+/// A trace of ArcForge's file system calls, to show whether a folder is read.
+final class FileTrace {
+    private let process = Process()
+    private let file: URL
+
+    init(_ file: URL, pid: pid_t) throws {
+        self.file = file
+        // script gives fs_usage a terminal, so that it writes each line at once.
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        process.arguments = ["-q", "-t", "0", file.path, "/usr/bin/sudo", "-n", "/usr/bin/fs_usage", "-w", "-f", "filesys", String(pid)]
+        process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+        process.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+        try process.run()
+        pause(3)
+    }
+
+    /// The calls so far on one of the home folders or below it.
+    func lines(naming folders: [String]) -> [String] {
+        let paths = folders.map { NSHomeDirectory() + "/" + $0 }
+        let data = (try? Data(contentsOf: file)) ?? Data()
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
+            .filter { line in paths.contains { line.contains($0) } }
+    }
+
+    /// Opening a folder comes before reading it. A stat alone lists nothing.
+    static func opens(_ lines: [String]) -> [String] {
+        lines.filter { $0.range(of: #"\s(open|openat|guarded_open_np)(_nocancel)?\s"#, options: .regularExpression) != nil }
+    }
+
+    func stop() {
+        let kill = Process()
+        kill.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        kill.arguments = ["-n", "/usr/bin/pkill", "-INT", "fs_usage"]
+        try? kill.run()
+        kill.waitUntilExit()
+        pause(0.5)
+        if process.isRunning { process.terminate() }
+    }
+}
+
+/// Windows of other processes that could be a permission prompt.
+func promptWindows() -> [String] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { $0[kCGWindowOwnerName as String] as? String }
+        .filter { ["UserNotificationCenter", "CoreServicesUIAgent", "SecurityAgent", "universalAccessAuthWarn"].contains($0) }
+}
+
+/// The location bar's button named after the open archive, above the list.
+func isArchiveNameButton(_ node: AXUIElement?) -> Bool {
+    guard let node, text(node, "AXRole") == "AXButton", archiveContents(containing: node) == nil,
+          let name = label(node), !name.isEmpty, windowTitle().hasPrefix(name) else { return false }
+    // The archive list's element also covers the location bar, so compare
+    // with its first row.
+    guard let frame = bounds(node), let row = archiveRows().compactMap(bounds).map(\.minY).min() else { return true }
+    return frame.maxY <= row + 1
+}
+
+/// The focused element as a stop of the Tab trail.
+func focusStop(_ key: String) -> [String: Any] {
+    let node = focused()
+    var entry = describe(node)
+    entry["key"] = key
+    guard let node else { return entry }
+    let role = text(node, "AXRole") ?? ""
+    if let frame = bounds(node) {
+        entry["frame"] = [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) }
+    }
+    entry["in_archive_contents"] = archiveContents(containing: node) != nil
+    entry["is_selected_row"] = role == "AXRow" && text(node, "AXSelected") == "true"
+    entry["is_archive_name"] = isArchiveNameButton(node)
+    entry["place"] = focusPlace()
+    if let parent = element(node, "AXParent") {
+        entry["parent"] = describe(parent)
+    }
+    return entry
+}
+
+/// Row names from top to bottom.
+func rowOrder() -> [String] {
+    return archiveRows()
+        .compactMap { node in label(node).map { ($0, bounds(node)?.minY ?? 0) } }
+        .sorted { $0.1 < $1.1 }
+        .map { $0.0 }
+}
+
+// AppKit menus, read through AX only to see which item the keyboard
+// highlighted and which items are checked.
+func menuBarItems() -> [AXUIElement] { element(appElement, "AXMenuBar").map { children($0) } ?? [] }
+
+func menuItems(of item: AXUIElement?) -> [AXUIElement] {
+    guard let item, let menu = children(item).first else { return [] }
+    return children(menu)
+}
+
+func highlighted(_ items: [AXUIElement]) -> String? {
+    items.first { text($0, "AXSelected") == "true" }.flatMap { text($0, "AXTitle") }
+}
+
+func menuBarItem(_ title: String) -> AXUIElement? { menuBarItems().first { text($0, "AXTitle") == title } }
+
+func sortByItems() -> [AXUIElement] {
+    menuItems(of: menuItems(of: menuBarItem("View")).first { text($0, "AXTitle") == "Sort By" })
+}
+
+func marks(_ items: [AXUIElement]) -> [String: String] {
+    var found: [String: String] = [:]
+    for item in items {
+        guard let title = text(item, "AXTitle") else { continue }
+        found[title] = text(item, "AXMenuItemMarkChar") ?? ""
+    }
+    return found
+}
+
+/// Press a key until the highlighted item has the title. Returns how many
+/// presses it took.
+func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum: Int = 24,
+                   _ items: () -> [AXUIElement]) throws -> Int {
+    for presses in 0...maximum {
+        if highlighted(items()) == title { return presses }
+        if presses == maximum { break }
+        try key(code, name: name)
+        pause(0.15)
+    }
+    throw Failure("\(name) did not highlight \(title); highlighted \(highlighted(items()) ?? "nothing")")
+}
+
+/// The menu bar heading that Control-F2 highlights in this application, and
+/// how many presses it took, at most two. Escape leaves the menu bar again.
+func controlF2(in app: AXUIElement, toArcForge: Bool) throws -> (heading: String?, tries: Int) {
+    let headings = { element(app, "AXMenuBar").map { children($0) } ?? [] }
+    for tries in 1...2 {
+        try post(Key.f2, [.maskControl, .maskSecondaryFn], toArcForge: toArcForge)
+        guard let heading = try? awaitState("menu bar focus", timeout: 4, { highlighted(headings()) }) else { continue }
+        try post(Key.escape, [], toArcForge: toArcForge)
+        pause(0.4)
+        return (heading, tries)
+    }
+    return (nil, 2)
+}
+
+func describe(_ result: (heading: String?, tries: Int)) -> [String: Any] {
+    ["highlighted": result.heading ?? "no menu bar item highlighted", "tries": result.tries]
+}
+
+/// Whether TextEdit has missed Control-F2 in this run as well. Such a runner
+/// does not deliver the key, and its result says nothing about ArcForge.
+var textEditMissesControlF2 = false
+var runnerLimits: [String] = []
+
+/// The same key sent to TextEdit in the same session, as the control.
+func controlF2InTextEdit() throws -> [String: Any] {
+    let file = output.appendingPathComponent("control.txt")
+    try Data("Control for Control-F2.\n".utf8).write(to: file)
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = ["-a", "TextEdit", file.path]
+    try open.run()
+    open.waitUntilExit()
+    let textEdit = try awaitState("TextEdit did not start", timeout: 20) {
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" && $0.isFinishedLaunching }
+    }
+    pause(2)
+    textEdit.activate()
+    pause(1)
+    let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == textEdit.processIdentifier
+    let result = try controlF2(in: AXUIElementCreateApplication(textEdit.processIdentifier), toArcForge: false)
+    textEditMissesControlF2 = result.heading == nil
+    textEdit.terminate()
+    pause(1)
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not come back to the front") { foreground() ? true : nil }
+    pause(0.6)
+    return describe(result).merging(["frontmost": frontmost]) { _, new in new }
+}
+
+/// Open a View submenu from the keyboard. Control-F2 moves focus to the
+/// menu bar, Right walks to View, Down opens it and moves to the submenu,
+/// and Right opens it. On a runner that does not deliver Control-F2 to
+/// TextEdit either, AXPress opens View, the keyboard does the rest, and the
+/// report names the limit.
+func openViewSubmenu(_ title: String) throws -> [String: Any] {
+    var tries = 0
+    // A keyboard marks function keys with the Fn flag.
+    for name in ["Control-F2", "Control-F2 (second try)"] {
+        try key(Key.f2, [.maskControl, .maskSecondaryFn], name: name)
+        tries += 1
+        if (try? awaitState("menu bar focus", timeout: 3) { highlighted(menuBarItems()) }) != nil { break }
+    }
+    var detail: [String: Any] = ["control_f2_tries": tries]
+    if let first = highlighted(menuBarItems()) {
+        detail["opened_with"] = "Control-F2"
+        detail["menu_bar_first"] = first
+        detail["rights_to_view"] = try moveHighlight(to: "View", key: Key.right, name: "Right", maximum: 10) { menuBarItems() }
+        try key(Key.down, name: "Down (open View)")
+    } else {
+        if !textEditMissesControlF2 { detail["textedit"] = try controlF2InTextEdit() }
+        try require(textEditMissesControlF2, "Control-F2 did not move focus to the menu bar, and it does in TextEdit")
+        runnerLimits.append("\(stage): the runner does not deliver Control-F2, also not to TextEdit; AXPress opened View")
+        detail["opened_with"] = "AXPress, Control-F2 is missed in TextEdit too"
+        guard let view = menuBarItem("View") else { throw Failure("The menu bar has no View") }
+        keyLog.append("AXPress (View)")
+        // The call returns when the menu closes or at the messaging timeout.
+        _ = AXUIElementPerformAction(view, "AXPress" as CFString)
+        _ = try awaitState("AXPress did not open View") { highlighted(menuBarItems()) == "View" ? true : nil }
+    }
+    pause(0.3)
+    let downs = try moveHighlight(to: title, key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+    try key(Key.right, name: "Right (open \(title))")
+    pause(0.3)
+    _ = try awaitState("Right did not open \(title)") { highlighted(viewSubmenuItems(title)) }
+    detail["downs_to_submenu"] = downs
+    detail["items"] = viewSubmenuItems(title).compactMap { text($0, "AXTitle") }
+    return detail
+}
+
+/// Give the path to the open panel's Go to Folder field and wait until the
+/// field is gone. A Return that comes earlier is lost. The waits are recorded
+/// and do not fail the step, because the step checks the result itself.
+func goTo(_ path: String, name: String, then: String) throws -> [String: Any] {
+    try key(Key.g, [.maskCommand, .maskShift], name: "Command-Shift-G")
+    let appeared = (try? awaitState("the path field", timeout: 5) { focusIsTextField() ? true : nil }) != nil
+    pause(0.3)
+    try paste(path, name: name)
+    let shown = (try? awaitState("the path", timeout: 5) {
+        focused().flatMap { text($0, "AXValue") }?.contains(URL(fileURLWithPath: path).lastPathComponent) == true ? true : nil
+    }) != nil
+    pause(0.6)
+    let returned = Date()
+    try key(Key.returnKey, name: "Return (\(then))")
+    let closed = (try? awaitState("the path field to close", timeout: 10) { focusIsTextField() ? nil : true }) != nil
+    let seconds = (Date().timeIntervalSince(returned) * 100).rounded() / 100
+    pause(0.8)
+    return ["field_appeared": appeared, "path_shown": shown, "field_closed": closed, "seconds_to_close": seconds]
+}
+
+func openSortBy() throws -> [String: Any] { try openViewSubmenu("Sort By") }
+
+func viewSubmenuItems(_ title: String) -> [AXUIElement] {
+    menuItems(of: menuItems(of: menuBarItem("View")).first { text($0, "AXTitle") == title })
+}
+
+/// Choose View > Inspector > page from the keyboard.
+func chooseInspectorPage(_ page: String) throws -> [String: Any] {
+    var detail = try openViewSubmenu("Inspector")
+    detail["marks_before"] = marks(viewSubmenuItems("Inspector"))
+    _ = try moveHighlight(to: page, key: Key.down, name: "Down") { viewSubmenuItems("Inspector") }
+    try key(Key.returnKey, name: "Return (\(page))")
+    _ = try awaitState("The menus did not close after \(page)") { highlighted(menuBarItems()) == nil ? true : nil }
+    return detail
+}
+
+/// The AppKit controls over the workspace (#705), found by walking
+/// AXChildren from the window.
+func appKitControls() -> [String: Any] {
+    guard let window = mainWindow() else { return [:] }
+    let nodes = descendants(window)
+    func entry(_ node: AXUIElement) -> [String: Any] {
+        var found = describe(node)
+        found["title"] = text(node, "AXTitle") ?? ""
+        found["description"] = text(node, "AXDescription") ?? ""
+        if let frame = bounds(node) {
+            found["frame"] = [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) }
+        }
+        found["parent_role"] = element(node, "AXParent").flatMap { text($0, "AXRole") } ?? ""
+        found["actions"] = { () -> [String] in
+            var names: CFArray?
+            return AXUIElementCopyActionNames(node, &names) == .success ? (names as? [String] ?? []) : []
+        }()
+        return found
+    }
+    var result: [String: Any] = [:]
+    if let search = nodes.first(where: { ["AXTextField", "AXSearchField"].contains(text($0, "AXRole") ?? "") && label($0) == "Search Files" }) {
+        result["search_files"] = entry(search)
+    }
+    if let refresh = nodes.first(where: { text($0, "AXRole") == "AXButton" && label($0) == "Refresh Folder" }) {
+        result["refresh"] = entry(refresh)
+    }
+    let pages = ["Overview", "Information", "Hex"]
+    if let control = nodes.first(where: { node in
+        let names = children(node).compactMap(label)
+        return pages.allSatisfy(names.contains)
+    }) {
+        var found = entry(control)
+        found["segments"] = children(control).map { segment -> [String: Any] in
+            var item = describe(segment)
+            item["selected"] = text(segment, "AXSelected") ?? ""
+            return item
+        }
+        result["page_control"] = found
+    }
+    // NSPathControl is an AXList among the window's own children.
+    if let path = children(window).first(where: { text($0, "AXRole") == "AXList" }) {
+        var found = entry(path)
+        found["items"] = children(path).map { describe($0) }
+        result["path_bar"] = found
+    }
+    let order = children(window).map { node -> String in
+        "\(text(node, "AXRole") ?? "?"): \(label(node) ?? text(node, "AXRoleDescription") ?? "")"
+    }
+    result["window_children"] = order
+    return result
+}
+
+func selectedPage(_ controls: [String: Any]) -> String? {
+    let segments = (controls["page_control"] as? [String: Any])?["segments"] as? [[String: Any]] ?? []
+    return segments.first { $0["selected"] as? String == "true" || $0["value"] as? String == "1" }?["label"] as? String
+}
+
+func checksumPopUp() -> [String: Any]? {
+    guard let window = mainWindow() else { return nil }
+    guard let node = descendants(window).first(where: {
+        text($0, "AXRole") == "AXPopUpButton" && (label($0) ?? "").hasPrefix("Checksum algorithm")
+    }) else { return nil }
+    var found = describe(node)
+    found["title"] = text(node, "AXTitle") ?? ""
+    found["description"] = text(node, "AXDescription") ?? ""
+    found["role_description"] = text(node, "AXRoleDescription") ?? ""
+    return found
+}
+
+func closeMenus() throws {
+    for _ in 0..<4 where highlighted(menuBarItems()) != nil {
+        try key(Key.escape, name: "Escape (close menu)")
+        pause(0.2)
+    }
+    _ = try awaitState("The menus did not close") {
+        highlighted(menuBarItems()) == nil && focusedWindowIsMain() ? true : nil
+    }
+}
+
+func isSelected(_ name: String) -> Bool {
+    guard let row = rowNamed(name, in: rows()) else { return false }
+    // AccessKit exposes a selected row's toggle as its AXValue on macOS.
+    return row["selected"] as? String == "true" || ["true", "1"].contains(row["value"] as? String ?? "")
+}
+
+func focusIsTextField() -> Bool {
+    ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(describe(focused())["role"] as? String ?? "")
+}
+
+/// The controls that Tab reaches, from the focused one until it comes back
+/// to it, and the enabled controls of the window or sheet that it passes by.
+/// Full Keyboard Access must be on.
+func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [String], missed: [String]) {
+    func name(_ node: AXUIElement) -> String { "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")" }
+    var visited: [String] = []
+    if let first = focused() {
+        visited.append(name(first))
+        for _ in 0..<maximum {
+            try key(Key.tab, name: "Tab")
+            guard let next = focused() else {
+                visited.append("no focused element")
+                continue
+            }
+            if CFEqual(next, first) { break }
+            visited.append(name(next))
+        }
+    }
+    let controls: Set<String> = ["AXButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField"]
+    // Nor does Tab stop at the headings of a native table.
+    let ofTheWindow: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
+                                    "AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow",
+                                    "AXSortButton"]
+    let enabled = descendants(root, limit: 1500).filter {
+        controls.contains(text($0, "AXRole") ?? "") && text($0, "AXEnabled") == "true"
+            && !ofTheWindow.contains(text($0, "AXSubrole") ?? "") && label($0) != nil
+    }.map(name)
+    return (visited, enabled.filter { !visited.contains($0) })
+}
+
+/// The pop-up buttons below an element, with the name and the value that an
+/// accessibility client reads. An empty name means that it has none.
+func popUpButtons(_ root: AXUIElement) -> [[String: String]] {
+    descendants(root, limit: 1500).filter { text($0, "AXRole") == "AXPopUpButton" }.map { node in
+        ["name": label(node) ?? "", "value": text(node, "AXValue") ?? "", "title": text(node, "AXTitle") ?? "",
+         "description": text(node, "AXDescription") ?? "", "identifier": text(node, "AXIdentifier") ?? ""]
+    }
+}
+
+func requireNames(_ popUps: [[String: String]], in place: String) throws {
+    let unnamed = popUps.filter { $0["name"]?.isEmpty != false }
+    try require(unnamed.isEmpty, "\(place) has a pop-up button without a name: \(unnamed)")
+}
+
+/// The tables and text areas below an element, as "role: name".
+func tablesAndTexts(_ root: AXUIElement) -> [String] {
+    descendants(root, limit: 1500).filter { ["AXTable", "AXTextArea"].contains(text($0, "AXRole") ?? "") }
+        .map { "\(text($0, "AXRole") ?? ""): \(label($0) ?? "")" }
+}
+
+/// The text areas of a sheet with the frame of the text and of its vertical
+/// scroll bar. A scroll bar that is always shown, as on a runner, must not cover
+/// the text (#769). The accessibility frame of a scroll bar is larger than the
+/// bar: it goes past the right edge of its scroll area by a point, and the same on
+/// the left. `bar_starts_at` is without that.
+func textBesideScrollBars(_ root: AXUIElement) -> [[String: Any]] {
+    var found: [[String: Any]] = []
+    for area in descendants(root, limit: 1500) where text(area, "AXRole") == "AXTextArea" {
+        guard let box = bounds(area) else { continue }
+        var entry: [String: Any] = ["name": label(area) ?? "", "text": [box.minX, box.width], "scroll_bar": "none"]
+        if let scroll = element(area, "AXParent"), let visible = bounds(scroll),
+           let bar = element(scroll, "AXVerticalScrollBar").flatMap(bounds) {
+            let start = bar.minX + max(0, bar.maxX - visible.maxX)
+            entry["scroll_area"] = [visible.minX, visible.width]
+            entry["scroll_bar"] = [bar.minX, bar.width]
+            entry["bar_starts_at"] = start
+            entry["under_the_scroll_bar"] = box.maxX > start + 0.5
+        }
+        found.append(entry)
+    }
+    return found
+}
+
+func requireClear(_ areas: [[String: Any]], of place: String) throws {
+    let covered = areas.filter { $0["under_the_scroll_bar"] as? Bool == true }
+    try require(covered.isEmpty, "\(place): a text lies under its scroll bar: \(covered) (#769)")
+}
+
+/// The lines of a text area on which a phrase starts and ends, and the right
+/// edge of its end.
+func lines(of phrase: String, in area: AXUIElement) -> [String: Any]? {
+    guard let value = text(area, "AXValue") else { return nil }
+    let range = (value as NSString).range(of: phrase)
+    guard range.location != NSNotFound else { return nil }
+    func line(_ index: Int) -> Int? {
+        var result: CFTypeRef?
+        AXUIElementCopyParameterizedAttributeValue(area, "AXLineForIndex" as CFString, index as CFNumber, &result)
+        return result as? Int
+    }
+    var end = CFRange(location: range.upperBound - 1, length: 1)
+    var result: CFTypeRef?
+    var box = CGRect.zero
+    guard let first = line(range.location), let last = line(range.upperBound - 1),
+          let parameter = AXValueCreate(.cfRange, &end),
+          AXUIElementCopyParameterizedAttributeValue(area, "AXBoundsForRange" as CFString, parameter, &result) == .success,
+          let result, CFGetTypeID(result) == AXValueGetTypeID(), AXValueGetValue(result as! AXValue, .cgRect, &box)
+    else { return nil }
+    return ["first_line": first, "last_line": last, "end_x": box.maxX]
+}
+
+func requireNamed(_ names: Set<String>, in found: [String], of place: String) throws {
+    let missing = names.subtracting(found).sorted()
+    let unnamed = found.filter { $0.hasSuffix(": ") }
+    try require(missing.isEmpty && unnamed.isEmpty,
+                "\(place) has no \(missing) among its tables and text areas: \(found)")
+}
+
+func capture(_ name: String, frame: CGRect? = nil) {
+    let area = (frame ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
+    guard !area.isNull, area.width > 0 else { return }
+    let rect = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", "-t", "png", "-R" + rect, output.appendingPathComponent(name + ".png").path]
+    if (try? command.run()) != nil {
+        command.waitUntilExit()
+        if command.terminationStatus == 0 { frames.append(name) }
+    }
+}
+
+func audit(_ state: String) {
+    let file = output.appendingPathComponent("ax-\(state).json")
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: auditTool)
+    command.arguments = [String(application.processIdentifier), state, file.path]
+    let pipe = Pipe()
+    command.standardOutput = pipe
+    command.standardError = pipe
+    var entry: [String: Any] = ["state": state, "file": file.lastPathComponent]
+    if (try? command.run()) != nil {
+        command.waitUntilExit()
+        entry["status"] = command.terminationStatus
+        entry["summary"] = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+        entry["status"] = "not started"
+    }
+    audits.append(entry)
+}
+
+/// Run one step. A failed step is recorded with the observed state; the
+/// replay stops unless the step is marked as recoverable.
+/// The windows on screen with their owners, by window number.
+func screenWindows() -> [Int: [String: Any]] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.reduce(into: [:]) { result, window in
+        guard let number = window[kCGWindowNumber as String] as? Int else { return }
+        result[number] = [
+            "owner": window[kCGWindowOwnerName as String] ?? "", "pid": window[kCGWindowOwnerPID as String] ?? 0,
+            "layer": window[kCGWindowLayer as String] ?? -1, "bounds": window[kCGWindowBounds as String] ?? [:],
+            "name": window[kCGWindowName as String] ?? "",
+        ]
+    }
+}
+func newWindows(since before: [Int: [String: Any]]) -> [[String: Any]] {
+    screenWindows().filter { before[$0.key] == nil }.sorted { $0.key < $1.key }.map { $0.value }
+}
+
+func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws -> [String: Any]) throws {
+    stage = name
+    keyLog = []
+    let started = Date()
+    var entry: [String: Any] = ["name": name]
+    do {
+        let detail = try body()
+        entry["ok"] = true
+        entry["detail"] = detail
+    } catch {
+        entry["ok"] = false
+        entry["error"] = String(describing: error)
+        failures.append("\(name): \(error)")
+    }
+    entry["keys"] = keyLog
+    entry["seconds"] = (Date().timeIntervalSince(started) * 100).rounded() / 100
+    entry["title"] = windowTitle()
+    entry["focus"] = describe(focused())
+    entry["rows"] = Array(rows().keys).sorted()
+    entry["sheets"] = sheets().map { buttons($0) }
+    steps.append(entry)
+    if entry["ok"] as? Bool == false {
+        capture("failure-\(steps.count)", frame: display)
+        guard let recover else { throw Failure("Stopped at \(name)") }
+        try recover()
+    }
+}
+
+/// Press Tab until the focused control has one of the labels, recording the
+/// focus order. Returns the labels visited.
+func tabTo(_ labels: Set<String>, maximum: Int = 60) throws -> [String] {
+    var visited: [String] = []
+    for _ in 0..<maximum {
+        let current = describe(focused())
+        visited.append("\(current["role"] ?? "?"): \(current["label"] ?? "")")
+        if let name = current["label"] as? String, labels.contains(name) { return visited }
+        try key(Key.tab, name: "Tab")
+    }
+    throw Failure("Tab did not reach \(labels.sorted()); visited \(visited)")
+}
+
+do {
+    try makeFixture()
+    let originalBytes = try Data(contentsOf: original)
+    let originalEntries = try zipEntries(original)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+    let settings = #"{"appearance":"light","window":{"width":1180,"height":760}}"#
+    try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+
+    try step("empty start") {
+        let window = try awaitState("ArcForge did not expose a main window") { mainWindow() }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("ArcForge did not become the foreground application") { foreground() ? true : nil }
+        let frame = try awaitState("The window did not fit the display") {
+            bounds(window).flatMap { display.contains($0.integral) ? $0 : nil }
+        }
+        report["window_points"] = [frame.width, frame.height]
+        _ = try awaitState("The empty workspace did not take keyboard focus") { focusedWindowIsMain() ? true : nil }
+        pause(0.5)
+        capture("01-empty-start")
+        return ["title": windowTitle()]
+    }
+
+    let f2BeforeOpenPanel = try controlF2(in: appElement, toArcForge: true)
+
+    try step("open with Command-O and the AppKit panel") {
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let panel = try awaitState("Command-O did not show the owned Open panel") { sheet(withButton: ["Open"]) }
+        let panelButtons = buttons(panel)
+        capture("02-open-panel")
+        let path = try goTo(original.path, name: "archive path", then: "go to the file")
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The Open panel did not open the ZIP") {
+            focusedWindowIsMain() && sheets().isEmpty && windowTitle().contains(archiveName)
+                && shown(guide) && shown(notes) ? true : nil
+        }
+        pause(0.4)
+        capture("03-opened")
+        return ["panel_buttons": panelButtons, "go_to_folder": path]
+    }
+    try step("focus after an archive opens", recover: {}) {
+        let onList = (try? awaitState("focus on the list", timeout: 3) { focusIsTheListItself() ? true : nil }) != nil
+        let selected = [guide, notes].filter(isSelected)
+        try require(onList && selected.isEmpty,
+                    "With \(selected) selected the focused element is \(describe(focused())), not the list (#728)")
+        return ["focus": describe(focused()), "selected": selected]
+    }
+    audit("workspace-opened")
+
+    // The same shortcut later opens View > Inspector and Sort By. Trying it
+    // in a fresh window shows whether an earlier step gets in its way.
+    try step("Control-F2 in a fresh window", recover: {}) {
+        var seen: [String: Any] = ["before_the_open_panel": describe(f2BeforeOpenPanel)]
+        keyLog.append("Control-F2")
+        let first = try controlF2(in: appElement, toArcForge: true)
+        seen["after_the_open_panel"] = describe(first)
+        // On some runners TextEdit does not answer the key either. Then the
+        // result says nothing about ArcForge and is only recorded.
+        var onlyHere = false
+        if first.heading == nil {
+            seen["textedit"] = try controlF2InTextEdit()
+            onlyHere = !textEditMissesControlF2
+            seen["after_textedit"] = describe(try controlF2(in: appElement, toArcForge: true))
+            if !onlyHere { runnerLimits.append("\(stage): the runner does not deliver Control-F2, also not to TextEdit") }
+        }
+        seen["judged"] = onlyHere ? "ArcForge only" : first.heading == nil ? "recorded, TextEdit too" : "pass"
+        report["control_f2"] = seen
+        try require(!onlyHere, "Control-F2 moves focus to the menu bar in TextEdit and not in ArcForge: \(seen)")
+        return seen
+    }
+
+    try step("browse with the arrow keys") {
+        try key(Key.down, name: "Down")
+        let first = try awaitState("Down did not select the first row") {
+            isSelected(guide) || isSelected(notes) ? (isSelected(guide) ? guide : notes) : nil
+        }
+        try key(Key.down, name: "Down")
+        _ = try awaitState("The second Down did not select Notes.txt") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        try key(Key.up, name: "Up")
+        _ = try awaitState("Up did not reselect Guide.txt") { isSelected(guide) && !isSelected(notes) ? true : nil }
+        capture("04-browse")
+        return ["first_selected": first, "rows": rows(), "selected_row": selectedRowState(),
+                "pop_up_buttons": popUps()]
+    }
+
+    try step("Tab trail through the archive list", recover: {}) {
+        // Shift-Tab from the selected row back to the archive-name button
+        // in the location bar, then Tab once around the key view loop.
+        var back: [[String: Any]] = []
+        try require(focusPlace() == "archive list", "The trail does not start in the archive list: \(focusPlace())")
+        for _ in 0..<6 where !isArchiveNameButton(focused()) {
+            try key(Key.tab, .maskShift, name: "Shift-Tab")
+            pause(0.3)
+            back.append(focusStop("Shift-Tab"))
+        }
+        try require(isArchiveNameButton(focused()), "Shift-Tab did not reach the archive-name button: \(back)")
+        var trail: [[String: Any]] = [focusStop("start")]
+        var previous = focused()
+        var loopClosed = false
+        var stuck = false
+        for index in 0..<20 {
+            try key(Key.tab, name: "Tab")
+            pause(0.3)
+            let stop = focusStop("Tab")
+            trail.append(stop)
+            if index == 0 {
+                pause(0.3)
+                capture("05-tab-into-list")
+            }
+            let now = focused()
+            if let now, isArchiveNameButton(now) { loopClosed = true; break }
+            if let now, let previous, CFEqual(now, previous) { stuck = true; break }
+            previous = now
+        }
+        let stops = Array(trail.dropFirst())
+        let inList = stops.filter { $0["in_archive_contents"] as? Bool == true }
+        let names = stops.filter { $0["is_archive_name"] as? Bool == true }
+        let cells = stops.filter { $0["place"] as? String != "Files tree" && ["AXRow", "AXCell", "AXDisclosureTriangle", "AXColumn"].contains($0["role"] as? String ?? "") }
+        let detail: [String: Any] = [
+            "shift_tab": back, "trail": trail, "loop_closed": loopClosed, "stuck": stuck,
+            "list_stops": inList.count, "archive_name_stops": names.count,
+        ]
+        try require(stops.first?["in_archive_contents"] as? Bool == true,
+                    "One Tab from the archive name did not reach the archive list: \(detail)")
+        try require(stops.count >= 2 && stops[1]["in_archive_contents"] as? Bool == false,
+                    "The second Tab did not leave the archive list: \(detail)")
+        try require(inList.count == 1, "The archive list was a Tab stop \(inList.count) times: \(detail)")
+        try require(cells.count <= 1 && (cells.isEmpty || stops.first?["is_selected_row"] as? Bool == true),
+                    "A row, cell or heading was a Tab stop: \(detail)")
+        try require(back.count == 1, "Shift-Tab took \(back.count) presses to leave the archive list: \(detail)")
+        let places = stops.compactMap { $0["place"] as? String }
+        try require(places.filter { $0 == "Files tree" }.count == 1, "The Files tree is not one Tab stop: \(places)")
+        try require(!stops.contains { ($0["label"] as? String)?.hasPrefix("No archives") == true },
+                    "The empty-folder text is a Tab stop: \(places)")
+        // The runner's default passes over the AppKit buttons; the placement
+        // check walks the whole cycle with Full Keyboard Access off and on.
+        let tree = places.firstIndex(of: "Files tree") ?? 0
+        try require(Array(places.prefix(3)) == ["archive list", "Search Files", "AXButton: Pin Folder to Sidebar"]
+                        && tree > 2 && places[2..<tree].allSatisfy { $0.hasPrefix("AXButton: ") },
+                    "Tab does not go from the list to Search Files, the Files buttons and the Files tree: \(places)")
+        try require(names.count <= 1 && (names.isEmpty || stops.last?["is_archive_name"] as? Bool == true),
+                    "The archive name was a Tab stop twice: \(detail)")
+        return detail.merging(["first_stop_is_selected_row": stops.first?["is_selected_row"] as? Bool ?? false]) { _, new in new }
+    }
+
+    try step("Files tree from the keyboard", recover: {}) {
+        for _ in 0..<8 where focusPlace() != "Files tree" { try key(Key.tab, name: "Tab") }
+        try require(focusPlace() == "Files tree", "Tab did not reach the Files tree: \(focusPlace())")
+        // One element per list: no second, empty element with the same name.
+        var named: [String: Any] = [:]
+        for name in ["Archive contents", "Files"] {
+            let nodes = nodesNamed(name).filter { text($0, "AXRole") != "AXStaticText" }
+            named[name] = nodes.map { describe($0) }
+            try require(nodes.count == 1 && text(nodes[0], "AXRole") == "AXOutline",
+                        "\(name) is not one AXOutline: \(named[name] ?? "")")
+        }
+        let folders = ["Desktop", "Documents", "Downloads"]
+        let names = { filesRows().compactMap { $0["label"] as? String } }
+        func current() -> String? {
+            isInside(filesTree(), focused()) ? label(focused()!) : nil
+        }
+        let before = filesRows()
+        let beforeNames = names()
+        try require(folders.allSatisfy { folder in beforeNames.contains { $0.hasPrefix(folder) } },
+                    "The Files tree does not show the home folders: \(beforeNames)")
+        try require(!beforeNames.contains { $0.hasPrefix("No archives") }, "The empty-folder text is a row")
+
+        let trace = try FileTrace(output.appendingPathComponent("files-tree-fs-usage.log"), pid: application.processIdentifier)
+        defer { trace.stop() }
+        let idleStart = trace.lines(naming: folders).count
+        pause(3)
+        let whileIdle = Array(trace.lines(naming: folders).dropFirst(idleStart))
+        let quietStart = trace.lines(naming: folders).count
+        var moves: [[String: Any]] = []
+        for (code, name, expected) in [
+            (Key.home, "Home", beforeNames.first), (Key.down, "Down", beforeNames.dropFirst().first),
+            (Key.down, "Down", beforeNames.dropFirst(2).first), (Key.up, "Up", beforeNames.dropFirst().first),
+            (Key.end, "End", beforeNames.last), (Key.home, "Home", beforeNames.first),
+        ] as [(CGKeyCode, String, String?)] {
+            try key(code, name: "\(name) (Files)")
+            let reached = (try? awaitState("Files row", timeout: 3) { current() == expected ? true : nil }) != nil
+            pause(0.6)
+            let prompts = promptWindows()
+            moves.append(["key": name, "expected": expected ?? "none", "focus": current() ?? focusPlace(),
+                          "reached": reached, "rows_unchanged": names() == beforeNames, "prompts": prompts])
+        }
+        let whileMoving = Array(trace.lines(naming: folders).dropFirst(quietStart))
+        capture("06-files-tree")
+        var detail: [String: Any] = ["elements": named, "rows": before, "moves": moves,
+                                     "folder_calls_while_idle": whileIdle, "folder_calls_while_moving": whileMoving]
+        try require(!moves.contains { $0["reached"] as? Bool != true || $0["rows_unchanged"] as? Bool != true },
+                    "A key did not move as in a tree view, or changed the rows: \(detail)")
+        try require(!moves.contains { !($0["prompts"] as? [String] ?? []).isEmpty }, "A prompt appeared: \(detail)")
+
+        // The control: closing and opening Downloads must show up in the trace.
+        for _ in 0..<beforeNames.count where current()?.hasPrefix("Downloads") != true {
+            try key(Key.down, name: "Down (to Downloads)")
+        }
+        try require(current()?.hasPrefix("Downloads") == true, "Down did not reach Downloads: \(detail)")
+        func notice() -> Bool { filesTree().map { tree in
+            descendants(mainWindow() ?? tree).contains {
+                label($0)?.hasPrefix("No archives") == true && text($0, "AXRole") == "AXStaticText"
+            } } ?? false }
+        let controlStart = trace.lines(naming: folders).count
+        var toggles: [[String: Any]] = [["key": "none", "notice_shown": notice(), "rows": names()]]
+        // Each key must change the folder: start from a closed one.
+        if notice() { try key(Key.left, name: "Left (start closed)"); pause(1) }
+        try require(!notice(), "Downloads did not start closed: \(detail)")
+        for (code, name, open) in [(Key.right, "Right", true), (Key.left, "Left", false),
+                                   (Key.returnKey, "Return", true), (Key.returnKey, "Return", false),
+                                   (Key.right, "Right", true)] as [(CGKeyCode, String, Bool)] {
+            try key(code, name: "\(name) (Files)")
+            let changed = (try? awaitState("Downloads toggle", timeout: 4) { notice() == open ? true : nil }) != nil
+            toggles.append(["key": name, "expected_open": open, "changed": changed, "rows": names(), "prompts": promptWindows()])
+        }
+        pause(0.6)
+        let whileOpening = Array(trace.lines(naming: folders).dropFirst(controlStart))
+        detail["toggles"] = toggles
+        detail["folder_calls_while_opening"] = Array(whileOpening.prefix(40))
+        let opened = FileTrace.opens(whileMoving)
+        let control = FileTrace.opens(whileOpening)
+        detail["trace_proves_no_listing"] = opened.isEmpty && !control.isEmpty
+        try require(!toggles.dropFirst().contains { $0["changed"] as? Bool != true },
+                    "Left, Right or Return did not close and open Downloads: \(detail)")
+        try require(opened.isEmpty, "Moving over the folders opened one of them: \(detail)")
+        try require(!control.isEmpty, "The trace shows no call for opening Downloads, so it proves nothing: \(detail)")
+        return detail
+    }
+
+    try step("AppKit controls in the window's AX tree", recover: {}) {
+        let controls = try awaitState("The AppKit controls are not all in the window's AX tree: \(appKitControls())", timeout: 6) {
+            () -> [String: Any]? in
+            let found = appKitControls()
+            return ["search_files", "refresh", "page_control", "path_bar"].allSatisfy { found[$0] != nil } ? found : nil
+        }
+        return controls
+    }
+
+    try step("View > Inspector > Information from the keyboard", recover: {
+        for _ in 0..<3 { try key(Key.escape, name: "Escape (recover)") }
+        try? closeMenus()
+    }) {
+        var detail = try chooseInspectorPage("Information")
+        let popUp = try awaitState("The checksum pop-up is not in the AX tree on the Information page") { checksumPopUp() }
+        let controls = appKitControls()
+        try require(selectedPage(controls) == "Information",
+                    "The page control is not on Information: \(controls["page_control"] ?? "missing")")
+        pause(0.3)
+        capture("07-inspector-information")
+        audit("workspace-information")
+        detail["checksum_pop_up"] = popUp
+        detail["page_control"] = controls["page_control"]
+        detail["back_to_overview"] = try chooseInspectorPage("Overview")
+        _ = try awaitState("View > Inspector > Overview did not return to the overview") {
+            selectedPage(appKitControls()) == "Overview" ? true : nil
+        }
+        return detail
+    }
+
+    try step("search with Command-F") {
+        try key(Key.f, .maskCommand, name: "Command-F")
+        let field = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? describe(focused()) : nil }
+        try type("notes", name: "notes")
+        _ = try awaitState("The search did not filter the outline to Notes.txt") {
+            shown(notes) && !shown(guide) ? true : nil
+        }
+        capture("08-search")
+        try key(Key.escape, name: "Escape (clear)")
+        _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
+        let place = (try? awaitState("focus in the list", timeout: 3) { focusPlace() == "archive list" ? focusPlace() : nil })
+            ?? focusPlace()
+        return ["field": field, "focus_after_escape": describe(focused()), "place_after_escape": place]
+    }
+
+    try step("return to the archive rows") {
+        // After Escape, try Down at once, then the keys a keyboard user
+        // would try next, recording where focus is after each.
+        var attempts: [[String: Any]] = []
+        var reached = false
+        for (code, flags, name) in [
+            (nil, CGEventFlags(), "none"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.tab, CGEventFlags(), "Tab"),
+            (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
+            (Key.right, [.maskCommand, .maskAlternate], "Command-Option-Right (Focus Next Pane)"),
+        ] as [(CGKeyCode?, CGEventFlags, String)] {
+            if let code { try key(code, flags, name: name) }
+            let focus = describe(focused())
+            let before = (isSelected(guide), isSelected(notes))
+            try key(Key.down, name: "Down")
+            let moved = (try? awaitState("selection change", timeout: 2) { () -> Bool? in
+                let now = (isSelected(guide), isSelected(notes))
+                return now != before && (now.0 || now.1) ? true : nil
+            }) != nil
+            attempts.append(["key": name, "focus_before_down": focus, "down_moved_selection": moved])
+            if moved { reached = true; break }
+        }
+        try require(reached, "Down never moved the archive selection after leaving search: \(attempts)")
+        if !isSelected(notes) {
+            try key(Key.down, name: "Down")
+        }
+        _ = try awaitState("Notes.txt was not selected") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        report["down_works_right_after_search_escape"] = attempts.count == 1
+        return ["attempts": attempts, "focus": describe(focused())]
+    }
+
+    try step("Escape and Tab leave the search fields", recover: {}) {
+        try require(report["down_works_right_after_search_escape"] as? Bool == true,
+                    "Down did not move the archive selection right after Escape in the search field")
+        func lands(_ code: CGKeyCode, _ flags: CGEventFlags, _ name: String, on expected: String) throws -> [String: Any] {
+            let from = focusPlace()
+            try key(code, flags, name: name)
+            let reached = (try? awaitState("focus move", timeout: 3) { focusPlace() == expected ? true : nil }) != nil
+            return ["key": name, "from": from, "expected": expected, "to": focusPlace(), "ok": reached]
+        }
+        var moves: [[String: Any]] = []
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "archive list"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.tab, .maskShift, "Shift-Tab", on: "archive list"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
+        moves.append(try lands(Key.tab, .maskShift, "Shift-Tab", on: "archive list"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "Search Files"))
+        moves.append(try lands(Key.tab, [], "Tab", on: "AXButton: Pin Folder to Sidebar"))
+        moves.append(try lands(Key.f, .maskCommand, "Command-F", on: "toolbar search"))
+        moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
+        try require(!moves.contains { $0["ok"] as? Bool != true }, "A key left a search field for the wrong place: \(moves)")
+        return ["moves": moves]
+    }
+
+    try step("focus after a search hides the selection", recover: {}) {
+        for _ in 0..<3 where !isSelected(guide) { try key(Key.up, name: "Up") }
+        try require(isSelected(guide), "Guide.txt is not selected before the search")
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? true : nil }
+        try type("notes", name: "notes")
+        _ = try awaitState("The search did not hide Guide.txt") { shown(notes) && !shown(guide) ? true : nil }
+        pause(0.4)
+        try key(Key.escape, name: "Escape (clear)")
+        _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
+        let onList = (try? awaitState("focus on the list", timeout: 3) { focusIsTheListItself() ? true : nil }) != nil
+        let focus = describe(focused())
+        let selected = [guide, notes].filter(isSelected)
+        try key(Key.down, name: "Down")
+        pause(0.4)
+        let afterDown = [guide, notes].filter(isSelected)
+        try require(selected.isEmpty && onList, "With \(selected) selected the focused element is \(focus), not the list (#728)")
+        try require(afterDown.count == 1, "Down selected \(afterDown)")
+        return ["focus": focus, "selected": selected, "after_down": afterDown]
+    }
+
+    // A key acts only with its own modifiers (#729). The plain keys at the
+    // end are the control: without them a dead keyboard would pass.
+    try step("keys with an extra modifier do nothing", recover: {
+        for _ in 0..<2 where !sheets().isEmpty { try key(Key.escape, name: "Escape (recover)") }
+    }) {
+        for _ in 0..<3 where !isSelected(notes) { try key(Key.down, name: "Down") }
+        try require(isSelected(notes), "Notes.txt is not selected before the keys")
+        let before = rows().keys.sorted()
+        let title = windowTitle()
+        var seen: [[String: Any]] = []
+        for (code, flags, name) in [
+            (Key.o, [.maskControl, .maskCommand], "Control-Command-O"), (Key.r, [.maskControl, .maskCommand], "Control-Command-R"),
+            (Key.backspace, .maskAlternate, "Option-Delete"),
+        ] as [(CGKeyCode, CGEventFlags, String)] {
+            try key(code, flags, name: name)
+            pause(1.2)
+            seen.append(["key": name, "sheets": sheets().map(buttons), "rows": rows().keys.sorted(), "title": windowTitle()])
+            if !sheets().isEmpty { try key(Key.escape, name: "Escape (close \(name))") ; pause(0.6) }
+        }
+        try key(Key.backspace, name: "Delete")
+        pause(0.8)
+        let deleted = rows().keys.sorted()
+        try key(6, .maskCommand, name: "Command-Z")
+        pause(0.8)
+        let restored = rows().keys.sorted()
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let panel = (try? awaitState("Open panel", timeout: 6) { sheet(withButton: ["Open"]) }) != nil
+        try key(Key.escape, name: "Escape (close the panel)")
+        _ = try awaitState("The Open panel did not close") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        // The rename that follows starts from Notes.txt.
+        for _ in 0..<3 where !isSelected(notes) { try key(Key.down, name: "Down") }
+        let detail: [String: Any] = ["rows_before": before, "keys": seen, "delete": deleted, "undo": restored, "command_o_opens_the_panel": panel]
+        try require(deleted != before && restored == before && panel, "The plain keys did not work, so this proves nothing: \(detail)")
+        try require(!seen.contains { ($0["rows"] as? [String]) != before || !(($0["sheets"] as? [[String]]) ?? []).isEmpty || ($0["title"] as? String) != title },
+                    "A key acted with an extra modifier (#729): \(detail)")
+        return detail
+    }
+
+    try step("rename with Return") {
+        if !isSelected(notes) { try key(Key.down, name: "Down (select Notes.txt)") }
+        _ = try awaitState("Notes.txt is not selected before the rename") { isSelected(notes) && !isSelected(guide) ? true : nil }
+        try key(Key.returnKey, name: "Return (rename)")
+        let editor = try awaitState("Return did not open the inline rename field") {
+            focusIsTextField() && (describe(focused())["value"] as? String)?.hasPrefix("Notes") == true
+                ? describe(focused()) : nil
+        }
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type(renamed, name: renamed)
+        let typed = try awaitState("The rename field did not show the new name") {
+            describe(focused())["value"] as? String == renamed ? renamed : nil
+        }
+        capture("09-rename-field")
+        try key(Key.returnKey, name: "Return (confirm)")
+        _ = try awaitState("The rename was not staged in the outline") {
+            !focusIsTextField() && shown(renamed) && !shown(notes) && shown(guide) ? true : nil
+        }
+        try require(try Data(contentsOf: original) == originalBytes, "Staging the rename changed the source ZIP")
+        pause(0.3)
+        capture("10-rename-staged")
+        return ["editor": editor, "typed": typed, "rows": rows()]
+    }
+    audit("workspace-staged-rename")
+
+    try step("Settings with Command-Comma", recover: {
+        try key(Key.escape, name: "Escape (recover)")
+    }) {
+        try key(Key.comma, .maskCommand, name: "Command-Comma")
+        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
+            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow(),
+                  !CFEqual(window, main) else { return nil }
+            return window
+        }
+        let title = text(settings, "AXTitle") ?? ""
+        pause(0.4)
+        let settingsButtons = buttons(settings)
+        let popUps = popUpButtons(settings)
+        audit("settings")
+        capture("11-settings", frame: bounds(settings))
+        try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
+        _ = try awaitState("Command-W did not close Settings and return to the archive") {
+            focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
+        }
+        try requireNames(popUps, in: "Settings")
+        return ["settings_title": title, "settings_buttons": settingsButtons, "settings_pop_up_buttons": popUps]
+    }
+
+    try step("unsaved-changes alert from Command-W", recover: {
+        try key(Key.escape, name: "Escape (recover)")
+    }) {
+        try key(Key.w, .maskCommand, name: "Command-W")
+        let alert = try awaitState("Command-W with a staged rename did not ask about unsaved changes") {
+            sheets().first
+        }
+        let choices = buttons(alert)
+        pause(0.3)
+        audit("unsaved-changes-alert")
+        capture("12-unsaved-changes-alert")
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Escape did not keep the archive open with its staged rename") {
+            sheets().isEmpty && focusedWindowIsMain() && shown(renamed) && windowTitle().contains(archiveName) ? true : nil
+        }
+        return ["alert_buttons": choices]
+    }
+
+    try step("Save As with Command-Shift-S") {
+        try key(Key.s, [.maskCommand, .maskShift], name: "Command-Shift-S")
+        let panel = try awaitState("Command-Shift-S did not show the owned Save panel") { sheet(withButton: ["Save"]) }
+        let panelButtons = buttons(panel)
+        pause(0.4)
+        let field = describe(focused())
+        audit("save-as-panel")
+        let panelPopUps = popUpButtons(panel)
+        capture("13-save-as-panel")
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type(savedName, name: savedName)
+        try key(Key.returnKey, name: "Return (Save)")
+        _ = try awaitState("Save As did not publish and open the copy", timeout: 20) {
+            FileManager.default.fileExists(atPath: saved.path) && sheets().isEmpty
+                && windowTitle().contains(savedName) && shown(renamed) && shown(guide) ? true : nil
+        }
+        let entries = try zipEntries(saved)
+        try require(entries == [guide: try sha256(contents[guide]!), renamed: try sha256(contents[notes]!)],
+                    "The saved copy has unexpected entries: \(entries)")
+        try require(try Data(contentsOf: original) == originalBytes && (try zipEntries(original)) == originalEntries,
+                    "Save As changed the source ZIP")
+        pause(0.3)
+        capture("14-saved-copy")
+        return ["panel_buttons": panelButtons, "panel_pop_up_buttons": panelPopUps, "name_field": field,
+                "saved_entries": entries]
+    }
+
+    var extractionRecovered = false
+    try step("Extract All with Command-R", recover: {
+        extractionRecovered = true
+        for _ in 0..<3 where !sheets().isEmpty || !focusedWindowIsMain() {
+            try key(Key.escape, name: "Escape (recover)")
+        }
+    }) {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let panel = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        let panelButtons = buttons(panel)
+        pause(0.4)
+        capture("15-extract-folder-panel")
+        report["go_to_the_extraction_folder"] = try goTo(destination.path, name: "destination path", then: "go to the folder")
+        let windowsBefore = screenWindows()
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        // The options are a native AppKit sheet on the archive window, whose
+        // Return key equivalent is Continue; an older build drew them in egui.
+        let starts: Set<String> = ["Continue…", "Continue...", "Extract"]
+        let options = try awaitState("The extraction options did not appear") { () -> (String, Bool)? in
+            if let form = sheets().first(where: { !Set(buttons($0)).isDisjoint(with: starts) }) {
+                return (buttons(form).first { starts.contains($0) }!, true)
+            }
+            guard sheets().isEmpty, let window = mainWindow() else { return nil }
+            return buttons(window).first { starts.contains($0) }.map { ($0, false) }
+        }
+        let start = options.0
+        let nativeForm = options.1
+        let formButtons = sheets().first.map(buttons) ?? []
+        let formFocus = describe(focused())
+        pause(0.4)
+        audit("extraction-options")
+        capture("16-extraction-options")
+        // A blank system pop-up once covered the sheet and took Return.
+        report["windows_with_the_extract_sheet"] = newWindows(since: windowsBefore)
+        var order: [String] = []
+        if nativeForm {
+            try key(Key.returnKey, name: "Return (\(start))")
+        } else {
+            order = try tabTo(starts)
+            try key(Key.space, name: "Space (\(start))")
+        }
+        var review: [String] = []
+        if start != "Extract" {
+            let shownReview = { sheets().first { sheet in
+                let names = Set(buttons(sheet))
+                return !names.contains("Continue…") && !names.isDisjoint(with: ["Extract", "Review Metadata…"])
+            } }
+            if (try? awaitState("review", timeout: 5, shownReview)) == nil {
+                // Record it as a failure of the sheet, then go on: does a
+                // second Return reach Continue?
+                let windows = newWindows(since: windowsBefore)
+                capture("failure-extract-return", frame: display)
+                failures.append("Extract All with Command-R: Return did not press Continue in the Extract sheet; windows since it opened: \(windows)")
+                try key(Key.returnKey, name: "Return (\(start), second try)")
+            }
+            let alert = try awaitState("Continue did not show the extraction review", shownReview)
+            review = buttons(alert)
+            pause(0.3)
+            audit("extraction-review")
+            capture("17-extraction-review")
+            try key(Key.returnKey, name: "Return (default button)")
+        }
+        let written = try awaitState("The extraction did not write both files", timeout: 20) { () -> [String: URL]? in
+            guard let enumerator = FileManager.default.enumerator(at: destination, includingPropertiesForKeys: nil)
+            else { return nil }
+            var found: [String: URL] = [:]
+            for case let url as URL in enumerator where [guide, renamed].contains(url.lastPathComponent) {
+                found[url.lastPathComponent] = url
+            }
+            return found.count == 2 ? found : nil
+        }
+        let reportButtons = try awaitState("No extraction report appeared", timeout: 20) { () -> [String]? in
+            if let alert = sheets().first(where: { buttons($0).contains("Done") }) { return buttons(alert) }
+            if let window = mainWindow(), buttons(window).contains("Done") { return ["Done"] }
+            return nil
+        }
+        pause(0.3)
+        audit("extraction-report")
+        capture("18-extraction-report")
+        for (name, url) in written {
+            let expected = name == guide ? contents[guide]! : contents[notes]!
+            try require(try Data(contentsOf: url) == Data(expected.utf8), "\(name) has the wrong bytes")
+        }
+        if sheets().isEmpty {
+            _ = try tabTo(["Done"])
+            try key(Key.space, name: "Space (Done)")
+        } else {
+            try key(Key.returnKey, name: "Return (report default)")
+        }
+        _ = try awaitState("The report did not close back to the archive") {
+            sheets().isEmpty && focusedWindowIsMain() && mainWindow().map { !buttons($0).contains("Done") } == true
+                ? true : nil
+        }
+        let relative = written.mapValues { String($0.path.dropFirst(destination.path.count + 1)) }
+        return ["panel_buttons": panelButtons, "start": start, "native_form": nativeForm,
+                "form_buttons": formButtons, "form_focus": formFocus, "tab_order": order, "review_buttons": review,
+                "report_buttons": reportButtons, "written": relative]
+    }
+
+    try step("View > Sort By > Size from the keyboard", recover: {
+        for _ in 0..<3 { try key(Key.escape, name: "Escape (recover)") }
+        try? closeMenus()
+    }) {
+        let before = rowOrder()
+        try require(before.count == 2 && before[0].hasPrefix(guide), "Unexpected row order before sorting: \(before)")
+        var detail = try openSortBy()
+        detail["marks_before"] = marks(sortByItems())
+        _ = try moveHighlight(to: "Size", key: Key.down, name: "Down") { sortByItems() }
+        pause(0.3)
+        capture("19-sort-by-menu", frame: display)
+        try key(Key.returnKey, name: "Return (Size)")
+        let after = try awaitState("The rows did not reorder by size") { () -> [String]? in
+            let order = rowOrder()
+            return order.count == 2 && order[0].hasPrefix(renamed) && order[1].hasPrefix(guide) ? order : nil
+        }
+        _ = try awaitState("The menus did not close after Size") { highlighted(menuBarItems()) == nil ? true : nil }
+        let closedMarks = marks(sortByItems())
+        // Open the submenu again so AppKit validates it, then read the marks.
+        detail["reopen"] = try openSortBy()
+        let openMarks = marks(sortByItems())
+        pause(0.3)
+        capture("20-sorted-by-size", frame: display)
+        try closeMenus()
+        try require(openMarks["Size"] == "\u{2713}", "Size is not checked in Sort By: \(openMarks)")
+        try require(openMarks["Ascending"] == "\u{2713}" && openMarks["Descending"] != "\u{2713}",
+                    "Ascending is not the checked direction: \(openMarks)")
+        detail["order_before"] = before
+        detail["order_after"] = after
+        detail["marks_closed"] = closedMarks
+        detail["marks_open"] = openMarks
+        return detail
+    }
+
+    try step("close with Command-W") {
+        try key(Key.w, .maskCommand, name: "Command-W")
+        _ = try awaitState("Command-W did not close the saved archive") {
+            sheets().isEmpty && focusedWindowIsMain() && !windowTitle().contains(savedName)
+                && !shown(guide) ? true : nil
+        }
+        try require(try Data(contentsOf: original) == originalBytes, "The source ZIP changed")
+        pause(0.4)
+        capture("21-closed")
+        return ["title": windowTitle(), "extraction_recovered": extractionRecovered]
+    }
+    report["status"] = failures.isEmpty ? "passed" : "failed"
+} catch {
+    failures.append(String(describing: error))
+    capture("failure-final", frame: display)
+}
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+
+// The filename review sheet and the Save panel of New Archive have pop-up
+// buttons, and a keyboard reaches the buttons that lead there only with Full
+// Keyboard Access. An application reads that setting at launch, so ArcForge
+// starts anew with it, and the runner's value returns at the end.
+func defaults(_ arguments: [String]) -> (Int32, String) {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    command.arguments = arguments
+    let pipe = Pipe()
+    command.standardOutput = pipe
+    command.standardError = FileHandle(forWritingAtPath: "/dev/null")
+    guard (try? command.run()) != nil else { return (-1, "") }
+    command.waitUntilExit()
+    return (command.terminationStatus, String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+/// Start ArcForge anew with an archive and wait until it has the keyboard.
+func start(_ archive: URL, showing names: [String]) throws {
+    if application.isRunning {
+        application.terminate()
+        application.waitUntilExit()
+    }
+    application = Process()
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.arguments = [archive.path]
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+    _ = try awaitState("ArcForge did not list \(archive.lastPathComponent)", timeout: 30) {
+        names.allSatisfy(shown) ? true : nil
+    }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not become the foreground application") {
+        foreground() && focusedWindowIsMain() ? true : nil
+    }
+    pause(1)
+}
+
+/// An archive with one folder, which already exists beside it with one of
+/// the files, so that the extraction asks about it. The other file is large
+/// enough to keep the progress sheet open while Tab is pressed.
+func makeConflictFixture() throws -> URL {
+    let folder = fixtures.appendingPathComponent("Conflict", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder.appendingPathComponent("Docs"), withIntermediateDirectories: true)
+    try Data("The file that was here first.\n".utf8).write(to: folder.appendingPathComponent("Docs/Guide.txt"))
+    let archive = folder.appendingPathComponent("Conflict.zip")
+    _ = try python("""
+    import os, sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        archive.writestr(zipfile.ZipInfo("Docs/Guide.txt", (2026, 1, 15, 10, 30, 0)), "From the archive.\\n")
+        block = os.urandom(1 << 20)
+        with archive.open(zipfile.ZipInfo("Docs/Large.bin", (2026, 1, 15, 10, 30, 0)), "w", force_zip64=True) as entry:
+            for _ in range(4096):
+                entry.write(block)
+    """, [archive.path])
+    return archive
+}
+
+let keyboardAccess = defaults(["read", "-g", "AppleKeyboardUIMode"])
+_ = defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"])
+do {
+    let escapeSheets: () throws -> Void = {
+        for _ in 0..<4 where !sheets().isEmpty || !focusedWindowIsMain() {
+            try key(Key.escape, name: "Escape (recover)")
+            pause(0.4)
+        }
+    }
+    try step("start again with Full Keyboard Access") {
+        try start(original, showing: [guide, notes])
+        return ["keyboard_access_before": keyboardAccess.0 == 0 ? keyboardAccess.1 : "not set",
+                "full_keyboard_access": NSApplication.shared.isFullKeyboardAccessEnabled]
+    }
+
+    var reviewFromSettings = false
+    try step("Tab through Settings", recover: escapeSheets) {
+        try key(Key.comma, .maskCommand, name: "Command-Comma")
+        let settings = try awaitState("Command-Comma did not show the Settings window") { () -> AXUIElement? in
+            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return nil }
+            return CFEqual(window, main) ? nil : window
+        }
+        pause(0.4)
+        let order = try tabOrder(in: settings)
+        reviewFromSettings = order.visited.contains("AXButton: Review…")
+        try require(order.missed.isEmpty, "Tab does not reach \(order.missed) in Settings; it visits \(order.visited)")
+        return ["tab_order": order.visited]
+    }
+
+    if reviewFromSettings {
+        try step("Command Availability alert", recover: {
+            reviewFromSettings = false
+            try escapeSheets()
+        }) {
+            // The alert belongs to the Settings window, not to the main one.
+            func alert() -> AXUIElement? {
+                let windows = children(appElement, "AXWindows") + [element(appElement, "AXFocusedWindow")].compactMap { $0 }
+                return windows.flatMap { [$0] + children($0, "AXSheets") + children($0) }
+                    .first { text($0, "AXRole") == "AXSheet" && buttons($0).contains("Done") }
+            }
+            _ = try tabTo(["Command Availability…"], maximum: 12)
+            try key(Key.space, name: "Space (Command Availability…)")
+            let form = try awaitState("Command Availability… did not show its alert") { alert() }
+            pause(0.5)
+            let areas = tablesAndTexts(form)
+            audit("command-availability")
+            capture("28-command-availability", frame: display)
+            let beside = textBesideScrollBars(form)
+            let long = "Report every tracked format's operation support and provider availability"
+            let details = descendants(form, limit: 1500).first { text($0, "AXRole") == "AXTextArea" }
+            let wrapped = details.flatMap { lines(of: long, in: $0) } ?? [:]
+            report["command_availability_text"] = ["areas": beside, "formats": wrapped] as [String: Any]
+            let order = try tabOrder(in: form)
+            let focus = describe(focused())
+            // AppKit gives Escape only to a button with the title Cancel, so
+            // this alert stays. In the text area the first Return only moves
+            // the focus to the alert, as in a plain NSAlert; the next closes it.
+            try key(Key.escape, name: "Escape (no Cancel button)")
+            pause(0.6)
+            let openAfterEscape = alert() != nil
+            var returns = 0
+            while returns < 2, alert() != nil {
+                try key(Key.returnKey, name: "Return (Done)")
+                returns += 1
+                pause(1.2)
+            }
+            _ = try awaitState("Return did not close the alert from \(focus); Tab visits \(order.visited)") { alert() == nil ? true : nil }
+            pause(0.4)
+            try require(!focusedWindowIsMain(), "The Settings window did not stay after the alert")
+            try requireNamed(["AXTextArea: Details"], in: areas, of: "The alert")
+            try requireClear(beside, of: "The alert")
+            let bar = beside.first?["bar_starts_at"] as? CGFloat
+            try require(bar != nil, "The alert shows no scroll bar: \(beside)")
+            try require((wrapped["last_line"] as? Int ?? 0) > (wrapped["first_line"] as? Int ?? 0)
+                            && (wrapped["end_x"] as? CGFloat ?? .infinity) <= (bar ?? 0),
+                        "The entry formats does not wrap beside the scroll bar at \(bar ?? 0): \(wrapped) (#769)")
+            try require(order.missed.isEmpty,
+                        "Tab does not reach \(order.missed) in the alert; it visits \(order.visited)")
+            return ["tables_and_text_areas": areas, "tab_order": order.visited, "open_after_escape": openAfterEscape, "returns_to_close": returns,
+                    "focus_before_return": focus]
+        }
+    } else {
+        failures.append("The Command Availability alert was not checked, because Tab does not reach its button")
+    }
+
+    try step("filename review", recover: escapeSheets) {
+        if reviewFromSettings {
+            _ = try tabTo(["Review…"], maximum: 12)
+            try key(Key.space, name: "Space (Review…)")
+        } else {
+            for _ in 0..<3 where !focusedWindowIsMain() { try key(Key.escape, name: "Escape (close Settings)") }
+            try key(14, [.maskCommand, .maskShift], name: "Command-Shift-E")
+        }
+        let form = try awaitState("The filename review did not open") { sheet(withButton: ["Apply"]) }
+        pause(0.5)
+        let popUps = popUpButtons(form)
+        let areas = tablesAndTexts(form)
+        let formButtons = buttons(form)
+        let focus = describe(focused())
+        let beside = textBesideScrollBars(form)
+        audit("filename-review")
+        capture("22-filename-review")
+        let order = try tabOrder(in: form)
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Escape did not close the filename review") {
+            sheets().isEmpty && focusedWindowIsMain() ? true : nil
+        }
+        try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
+        try requireNames(popUps, in: "The filename review")
+        try requireNamed(["AXTable: Paths", "AXTextArea: Selected path"], in: areas, of: "The filename review")
+        try requireClear(beside, of: "The filename review")
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the filename review; it visits \(order.visited)")
+        return ["opened_from": reviewFromSettings ? "Settings > Review…" : "File > Filename Encoding…",
+                "sheet_buttons": formButtons, "pop_up_buttons": popUps, "tables_and_text_areas": areas,
+                "focus": focus, "tab_order": order.visited, "text_and_scroll_bar": beside]
+    }
+
+    // The menu bar is not part of this check, and Control-F2 fails on some
+    // runners, so this one command is chosen through accessibility.
+    try step("Tab through Open by Path", recover: escapeSheets) {
+        let file = try awaitState("The File menu is not in the AX tree") { () -> AXUIElement? in
+            guard let bar = element(appElement, "AXMenuBar") else { return nil }
+            return children(bar).first { text($0, "AXTitle") == "File" }
+        }
+        guard let item = children(file).flatMap({ children($0) }).first(where: { text($0, "AXTitle") == "Open by Path…" }) else {
+            throw Failure("The File menu has no Open by Path…")
+        }
+        keyLog.append("AXPress on File > Open by Path…")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        let alert = try awaitState("Open by Path did not show its alert") { sheet(withButton: ["Open"]) }
+        pause(0.4)
+        try type("x", name: "x")
+        let order = try tabOrder(in: alert)
+        capture("24-open-by-path")
+        try escapeSheets()
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in Open by Path; it visits \(order.visited)")
+        return ["tab_order": order.visited]
+    }
+
+    try step("Tab through the extraction options", recover: escapeSheets) {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        pause(0.8)
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        let form = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
+        pause(0.4)
+        let popUps = popUpButtons(form)
+        let order = try tabOrder(in: form)
+        try escapeSheets()
+        try requireNames(popUps, in: "The extraction options")
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the extraction options; it visits \(order.visited)")
+        return ["tab_order": order.visited, "pop_up_buttons": popUps]
+    }
+
+    try step("Save panel of New Archive", recover: escapeSheets) {
+        try key(45, .maskCommand, name: "Command-N")
+        let sources = try awaitState("Command-N did not ask for the inputs") { sheet(withButton: ["Review Contents…"]) }
+        pause(0.4)
+        let sourceOrder = try tabOrder(in: sources)
+        _ = try tabTo(["Review Contents…"], maximum: 12)
+        try key(Key.space, name: "Space (Review Contents…)")
+        let review = try awaitState("Review Contents… did not show the review") { sheet(withButton: ["Choose Destination…"]) }
+        let reviewButtons = buttons(review)
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Choose Destination…)")
+        let panel = try awaitState("Choose Destination… did not show the Save panel") { sheet(withButton: ["Save"]) }
+        pause(0.6)
+        let popUps = popUpButtons(panel)
+        let panelButtons = buttons(panel)
+        let focus = describe(focused())
+        audit("new-archive-save-panel")
+        capture("23-new-archive-save-panel")
+        let order = try tabOrder(in: panel)
+        // Where belongs to the panel of the system; Format is ArcForge's.
+        let formats = popUps.filter { $0["value"]?.hasPrefix("ZIP") == true }
+        try require(formats.count == 1, "The Save panel does not have one Format pop-up button: \(popUps)")
+        try requireNames(formats, in: "The Save panel of New Archive")
+        try require(sourceOrder.missed.isEmpty,
+                    "Tab does not reach \(sourceOrder.missed) in New Archive; it visits \(sourceOrder.visited)")
+        try require(order.visited.contains("AXPopUpButton: Format"),
+                    "Tab does not reach Format in the Save panel; it visits \(order.visited)")
+        return ["tab_order_of_the_first_alert": sourceOrder.visited, "review_buttons": reviewButtons,
+                "panel_buttons": panelButtons, "pop_up_buttons": popUps, "focus": focus, "tab_order": order.visited]
+    }
+
+    // A name with the suffix of RAR makes it a RAR archive, whose options
+    // have a password. Nothing is written.
+    try step("Tab through the password sheet of a new RAR archive", recover: escapeSheets) {
+        _ = try tabTo(["Save As:"], maximum: 20)
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type("Locked.rar", name: "Locked.rar")
+        try key(Key.returnKey, name: "Return (Save)")
+        for _ in 0..<6 where sheet(withButton: ["Choose Destination…"]) == nil {
+            pause(1)
+            if sheet(withButton: ["Choose Destination…"]) == nil, !sheets().isEmpty {
+                try key(Key.returnKey, name: "Return (default)")
+            }
+        }
+        _ = try awaitState("The review of the RAR archive did not appear") { sheet(withButton: ["Choose Destination…"]) }
+        for (button, next) in [("Options…", "Password…"), ("Password…", "Encrypt Files…"), ("Encrypt Files…", "OK")] {
+            pause(0.4)
+            _ = try tabTo([button], maximum: 12)
+            try key(Key.space, name: "Space (\(button))")
+            _ = try awaitState("\(button) did not show \(next)") { sheet(withButton: [next]) }
+        }
+        pause(0.4)
+        let form = try awaitState("The password sheet did not appear") { sheet(withButton: ["OK"]) }
+        capture("25-new-archive-password")
+        audit("new-archive-password")
+        let order = try tabOrder(in: form)
+        for _ in 0..<6 where !sheets().isEmpty {
+            try key(Key.escape, name: "Escape (leave New Archive)")
+            pause(0.5)
+        }
+        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the password sheet; it visits \(order.visited)")
+        return ["tab_order": order.visited]
+    }
+    var conflictsShown = false
+    try step("Tab through the extraction conflicts", recover: escapeSheets) {
+        let archive = try makeConflictFixture()
+        try start(archive, showing: ["Docs"])
+        try key(Key.r, .maskCommand, name: "Command-R")
+        _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        pause(0.4)
+        _ = try goTo(archive.deletingLastPathComponent().path, name: "destination path", then: "go to the folder")
+        try key(Key.returnKey, name: "Return (choose the folder)")
+        _ = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Continue…)")
+        _ = try awaitState("Continue did not show the extraction review") {
+            sheet(withButton: ["Continue…"]) == nil ? sheet(withButton: ["Extract"]) : nil
+        }
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Extract)")
+        let form = try awaitState("The extraction did not ask about the existing file") { sheet(withButton: ["Keep both"]) }
+        conflictsShown = true
+        pause(0.4)
+        let popUps = popUpButtons(form)
+        let areas = tablesAndTexts(form)
+        let beside = textBesideScrollBars(form)
+        audit("extraction-conflicts")
+        capture("26-extraction-conflicts")
+        let order = try tabOrder(in: form)
+        try requireNames(popUps, in: "The conflict sheet")
+        try requireNamed(["AXTable: Existing items", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
+        try requireClear(beside, of: "The conflict sheet")
+        try require(order.missed.isEmpty,
+                    "Tab does not reach \(order.missed) in the conflict sheet; it visits \(order.visited)")
+        return ["tab_order": order.visited, "pop_up_buttons": popUps, "tables_and_text_areas": areas, "text_and_scroll_bar": beside]
+    }
+
+    if conflictsShown, sheet(withButton: ["Keep both"]) != nil {
+        try step("Tab through the extraction progress", recover: escapeSheets) {
+            _ = try tabTo(["Keep both"], maximum: 12)
+            try key(Key.space, name: "Space (Keep both)")
+            pause(0.3)
+            try key(Key.returnKey, name: "Return (Extract)")
+            let form = try awaitState("The progress sheet did not appear") { sheet(withButton: ["Cancel Extraction"]) }
+            // The bar is the share of the bytes, 0 to 1000.
+            func progress() -> String {
+                let nodes = descendants(form, limit: 200)
+                let bar = nodes.first { text($0, "AXRole") == "AXProgressIndicator" }
+                let counts = nodes.compactMap { text($0, "AXValue") }.first { $0.contains("entries ·") }
+                return "\(bar.flatMap { text($0, "AXValue") } ?? "no value") of \(bar.flatMap { text($0, "AXMaxValue") } ?? "?"); \(counts ?? "no counts")"
+            }
+            var samples = [progress()]
+            let order = try tabOrder(in: form, maximum: 6)
+            pause(0.5)
+            samples.append(progress())
+            capture("27-extraction-progress")
+            samples.append(progress())
+            let during = sheet(withButton: ["Cancel Extraction"]) != nil
+            try key(Key.space, name: "Space (Cancel Extraction)")
+            let after = try awaitState("The extraction did not stop", timeout: 30) { () -> [String]? in
+                guard sheet(withButton: ["Cancel Extraction"]) == nil else { return nil }
+                return sheets().first.map(buttons) ?? []
+            }
+            try require(during, "The extraction ended before Tab was checked")
+            try require(order.missed.isEmpty,
+                        "Tab does not reach \(order.missed) in the progress sheet; it visits \(order.visited)")
+            return ["tab_order": order.visited, "sheet_after_cancel": after, "progress": samples]
+        }
+    } else {
+        failures.append("The progress sheet was not checked, because the conflict sheet is not open")
+    }
+    if !failures.isEmpty { report["status"] = "failed" }
+} catch {
+    failures.append(String(describing: error))
+    report["status"] = "failed"
+    capture("failure-full-keyboard-access", frame: display)
+}
+_ = keyboardAccess.0 == 0
+    ? defaults(["write", "-g", "AppleKeyboardUIMode", "-int", keyboardAccess.1])
+    : defaults(["delete", "-g", "AppleKeyboardUIMode"])
+report["stage"] = stage
+report["steps"] = steps
+report["frames"] = frames
+report["audits"] = audits
+report["failures"] = failures
+report["runner_limits"] = runnerLimits
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+try data.write(to: output.appendingPathComponent("replay.json"))
+if !failures.isEmpty {
+    fputs(failures.joined(separator: "\n") + "\n", stderr)
+    exit(1)
+}

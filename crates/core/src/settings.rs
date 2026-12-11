@@ -5,9 +5,11 @@
 //! wrote. A value this version cannot read falls back to its default.
 
 mod filters;
+mod presets;
 pub mod saved;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -15,12 +17,19 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+pub use presets::{ImportedPreset, NameInUse};
+
 use crate::activity::ActivityRetention;
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
 /// the user saved.
 pub const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+
+/// Names a folder that keeps the settings, for a copy of ArcForge that
+/// leaves the user's own alone.
+pub const PORTABLE_HOME: &str = "ARCFORGE_PORTABLE_HOME";
+const SETTINGS_FILE: &str = "settings.json";
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
@@ -31,6 +40,7 @@ const LARGE_LIST_ICONS: &str = "large_list_icons";
 const ARCHIVE_COLUMNS: &str = "archive_columns";
 const AUTO_SIZE_COLUMNS: &str = "auto_size_columns";
 const ARCHIVE_COLUMN_WIDTHS: &str = "archive_column_widths";
+const ARCHIVE_COLUMN_ORDER: &str = "archive_column_order";
 const FOLDERS_FIRST: &str = "folders_first";
 
 /// One width slot for each bit in the archive column visibility mask.
@@ -307,11 +317,20 @@ pub enum ZipWriteProfile {
 impl ZipWriteProfile {
     pub const ALL: [Self; 3] = [Self::NoLimits, Self::Standard, Self::LargeArchives];
 
-    fn key(self) -> &'static str {
+    /// The value stored in the settings file.
+    pub fn key(self) -> &'static str {
         match self {
             Self::NoLimits => "no_limits",
             Self::Standard => "standard",
             Self::LargeArchives => "large_archives",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoLimits => "No limits",
+            Self::Standard => "Standard",
+            Self::LargeArchives => "Large archives",
         }
     }
 
@@ -744,6 +763,29 @@ impl Settings {
             .insert(ARCHIVE_COLUMN_WIDTHS.into(), Value::from(widths.to_vec()));
     }
 
+    /// The columns from left to right, each by its bit in the visibility
+    /// mask. Empty for the default order.
+    pub fn archive_column_order(&self) -> Vec<u8> {
+        self.values
+            .get(ARCHIVE_COLUMN_ORDER)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(ARCHIVE_COLUMN_SLOTS)
+            .filter_map(|value| value.as_u64().and_then(|value| u8::try_from(value).ok()))
+            .filter(|column| usize::from(*column) < ARCHIVE_COLUMN_SLOTS)
+            .collect()
+    }
+
+    pub fn set_archive_column_order(&mut self, order: &[u8]) {
+        if order.is_empty() {
+            self.values.remove(ARCHIVE_COLUMN_ORDER);
+        } else {
+            self.values
+                .insert(ARCHIVE_COLUMN_ORDER.into(), Value::from(order.to_vec()));
+        }
+    }
+
     pub fn folders_first(&self) -> bool {
         self.values
             .get(FOLDERS_FIRST)
@@ -889,6 +931,7 @@ impl Settings {
             ARCHIVE_COLUMNS,
             AUTO_SIZE_COLUMNS,
             ARCHIVE_COLUMN_WIDTHS,
+            ARCHIVE_COLUMN_ORDER,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             APPLE_DOUBLE,
@@ -906,6 +949,9 @@ impl Settings {
             NOT_ARCHIVES,
             LIST_EVERY_VOLUME,
             <crate::archive::FilterRules as saved::SavedValue>::KEY,
+            <crate::archive::preset::Preset as saved::SavedValue>::KEY,
+            presets::DEFAULT_PRESETS,
+            presets::APPROVED_PROGRAMS,
         ] {
             self.values.remove(key);
         }
@@ -1022,6 +1068,36 @@ pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Setting
     change(&mut settings);
     settings.save(path)?;
     Ok(settings)
+}
+
+/// [`update`] with a change that can fail. The file is not written then.
+pub fn try_update<T, E: From<SettingsError>>(
+    path: &Path,
+    change: impl FnOnce(&mut Settings) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut settings = Settings::load(path)?;
+    let result = change(&mut settings)?;
+    settings.save(path)?;
+    Ok(result)
+}
+
+/// The settings file: in ArcForge's folder in `config`, the system's folder
+/// for the user's settings, or in `portable_home`, what the variable
+/// [`PORTABLE_HOME`] holds. A folder there that is no full path is refused:
+/// the settings of the user must not be changed instead. The desktop and the
+/// command line both ask here, so they have the same settings.
+pub fn location(
+    config: Option<PathBuf>,
+    portable_home: Option<&OsStr>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(portable_home) = portable_home {
+        let portable_home = Path::new(portable_home);
+        if portable_home.as_os_str().is_empty() || !portable_home.is_absolute() {
+            return Err(format!("{PORTABLE_HOME} must be an absolute directory"));
+        }
+        return Ok(Some(portable_home.join(SETTINGS_FILE)));
+    }
+    Ok(config.map(|path| path.join("ArcForge").join(SETTINGS_FILE)))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -1203,6 +1279,39 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn the_location_is_per_user_unless_an_absolute_portable_home_is_given() {
+        let base = std::env::current_dir().unwrap();
+        let profile = base.join("profile");
+        assert_eq!(
+            location(Some(profile.clone()), None).unwrap(),
+            Some(profile.join("ArcForge/settings.json"))
+        );
+        let portable = base.join("portable");
+        assert_eq!(
+            location(Some(profile), Some(portable.as_os_str())).unwrap(),
+            Some(portable.join("settings.json"))
+        );
+        for wrong in ["relative", ""] {
+            assert!(location(None, Some(OsStr::new(wrong))).is_err(), "{wrong}");
+        }
+        assert_eq!(location(None, None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_change_that_fails_leaves_the_file_as_it_was() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
+        let before = fs::read(&path).unwrap();
+        let failed = try_update(&path, |settings| {
+            settings.set_show_hidden_files(false);
+            Err::<(), _>(SettingsError::Invalid("no".into()))
+        });
+        assert!(failed.is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     #[test]
@@ -1645,6 +1754,7 @@ mod tests {
         assert_eq!(settings.archive_columns(), None);
         assert!(settings.auto_size_columns());
         assert_eq!(settings.archive_column_widths(), [0; ARCHIVE_COLUMN_SLOTS]);
+        assert!(settings.archive_column_order().is_empty());
         assert!(!settings.folders_first());
         assert_eq!(settings.list_view(), ListView::Outline);
         assert_eq!(settings.window_size(), None);
@@ -1662,6 +1772,7 @@ mod tests {
             widths[0] = 192;
             widths[5] = 80;
             settings.set_archive_column_widths(widths);
+            settings.set_archive_column_order(&[0, 5, 1]);
             settings.set_folders_first(true);
             settings.set_list_view(ListView::List);
             settings.set_window_size(size);
@@ -1675,6 +1786,7 @@ mod tests {
         assert!(!settings.auto_size_columns());
         assert_eq!(settings.archive_column_widths()[0], 192);
         assert_eq!(settings.archive_column_widths()[5], 80);
+        assert_eq!(settings.archive_column_order(), [0, 5, 1]);
         assert!(settings.folders_first());
         assert_eq!(settings.list_view(), ListView::List);
         assert_eq!(

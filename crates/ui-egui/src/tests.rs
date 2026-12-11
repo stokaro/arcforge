@@ -2647,6 +2647,101 @@ fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
 }
 
+/// #51: a heading follows the pointer and lands between two others. Name
+/// stays first, Escape puts the heading back, and nothing is sorted.
+#[test]
+fn a_heading_can_be_dragged_to_another_place() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = false;
+    workspace.show_inspector = false;
+    let size = egui::vec2(1280.0, 620.0);
+    let mut number = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace, events| {
+        number += 1;
+        native_workspace_frame(&context, workspace, size, number, events)
+    };
+    let left = |output: &egui::FullOutput, title: &str| {
+        painted_text_rect(output, title)
+            .unwrap_or_else(|| panic!("{title} heading"))
+            .0
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let original = frame(&mut workspace, vec![]);
+    let order = workspace.column_order;
+    let kind = left(&original, "Kind").center();
+    let name = left(&original, "Name").left_center();
+    let drag =
+        |workspace: &mut ArchiveWorkspace,
+         frame: &mut dyn FnMut(&mut ArchiveWorkspace, Vec<egui::Event>) -> egui::FullOutput,
+         escape: bool| {
+            frame(
+                workspace,
+                vec![egui::Event::PointerMoved(kind), button(kind, true)],
+            );
+            for step in 1..=4 {
+                let pointer = kind + (name - kind) * (step as f32 / 4.0);
+                frame(workspace, vec![egui::Event::PointerMoved(pointer)]);
+            }
+            assert!(workspace.column_move.is_some());
+            if escape {
+                frame(
+                    workspace,
+                    archive_key(egui::Key::Escape, egui::Modifiers::NONE),
+                );
+            }
+            frame(workspace, vec![button(name, false)]);
+            frame(workspace, vec![])
+        };
+
+    let kept = drag(&mut workspace, &mut frame, true);
+    assert_eq!(workspace.column_order, order);
+    assert_eq!(left(&kept, "Kind").left(), left(&original, "Kind").left());
+
+    let moved = drag(&mut workspace, &mut frame, false);
+    assert!(workspace.column_move.is_none());
+    assert!(left(&moved, "Name").left() < left(&moved, "Kind").left());
+    assert!(left(&moved, "Kind").left() < left(&moved, "Modified").left());
+    assert!(workspace.list_order.sort.is_none());
+
+    // The menu of the heading moves it by one place.
+    let titles = |workspace: &ArchiveWorkspace, column| {
+        workspace
+            .archive_column_menu(Some(column))
+            .into_iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    command: MenuCommand::Workspace(WorkspaceCommand::MoveColumn { left, .. }),
+                    enabled,
+                    ..
+                } => Some((left, enabled)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles(&workspace, Column::Name), []);
+    assert_eq!(
+        titles(&workspace, Column::Kind),
+        [(true, false), (false, true)]
+    );
+    workspace.dispatch_command(
+        WorkspaceCommand::MoveColumn {
+            column: Column::Kind,
+            left: false,
+        },
+        &context,
+    );
+    let stepped = frame(&mut workspace, vec![]);
+    assert!(left(&stepped, "Modified").left() < left(&stepped, "Kind").left());
+    assert!(left(&stepped, "Kind").left() < left(&stepped, "Size").left());
+}
+
 #[test]
 fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
     let fixture = Fixture::new(b"guide.txt");
@@ -3048,6 +3143,8 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
     workspace.set_native_context_menus(true);
     workspace.open_context_menu(
         columns::menu(
+            None,
+            workspace.column_order,
             workspace.column_mask,
             workspace.auto_size_columns,
             false,
@@ -11045,7 +11142,9 @@ mod system_clipboard;
 mod system_open;
 mod temporary_copies;
 mod testing;
+mod thumbnails;
 mod user_started_work;
+mod views;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;
@@ -11907,8 +12006,6 @@ fn files_horizontal_scroll_reaches_long_names_inside_deep_folders() {
 
 #[test]
 fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
-    let context = egui::Context::default();
-    configure_style(&context);
     let checking = filesystem::PlaceStatus::Checking.detail().unwrap();
     let missing = filesystem::PlaceStatus::Missing.detail().unwrap();
     let folder = |label: &str, status: &str| FavoritesRow {
@@ -11922,12 +12019,13 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         },
         status: Some(status.to_owned()),
     };
-    let mut workspace = ArchiveWorkspace {
+    let workspace_at = |width: f32| ArchiveWorkspace {
         show_sidebar: true,
-        sidebar_width: 170.0,
+        sidebar_width: width,
         favorites_rows: vec![
             folder("Atlas", checking),
             folder("Birch", missing),
+            folder("Backup drive", missing),
             FavoritesRow {
                 root_id: egui::Id::NULL,
                 path: PathBuf::from("Long example archive.zip"),
@@ -11939,17 +12037,34 @@ fn pinned_folder_status_fits_the_visible_files_row_with_horizontal_overflow() {
         ],
         ..Default::default()
     };
-    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
-    let size = egui::vec2(1280.0, 650.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let narrow = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(workspace.favorites_content_width > 170.0);
+    let frame = |width: f32| {
+        // The pane keeps the width it was first shown with.
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = workspace_at(width);
+        workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+        let size = egui::vec2(1280.0, 650.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        let shown = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        assert!(workspace.favorites_content_width > 170.0);
+        shown
+    };
+    let narrow = frame(170.0);
     for (name, status) in [("Atlas", checking), ("Birch", missing)] {
         let (label, _) = painted_text_rect(&narrow, name).expect("pinned folder name");
         let (text, clip) = painted_text_rect(&narrow, status).expect("pinned folder status");
         assert!(
             text.width() > 0.0 && text.left() >= label.right() && text.right() <= clip.right(),
             "{status}: {text:?} overlaps {label:?} or extends past {clip:?}"
+        );
+    }
+    // At every width the name is whole, and the status has what is left.
+    for width in (170..=300).step_by(5) {
+        let shown = frame(width as f32);
+        let (name, clip) = painted_text_rect(&shown, "Backup drive").expect("pinned folder name");
+        assert!(
+            name.right() <= clip.right(),
+            "{width}: {name:?} is cut by {clip:?}"
         );
     }
 }

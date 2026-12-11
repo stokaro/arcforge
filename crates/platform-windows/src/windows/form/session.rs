@@ -589,11 +589,11 @@ impl<'a> Session<'a> {
         if !self.rows().table_window {
             return;
         }
-        // The selection is always a row that the user sees. A window that
-        // chooses one starts at the first.
+        // The selection is always a row that the user sees. In a window that
+        // chooses one, typing selects the first match that can be chosen.
         let chooses = self.accept_key().is_some();
         self.each_table(|_, list, _| {
-            if chooses && list.selected().is_none() {
+            if chooses {
                 let _quiet = self.quiet();
                 list.select(list.first(), true);
             }

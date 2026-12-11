@@ -39,6 +39,8 @@ pub mod passphrase;
 mod password;
 mod placement;
 mod portable_cleanup;
+pub mod post_action;
+pub mod preset;
 mod preview_host;
 mod preview_model;
 mod provider;

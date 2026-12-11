@@ -253,11 +253,11 @@ impl Room<'_> {
         // third of what it shares with the list.
         let under = buttons_height + explanation + detail_gap;
         let shared = if contents.short { SHORT_LIST } else { LIST };
-        let (mut list, mut detail) = (ruler.y(shared), ruler.y(DETAIL));
+        let (mut list, mut detail) = (ruler.y(shared), table.whole_lines(ruler, ruler.y(DETAIL)));
         if last {
             let rest = self.height - to.height - under;
             if has_detail {
-                detail = (rest / 3).max(detail);
+                detail = table.whole_lines(ruler, rest / 3).max(detail);
                 list = ruler.y(LIST_MIN).max(rest - detail);
             } else {
                 list = ruler.y(LIST_MIN).max(rest);

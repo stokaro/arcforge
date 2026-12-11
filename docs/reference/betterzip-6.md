@@ -293,12 +293,12 @@ and Archive Types both deal with formats, and Advanced collects unrelated
 switches. Its Transcript window is a text log. ArcForge takes the subjects and
 orders them by task (#142, #144, #146, #147).
 
-- **Pages by task.** General, Toolbar, Extracting, Creating and Saving,
-  Opening Files, Formats, Places, Filters, Passwords and Advanced. Each setting has one
-  line that says what it does, so a page needs no manual. Settings for
-  features that do not exist yet are not shown.
+- **Pages by task.** General, Toolbar, Columns, Extracting, Creating and
+  Saving, Opening Files, Formats, Places, Filters, Passwords and Advanced. Each
+  setting has one line that says what it does, so a page needs no manual.
+  Settings for features that do not exist yet are not shown.
 - **Search finds the setting, not only the page.** It knows synonyms, such as
-  "quarantine" and "mark of the web" for the download mark. Ten pages are
+  "quarantine" and "mark of the web" for the download mark. Eleven pages are
   too many to look through.
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
@@ -311,7 +311,7 @@ orders them by task (#142, #144, #146, #147).
   no passwords, and no names from an archive that hides them.
 
 The hosts differ where the systems do. macOS has a settings window with a
-sidebar, like System Settings, because ten toolbar tabs do not fit a window
+sidebar, like System Settings, because nine or more toolbar tabs do not fit a window
 that also has a search field. It is modeless: macOS applications let you
 change a setting and look at the document. Windows has a Win32 dialog with the
 same page list at the left, owned by the archive window, as a dialog of a
@@ -700,7 +700,12 @@ List, Columns, and Icons. [Original frames](../../screenshots/archive-views/READ
 
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
-widths. Shift+F10 or the Menu key opens the menu for the focused heading.
+widths. A heading can be dragged to another place, as in Finder, File
+Explorer and Nautilus, and Name stays the first column, as it does in
+Finder's list. The menu of a heading has Move Left and Move Right for those
+who cannot drag, and the Columns page of Settings has the list with Move Up
+and Move Down for the keyboard, because the headings are not Tab stops (#51).
+Shift+F10 or the Menu key opens the menu for the focused heading.
 Using the menu retains the file selection and returns focus to the heading
 when it remains visible.
 [Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
@@ -1496,7 +1501,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) · [Guarded Save on Wayland](../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
-| Save / extract presets | Owner's Settings → Presets and Extract menu | Reference inventory and disabled planned actions only | Preset model, editor, defaults and supported options are planned; visible names/options do not imply implementation |
+| Save / extract presets | Owner's Settings → Presets and Extract menu | [Preset model](../presets.md) shared by the desktop and the CLI, with a stated order of precedence, import and export, opaque password references and programs that wait for approval; BetterZip stores scripts in its presets and the reference does not show such a question | The desktop editor and the menus; rename rules |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |
 | Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. The macOS [Quick Look extension](../../crates/quicklook-macos/README.md) (#96) shows it in an AppKit outline: Name, Date Modified and Size by default, Packed Size, Ratio and Kind from the header menu as in Finder, Finder's own kind strings from LaunchServices, dates in the longest of the locale's long, medium and short styles that fits the column, as in Finder's list view, but never "Today" or "Yesterday", because an archive does not record the time zone of a time, columns that fit the panel by giving way in Name while a divider drag trades width with the last column, as in Finder's list view, expansion tooltips for truncated text, system icons per type, a summary from `NSByteCountFormatter`, Show Hidden Items keeping expansion, and Open in ArcForge. It improves on the reference with typed states for damaged, encrypted, partial, too-large and multi-volume archives instead of a blank panel, and puts Open in ArcForge under the states only the application can resolve. The [Explorer preview handler](../../crates/preview-windows/README.md) (#97) shows the same model in File Explorer's preview pane on Windows x64 and ARM64 for every listed format, with Explorer's own list control, tree glyphs, keyboard rules and status line rather than a copy of the Quick Look layout | Every format the core opens by path is declared, and each loaded with its expected state inside the Quick Look sandbox through `qlmanage` on macOS 27.2.1 and through Finder's Space bar on Apple silicon macOS 15.8 and Intel macOS 15.7. A RAR volume set shows Other Volumes Needed with Open in ArcForge, because the sandbox grants the first volume only. The [macOS evidence](../../screenshots/native-archive-preview/macos/README.md) has Finder panel captures with window chrome from CI and client-area frames of the real controller; the [Windows evidence](../../screenshots/native-archive-preview/windows/README.md) covers the preview pane. Open in ArcForge opens a URL with the file's path that ArcForge accepts only from its own extension, checked by code signature before it reads the path; it needs one sandbox exception, Launch Services opens, so the direct edition has it and the App Store edition has neither the exception nor the button ([decision](../decisions/native-preview-hosts.md#open-in-arcforge)). The native check clicks it in Finder's panel on macOS 15 on Apple silicon, on Intel and under Rosetta 2, and on Apple silicon macOS 26, with ArcForge not running and running, and forged requests open nothing. Explorer offers no command area, so there is no Open in ArcForge button on Windows. Installer activation (#98) remains planned; a preview pane is not an Explorer namespace extension |
 | Linux archive preview / folder browsing | Functional target from the owner's Quick Look scene, adapted to the actual Linux host | [#14](https://github.com/stokaro/arcforge/issues/14) is a feasibility investigation with separate interactive preview, folder navigation, thumbnail and launch-action outcomes | Host/API comparison, bounded prototype, packaging and native runtime evidence are pending; no universal Linux integration is promised |

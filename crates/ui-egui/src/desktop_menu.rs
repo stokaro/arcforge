@@ -956,6 +956,13 @@ impl ArchiveWorkspace {
         menu_height: f32,
     ) -> MenuItemFocus {
         let mut focus = MenuItemFocus::None;
+        // egui's dark colors for a focused row and an open submenu are those
+        // of the menu itself. Every chosen row looks like a hovered one.
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.active.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        widgets.open.weak_bg_fill = widgets.hovered.weak_bg_fill;
+        // A row never wraps. With a scroll bar the menu gets wider instead.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         // AT-SPI does not expose keyboard_shortcut yet. Read the OS here
         // because widget_info can call its closure with the context locked.
         let shortcut_in_accessible_name = ui.ctx().os() == egui::os::OperatingSystem::Nix;
@@ -1472,6 +1479,7 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
     use egui::accesskit::{Role, Toggled};
 
     /// #689: the bar is a menu bar, each title a menu item with a pop-up,
@@ -1533,6 +1541,148 @@ mod tests {
                 .any(|(_, node)| node.role() == Role::Menu && node.label().is_none()),
             "no unnamed menu"
         );
+    }
+
+    /// The keyboard's row has the color of a hovered one, which differs from
+    /// the menu's in both appearances.
+    #[test]
+    fn the_row_with_the_keyboard_stands_out_in_light_and_dark() {
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let context = egui::Context::default();
+            crate::configure_style(&context);
+            context.set_theme(theme);
+            let mut workspace = ArchiveWorkspace::default();
+            // Whole seconds, so that the menu has faded in.
+            let mut seconds = 0.0;
+            let mut frame = |key: Option<Key>| {
+                seconds += 1.0;
+                let events = key
+                    .into_iter()
+                    .flat_map(|key| {
+                        [true, false].map(|pressed| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: Modifiers::NONE,
+                        })
+                    })
+                    .collect();
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(900.0, 900.0),
+                        )),
+                        time: Some(seconds),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| workspace.show_desktop_menu_bar(ui),
+                );
+                output.textures_delta.clear();
+                output.shapes
+            };
+            frame(None);
+            frame(Some(Key::F10));
+            frame(None);
+            frame(Some(Key::ArrowDown));
+            frame(None);
+            let shapes = frame(None);
+            let style = context.style_of(theme);
+            let (chosen, menu) = (
+                style.visuals.widgets.hovered.weak_bg_fill,
+                style.visuals.window_fill,
+            );
+            let rows = shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(rect)
+                        if rect.fill == chosen && rect.rect.top() > 24.0)
+                })
+                .count();
+            assert_eq!(rows, 1, "{theme:?}");
+            assert!(
+                menu.r().abs_diff(chosen.r()) >= 16,
+                "{theme:?}: {chosen:?} on {menu:?}"
+            );
+        }
+    }
+
+    /// #772: the scroll bar took its width from the longest row, which then
+    /// wrapped to two lines. No system menu wraps a row.
+    #[test]
+    fn a_menu_with_a_scroll_bar_keeps_every_row_on_one_line() {
+        fn texts(shape: &egui::Shape, output: &mut Vec<(String, usize, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => output.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rows.len(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, output)),
+                _ => {}
+            }
+        }
+        let context = egui::Context::default();
+        crate::configure_style(&context);
+        let mut workspace = ArchiveWorkspace::default();
+        // The longest row is there only with a store for passwords.
+        workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+            MemoryStore::new(StoreKind::SecretService),
+        )));
+        let mut seconds = 0.0;
+        let mut frame = |events| {
+            seconds += 1.0;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 780.0),
+                    )),
+                    time: Some(seconds),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| workspace.show_desktop_menu_bar(ui),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        frame(vec![]);
+        frame(
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: Key::F10,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+                .to_vec(),
+        );
+        frame(vec![]);
+        let shapes = frame(vec![]);
+        let mut rows = Vec::new();
+        for clipped in &shapes {
+            let before = rows.len();
+            texts(&clipped.shape, &mut rows);
+            for (title, _, rect) in &rows[before..] {
+                assert!(
+                    rect.right() <= clipped.clip_rect.right(),
+                    "{title} is cut at the scroll bar"
+                );
+            }
+        }
+        assert!(
+            rows.iter()
+                .any(|(title, ..)| title.starts_with("Forget All")),
+            "{rows:?}"
+        );
+        let wrapped: Vec<_> = rows.iter().filter(|(_, lines, _)| *lines > 1).collect();
+        assert!(wrapped.is_empty(), "{wrapped:?}");
     }
 
     #[test]

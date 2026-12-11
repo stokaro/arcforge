@@ -14,6 +14,7 @@ use arcforge_core::settings::{
 use arcforge_form::{Column, Control, Form, FormEvent, Page, Row, Table, TableButton, TableRow};
 
 use super::{FormWindow, formats, saved_filters, table_key};
+use crate::columns::{Column as ListColumn, ColumnOrder};
 use crate::new_archive::platform_case;
 use crate::preferences::{self, Change};
 use crate::row_menu::MenuCommand;
@@ -27,6 +28,9 @@ pub enum SettingsPage {
     /// Windows and Linux: the toolbar ArcForge draws. The macOS toolbar is
     /// customized in its own sheet.
     Toolbar,
+    /// The columns of the archive list, for which a heading has a menu and
+    /// can be dragged, but no Tab stop.
+    Columns,
     Extracting,
     Saving,
     Opening,
@@ -40,9 +44,10 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::General,
         Self::Toolbar,
+        Self::Columns,
         Self::Extracting,
         Self::Saving,
         Self::Opening,
@@ -65,6 +70,8 @@ mod key {
     pub const TOOLBAR_VISIBLE: u16 = 10;
     pub const TOOLBAR_LABELS: u16 = 11;
     pub const TOOLBAR_ITEMS: u16 = 12;
+    pub const COLUMNS: u16 = 15;
+    pub const COLUMN_WIDTHS: u16 = 16;
     pub const DOWNLOAD_MARK: u16 = 20;
     pub const MAC_METADATA: u16 = 21;
     pub const WRITE_LIMITS: u16 = 30;
@@ -99,6 +106,7 @@ pub(super) struct State {
     /// yet, with the document it is for.
     encoding: Option<(u64, FilenameChoice)>,
     toolbar_item: ToolbarItem,
+    column: ListColumn,
     editor: Option<u32>,
     place: Option<u32>,
     pub(super) formats: formats::State,
@@ -115,6 +123,7 @@ impl State {
             page,
             encoding: None,
             toolbar_item: ToolbarItem::Files,
+            column: ListColumn::Name,
             editor: None,
             place: None,
             formats: formats::State::default(),
@@ -264,6 +273,7 @@ impl ArchiveWorkspace {
         let (title, symbol, rows) = match page {
             SettingsPage::General => ("General", "gearshape", self.general_rows()),
             SettingsPage::Toolbar => ("Toolbar", "menubar.rectangle", self.toolbar_rows(state)),
+            SettingsPage::Columns => ("Columns", "tablecells", self.column_rows(state)),
             SettingsPage::Extracting => (
                 "Extracting",
                 "square.and.arrow.down",
@@ -428,6 +438,68 @@ impl ArchiveWorkspace {
                         ],
                         ..Table::default()
                     }),
+                )
+            },
+        ]
+    }
+
+    fn column_rows(&self, state: &State) -> Vec<Row> {
+        let columns = self.column_order.all();
+        let selected = columns.iter().position(|column| *column == state.column);
+        vec![
+            Row {
+                keywords: &["order", "list", "outline", "hide"],
+                ..row(
+                    key::COLUMNS,
+                    "Columns of the archive list",
+                    "The order is from left to right. Name is always the first.",
+                    Control::Table(Table {
+                        columns: vec![Column {
+                            title: String::new(),
+                            width: 100,
+                        }],
+                        rows: columns
+                            .iter()
+                            .map(|column| TableRow {
+                                key: *column as u32,
+                                cells: vec![platform_case(column.title())],
+                                checked: self.column_mask & column.bit() != 0,
+                                enabled: *column != ListColumn::Name,
+                                ..TableRow::default()
+                            })
+                            .collect(),
+                        selected,
+                        checkable: true,
+                        buttons: vec![
+                            table_button(
+                                button::UP,
+                                "Move Up",
+                                selected.is_some_and(|index| index > 1),
+                            ),
+                            table_button(
+                                button::DOWN,
+                                "Move Down",
+                                selected
+                                    .is_some_and(|index| index > 0 && index + 1 < columns.len()),
+                            ),
+                            table_button(
+                                button::DEFAULTS,
+                                "Restore Defaults",
+                                self.column_order != ColumnOrder::default()
+                                    || self.column_mask != ListColumn::DEFAULT_MASK,
+                            ),
+                        ],
+                        ..Table::default()
+                    }),
+                )
+            },
+            Row {
+                keywords: &["auto size", "width"],
+                ..row(
+                    key::COLUMN_WIDTHS,
+                    "Fit the columns to their contents",
+                    "Off keeps the widths you set by dragging the dividers.",
+                    Control::Toggle(self.auto_size_columns),
                 )
             },
         ]
@@ -737,6 +809,19 @@ impl ArchiveWorkspace {
                     self.update_desktop_toolbar(layout, context);
                 }
             }
+            FormEvent::Check {
+                row: key::COLUMNS,
+                item,
+                on,
+            } => {
+                if let Some(column) = list_column(Some(item))
+                    && column != ListColumn::Name
+                    && (self.column_mask & column.bit() != 0) != on
+                {
+                    self.column_mask ^= column.bit();
+                    self.save_archive_columns(context);
+                }
+            }
             FormEvent::Filter {
                 row: key::FORMATS,
                 filter,
@@ -764,6 +849,7 @@ impl ArchiveWorkspace {
             }
             key::RELATIVE_DATES => self.change_display(self.size_units, on, context),
             key::TOOLBAR_VISIBLE => self.change_toolbar_shown(on, context),
+            key::COLUMN_WIDTHS => self.set_auto_size_columns(on, context),
             key::DOWNLOAD_MARK => {
                 self.leave_out_download_mark = on;
                 self.save_setting(Change::LeaveOutDownloadMark(on), context);
@@ -896,6 +982,11 @@ impl ArchiveWorkspace {
                     state.toolbar_item = item;
                 }
             }
+            key::COLUMNS => {
+                if let Some(column) = list_column(item) {
+                    state.column = column;
+                }
+            }
             key::EDITORS => state.editor = item,
             key::PLACES => state.place = item,
             key::FORMATS => state.formats.select(item),
@@ -931,6 +1022,22 @@ impl ArchiveWorkspace {
                 }
             }
             (saved_filters::LIST, _) => self.press_saved_filter(pressed, context),
+            (key::COLUMNS, button::DEFAULTS) => {
+                self.column_order = ColumnOrder::default();
+                self.column_mask = ListColumn::DEFAULT_MASK;
+                self.save_archive_columns(context);
+            }
+            (key::COLUMNS, button::UP | button::DOWN) => {
+                // Hidden columns have their place in the list too.
+                if let Some(column) = list_column(item)
+                    && let Some(before) =
+                        self.column_order
+                            .step(column, pressed == button::UP, u16::MAX)
+                    && self.column_order.move_before(column, before)
+                {
+                    self.save_archive_columns(context);
+                }
+            }
             (key::EDITORS, button::REMOVE) => {
                 let chosen = self
                     .preferred_editors
@@ -990,6 +1097,10 @@ impl ArchiveWorkspace {
             state.editor = None;
         }
     }
+}
+
+fn list_column(key: Option<u32>) -> Option<ListColumn> {
+    ListColumn::ALL.get(usize::try_from(key?).ok()?).copied()
 }
 
 fn toolbar_key(item: ToolbarItem) -> usize {

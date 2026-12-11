@@ -129,6 +129,36 @@ fn staged_edits_are_asked_about_and_dont_save_renames_the_original() {
 }
 
 #[test]
+fn the_rename_panel_of_windows_has_the_archives_own_suffix() {
+    let panel = |label, name| crate::relocation::panel_type(label, name);
+    let typed = |label: &str, suffix: &str| Some((label.to_owned(), suffix.to_owned()));
+    assert_eq!(panel("ZIP", "Report.zip"), typed("ZIP archive", "zip"));
+    assert_eq!(panel("ZIP", "Book.epub"), typed("ZIP archive", "epub"));
+    assert_eq!(panel("ZIP", "Report"), None);
+}
+
+#[test]
+fn a_renamed_tar_in_a_stream_keeps_both_parts_of_its_suffix() {
+    let whole = |source: &str, chosen: &str| {
+        crate::relocation::with_tar_suffix(Path::new(source), Path::new(chosen))
+    };
+    assert_eq!(
+        whole("Old/Notes.tar.gz", "New/Trip.gz"),
+        Some(PathBuf::from("New/Trip.tar.gz"))
+    );
+    assert_eq!(whole("Notes.TAR.GZ", "v1.2.gz"), Some("v1.2.TAR.gz".into()));
+    for (source, chosen) in [
+        ("Notes.tar.gz", "Trip.tar.gz"),
+        ("Notes.tar.gz", "Trip.zip"),
+        ("Notes.tar.gz", "Trip"),
+        ("Notes.gz", "Trip.gz"),
+        ("tar.gz", "Trip.gz"),
+    ] {
+        assert_eq!(whole(source, chosen), None, "{source} to {chosen}");
+    }
+}
+
+#[test]
 fn save_from_the_move_alert_saves_then_moves_the_saved_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

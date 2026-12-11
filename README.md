@@ -59,6 +59,7 @@ cargo xtask package
 - A bounded, UI-independent [native preview hierarchy model](docs/native-preview-model.md), retaining duplicate records and accurate hidden-item totals. A [Quick Look extension](crates/quicklook-macos/README.md) shows the outline of a ZIP, 7z, RAR, TAR, compressed TAR or single compressed file in Finder on macOS, with Name, Date Modified and Size columns, hidden items on request, and Open in ArcForge. macOS uses one Quick Look extension per file type; if another app's preview appears, see [turning the other one off](crates/quicklook-macos/README.md#if-another-apps-preview-appears). On Windows, the [Explorer preview handler](crates/preview-windows/README.md) shows it in File Explorer's preview pane for every listed format.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
 - CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename, copying inside the archive, adding files from disk and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
+- Named [presets](docs/presets.md) for creating and extracting archives, in the settings file the desktop and the CLI share.
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
 `formats` lists every tracked format family with the status of each operation, the provider that implements it and the issues that own the rest; [docs/formats.md](docs/formats.md) is generated from the same records. `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). The CLI creates verified ZIP and ZIP64 archives from disk inputs. Desktop creation and adding or replacing entries are tracked in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
@@ -87,7 +88,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
 - ZIP64 writing; 7z and TAR (with compressed TAR composition), adding files to RAR archives, and additional formats.
-- Encryption, split-volume handling, presets, conflict resolution, and independent batch jobs.
+- Encryption, split-volume handling, conflict resolution, and independent batch jobs.
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 
