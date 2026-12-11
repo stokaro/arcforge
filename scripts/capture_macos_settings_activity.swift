@@ -1,0 +1,713 @@
+// Capture Settings, Activity and the menus of the packaged macOS
+// application in light and dark, driven by the keyboard.
+//
+// The activity log is made by real operations: an extraction, two tests and
+// a test that Command-Period stops. After each step the report has the
+// element with the keyboard focus. Accessibility only observes, except where
+// the report says that it pressed something. A last part turns Keyboard
+// navigation on, walks each page with Tab, and makes ArcForge the default
+// application of two formats, which it reads back from NSWorkspace.
+//
+// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY
+// Run it only on a disposable hosted runner: it drives the real desktop and
+// changes its appearance, keyboard settings and default applications.
+
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import UniformTypeIdentifiers
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+}
+
+func pause(_ seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+}
+
+func awaitState<T>(_ description: String, timeout: TimeInterval = 15, _ state: () -> T?) throws -> T {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if let result = state() { return result }
+        pause(0.15)
+    }
+    throw Failure(description)
+}
+
+@discardableResult
+func run(_ program: String, _ arguments: [String]) -> (status: Int32, output: String) {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: program)
+    command.arguments = arguments
+    let pipe = Pipe()
+    command.standardOutput = pipe
+    command.standardError = pipe
+    guard (try? command.run()) != nil else { return (-1, "\(program) did not start") }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    command.waitUntilExit()
+    return (command.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+// MARK: Accessibility
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func text(_ node: AXUIElement, _ name: String) -> String? {
+    guard let value = attribute(node, name) else { return nil }
+    if let string = value as? String { return string.isEmpty ? nil : string }
+    return (value as? NSNumber)?.stringValue
+}
+
+func element(_ node: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = attribute(node, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func elements(_ node: AXUIElement, _ name: String = "AXChildren") -> [AXUIElement] {
+    attribute(node, name) as? [AXUIElement] ?? []
+}
+
+func descendants(_ root: AXUIElement, limit: Int = 3000) -> [AXUIElement] {
+    var nodes = [root]
+    var index = 0
+    while index < nodes.count && nodes.count < limit {
+        nodes += elements(nodes[index])
+        index += 1
+    }
+    return nodes
+}
+
+func role(_ node: AXUIElement) -> String { text(node, "AXRole") ?? "" }
+
+/// The name a screen reader gives the element, not its value.
+func label(_ node: AXUIElement) -> String? {
+    text(node, "AXTitle") ?? text(node, "AXDescription")
+        ?? element(node, "AXTitleUIElement").flatMap { text($0, "AXValue") ?? text($0, "AXTitle") }
+}
+
+/// The texts of a list row, column by column.
+func cells(_ row: AXUIElement) -> [String] {
+    descendants(row, limit: 60).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var frame = CGRect.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &frame.size),
+          frame.width > 0, frame.height > 0 else { return nil }
+    return frame
+}
+
+func describe(_ node: AXUIElement?) -> [String: Any] {
+    guard let node else { return ["role": "none"] }
+    var entry: [String: Any] = ["role": role(node)]
+    entry["subrole"] = text(node, "AXSubrole")
+    entry["identifier"] = text(node, "AXIdentifier")
+    entry["name"] = label(node)
+    if ["AXTable", "AXOutline"].contains(role(node)) {
+        entry["selected"] = selected(node).map(cells)
+    } else if role(node) == "AXRow" {
+        entry["texts"] = cells(node)
+    } else {
+        entry["value"] = text(node, "AXValue").map { String($0.prefix(160)) }
+    }
+    return entry
+}
+
+func selected(_ table: AXUIElement) -> [AXUIElement] { elements(table, "AXSelectedRows") }
+
+// MARK: The run
+
+let environment = ProcessInfo.processInfo.environment
+try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+            "Run this only on a disposable hosted runner")
+try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
+            "Accessibility, input or screen capture permission is unavailable")
+try require(CommandLine.arguments.count == 3, "Pass ArcForge.app and an output directory")
+
+let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+let home = output.appendingPathComponent("settings", isDirectory: true)
+let fixtures = output.appendingPathComponent("archives", isDirectory: true)
+let log = home.appendingPathComponent("activity.jsonl")
+let photos = fixtures.appendingPathComponent("Trip Photos.zip")
+let damaged = fixtures.appendingPathComponent("Damaged Backup.zip")
+let large = fixtures.appendingPathComponent("Disk Images.zip")
+let display = CGDisplayBounds(CGMainDisplayID())
+
+var application = Process()
+var arcforge = AXUIElementCreateSystemWide()
+var look = "light"
+var part = "start"
+var steps: [[String: Any]] = []
+var audits: [String: Any] = [:]
+var failures: [String] = []
+var report: [String: Any] = [
+    "source_commit": environment["SOURCE"] ?? environment["GITHUB_SHA"] ?? "unknown",
+    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+    "display_points": [display.width, display.height],
+    "backing_scale": NSScreen.main?.backingScaleFactor ?? 1,
+    "input": "Quartz keyboard events. AXPress only where a step says so.",
+]
+
+/// Run one part, and go on with the next one when it fails.
+func stage(_ name: String, _ body: () throws -> Void) {
+    part = name
+    do { try body() } catch {
+        failures.append("\(look), \(name): \(error)")
+        steps.append(["appearance": look, "part": name, "error": String(describing: error), "focus": describe(focused())])
+        _ = shoot("failure-\(failures.count)", area: display)
+    }
+}
+
+// MARK: Keyboard
+
+enum Key {
+    static let tab: CGKeyCode = 48, space: CGKeyCode = 49, enter: CGKeyCode = 36, escape: CGKeyCode = 53
+    static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
+    static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
+    static let f: CGKeyCode = 3, g: CGKeyCode = 5, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
+    static let v: CGKeyCode = 9, w: CGKeyCode = 13
+}
+
+let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
+
+func foreground() -> Bool {
+    application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+}
+
+/// Press a key with its modifiers as key events of their own, as a keyboard
+/// sends them.
+func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], text: String? = nil) throws {
+    try require(foreground(), "ArcForge is not the active application")
+    let source = CGEventSource(stateID: .hidSystemState)
+    func post(_ code: CGKeyCode, down: Bool, _ state: CGEventFlags, modifier: Bool = false) {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
+        if modifier { event.type = .flagsChanged }
+        event.flags = state
+        if let text, !modifier {
+            let units = Array(text.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.025)
+    }
+    let held = modifiers.filter { flags.contains($0.0) }
+    var state: CGEventFlags = []
+    for (flag, key) in held {
+        state.insert(flag)
+        post(key, down: true, state, modifier: true)
+    }
+    post(code, down: true, flags)
+    post(code, down: false, flags)
+    for (flag, key) in held.reversed() {
+        state.remove(flag)
+        post(key, down: false, state, modifier: true)
+    }
+    pause(0.2)
+}
+
+func type(_ value: String) throws {
+    for character in value { try press(0, text: String(character)) }
+}
+
+// MARK: Windows
+
+func focused() -> AXUIElement? { element(arcforge, "AXFocusedUIElement") }
+func focusedWindow() -> AXUIElement? { element(arcforge, "AXFocusedWindow") }
+
+/// Settings is "ArcForgeSettings" and Activity is "ArcForgeActivity".
+func formWindow(_ identifier: String) -> AXUIElement? {
+    elements(arcforge, "AXWindows").first { text($0, "AXIdentifier") == identifier }
+}
+
+func archiveWindow() -> AXUIElement? {
+    elements(arcforge, "AXWindows").first {
+        text($0, "AXSubrole") == "AXStandardWindow" && text($0, "AXIdentifier")?.hasPrefix("ArcForge") != true
+    }
+}
+
+func sheets(_ window: AXUIElement?) -> [AXUIElement] {
+    window.map { elements($0).filter { role($0) == "AXSheet" } } ?? []
+}
+
+func buttons(_ root: AXUIElement) -> [String] {
+    descendants(root, limit: 1500).filter { role($0) == "AXButton" }.compactMap(label)
+}
+
+func node(_ identifier: String, in window: AXUIElement) -> AXUIElement? {
+    descendants(window).first { text($0, "AXIdentifier") == identifier }
+}
+
+/// Record the keys of a step and what has the focus after it.
+@discardableResult
+func record(_ name: String, keys: String, _ detail: [String: Any] = [:]) -> [String: Any] {
+    var entry: [String: Any] = ["appearance": look, "part": part, "step": name, "keys": keys]
+    entry["focus"] = describe(focused())
+    entry["focused_window"] = focusedWindow().map { text($0, "AXTitle") ?? "" }
+    entry.merge(detail) { _, new in new }
+    steps.append(entry)
+    return entry
+}
+
+func shoot(_ name: String, arguments: [String]) -> Bool {
+    let file = output.appendingPathComponent("\(name)-\(look).png")
+    return run("/usr/sbin/screencapture", ["-x", "-t", "png"] + arguments + [file.path]).status == 0
+}
+
+func shoot(_ name: String, area: CGRect) -> Bool {
+    let area = area.integral.intersection(display)
+    return shoot(name, arguments: ["-R" + [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }.joined(separator: ",")])
+}
+
+/// The window alone, with its own title bar and without its shadow.
+func shoot(_ name: String, window: AXUIElement) throws {
+    pause(0.7)
+    let frame = try awaitState("\(name): the window has no frame") { bounds(window) }
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let number = list.first { entry in
+        guard entry[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier,
+              let found = entry[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+        return abs(found["X"]! - frame.minX) < 2 && abs(found["Y"]! - frame.minY) < 2
+            && abs(found["Width"]! - frame.width) < 2 && abs(found["Height"]! - frame.height) < 2
+    }?[kCGWindowNumber as String] as? Int
+    guard let number else { throw Failure("\(name): the window server has no window at \(frame)") }
+    try require(shoot(name, arguments: ["-o", "-l\(number)"]), "\(name): the capture failed")
+    record("captured \(name)-\(look).png", keys: "", ["window_points": [frame.width, frame.height]])
+}
+
+/// The controls of a window and those without an accessible name.
+func audit(_ window: AXUIElement) -> [String: Any] {
+    let controls: Set<String> = ["AXButton", "AXCheckBox", "AXPopUpButton", "AXRadioButton", "AXRadioGroup", "AXMenuButton",
+                                 "AXTextField", "AXTextArea", "AXTable", "AXOutline", "AXSegmentedControl"]
+    let standard: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
+    let found = descendants(window).filter { controls.contains(role($0)) && !standard.contains(text($0, "AXSubrole") ?? "") }
+    func line(_ node: AXUIElement) -> String {
+        "\(role(node)) \(text(node, "AXIdentifier") ?? "-"): \(label(node) ?? "")"
+    }
+    return ["controls": found.map(line), "unnamed": found.filter { label($0) == nil }.map(line)]
+}
+
+// MARK: Starting and stopping
+
+func start(_ archive: URL) throws {
+    application = Process()
+    application.executableURL = bundle.appendingPathComponent("Contents/MacOS/arcforge")
+    application.arguments = [archive.path]
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    arcforge = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(arcforge, 2)
+    _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 60) {
+        archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
+    }
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
+    pause(1)
+}
+
+func quit() {
+    guard application.isRunning else { return }
+    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try? press(Key.escape) }
+    try? press(Key.q, .maskCommand)
+    if (try? awaitState("quit", timeout: 10) { application.isRunning ? nil : true }) == nil { application.terminate() }
+    application.waitUntilExit()
+}
+
+func defaults(_ arguments: String...) { run("/usr/bin/defaults", arguments) }
+
+func setDark(_ dark: Bool) throws {
+    let result = run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)"])
+    try require(result.status == 0, "The system appearance did not change: \(result.output)")
+    look = dark ? "dark" : "light"
+    pause(2)
+}
+
+// MARK: The activity log
+
+func makeArchives() throws {
+    let source = """
+    import sys, zipfile
+    from pathlib import Path
+    def archive(name, entries, kind=zipfile.ZIP_DEFLATED):
+        with zipfile.ZipFile(Path(sys.argv[1]) / name, "x", kind) as file:
+            for entry, size in entries:
+                info = zipfile.ZipInfo(entry, (2026, 3, 14, 9, 26, 0))
+                info.compress_type = kind
+                info.external_attr = 0o100644 << 16
+                with file.open(info, "w", force_zip64=True) as member:
+                    line = (entry + "\\n").encode()
+                    block = (line * (1024 * 1024 // len(line) + 1))[:1024 * 1024]
+                    while size > 0:
+                        member.write(block[:size])
+                        size -= len(block)
+    archive("Trip Photos.zip", [("Lisbon/Alfama at dusk.txt", 4200), ("Lisbon/Tram 28.txt", 3100),
+                                ("Porto/Ribeira.txt", 5200), ("Captions.txt", 900)])
+    archive("Damaged Backup.zip", [("Letters/January.txt", 2400), ("Letters/February.txt", 2600),
+                                   ("Accounts.txt", 1800)], zipfile.ZIP_STORED)
+    path = Path(sys.argv[1]) / "Damaged Backup.zip"
+    data = bytearray(path.read_bytes())
+    data[data.index(b"Letters/January.txt\\nLetters/January.txt") + 300] ^= 0xFF
+    path.write_bytes(data)
+    archive("Disk Images.zip", [(f"Disk {number}.img", 1 << 30) for number in range(1, 9)])
+    """
+    try FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
+    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
+    try require(result.status == 0, "The archives were not made: \(result.output)")
+}
+
+func operations() -> Int {
+    ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").count
+}
+
+/// Wait until the log has another operation. Answer the sheets on the way
+/// with Return, their default button.
+func finish(_ operation: String, from count: Int, answering: Bool) throws {
+    let deadline = Date().addingTimeInterval(60)
+    while operations() == count {
+        try require(Date() < deadline, "\(operation) did not end")
+        if answering, !sheets(archiveWindow()).isEmpty { try press(Key.enter) }
+        pause(0.5)
+    }
+    for _ in 0..<5 {
+        pause(0.7)
+        if sheets(archiveWindow()).isEmpty { return }
+        try press(Key.enter)
+    }
+    throw Failure("The report of \(operation) stayed open")
+}
+
+func makeLog() throws {
+    try start(photos)
+    var count = operations()
+    let destination = output.appendingPathComponent("extracted", isDirectory: true)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    try press(Key.r, .maskCommand)
+    _ = try awaitState("Extract All did not ask for a folder") { sheets(archiveWindow()).first }
+    pause(0.5)
+    try press(Key.g, [.maskCommand, .maskShift])
+    pause(0.7)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(destination.path, forType: .string)
+    try press(Key.v, .maskCommand)
+    pause(0.7)
+    try press(Key.enter)
+    pause(0.7)
+    try finish("The extraction", from: count, answering: true)
+    record("extracted \(photos.lastPathComponent)", keys: "Command-R")
+
+    count = operations()
+    try press(Key.t, .maskCommand)
+    try finish("The first test", from: count, answering: false)
+    record("tested \(photos.lastPathComponent)", keys: "Command-T")
+    quit()
+
+    try start(damaged)
+    count = operations()
+    try press(Key.t, .maskCommand)
+    try finish("The test of the damaged archive", from: count, answering: false)
+    record("tested \(damaged.lastPathComponent)", keys: "Command-T")
+    quit()
+
+    try start(large)
+    count = operations()
+    try press(Key.t, .maskCommand)
+    pause(1)
+    try press(Key.period, .maskCommand)
+    try finish("The canceled test", from: count, answering: false)
+    record("canceled the test of \(large.lastPathComponent)", keys: "Command-T, Command-Period")
+    quit()
+    report["activity_log"] = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").map(String.init)
+}
+
+// MARK: Settings and Activity
+
+/// Press Down until the selected row of the table with the focus has a text.
+func select(_ wanted: String, in window: AXUIElement, table identifier: String, maximum: Int = 60) throws -> Int {
+    let table = try awaitState("\(identifier) is absent") { node(identifier, in: window) }
+    for presses in 0...maximum {
+        if selected(table).first.map(cells)?.contains(where: { $0.contains(wanted) }) == true { return presses }
+        try press(Key.down)
+    }
+    throw Failure("Down did not select \(wanted) in \(identifier)")
+}
+
+func openSettings() throws -> AXUIElement {
+    try press(Key.comma, .maskCommand)
+    let window = try awaitState("Command-Comma did not show Settings") { formWindow("ArcForgeSettings") }
+    _ = try awaitState("Settings did not take the keyboard") { focusedWindow().map { CFEqual($0, window) } == true ? true : nil }
+    pause(0.5)
+    return window
+}
+
+/// Close the form window and check that the archive stays and has the
+/// keyboard: Down must move its selection.
+func closeForm(_ identifier: String, archive: URL) throws {
+    try press(Key.w, .maskCommand)
+    _ = try awaitState("Command-W did not close \(identifier)") { formWindow(identifier) == nil ? true : nil }
+    let window = try awaitState("Command-W also closed the archive") { archiveWindow() }
+    try require(text(window, "AXTitle")?.contains(archive.lastPathComponent) == true, "The archive is closed")
+    _ = try awaitState("The archive window did not get the keyboard") {
+        focusedWindow().map { CFEqual($0, window) } == true ? true : nil
+    }
+    record("closed \(identifier)", keys: "Command-W")
+    let before = describe(focused())
+    try press(Key.down)
+    let after = record("moved in the archive list", keys: "Down")
+    try require(!NSDictionary(dictionary: before).isEqual(to: after["focus"] as! [String: Any]),
+                "Down did not move in the archive list after \(identifier) closed")
+}
+
+func captureSettings() throws {
+    record("before Settings", keys: "")
+    try press(Key.down)
+    record("selected in the archive list", keys: "Down")
+    let window = try openSettings()
+    record("opened Settings", keys: "Command-Comma")
+    try shoot("01-settings-general", window: window)
+    for (title, name) in [("General", ""), ("Extracting", ""), ("Creating and Saving", ""), ("Opening Files", "03-settings-opening"),
+                          ("Formats", ""), ("Places", "04-settings-places"), ("Passwords", ""), ("Advanced", "05-settings-advanced")] {
+        _ = try select(title, in: window, table: "pages")
+        pause(0.4)
+        record("showed \(title)", keys: "Down")
+        audits["\(look) Settings, \(title)"] = audit(window)
+        if !name.isEmpty { try shoot(name, window: window) }
+    }
+    while selected(node("pages", in: window)!).first.map(cells) != ["Formats"] { try press(Key.up) }
+    try press(Key.tab)
+    record("moved to the page", keys: "Tab")
+    for _ in 0..<4 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" { try press(Key.tab) }
+    record("moved to the list of formats", keys: "Tab")
+    _ = try select("7z", in: window, table: "row.50")
+    record("selected a format", keys: "Down")
+    try shoot("02-settings-formats", window: window)
+    try press(Key.f, .maskCommand)
+    record("moved to the search", keys: "Command-F")
+    try type("archive")
+    pause(0.8)
+    record("searched", keys: "archive")
+    try press(Key.down)
+    try press(Key.down)
+    record("highlighted a found row", keys: "Down, Down")
+    audits["\(look) Settings, search"] = audit(window)
+    try shoot("06-settings-search", window: window)
+    try press(Key.escape)
+    record("left the search", keys: "Escape")
+    if formWindow("ArcForgeSettings") == nil { _ = try openSettings() }
+    try closeForm("ArcForgeSettings", archive: photos)
+}
+
+func captureActivity() throws {
+    try press(Key.zero, [.maskCommand, .maskAlternate])
+    let window = try awaitState("Option-Command-0 did not show Activity") { formWindow("ArcForgeActivity") }
+    pause(0.8)
+    record("opened Activity", keys: "Option-Command-0")
+    for (wanted, name) in [("Disk Images", "07-activity-canceled"), ("Damaged Backup", "08-activity-failed-test"), ("Extract", "09-activity-extraction")] {
+        _ = try select(wanted, in: window, table: "row.1", maximum: 6)
+        record("selected an operation", keys: "Down")
+        try shoot(name, window: window)
+    }
+    audits["\(look) Activity"] = audit(window)
+    _ = shoot("10-activity-over-the-archive", area: display)
+    for _ in 0..<5 {
+        try press(Key.tab)
+        record("moved in Activity", keys: "Tab")
+    }
+    try closeForm("ArcForgeActivity", archive: photos)
+}
+
+// MARK: Menus
+
+func headings() -> [AXUIElement] { element(arcforge, "AXMenuBar").map { elements($0) } ?? [] }
+func highlighted(_ items: [AXUIElement]) -> AXUIElement? { items.first { text($0, "AXSelected") == "1" } }
+
+func openMenu(_ title: String) throws -> (menu: AXUIElement, how: String) {
+    var how = "Control-F2, Right, Down"
+    try press(Key.f2, [.maskControl, .maskSecondaryFn])
+    if (try? awaitState("menu bar", timeout: 2) { highlighted(headings()) }) != nil {
+        for _ in 0..<12 where highlighted(headings()).flatMap({ text($0, "AXTitle") }) != title { try press(Key.right) }
+        try press(Key.down)
+    } else {
+        how = "AXPress, as Control-F2 does nothing on this runner"
+        guard let heading = headings().first(where: { text($0, "AXTitle") == title }) else { throw Failure("\(title) is not in the menu bar") }
+        // The call returns only when the menu closes, or at its time limit.
+        AXUIElementSetMessagingTimeout(heading, 0.5)
+        AXUIElementPerformAction(heading, "AXPress" as CFString)
+    }
+    let menu = try awaitState("\(title) did not open") {
+        headings().first { text($0, "AXTitle") == title }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
+    }
+    pause(0.6)
+    return (menu, how)
+}
+
+/// The titles of a menu with their keys, and "-" for a separator.
+func lines(_ menu: AXUIElement) -> [String] {
+    elements(menu).map { item in
+        guard let title = text(item, "AXTitle") else { return "-" }
+        let key = text(item, "AXMenuItemCmdChar").map { " [\($0), modifiers \(text(item, "AXMenuItemCmdModifiers") ?? "")]" } ?? ""
+        return title + key + (text(item, "AXEnabled") == "0" ? " (off)" : "")
+    }
+}
+
+func captureMenus() throws {
+    for (index, title) in ["File", "Edit", "View", "Go", "Window", "Help"].enumerated() {
+        let (menu, how) = try openMenu(title)
+        if title == "Help" {
+            try type("extract")
+            pause(1.5)
+        }
+        let frame = bounds(menu) ?? display
+        record("opened \(title)", keys: how + (title == "Help" ? ", extract" : ""), ["items": lines(menu), "menu_points": [frame.width, frame.height]])
+        let area = CGRect(x: 0, y: 0, width: max(760, frame.maxX + 40), height: max(420, frame.maxY + 30))
+        try require(shoot(String(format: "%02d-menu-%@", 11 + index, title.lowercased()), area: area), "\(title) was not captured")
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+        pause(0.4)
+    }
+    record("closed the menus", keys: "Escape")
+}
+
+// MARK: Keyboard navigation and the default application
+
+/// What Tab reaches on the page, until the focus comes back.
+func trail() throws -> [String] {
+    func name() -> String {
+        guard let node = focused() else { return "none" }
+        return "\(role(node)) \(text(node, "AXIdentifier") ?? "-"): \(label(node) ?? "")"
+    }
+    guard let first = focused() else { return [] }
+    var stops = [name()]
+    for _ in 0..<24 {
+        try press(Key.tab)
+        if focused().map({ CFEqual($0, first) }) == true { break }
+        stops.append(name())
+    }
+    return stops
+}
+
+func walkPages() throws {
+    let window = try openSettings()
+    var trails: [String: Any] = [:]
+    for title in ["General", "Extracting", "Creating and Saving", "Opening Files", "Formats", "Places", "Passwords", "Advanced"] {
+        _ = try select(title, in: window, table: "pages")
+        pause(0.4)
+        trails["Settings, \(title)"] = try trail()
+        if title == "General" {
+            try press(Key.tab)
+            try shoot("keyboard-general", window: window)
+            for _ in 0..<24 where focused().flatMap({ text($0, "AXIdentifier") }) != "pages" { try press(Key.tab) }
+        }
+    }
+    try closeForm("ArcForgeSettings", archive: photos)
+    try press(Key.zero, [.maskCommand, .maskAlternate])
+    _ = try awaitState("Option-Command-0 did not show Activity") { formWindow("ArcForgeActivity") }
+    pause(0.6)
+    trails["Activity"] = try trail()
+    try closeForm("ArcForgeActivity", archive: photos)
+    report["keyboard_navigation"] = trails
+}
+
+func handler(_ name: String) -> String {
+    guard let kind = UTType(filenameExtension: name) else { return "no type" }
+    let path = NSWorkspace.shared.urlForApplication(toOpen: kind)?.path ?? "none"
+    return "\(kind.identifier): \(path)"
+}
+
+/// The system's own question about a default application, if it asks.
+func question() -> (owner: String, window: AXUIElement)? {
+    for name in ["CoreServicesUIAgent", "UserNotificationCenter"] {
+        for found in NSWorkspace.shared.runningApplications where found.executableURL?.lastPathComponent == name {
+            let app = AXUIElementCreateApplication(found.processIdentifier)
+            if let window = elements(app, "AXWindows").first { return (name, window) }
+        }
+    }
+    return nil
+}
+
+func changeDefault(_ format: String, _ name: String) throws {
+    var result: [String: Any] = ["before": handler(name)]
+    defer { report["default_application_\(name)"] = result }
+    let window = try openSettings()
+    for _ in 0..<12 where selected(node("pages", in: window)!).first.map(cells) != ["Formats"] { try press(Key.down) }
+    for _ in 0..<6 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" { try press(Key.tab) }
+    _ = try select(format, in: window, table: "row.50")
+    result["row_before"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
+    for _ in 0..<8 where focused().map(role) != "AXButton" { try press(Key.tab) }
+    result["button"] = describe(focused())
+    try shoot("default-\(name)-before", window: window)
+    try press(Key.space)
+    if let asked = try? awaitState("question", timeout: 6, question) {
+        pause(0.5)
+        result["question"] = ["owner": asked.owner, "buttons": buttons(asked.window),
+                              "texts": descendants(asked.window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }]
+        result["while_asked"] = handler(name)
+        _ = shoot("default-\(name)-question", area: display)
+        let answer = descendants(asked.window).first { role($0) == "AXButton" && label($0)?.contains("Use") == true }
+        if let answer {
+            result["answered"] = "AXPress \(label(answer) ?? "")"
+            AXUIElementPerformAction(answer, "AXPress" as CFString)
+        }
+    } else {
+        result["question"] = "none"
+    }
+    _ = try? awaitState("ArcForge", timeout: 12) { handler(name).hasSuffix("/ArcForge.app") ? true : nil }
+    result["after"] = handler(name)
+    pause(1)
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    pause(0.5)
+    result["row_after"] = node("row.50", in: window).flatMap { selected($0).first }.map(cells)
+    result["texts"] = descendants(window).filter { role($0) == "AXStaticText" }.compactMap { text($0, "AXValue") }.filter { $0.contains("default application") }
+    try shoot("default-\(name)-after", window: window)
+    try closeForm("ArcForgeSettings", archive: photos)
+}
+
+// MARK: -
+
+func write() {
+    report["steps"] = steps
+    report["controls"] = audits
+    report["failures"] = failures
+    let bytes = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    try? bytes?.write(to: output.appendingPathComponent("report.json"))
+}
+
+try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+let settings = #"{"appearance":"system","window":{"width":1180,"height":760}}"#
+try Data(settings.utf8).write(to: home.appendingPathComponent("settings.json"))
+stage("system appearance") { try setDark(false) }
+stage("archives") { try makeArchives() }
+stage("activity log") { try makeLog() }
+for dark in [false, true] {
+    quit()
+    stage("system appearance") { try setDark(dark) }
+    stage("start") { try start(photos) }
+    stage("Settings") { try captureSettings() }
+    stage("Activity") { try captureActivity() }
+    stage("menus") { try captureMenus() }
+    write()
+}
+quit()
+stage("system appearance") { try setDark(false) }
+// An application reads this setting when it starts.
+defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
+stage("start") { try start(photos) }
+stage("keyboard navigation") { try walkPages() }
+stage("default application of ZIP") { try changeDefault("ZIP", "zip") }
+stage("default application of 7z") { try changeDefault("7z", "7z") }
+quit()
+defaults("delete", "-g", "AppleKeyboardUIMode")
+write()
+for failure in failures { fputs(failure + "\n", stderr) }
+exit(failures.isEmpty ? 0 : 1)
