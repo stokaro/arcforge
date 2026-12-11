@@ -433,6 +433,12 @@ fn a_button_gets_the_keyboard_back(_: MainThreadMarker) {
     assert!(has_keyboard());
     driven.form.update(form(false));
     assert!(!has_keyboard(), "a disabled button has no keyboard");
+    let list = driven.find(ACTIVITY_TABLE).unwrap();
+    assert_eq!(
+        address(&driven.window.firstResponder().unwrap()),
+        address(&list),
+        "the list of a disabled button has the keyboard"
+    );
     driven.form.update(form(true));
     assert!(has_keyboard(), "the button can be pressed again");
 

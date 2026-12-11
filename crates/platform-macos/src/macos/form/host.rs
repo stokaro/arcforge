@@ -509,8 +509,9 @@ impl FormHost {
     }
 
     /// AppKit takes the keyboard from a control that is disabled, such as a
-    /// button whose action has not ended. Give it back when the control is
-    /// enabled again, unless the user pressed a key or clicked since.
+    /// button whose action has not ended. Put it in the button's list, and
+    /// give it back when the control is enabled again, unless the user
+    /// pressed a key or clicked since.
     fn keep_focus(&self, shown: &Shown, before: Option<String>) {
         let window = self.window();
         if let Some(before) = before
@@ -518,6 +519,12 @@ impl FormHost {
                 .focus(window)
                 .is_none_or(|now| now.identifier != before)
         {
+            let list = before
+                .split_once(".button.")
+                .and_then(|(list, _)| shown.enabled_stop(list));
+            if let Some(list) = list {
+                window.makeFirstResponder(Some(&list));
+            }
             self.ivars().parked.replace(Some(before));
         }
         let parked = self.ivars().parked.borrow().clone();
