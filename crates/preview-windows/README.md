@@ -178,7 +178,12 @@ only, and `regsvr32 /u arcforge_preview.dll` removes it. Registration writes:
 - `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}`
   naming the class, for every extension of a format the build lists as
   readable (`arcforge-cli formats`). An extension whose key already names
-  another handler is left to it.
+  another handler, the user's or the machine's, is left to it.
+
+The [Windows installer](../../docs/decisions/windows-installer.md) writes the
+same values itself, for the user or for the machine, as the feature
+`ExplorerPreview`, and follows the same rule for other handlers. Run
+`regsvr32` only for a copy from the ZIP.
 
 It changes no ProgID and no default program. Removal walks every extension
 under the user's `SystemFileAssociations`, deletes an association only while

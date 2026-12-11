@@ -326,9 +326,11 @@ formats with large native decoders inside the preview.
   [native evidence](../../screenshots/native-archive-preview/windows/README.md)
   records the registry before and after, and that removal left no key.
 
-The macOS lifecycle (#98) is recorded in the release contract. The
-Windows installer's registration and removal follow #59; signing and
-notarization are #61, the App Store edition #635.
+The lifecycle on both systems (#98) is recorded in the release contract: the
+[Quick Look extension](../release.md#quick-look-extension) comes with the app,
+and the [Windows installer](../release.md#windows-installer) registers and
+removes the Explorer handler. Signing and notarization are #61, the App Store
+edition #635.
 
 ## Not decided here
 

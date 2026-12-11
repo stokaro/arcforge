@@ -126,9 +126,26 @@ Contract: [Windows installer](../release.md#windows-installer).
     window station, such as a service, shows nothing and exits with code 1
     at once. The CLI stays a console executable with its streams and exit
     codes.
-12. **The Explorer preview handler is installed but not registered.**
-    `arcforge_preview.dll` is part of the payload, as in the ZIP. #98 adds its
-    registration as a separate component in the same feature.
+12. **Archive previews in File Explorer are a feature of their own, on by
+    default** (#98). The package writes the registry values that
+    `regsvr32 arcforge_preview.dll` writes, under HKCU or HKLM as the
+    installation's context says, so Windows Installer removes them on
+    uninstallation and puts them back on a rollback, without custom action
+    code. They go under `SystemFileAssociations`, never under an extension's
+    ProgID, so no default program changes. `REMOVE=ExplorerPreview` turns the
+    previews off and `ADDLOCAL=ExplorerPreview` on again; an upgrade keeps
+    the choice. A separate feature rather than a property, because Windows
+    Installer then keeps, repairs and migrates the choice by itself.
+13. **Another program's preview handler stays.** Every extension is a
+    component of its own with a condition on the handler it already has. A
+    per-user installation gives way to the user's and the machine's handler,
+    a per-machine one to the machine's, because a user's own handler wins
+    over it anyway. The conditions are read again by an upgrade and a repair,
+    so ArcForge takes an extension when the other handler is gone. Windows
+    Installer removes a registry value by its name, whatever it holds, so the
+    key of each association ends in a property: when another program has taken
+    the extension since, the property names a key that does not exist and the
+    other handler survives the uninstallation.
 
 ## Portable mode
 
@@ -136,6 +153,7 @@ The ZIP is the portable mode. Unpacking and running it writes no registry
 key, file association, shortcut or PATH entry, and installs nothing for
 other users. ArcForge's settings still go to `%APPDATA%\ArcForge`. Running
 `regsvr32` on the preview DLL is a manual, per-user step outside this mode.
+It gives way to other programs' handlers as the installer does.
 
 ## Rejected alternatives
 
@@ -167,19 +185,3 @@ happen in this order:
 The packager already writes the checksums after the MSI is built and the
 lifecycle check reads only the delivered MSI, so these steps go between
 packaging and verification without other changes.
-
-## What #98 needs from the installer
-
-- A component group for the preview handler, referenced from the
-  `ArcForge` feature, with HKMU registry values: per user they go to HKCU,
-  per machine to HKLM, like the associations.
-- Values generated from `crate::registration` of `arcforge-preview-windows`,
-  in the way `Associations.wxs` is generated from `arcforge-cli formats`,
-  rather than `DllRegisterServer` as a custom action: the package runs no
-  custom action code, and Windows Installer then removes the values on
-  uninstall and restores them on rollback.
-- A rule for an extension another handler already previews. The DLL's own
-  registration leaves such an extension alone; the MSI needs a condition or
-  must accept writing only to `SystemFileAssociations`.
-- The per-machine `PreviewHandlers` list lives under HKLM; check whether
-  Explorer honors the HKCU list for a per-user installation.

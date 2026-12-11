@@ -4,8 +4,9 @@
 contract for [#95](https://github.com/stokaro/arcforge/issues/95). It builds a
 bounded, owned hierarchy from an already opened `ArchiveSnapshot`. The macOS
 [Quick Look extension](../crates/quicklook-macos/README.md) (#96) and the
-[Explorer preview handler](../crates/preview-windows/README.md) (#97) show it;
-installer activation and the release gate remain separate deliveries (#98, #99).
+[Explorer preview handler](../crates/preview-windows/README.md) (#97) show it.
+Their installation is in the [release contract](release.md) (#98), and both are
+held to one corpus of archives (#99, [below](#one-corpus-for-both-hosts)).
 This model adds no native extension, payload renderer, filesystem mount, archive
 write, extraction, process launch, or remote request.
 
@@ -153,6 +154,34 @@ Partial summaries never invent a complete item/byte total. Subtree totals remain
 absent when aggregate preparation did not complete. Changing a budget and
 rebuilding is a new host generation, not an in-place continuation of a partial
 model.
+
+## One corpus for both hosts
+
+[`tests/fixtures/native-preview-corpus.json`](../tests/fixtures/native-preview-corpus.json)
+holds 20 archives and what a preview of each one says: its state, every row
+with its depth, size, time and flags, and the totals. They cover nested, empty
+and damaged archives, hidden and encrypted entries, unknown times and sizes,
+duplicate, Unicode, legacy and invalid names, and declarations the data does
+not back. [`scripts/native_preview_corpus.py`](../scripts/native_preview_corpus.py)
+builds the archives; `--update` writes their bytes into the file and leaves the
+expectations alone.
+
+Five checks read the same file:
+
+- a core test opens each archive as a file, as Quick Look does, and as a lent
+  stream, as Explorer does, and expects the same model from both;
+- a unit test of each adapter compares the text of every row and of the summary;
+- [`check_macos_quicklook.py --corpus`](../scripts/check_macos_quicklook.py)
+  previews each archive in Quick Look and compares the state and the number of
+  rows with what the extension logged;
+- [`check_windows_preview_handler.ps1`](../scripts/check_windows_preview_handler.ps1)
+  previews each archive in File Explorer and reads the rows, the summary and the
+  messages from the pane's own controls.
+
+The two host checks also compare the SHA-256 of every archive before and after.
+To add a case, add its archive to the script, run `--update`, and write the
+expected preview by hand: an expectation copied from the program's output
+proves nothing.
 
 ## Reproducible evidence
 
