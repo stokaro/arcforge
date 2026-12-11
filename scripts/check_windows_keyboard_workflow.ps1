@@ -626,7 +626,7 @@ try {
     $report.stage = 'menu access keys'
     $access = [ordered]@{}
     foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'),
-            @('Alt+G', 'Enclosing folder'), @('Alt+H', 'Command availability'))) {
+            @('Alt+G', 'Enclosing folder'), @('Alt+H', 'Find a command'))) {
         Press $menu[0]
         $seen = try {
             Wait-For "the menu with $($menu[1])" { if ([ArcForgeDesktop]::PopupContains($app.Id, $menu[1])) { [ArcForgeDesktop]::Popups($app.Id) } } 5
