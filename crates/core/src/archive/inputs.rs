@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 
-use super::editing::{effective_name, prefixes};
+use super::editing::{effective_name, prefixes, rewrites_encrypted};
 use super::extraction::{portable_collision_key, validate_portable_path};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::zip_metadata::EntryTime;
@@ -26,8 +26,8 @@ use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, InputFilter, MetadataOperation, MetadataPolicy, MissingValue,
-    ModifiedTime, NameState, NewFolders, StreamLimits, ZipInputMetadata, ZipInputPermissions,
-    ZipReplacementMetadata,
+    ModifiedTime, NameState, NewFolders, PasswordChange, StreamLimits, ZipInputMetadata,
+    ZipInputPermissions, ZipReplacementMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -276,8 +276,9 @@ impl StagedInput {
     }
 }
 
-/// Entries the next save writes that are not retained entries: files and
-/// folders from disk, and copies of entries.
+/// What the next save writes besides the retained entries as they are:
+/// files and folders from disk, copies of entries, and every file's data
+/// under another password.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct StagedFiles {
     /// Content proofs for persistent entries staged by portable cleanup.
@@ -291,6 +292,8 @@ pub struct StagedFiles {
     /// Copies of entries by new archive path; a directory record's path ends
     /// in `/`. A copy keeps the entry's compressed data and metadata.
     pub copied: BTreeMap<Arc<str>, EntryId>,
+    /// A new password for every file, or none.
+    pub password: Option<PasswordChange>,
 }
 
 impl StagedFiles {
@@ -300,6 +303,7 @@ impl StagedFiles {
             added: BTreeMap::new(),
             replaced: BTreeMap::new(),
             copied: BTreeMap::new(),
+            password: None,
         }
     }
 
@@ -308,6 +312,7 @@ impl StagedFiles {
             && self.replaced.is_empty()
             && self.copied.is_empty()
             && self.cleanup_proofs.is_empty()
+            && self.password.is_none()
     }
 
     /// Whether a staged new item has `path`, as a file or, with a trailing
@@ -1344,7 +1349,7 @@ impl Index {
                     edits.renamed.contains_key(&entry.id) || edits.utf8.contains_key(&entry.id);
                 let problem = if entry.kind != EntryKind::File {
                     Some(InputSkip::NotAFile)
-                } else if entry.encrypted {
+                } else if entry.encrypted && !rewrites_encrypted(snapshot) {
                     Some(InputSkip::Encrypted)
                 } else if !named && entry.name.state != NameState::Resolved {
                     Some(InputSkip::NameUndecided)

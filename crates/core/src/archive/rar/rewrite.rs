@@ -875,6 +875,7 @@ impl Plan {
             }),
             entries: Vec::new(),
             stream: None,
+            encryption: None,
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -1390,6 +1391,7 @@ fn save_planned(
             folders_added: 0,
             entries_copied: 0,
             entries_retained: expected.len(),
+            encryption: None,
             bytes_written,
             retained_crc32_verified: all_crc32,
             retained_copied: if copy_check == CopyCheck::Decoded {

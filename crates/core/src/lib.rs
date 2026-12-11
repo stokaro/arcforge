@@ -71,7 +71,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "preview",
-        description: "Preview a complete small Stored/Deflate ZIP entry",
+        description: "Preview a complete small ZIP entry",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -96,7 +96,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "extract",
-        description: "Extract selected Stored/Deflate ZIP entries into a new or an existing directory",
+        description: "Extract selected ZIP entries into a new or an existing directory",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -137,6 +137,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     CommandDescriptor {
         name: "comment",
         description: "Set or remove the archive comment by saving a verified ZIP or ZIP64 copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
+        name: "password",
+        description: "Set, change or remove a ZIP's password by saving a verified copy encrypted with AES-256",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -181,6 +186,7 @@ pub enum ArchiveOperation {
     Copy,
     NewFolder,
     Comment,
+    Password,
     Test,
     Update,
     Convert,
@@ -204,6 +210,7 @@ impl ArchiveOperation {
             Self::Copy => Some(ArchiveCapability::CopyEntries),
             Self::NewFolder => Some(ArchiveCapability::NewFolder),
             Self::Comment => Some(ArchiveCapability::EditComment),
+            Self::Password => Some(ArchiveCapability::ChangePassword),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Update => Some(ArchiveCapability::AddFiles),
@@ -232,6 +239,7 @@ impl ArchiveOperation {
             Self::Copy => "copy",
             Self::NewFolder => "new-folder",
             Self::Comment => "comment",
+            Self::Password => "password",
             Self::Test => "test",
             Self::Update => "update",
             Self::Convert => "convert",
@@ -274,6 +282,7 @@ impl Command {
             "copy" => Ok(Self::Archive(ArchiveOperation::Copy)),
             "new-folder" => Ok(Self::Archive(ArchiveOperation::NewFolder)),
             "comment" => Ok(Self::Archive(ArchiveOperation::Comment)),
+            "password" => Ok(Self::Archive(ArchiveOperation::Password)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
             "update" => Ok(Self::Archive(ArchiveOperation::Update)),
             "convert" => Ok(Self::Archive(ArchiveOperation::Convert)),
@@ -539,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_advertises_extraction_and_creation_without_encryption() {
+    fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
         assert_eq!(report.archive_provider_count, 5);
@@ -579,6 +588,7 @@ mod tests {
                 "copy_entries",
                 "new_folder",
                 "edit_comment",
+                "change_password",
                 "test",
                 "add_files",
                 "hash"
@@ -586,10 +596,19 @@ mod tests {
         );
         assert_eq!(
             report.providers[0].extraction_compression,
-            ["stored", "deflate"]
+            [
+                "stored",
+                "deflate",
+                "deflate64",
+                "bzip2",
+                "lzma",
+                "zstd",
+                "xz",
+                "ppmd"
+            ]
         );
         assert!(report.providers[0].write);
-        assert!(!report.providers[0].encrypted_content);
+        assert!(report.providers[0].encrypted_content);
         let streams = &report.providers[1];
         assert_eq!(streams.name, "stream-rs");
         assert_eq!(

@@ -168,6 +168,7 @@ impl SupportOperation {
             | ArchiveCapability::NewFolder
             | ArchiveCapability::AddFiles
             | ArchiveCapability::CopyEntries
+            | ArchiveCapability::ChangePassword
             | ArchiveCapability::ConvertFilenames
             | ArchiveCapability::SaveCopy
             | ArchiveCapability::ReplaceArchive => Self::Rewrite,
@@ -453,8 +454,9 @@ pub struct CodecRecord {
     pub note: &'static str,
 }
 
-/// One format or variant. A record covers one row of the format matrix in
-/// epic #6, or one distinct variant of it; several records can share a row.
+/// One format or variant. A record covers a row of the format matrix in
+/// epic #6, or one distinct variant of it; several records can share a row,
+/// and a record can answer further rows that are not formats of their own.
 /// Aliases and extensions name the same record and are never counted as
 /// formats of their own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -464,6 +466,10 @@ pub struct FormatRecord {
     pub label: &'static str,
     /// The epic #6 matrix row this record belongs to, verbatim.
     pub matrix_row: &'static str,
+    /// Further rows this record answers, such as the one of the packages
+    /// that are ZIP files.
+    #[serde(skip_serializing_if = "<[&str]>::is_empty")]
+    pub further_matrix_rows: &'static [&'static str],
     /// Other names of this format or of formats it covers.
     #[serde(skip_serializing_if = "<[&str]>::is_empty")]
     pub aliases: &'static [&'static str],
@@ -488,6 +494,11 @@ pub struct FormatRecord {
 }
 
 impl FormatRecord {
+    /// Every epic #6 matrix row this record answers.
+    pub fn matrix_rows(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.matrix_row).chain(self.further_matrix_rows.iter().copied())
+    }
+
     /// The record's status for `operation`. A pending record is planned for
     /// every operation.
     pub fn status(&self, operation: SupportOperation) -> SupportStatus {
@@ -909,6 +920,7 @@ pub const fn capability_label(capability: ArchiveCapability) -> &'static str {
         ArchiveCapability::NewFolder => "Adding folders",
         ArchiveCapability::AddFiles => "Adding files",
         ArchiveCapability::CopyEntries => "Copying items",
+        ArchiveCapability::ChangePassword => "Changing the password",
         ArchiveCapability::ReinterpretNames => "Changing the filename encoding",
         ArchiveCapability::ConvertFilenames => "Converting filenames",
         ArchiveCapability::SaveCopy => "Saving",
@@ -1049,11 +1061,10 @@ pub fn validate(
         if !ids.insert(record.id) {
             fail(record.id, "duplicate format identity".into());
         }
-        if !matrix_rows.contains(&record.matrix_row) {
-            fail(
-                record.id,
-                format!("matrix row {:?} is not in epic #6", record.matrix_row),
-            );
+        for row in record.matrix_rows() {
+            if !matrix_rows.contains(&row) {
+                fail(record.id, format!("matrix row {row:?} is not in epic #6"));
+            }
         }
         for alias in record.aliases.iter().chain(record.extensions) {
             if !names.insert(alias.to_ascii_lowercase()) {
@@ -1079,7 +1090,10 @@ pub fn validate(
         }
     }
     for row in matrix_rows {
-        if !records.iter().any(|record| record.matrix_row == *row) {
+        if !records
+            .iter()
+            .any(|record| record.matrix_rows().any(|known| known == *row))
+        {
             fail(row, "an epic #6 matrix row has no record".into());
         }
     }
@@ -1662,11 +1676,16 @@ fn issues(pending: &[u32]) -> String {
 fn render_record(out: &mut String, record: &FormatRecord, stale: &dyn Fn(&Evidence) -> bool) {
     let _ = writeln!(
         out,
-        "### {} (`{}`)\n\nEpic #6 row: {}. Provider: `{}`.{}\n",
+        "### {} (`{}`)\n\nEpic #6 row: {}. Provider: `{}`.{}{}\n",
         record.label,
         record.id,
-        record.matrix_row,
+        record.matrix_rows().collect::<Vec<_>>().join("; "),
         record.provider.unwrap_or("none"),
+        if record.aliases.is_empty() {
+            String::new()
+        } else {
+            format!(" Also: {}.", record.aliases.join(", "))
+        },
         if record.boundary.is_empty() {
             String::new()
         } else {

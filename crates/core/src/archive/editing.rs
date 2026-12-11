@@ -324,13 +324,16 @@ pub fn check_staged_files(
     if !files.copied.is_empty() {
         snapshot.require(ArchiveCapability::CopyEntries)?;
     }
+    if files.password.is_some() {
+        snapshot.require(ArchiveCapability::ChangePassword)?;
+    }
     for (path, &id) in &files.copied {
         let entry = usize::try_from(id)
             .ok()
             .and_then(|index| snapshot.entries.get(index))
             .filter(|entry| entry.id == id)
             .ok_or(ArchiveError::EntryNotFound(id))?;
-        require_copyable(entry)?;
+        require_copyable(snapshot, entry)?;
         if path.ends_with('/') != entry.is_directory {
             return Err(ArchiveError::Unsupported(format!(
                 "{path} is not a {} path",
@@ -347,7 +350,7 @@ pub fn check_staged_files(
         if edits.removed.contains(&id)
             || input.directory
             || entry.is_directory
-            || entry.encrypted
+            || entry.encrypted && !rewrites_encrypted(snapshot)
             || entry.kind != EntryKind::File
         {
             return Err(ArchiveError::Unsupported(format!(
@@ -1234,7 +1237,7 @@ pub fn plan_copy(
                 if edits.removed.contains(&id) {
                     return Err(ArchiveError::EntryNotFound(id));
                 }
-                require_copyable(entry)?;
+                require_copyable(snapshot, entry)?;
                 (effective_name(entry, &edits), entry.is_directory, Some(id))
             }
             RenameTarget::Folder(path) => (path, true, None),
@@ -1373,7 +1376,7 @@ pub fn plan_copy(
             let Some(copy) = inside(effective_name(entry, &edits)) else {
                 continue;
             };
-            require_copyable(entry)?;
+            require_copyable(snapshot, entry)?;
             check_staged_length(entry.id, &copy)?;
             stage(&mut plan, Arc::from(copy), entry.id)?;
         }
@@ -1413,7 +1416,16 @@ pub fn plan_copy(
     Ok(plan)
 }
 
-fn require_copyable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
+/// Whether a save of this format writes encrypted entries anew: files that
+/// replace them, and copies. One that only keeps them as they are refuses
+/// both.
+pub(super) fn rewrites_encrypted(snapshot: &ArchiveSnapshot) -> bool {
+    snapshot
+        .capabilities
+        .supports(ArchiveCapability::ChangePassword)
+}
+
+fn require_copyable(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Result<(), ArchiveError> {
     if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
         return Err(ArchiveError::Unsupported(format!(
             "{} is not a regular file or folder and cannot be copied",
@@ -1423,7 +1435,7 @@ fn require_copyable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
     if entry.name.state != NameState::Resolved {
         return Err(ArchiveError::FilenameEncodingRequired(vec![entry.id]));
     }
-    if entry.encrypted {
+    if entry.encrypted && !rewrites_encrypted(snapshot) {
         return Err(ArchiveError::Unsupported(format!(
             "{} is encrypted and cannot be copied",
             entry.name.display

@@ -270,6 +270,10 @@ pub(super) struct Write {
     /// For `rewrite`: the fixture that is renamed and deleted from.
     #[serde(default)]
     pub fixture: Option<String>,
+    /// For `create`: the password the archive is encrypted with. A rewrite
+    /// has its fixture's.
+    #[serde(default)]
+    pub password: Option<String>,
     /// Independent readers, in order of preference: `python:<module>` or
     /// `tool:<program>`.
     pub readers: Vec<String>,

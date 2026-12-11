@@ -87,6 +87,7 @@ impl ArchiveProvider for SevenZipProvider {
                 extraction_compression: codecs,
                 write_compression: vec!["stored".into(), "lzma2".into()],
                 encrypted_content: false,
+                write_encryption: Vec::new(),
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: true,

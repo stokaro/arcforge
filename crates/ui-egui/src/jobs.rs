@@ -2227,9 +2227,13 @@ pub(super) fn execute(
                     creation_limits,
                     &request.cancel,
                 ),
-                CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, creation_limits, &request.cancel)
-                }
+                CreationPlan::Separate(batch) => check_create_batch_options(
+                    batch,
+                    options,
+                    *encrypted,
+                    creation_limits,
+                    &request.cancel,
+                ),
             }?;
             Ok(Completed::CreationChecked)
         }

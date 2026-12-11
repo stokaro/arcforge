@@ -27,6 +27,10 @@ pub enum ArchiveCapability {
     AddFiles,
     /// Stage copies of entries under new paths in the same archive.
     CopyEntries,
+    /// Stage a new password for every file, or none, for the next save. A
+    /// format with it also writes the files added beside encrypted ones
+    /// encrypted.
+    ChangePassword,
     ReinterpretNames,
     ConvertFilenames,
     SaveCopy,
@@ -50,6 +54,7 @@ impl ArchiveCapability {
                 | Self::NewFolder
                 | Self::AddFiles
                 | Self::CopyEntries
+                | Self::ChangePassword
                 | Self::ConvertFilenames
                 | Self::SaveCopy
                 | Self::ReplaceArchive
@@ -71,6 +76,7 @@ impl ArchiveCapability {
             Self::NewFolder => "new_folder",
             Self::AddFiles => "add_files",
             Self::CopyEntries => "copy_entries",
+            Self::ChangePassword => "change_password",
             Self::ReinterpretNames => "reinterpret_names",
             Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
@@ -92,7 +98,12 @@ pub struct FormatCapabilities {
     pub extraction_compression: Vec<String>,
     /// Codecs the writer can produce, for creation and rewritten entries.
     pub write_compression: Vec<String>,
+    /// Reads encrypted entries once the user gives the password.
     pub encrypted_content: bool,
+    /// The ciphers the writer encrypts with, for creation and rewritten
+    /// entries. Empty for a format written only without a password.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub write_encryption: Vec<String>,
     /// Opens archives whose headers, and so the names of their entries, are
     /// encrypted, once the user gives the password.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -188,6 +199,7 @@ impl ArchiveCapabilities {
                                         | ArchiveCapability::NewFolder
                                         | ArchiveCapability::AddFiles
                                         | ArchiveCapability::CopyEntries
+                                        | ArchiveCapability::ChangePassword
                                         | ArchiveCapability::ConvertFilenames
                                         | ArchiveCapability::ReplaceArchive
                                 ))

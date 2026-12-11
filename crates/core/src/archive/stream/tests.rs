@@ -2107,7 +2107,7 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
             ..CreateOptions::default()
         },
     ] {
-        let result = check_create_batch_options(&plan, &options, &zip_limits, &cancel);
+        let result = check_create_batch_options(&plan, &options, false, &zip_limits, &cancel);
         assert!(
             matches!(result, Err(ArchiveError::Unsupported(_))),
             "{options:?}: {result:?}"
@@ -2120,6 +2120,7 @@ fn separate_streams_have_no_write_limits_and_match_their_plan() {
     let result = check_create_batch_options(
         &folders,
         &stream_options(StreamFormat::Gzip, true),
+        false,
         &StreamLimits::user_started(),
         &cancel,
     );

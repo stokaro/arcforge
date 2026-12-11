@@ -122,7 +122,7 @@ const LZIP_LC_LP: u32 = 3;
 /// `lc_lp` literal context and position bits: the window, which it grows
 /// with the data and never past this size, and the literal probabilities,
 /// 0x300 of two bytes for each literal state.
-fn lzma_memory(window: u64, lc_lp: u32) -> u64 {
+pub(in crate::archive) fn lzma_memory(window: u64, lc_lp: u32) -> u64 {
     let literals = (0x300_u64 * 2) << lc_lp.min(12);
     window.saturating_add(literals).saturating_add(LZMA_STATE)
 }
@@ -981,7 +981,7 @@ fn lzma_error(error: &io::Error) -> StreamFailure {
 
 /// The literal context and position bits an LZMA properties byte codes,
 /// added: what the literal probabilities grow with.
-fn lzma_lc_lp(properties: u8) -> u32 {
+pub(in crate::archive) fn lzma_lc_lp(properties: u8) -> u32 {
     let lc = properties % 9;
     let lp = (properties / 9) % 5;
     u32::from(lc + lp)

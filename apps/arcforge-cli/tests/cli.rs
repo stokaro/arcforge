@@ -27,7 +27,7 @@ fn doctor_reports_supported_archive_operations() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     assert_eq!(report["kind"], "doctor");
     assert_eq!(report["data"]["providers"][0]["write"], true);
-    assert_eq!(report["data"]["providers"][0]["encrypted_content"], false);
+    assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
     // The ZIP provider, the single-file stream provider, RAR, 7z and TAR.
     assert_eq!(report["data"]["archive_provider_count"], 5);
@@ -46,6 +46,7 @@ fn doctor_reports_supported_archive_operations() {
             "copy_entries",
             "new_folder",
             "edit_comment",
+            "change_password",
             "test",
             "add_files",
             "hash"
@@ -53,7 +54,16 @@ fn doctor_reports_supported_archive_operations() {
     );
     assert_eq!(
         report["data"]["providers"][0]["extraction_compression"],
-        serde_json::json!(["stored", "deflate"])
+        serde_json::json!([
+            "stored",
+            "deflate",
+            "deflate64",
+            "bzip2",
+            "lzma",
+            "zstd",
+            "xz",
+            "ppmd"
+        ])
     );
     assert_eq!(
         report["data"]["supported_archive_formats"],
@@ -89,6 +99,7 @@ fn doctor_reports_zip_and_zip64_operations() {
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
     for variant in variants {
+        assert_eq!(variant["write_encryption"], serde_json::json!(["aes-256"]));
         // Split ZIPs are read (#491).
         assert_eq!(variant["multi_disk"], true);
         let policies = variant["metadata_policies"].as_array().unwrap();
@@ -139,6 +150,7 @@ fn doctor_reports_zip_and_zip64_operations() {
             "rename",
             "new_folder",
             "edit_comment",
+            "change_password",
             "add_files",
             "copy_entries",
             "save_copy",

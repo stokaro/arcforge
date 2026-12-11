@@ -10,10 +10,11 @@
 use std::fs::File;
 use std::io::{self, IsTerminal, Read};
 
-use arcforge_core::archive::ArchivePassword;
+use arcforge_core::archive::{ArchivePassword, PasswordChange};
 use zeroize::{Zeroize, Zeroizing};
 
 /// The most bytes accepted as a password. RAR uses at most 127 characters.
+/// ZIP has no limit.
 const MAX_PASSWORD_BYTES: usize = 1024;
 
 /// Tries at the terminal before a wrong password ends the command.
@@ -51,8 +52,49 @@ impl PasswordSource {
     }
 }
 
-/// Read the first line of standard input as the password, without its
-/// line ending.
+/// What the `password` command does to the archive's password.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum NewPassword {
+    /// `--ask-new-password`: the terminal, twice.
+    Terminal,
+    /// `--new-password-stdin`: the next line of standard input, after the
+    /// one `--password-stdin` takes.
+    Stdin,
+    /// `--remove-password`: every file becomes readable.
+    Remove,
+}
+
+impl NewPassword {
+    pub(super) fn from_flag(flag: &str) -> Option<Self> {
+        match flag {
+            "--ask-new-password" => Some(Self::Terminal),
+            "--new-password-stdin" => Some(Self::Stdin),
+            "--remove-password" => Some(Self::Remove),
+            _ => None,
+        }
+    }
+
+    /// The change to save, or `None` when the user typed no password.
+    pub(super) fn read(self) -> Result<Option<PasswordChange>, String> {
+        Ok(match self {
+            Self::Remove => Some(PasswordChange::Remove),
+            Self::Stdin => Some(PasswordChange::Set(read_stdin()?)),
+            Self::Terminal if !terminal_available() => {
+                return Err(
+                    "--ask-new-password needs a terminal; in a script use --new-password-stdin"
+                        .into(),
+                );
+            }
+            Self::Terminal => match ask_new("New password: ")? {
+                Typed::Password(password) => Some(PasswordChange::Set(password)),
+                Typed::Nothing => None,
+            },
+        })
+    }
+}
+
+/// Read the next line of standard input as the password, without its line
+/// ending. It reads no further, so another password can follow.
 pub(super) fn read_stdin() -> Result<ArchivePassword, String> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
@@ -172,11 +214,11 @@ pub(super) fn ask(prompt: &str) -> Result<Typed, String> {
     })
 }
 
-/// Ask for a new password twice, until both match, at most
+/// Ask for a new password with `prompt`, twice, until both match, at most
 /// [`TERMINAL_ATTEMPTS`] times.
-pub(super) fn ask_new() -> Result<Typed, String> {
+pub(super) fn ask_new(prompt: &str) -> Result<Typed, String> {
     for _ in 0..TERMINAL_ATTEMPTS {
-        let Typed::Password(first) = ask("Password for the new archive: ")? else {
+        let Typed::Password(first) = ask(prompt)? else {
             return Ok(Typed::Nothing);
         };
         let again = terminal::read_line("Enter it again: ")

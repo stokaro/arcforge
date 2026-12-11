@@ -82,7 +82,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "zip",
         version: "9.8.2",
-        features: &["deflate-flate2"],
+        features: &["aes-crypto", "deflate-flate2"],
     },
     Dependency {
         name: "flate2",
@@ -98,6 +98,63 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
         name: "crc32fast",
         version: "1.5.6",
         features: &[],
+    },
+    Dependency {
+        name: "deflate64",
+        version: "0.1.10",
+        features: &[],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "libbz2-rs-sys",
+        version: "0.2.7",
+        features: &[],
+    },
+    Dependency {
+        name: "lzma-rust2",
+        version: "0.26.0",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "ruzstd",
+        version: "0.9.1",
+        features: &["std", "hash"],
+    },
+    Dependency {
+        name: "ppmd-rust",
+        version: "1.5.0",
+        features: &[],
+    },
+    // WinZip AES: the cipher, the authentication code, the key derivation
+    // and the system's random numbers for the salts.
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "hmac",
+        version: "0.13.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "pbkdf2",
+        version: "0.13.0",
+        features: &[],
+    },
+    Dependency {
+        name: "getrandom",
+        version: "0.4.3",
+        features: &["std"],
     },
 ];
 
@@ -323,6 +380,52 @@ const ZIP_EVIDENCE: Evidence = Evidence {
     ],
 };
 
+/// The methods of ZIP beyond Stored and Deflate, read from archives of
+/// 7-Zip, CPython and libarchive (#77).
+const ZIP_METHODS_EVIDENCE: Evidence = Evidence {
+    id: "zip-methods",
+    fixtures: &["tests/fixtures/zip-method-corpus.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/methods.rs::every_method_of_7_zip_reads_plain_and_under_both_ciphers",
+        "crates/core/src/archive/provider_tests/methods.rs::zstandard_and_the_methods_of_cpython_and_libarchive_read",
+        "crates/core/src/archive/provider_tests/methods.rs::damaged_data_of_every_plain_method_is_refused",
+        "crates/core/src/archive/provider_tests/methods.rs::a_decoder_that_needs_more_memory_than_allowed_says_how_much",
+        "crates/core/src/archive/provider_tests/methods.rs::an_unknown_method_names_the_methods_that_read",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::archives_of_other_programs_are_tested_hashed_and_extracted",
+    ],
+    cases: &["zip/7zip-26.06-methods/"],
+};
+
+/// Encrypted ZIPs: read from archives of 7-Zip, libarchive, pyzipper and
+/// Info-ZIP, and written for 7-Zip to read (#77).
+const ZIP_ENCRYPTION_EVIDENCE: Evidence = Evidence {
+    id: "zip-encryption",
+    fixtures: &["tests/fixtures/zip-method-corpus.hex"],
+    tests: &[
+        "crates/core/src/archive/provider_tests/methods.rs::every_aes_key_length_reads",
+        "crates/core/src/archive/provider_tests/methods.rs::both_versions_of_winzip_aes_read",
+        "crates/core/src/archive/provider_tests/methods.rs::a_password_is_its_utf8_bytes",
+        "crates/core/src/archive/provider_tests/methods.rs::info_zip_encryption_reads_with_descriptors",
+        "crates/core/src/archive/provider_tests/methods.rs::an_encrypted_entry_without_a_password_asks_for_it",
+        "crates/core/src/archive/provider_tests/methods.rs::a_wrong_aes_password_is_refused_by_the_verifier",
+        "crates/core/src/archive/provider_tests/methods.rs::a_wrong_zipcrypto_password_never_gives_data",
+        "crates/core/src/archive/provider_tests/methods.rs::a_changed_aes_entry_is_damage_and_is_never_verified",
+        "crates/core/src/archive/provider_tests/methods.rs::unknown_encryption_is_its_own_outcome",
+        "crates/core/src/archive/provider_tests/encrypted_creation.rs::a_new_zip_encrypts_every_file_with_aes_256",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::edits_keep_encrypted_files_as_they_are_and_encrypt_new_ones",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::a_new_password_encrypts_every_file",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::removing_the_password_writes_plain_files",
+        "crates/core/src/archive/provider_tests/encrypted_edits.rs::a_password_change_that_fails_leaves_the_original",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::the_four_ways_an_encrypted_zip_fails_stay_apart",
+        "apps/arcforge-cli/tests/archive/zip_passwords.rs::a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input",
+    ],
+    cases: &[
+        "zip/7zip-26.06-aes256/",
+        "zip/7zip-26.06-zipcrypto/",
+        "zip/manifest-inputs-aes256/create",
+    ],
+};
+
 const COMMENT_EVIDENCE: Evidence = Evidence {
     id: "zip-comments",
     fixtures: &["tests/fixtures/python-zipfile.hex"],
@@ -356,7 +459,7 @@ const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
 const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
 
 /// What a save refuses in a kept or copied entry; see `check_streamable`.
-const SAVE_LIMITS: &str = "Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options.";
+const SAVE_LIMITS: &str = "Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones. It refuses an archive that keeps an entry it cannot read, a link or special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only.";
 
 const fn verified(operation: O, provider: &'static str) -> OperationRecord {
     OperationRecord {
@@ -438,22 +541,39 @@ const ZIP_CODECS: &[CodecRecord] = &[
         pending: &[],
         note: "",
     },
-    planned_codec("deflate64"),
-    planned_codec("bzip2"),
-    planned_codec("lzma"),
-    planned_codec("zstd"),
-    planned_codec("xz"),
-    planned_codec("ppmd"),
+    read_codec(
+        "deflate64",
+        "Method 9, which Windows Explorer writes for files past 2 GiB. Read only.",
+    ),
+    read_codec("bzip2", "Method 12. Read only."),
+    read_codec(
+        "lzma",
+        "Method 14. Read only, with the memory its dictionary needs.",
+    ),
+    read_codec(
+        "zstd",
+        "Method 93. Read only, with the memory its window needs.",
+    ),
+    read_codec(
+        "xz",
+        "Method 95. Read only, with the memory its dictionary needs.",
+    ),
+    read_codec(
+        "ppmd",
+        "Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB.",
+    ),
 ];
 
-const fn planned_codec(id: &'static str) -> CodecRecord {
+/// ArcForge writes the two methods that Windows Explorer, macOS Archive
+/// Utility and Info-ZIP read, so that a new archive opens everywhere.
+const fn read_codec(id: &'static str, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
-        decode: S::Planned,
-        encode: S::Planned,
-        evidence: None,
-        pending: &[77],
-        note: "Entries with this method are listed and refused for preview, extraction, test and save.",
+        decode: S::Partial,
+        encode: S::Unsupported,
+        evidence: Some(&ZIP_METHODS_EVIDENCE),
+        pending: &[],
+        note,
     }
 }
 
@@ -477,17 +597,18 @@ const RECOVERED_CODECS: &[CodecRecord] = &[
 ];
 
 const ZIP_FEATURES: &[FeatureRecord] = &[
-    feature(
-        F::ContentEncryption,
-        S::Planned,
-        &[77, 49],
-        "Encrypted entries are listed and refused for preview, extraction, test and save.",
-    ),
+    FeatureRecord {
+        feature: F::ContentEncryption,
+        status: S::Partial,
+        evidence: Some(&ZIP_ENCRYPTION_EVIDENCE),
+        pending: &[],
+        note: "Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused.",
+    },
     feature(
         F::HeaderEncryption,
         S::Unsupported,
-        &[77],
-        "Central directory encryption is detected and the archive is refused.",
+        &[],
+        "Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password.",
     ),
     feature(
         F::SolidStreams,
@@ -538,6 +659,7 @@ macro_rules! stream {
             id: $format.id(),
             label: $format.label(),
             matrix_row: MATRIX_ROWS[6],
+            further_matrix_rows: &[],
             aliases: &[],
             extensions: $extensions,
             provider: Some(STREAM_PROVIDER),
@@ -679,6 +801,7 @@ macro_rules! tar {
             id: $variant.id(),
             label: $variant.label(),
             matrix_row: MATRIX_ROWS[5],
+            further_matrix_rows: &[],
             aliases: $aliases,
             extensions: $extensions,
             provider: Some(TAR_PROVIDER),
@@ -789,7 +912,12 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "zip",
         label: "ZIP",
         matrix_row: MATRIX_ROWS[0],
-        aliases: &["z01"],
+        further_matrix_rows: &[MATRIX_ROWS[1], MATRIX_ROWS[2]],
+        // Packages that are ZIP files. They open by their content with this
+        // provider; no extension of theirs is claimed.
+        aliases: &[
+            "z01", "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
+        ],
         extensions: &["zip"],
         provider: Some("zip-rs"),
         operations: &[
@@ -807,12 +935,13 @@ pub const RECORDS: &[FormatRecord] = &[
         features: ZIP_FEATURES,
         codecs: ZIP_CODECS,
         pending: &[],
-        boundary: "Payload operations cover Stored and Deflate entries that are not encrypted.",
+        boundary: "A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.",
     },
     FormatRecord {
         id: "zip64",
         label: "ZIP64",
         matrix_row: MATRIX_ROWS[0],
+        further_matrix_rows: &[],
         aliases: &[],
         extensions: &[],
         provider: Some("zip-rs"),
@@ -847,6 +976,7 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "zip-recovered",
         label: "ZIP (recovered entries)",
         matrix_row: MATRIX_ROWS[0],
+        further_matrix_rows: &[],
         aliases: &[],
         extensions: &[],
         provider: Some("zip-scan"),
@@ -939,29 +1069,13 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "A read-only listing of a damaged ZIP; it never replaces the source.",
     },
-    pending(
-        "zip-extended",
-        "ZIP with extended codecs and encryption",
-        1,
-        &[],
-        &[77, 34, 35, 49, 7],
-        "Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation.",
-    ),
-    pending(
-        "zip-aliases",
-        "ZIP-based document and package formats",
-        2,
-        &[
-            "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
-        ],
-        &[77],
-        "Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container.",
-    ),
     FormatRecord {
         id: "7z",
         label: "7z",
         matrix_row: MATRIX_ROWS[3],
-        aliases: &[],
+        further_matrix_rows: &[],
+        // CB7 comics are 7z files.
+        aliases: &["cb7"],
         extensions: &["7z"],
         provider: Some(SEVENZ_PROVIDER),
         operations: &[
@@ -1072,7 +1186,8 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     tar!(
         TarVariant::Ustar,
-        &["ustar", "v7 tar"],
+        // CBT comics are TAR files.
+        &["ustar", "v7 tar", "cbt"],
         &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
@@ -1201,7 +1316,9 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "rar",
         label: "RAR",
         matrix_row: MATRIX_ROWS[7],
-        aliases: &["rar5"],
+        further_matrix_rows: &[],
+        // CBR comics are RAR files.
+        aliases: &["rar5", "cbr"],
         extensions: &["rar"],
         provider: Some(RAR_PROVIDER),
         operations: &[
@@ -1745,6 +1862,7 @@ const fn pending(
         id,
         label,
         matrix_row: MATRIX_ROWS[row],
+        further_matrix_rows: &[],
         aliases,
         extensions: &[],
         provider: None,

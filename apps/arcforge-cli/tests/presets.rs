@@ -409,6 +409,7 @@ fn what_cannot_work_is_said_before_anything_is_written() {
         Preset::Create(CreatePreset {
             level: Some(PresetLevel::Number(12)),
             password: Some(PasswordPolicy::Ask),
+            encrypt_names: Some(true),
             destination: Some(DestinationPolicy::Folder(fixture.path("gone"))),
             ..CreatePreset::default()
         }),
@@ -416,7 +417,7 @@ fn what_cannot_work_is_said_before_anything_is_written() {
     let said = fixture.refused(&["create", "work", "--preset", "Broken"], 2);
     for reason in [
         "Level: ZIP has levels 1 to 9, not 12",
-        "Password: ArcForge writes passwords only into RAR",
+        "a ZIP archive cannot hide the names of its entries",
         "Destination: the folder",
     ] {
         assert!(said.contains(reason), "{reason}: {said}");

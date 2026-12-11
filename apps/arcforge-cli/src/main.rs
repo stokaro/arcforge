@@ -46,7 +46,7 @@ use arcforge_core::settings::ZipWriteProfile;
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
 };
-use password::PasswordSource;
+use password::{NewPassword, PasswordSource};
 
 const HELP: &str = "ArcForge command-line interface
 
@@ -67,13 +67,15 @@ Usage: arcforge-cli <command> [arguments]
                              --entry, read the selected AppleDouble files and say
                              what each describes and holds
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
-  preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
+  preview ZIP --entry ID     Read a small entry and verify it
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
-                             Create one ZIP or a ZIP for each selected input
+         [--level 1-9] [--ask-password | --password-stdin]
+                             Create one ZIP or a ZIP for each selected input, every
+                             file encrypted with AES-256 when a password is given
   create FILE --output FILE --format FORMAT [--level N]
                              Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
                              Brotli or lzip stream
@@ -122,6 +124,10 @@ Usage: arcforge-cli <command> [arguments]
   edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
   new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
   comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
+  password ZIP (--ask-new-password | --new-password-stdin | --remove-password)
+         [--ask-password | --password-stdin] (--output PATH | --in-place)
+                             Encrypt every file with AES-256 under a new password, or
+                             remove the password
   update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
                              Add or replace files and folders from disk, or synchronize
   test ZIP [--entry ID]...   Read all or selected entries and report each one
@@ -288,6 +294,11 @@ Options:
   --password-stdin           Read the password from the first line of standard input,
                              which must be a pipe or a file; every --inner archive is
                              tried with it too
+  --ask-new-password         Ask at the terminal twice for the new password (password)
+  --new-password-stdin       Read the new password from standard input: the first line,
+                             or the second one when --password-stdin takes the first
+                             for the password the archive has now (password)
+  --remove-password          Write every file without encryption (password)
   --encrypt-names            create: encrypt the list of entries too (RAR)
   --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
                              from info or an error, a format such as gzip, or a format
@@ -347,11 +358,12 @@ Selected UTF-8 conversion requires --metadata-revision. Use --dry-run to inspect
 full name/comment effects, then the same options with --output to publish a new copy.
 Unmarked non-ASCII names use a visible provisional CP437 fallback. Filename choices
 do not change file contents or the archive. Preview is complete and CRC-checked;
-oversized entries, encrypted content without its password and other compression
-methods are rejected. A password is never taken from the command line or the
-environment; give it with --ask-password or --password-stdin. One password is used
-for the whole archive and tried once per entry.
-Extraction streams Stored/Deflate files with CRC verification. Names must be
+oversized entries, encrypted content without its password and compression methods
+that formats does not list are rejected. A password is never taken from the command
+line or the environment; give it with --ask-password or --password-stdin. One
+password is used for the whole archive and tried once per entry.
+Extraction streams files and checks each one's CRC32 or, for AES without one, its
+authentication code. Names must be
 resolved; unsafe paths, collisions, symlinks and special files are rejected.
 --output must not exist. --into checks every output first and writes nothing
 while one is blocked; links in it are never followed. Replace writes a complete
@@ -364,6 +376,10 @@ volumes: the whole archive is written again, and the result is read back and com
 with the source before it is published. An encrypted one is saved with the password
 from --ask-password or --password-stdin, which must open every file it keeps, and
 stays encrypted. The other edit commands are for ZIP only.
+An encrypted ZIP is saved with its password too. Files that stay keep their
+encryption byte for byte, and files added to it are encrypted with AES-256 and the
+same password. create and password write AES-256 only, never the weak ZipCrypto,
+which is read. The names in a ZIP are never encrypted.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
@@ -823,6 +839,8 @@ struct ArchiveOptions {
     publication: Publication,
     /// The replacement archive comment for `comment`; empty removes it.
     archive_comment: Option<String>,
+    /// What `password` does to the archive's password.
+    new_password: Option<NewPassword>,
     /// Placement, layout and conflict choices of `extract`.
     extraction: ExtractionOptions,
     /// Files and folders on disk for `update`.
@@ -902,6 +920,7 @@ fn archive_options(
     let mut comment_choice = CommentChoice::default();
     let mut dry_run = false;
     let mut archive_comment = None;
+    let mut new_password = None;
     let mut comment_file = None;
     let mut checksum_file = None;
     let mut in_place = false;
@@ -1012,6 +1031,15 @@ fn archive_options(
             }
             if let Some(source) = PasswordSource::from_flag(option) {
                 password.choose(source)?;
+                continue;
+            }
+            if let Some(change) = NewPassword::from_flag(option) {
+                if new_password.replace(change).is_some() {
+                    return Err(
+                        "choose one of --ask-new-password, --new-password-stdin and --remove-password"
+                            .into(),
+                    );
+                }
                 continue;
             }
             if option == "--flat" {
@@ -1399,6 +1427,7 @@ fn archive_options(
             | ArchiveOperation::Copy
             | ArchiveOperation::NewFolder
             | ArchiveOperation::Comment
+            | ArchiveOperation::Password
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
@@ -1454,7 +1483,7 @@ fn archive_options(
     }
     if (in_place || overwrite) && !saves {
         return Err(
-            "--in-place and --overwrite are delete, rename, move, copy, new-folder, comment, convert-filenames and update options"
+            "--in-place and --overwrite are delete, rename, move, copy, new-folder, comment, password, convert-filenames and update options"
                 .into(),
         );
     }
@@ -1464,6 +1493,12 @@ fn archive_options(
         .count();
     if comment_sources != 0 && operation != ArchiveOperation::Comment {
         return Err("--text, --text-file and --clear are comment options".into());
+    }
+    if new_password.is_some() && operation != ArchiveOperation::Password {
+        return Err(
+            "--ask-new-password, --new-password-stdin and --remove-password are options of the password command"
+                .into(),
+        );
     }
     if in_place && (output.is_some() || overwrite) {
         return Err("--in-place replaces the source archive and cannot be combined with --output or --overwrite".into());
@@ -1573,10 +1608,17 @@ fn archive_options(
                     .into(),
             );
         }
+        ArchiveOperation::Password if new_password.is_none() || !save_target_given => {
+            return Err(
+                "password requires one of --ask-new-password, --new-password-stdin or --remove-password, and --output with a new ZIP path or --in-place"
+                    .into(),
+            );
+        }
         ArchiveOperation::List
         | ArchiveOperation::Inventory
         | ArchiveOperation::FilenameProfile
         | ArchiveOperation::Comment
+        | ArchiveOperation::Password
         | ArchiveOperation::NewFolder
         | ArchiveOperation::Update
             if !entries.is_empty() =>
@@ -1642,13 +1684,14 @@ fn archive_options(
                 | ArchiveOperation::Copy
                 | ArchiveOperation::NewFolder
                 | ArchiveOperation::Comment
+                | ArchiveOperation::Password
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
                 | ArchiveOperation::Update
         )
     {
-        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, export-listing, filename-profile, convert-filenames or update option".into());
+        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, password, export-listing, filename-profile, convert-filenames or update option".into());
     }
     if name.is_some()
         && !matches!(
@@ -1808,6 +1851,7 @@ fn archive_options(
         dry_run,
         publication,
         archive_comment,
+        new_password,
         extraction,
         sources,
         mode,
@@ -2524,6 +2568,7 @@ fn archive_operation(
                         | ArchiveCapability::NewFolder
                         | ArchiveCapability::AddFiles
                         | ArchiveCapability::CopyEntries
+                        | ArchiveCapability::ChangePassword
                 )
             });
             if options.json {
@@ -2944,7 +2989,55 @@ fn archive_operation(
                 }
             }
         }
+        ArchiveOperation::Password => change_password(&snapshot, &options, &cancel),
         _ => command_error(CommandError::NotImplemented(operation.name()), options.json),
+    }
+}
+
+/// Save the archive with a new password for every file, or without one.
+fn change_password(
+    snapshot: &ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let new_password = options.new_password.expect("validated new password");
+    let change = match new_password.read() {
+        Ok(Some(change)) => change,
+        Ok(None) => {
+            return Output {
+                code: 4,
+                text: "arcforge-cli: no password was given; nothing was saved.\n".into(),
+            };
+        }
+        Err(error) => return usage_error(&error),
+    };
+    let files = StagedFiles {
+        password: Some(change),
+        ..StagedFiles::new()
+    };
+    let edits = ArchiveEdits {
+        removed: &BTreeSet::new(),
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &NewFolders::new(),
+        files: &files,
+    };
+    if options.dry_run {
+        return rewrite_metadata_output(snapshot, edits, options, cancel);
+    }
+    match options.save_edits(snapshot, edits, cancel) {
+        Ok(saved) if options.json => {
+            json_output(&serde_json::json!({"kind":"password","data":saved.report}))
+        }
+        Ok(saved) => Output {
+            code: 0,
+            text: saved_text(
+                format!("Saved {}.", escape_display(&saved.report.destination)),
+                &saved.report,
+            ),
+        },
+        Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
     }
 }
 
@@ -3662,6 +3755,10 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
 pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
     let mut text = summary;
     text.push('\n');
+    if let Some(encryption) = &report.encryption {
+        text.push_str(&encryption.summary());
+        text.push_str(".\n");
+    }
     if report.source_revalidated {
         text.push_str("The archive changed on disk after it was opened, but its entries and headers did not, so it was saved.\n");
     }
@@ -3728,15 +3825,20 @@ const fn reads_entry_data(operation: ArchiveOperation) -> bool {
     )
 }
 
-/// Whether `operation` saves the archive again, which writes its encrypted
-/// files and comment with the password (#507).
+/// Whether `operation` saves the archive again, which checks its encrypted
+/// files with the password, or writes them with it (#507, #77).
 const fn saves_with_password(operation: ArchiveOperation) -> bool {
     matches!(
         operation,
         ArchiveOperation::Delete
             | ArchiveOperation::Rename
             | ArchiveOperation::Move
+            | ArchiveOperation::Copy
+            | ArchiveOperation::NewFolder
             | ArchiveOperation::Comment
+            | ArchiveOperation::Password
+            | ArchiveOperation::ConvertFilenames
+            | ArchiveOperation::Update
     )
 }
 

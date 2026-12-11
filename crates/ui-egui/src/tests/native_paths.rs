@@ -79,6 +79,7 @@ fn saved_but_unavailable_view_reports_the_native_destination() {
         folders_added: 0,
         entries_copied: 0,
         entries_retained: 0,
+        encryption: None,
         bytes_written: 22,
         retained_crc32_verified: true,
         retained_copied: 0,
