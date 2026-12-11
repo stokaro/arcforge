@@ -12,7 +12,7 @@ pub use windows::{
     create_stage_directory, current_user_sid, discard_open_file, file_attributes, file_change_time,
     file_inheritance, input_file_identity, make_private_directory, open_directory_security,
     open_for_removal, open_input_metadata, open_to_move, owned_by_current_user, publish_open_file,
-    remote_volume, replace_open_file, volume_space,
+    remote_volume, remove_open_item, replace_open_file, volume_space,
 };
 
 #[cfg(windows)]

@@ -179,7 +179,7 @@ pub(super) fn remove(path: &Path, stamp: InputStamp, expected: Expected) -> Resu
         let item = arcforge_platform_fs::open_to_move(path).map_err(Refusal::Failed)?;
         let folder = item.metadata().map_err(Refusal::Failed)?.is_dir();
         check(stamp_of(&item).map_err(Refusal::Failed)?, folder)?;
-        arcforge_platform_fs::discard_open_file(&item).map_err(Refusal::Failed)
+        arcforge_platform_fs::remove_open_item(&item).map_err(Refusal::Failed)
     }
     #[cfg(not(windows))]
     match look(path) {

@@ -531,6 +531,55 @@ fn the_creation_time_moves_too() {
     assert_eq!(copy.modified().unwrap(), created + Duration::from_secs(60));
 }
 
+/// Windows removes a read-only file only when it is asked to.
+#[cfg(windows)]
+#[test]
+fn a_read_only_file_moves_to_another_volume() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let before = census(&folder.at("in"));
+    for name in ["in/letter.txt", "in/Project/notes.txt", "in/Project"] {
+        let mut permissions = fs::metadata(folder.at(name)).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(folder.at(name), permissions).unwrap();
+    }
+    let sources = compared(&folder, &paths);
+    let outcome = copy_over(&folder, &sources, &CancellationToken::new(), &mut |_| {});
+    let kept: Vec<_> = outcome.iter().filter(|outcome| outcome.kept()).collect();
+    assert!(kept.is_empty(), "{kept:?}");
+    assert!(census(&folder.at("in")).is_empty());
+    assert_eq!(census(&folder.at("done")), before);
+    for name in ["letter.txt", "Project/notes.txt", "Project"] {
+        let copy = folder.at("done").join(name);
+        let mut permissions = fs::metadata(&copy).unwrap().permissions();
+        assert!(permissions.readonly(), "{name}");
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&copy, permissions).unwrap();
+    }
+}
+
+/// The same for a copy that did not get complete.
+#[cfg(windows)]
+#[test]
+fn a_stopped_copy_of_a_read_only_file_is_removed() {
+    let folder = Folder::new();
+    let paths = folder.inputs();
+    let mut permissions = fs::metadata(&paths[1]).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&paths[1], permissions).unwrap();
+    let sources = compared(&folder, &paths[1..]);
+    let cancel = CancellationToken::new();
+    let outcome = copy_over(&folder, &sources, &cancel, &mut |work| {
+        if matches!(work, PostActionWork::Comparing { .. }) {
+            cancel.cancel();
+        }
+    });
+    assert!(outcome[0].kept(), "{outcome:?}");
+    assert!(census(&folder.at("done")).is_empty());
+    assert!(paths[1].exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_source_that_cannot_be_removed_is_not_copied() {
