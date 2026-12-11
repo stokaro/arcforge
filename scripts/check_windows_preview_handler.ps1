@@ -1396,6 +1396,7 @@ $Shell = New-Object -ComObject Shell.Application
 $Advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $ExtensionsChanged = $false
 $DetailsChanged = $false
+$FixturesWritten = $false
 $Explorer = $null
 $Frame = 0
 $Registered = $false
@@ -1775,6 +1776,7 @@ try {
     $Report.visibleWindowsAtStart = @([ArcForgePreviewPane]::VisibleTopWindows())
 
     # Fixtures.
+    $FixturesWritten = -not (Test-Path -LiteralPath $Folder)
     & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') $Folder
     if ($LASTEXITCODE -ne 0) { throw 'Could not write the preview fixtures.' }
     $Report.fixtures = @(Get-ChildItem -LiteralPath $Folder | ForEach-Object {
@@ -2351,6 +2353,14 @@ try {
             if ($null -eq $Report.detailsContainerBefore) { Remove-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -ErrorAction SilentlyContinue }
             else { Set-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -Type Binary -Value ([byte[]]$Report.detailsContainerBefore) }
         } catch { $Report.errors.Add("Restoring the preview pane setting failed: $($_.Exception.Message)") }
+    }
+    # A second check on the same machine writes the archives again.
+    if ($FixturesWritten) {
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Test-Path -LiteralPath $Folder) -and (Get-Date) -lt $deadline) {
+            try { Remove-Item -LiteralPath $Folder -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
+        }
+        if (Test-Path -LiteralPath $Folder) { $Report.errors.Add("The folder of the archives could not be removed: $Folder") }
     }
     if ($Registered) {
         try {
