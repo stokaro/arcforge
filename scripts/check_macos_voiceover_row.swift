@@ -535,35 +535,160 @@ main: do {
         return (entered, [])
     }
 
-    /// An archive view in a new ArcForge: enter the Archive group from the
-    /// top of the window, and then its list. Does the VoiceOver cursor reach
-    /// the items (#746), say their names, and take the keyboard with it?
-    /// Nothing is selected unless keys are pressed before.
-    func viewEntry(_ view: String, after keysBefore: [(CGKeyCode, String)] = []) throws -> [String: Any] {
-        let phase = "first entry, \(([view] + keysBefore.map { $0.1 }).joined(separator: " "))"
+    /// A new ArcForge that becomes the target, in front and with its archive
+    /// list filled. The caller ends it.
+    func startArcForge(_ archive: String, view: String, row: String) throws -> Process {
         let home = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings-\(view)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try Data("{\"appearance\":\"light\",\"list_view\":\"\(view)\"}".utf8).write(to: home.appendingPathComponent("settings.json"))
         let instance = Process()
         instance.executableURL = application.executableURL
-        instance.arguments = application.arguments
+        instance.arguments = [archive]
         instance.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
         try instance.run()
+        target = AXUIElementCreateApplication(instance.processIdentifier)
+        AXUIElementSetMessagingTimeout(target, 0.8)
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline && !archivePane().contains(where: { rowName($0).hasPrefix(row) }) { pause(0.3) }
+        _ = NSRunningApplication(processIdentifier: instance.processIdentifier)?.activate()
+        pause(2)
+        return instance
+    }
+    func archivePane() -> [AXUIElement] {
+        let pane = mainWindow(target).flatMap { tree($0).first { string($0, "AXRole") == "AXGroup" && name($0) == "Archive" } }
+        return pane.map { tree($0, limit: 120) } ?? []
+    }
+    /// An element by name in any window of the target.
+    func find(_ title: String, _ role: String? = nil) -> AXUIElement? {
+        let windows = attribute(target, "AXWindows") as? [AXUIElement] ?? []
+        return windows.flatMap { tree($0) }.first { node in
+            ((name(node) ?? "").hasPrefix(title) || string(node, "AXValue") == title) && (role == nil || string(node, "AXRole") == role) && frame(node) != nil
+        }
+    }
+    func waitFor(_ title: String, _ role: String? = nil, _ seconds: TimeInterval = 4) -> AXUIElement? {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until {
+            if let node = find(title, role) { return node }
+            pause(0.2)
+        }
+        return nil
+    }
+    /// The VoiceOver cursor to an element, through the pointer. The element
+    /// can be below the visible part of the Inspector.
+    func cursorTo(_ title: String, _ role: String? = nil, phase: String) -> [String: Any] {
+        guard let node = waitFor(title, role) else { return ["found": false] }
+        for _ in 0..<10 {
+            guard let box = find(title, role).flatMap(frame), let window = mainWindow(target).flatMap(frame) else { break }
+            if box.midY < window.maxY - 12 && !elementsAt(CGPoint(x: box.midX, y: box.midY), in: target).filter({ $0.contains(title) }).isEmpty { break }
+            CGWarpMouseCursorPosition(CGPoint(x: box.midX, y: min(box.midY, window.maxY - 80)))
+            CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -60, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            pause(0.4)
+        }
+        let box = find(title, role).flatMap(frame) ?? .zero
+        let center = CGPoint(x: box.midX, y: box.midY)
+        CGWarpMouseCursorPosition(center)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
+        pause(0.5)
+        let heard = press(96, vo.union(.maskShift), "VO-Shift-F5 on \(title)", phase: phase, listening: 2.5, extra: .maskSecondaryFn)
+        return ["found": true, "role": string(node, "AXRole") ?? "", "value": string(node, "AXValue") ?? "", "heard": heard,
+                "vo_cursor": log.last?["vo_cursor"] ?? "", "under_the_pointer": elementsAt(center, in: target)]
+    }
+
+    /// The pop-up buttons of the Inspector: what VoiceOver says for the
+    /// button, for its menu and after a choice (#678).
+    func popUpButtons() throws -> [String: Any] {
+        let phase = "pop-up buttons"
+        let instance = try startArcForge(CommandLine.arguments[2], view: "outline", row: "Guide.txt")
         defer {
             instance.terminate()
             instance.waitUntilExit()
         }
-        target = AXUIElementCreateApplication(instance.processIdentifier)
-        AXUIElementSetMessagingTimeout(target, 0.8)
-        func archivePane() -> [AXUIElement] {
-            let pane = mainWindow(target).flatMap { tree($0).first { string($0, "AXRole") == "AXGroup" && name($0) == "Archive" } }
-            return pane.map { tree($0, limit: 120) } ?? []
+        var result: [String: Any] = [:]
+        for _ in 0..<4 where selection(target) != ["Guide.txt"] { press(125, [], "Down (to Guide.txt)", phase: phase, listening: 1) }
+        result["selected"] = selection(target)
+        result["information"] = cursorTo("Information", "AXRadioButton", phase: phase)
+        press(49, vo, "VO-Space (Information)", phase: phase, listening: 1.5)
+        result["checksum"] = cursorTo("Checksum algorithm", "AXPopUpButton", phase: phase)
+        result["checksum_menu"] = [
+            "opened": press(49, vo, "VO-Space (opens the menu)", phase: phase, listening: 2.5),
+            "down": press(125, [], "Down (to SHA-256)", phase: phase, listening: 2),
+            "chosen": press(36, [], "Return (chooses it)", phase: phase, listening: 3),
+        ]
+        result["checksum_after"] = cursorTo("Checksum algorithm", "AXPopUpButton", phase: phase)
+        result["metadata"] = cursorTo("Filename and archive metadata", phase: phase)
+        press(49, vo, "VO-Space (opens the section)", phase: phase, listening: 1.5)
+        result["override"] = cursorTo("Override this entry's filename interpretation", "AXCheckBox", phase: phase)
+        result["override_pressed"] = press(49, vo, "VO-Space (turns it on)", phase: phase, listening: 2.5)
+        result["encoding"] = cursorTo("Filename encoding", "AXPopUpButton", phase: phase)
+        result["encoding_menu"] = [
+            "opened": press(49, vo, "VO-Space (opens the menu)", phase: phase, listening: 2.5),
+            "down": press(125, [], "Down (next item)", phase: phase, listening: 2),
+            "escape": press(53, [], "Escape (closes the menu)", phase: phase, listening: 2),
+        ]
+        result["cursor_after_escape"] = log.last?["vo_cursor"] ?? ""
+        result["windows"] = (attribute(target, "AXWindows") as? [AXUIElement] ?? []).map { name($0) ?? "" }
+        _ = run("/usr/sbin/screencapture", ["-x", output.deletingLastPathComponent().appendingPathComponent("voiceover-encoding.png").path])
+        for (key, title, value) in [("checksum", "Checksum algorithm", "CRC32"), ("checksum_after", "Checksum algorithm", "SHA-256"),
+                                    ("encoding", "Filename encoding", "Automatic")] {
+            let heard = (result[key] as? [String: Any])?["heard"] as? [String] ?? []
+            if !heard.contains(where: { $0.contains(title) && $0.contains(value) }) {
+                problems.append("\(phase), \(key): VoiceOver does not say \(title) with \(value): \(result[key] ?? "")")
+            }
         }
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline && !archivePane().contains(where: { rowName($0).hasPrefix("Guide.txt") }) { pause(0.3) }
-        _ = NSRunningApplication(processIdentifier: instance.processIdentifier)?.activate()
-        pause(2)
+        return result
+    }
+
+    /// A file over the automatic preview limit of 25 MiB: what does
+    /// VoiceOver say after Load preview?
+    func loadPreview() throws -> [String: Any] {
+        let phase = "load preview"
+        let large = output.deletingLastPathComponent().appendingPathComponent("voiceover/Large file.zip")
+        let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, size in (("Large.txt", 30 << 20), ("Small.txt", 64)):
+                line = f"{name} for VoiceOver.\\n"
+                archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), (line * (size // len(line) + 1))[:size], zipfile.ZIP_DEFLATED)
+        """, large.path], timeout: 60)
+        guard made.0 == 0 else { return ["error": made.1] }
+        let instance = try startArcForge(large.path, view: "outline", row: "Small.txt")
+        defer {
+            instance.terminate()
+            instance.waitUntilExit()
+        }
+        var result: [String: Any] = [:]
+        for _ in 0..<3 where selection(target) != ["Large.txt"] { press(125, [], "Down (to Large.txt)", phase: phase, listening: 2.5) }
+        result["selected"] = selection(target)
+        result["heard_on_the_file"] = log.last?["heard"] ?? []
+        result["button"] = cursorTo("Load preview", "AXButton", phase: phase)
+        result["heard_after_the_request"] = press(49, vo, "VO-Space (Load preview)", phase: phase, listening: 9)
+        return result
+    }
+
+    /// An archive view in a new ArcForge: enter the Archive group from the
+    /// top of the window, and then its list. Does the VoiceOver cursor reach
+    /// the items (#746), say their names, and take the keyboard with it?
+    /// Nothing is selected unless keys are pressed before.
+    func viewEntry(_ view: String, after keysBefore: [(CGKeyCode, String)] = [], searching: Bool = false) throws -> [String: Any] {
+        let phase = "first entry, \(([view] + keysBefore.map { $0.1 } + (searching ? ["text in Search Files"] : [])).joined(separator: " "))"
+        let instance = try startArcForge(CommandLine.arguments[2], view: view, row: "Guide.txt")
+        defer {
+            instance.terminate()
+            instance.waitUntilExit()
+        }
         for (code, key) in keysBefore { press(code, [], key, phase: phase + ", before", listening: 1.5) }
+        func searchText() -> String { targets(target)["search_files"].flatMap { string($0, "AXValue") } ?? "" }
+        if searching, let box = targets(target)["search_files"].flatMap(frame) {
+            for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: box.midX, y: box.midY), mouseButton: .left)?
+                    .post(tap: .cghidEventTap)
+                pause(0.1)
+            }
+            for (code, letter) in [(2, "d"), (31, "o"), (8, "c")] as [(CGKeyCode, String)] {
+                press(code, [], "\(letter) (in Search Files)", phase: phase + ", before", listening: 0.8)
+            }
+        }
+        let searchBefore = searchText()
         func selected() -> [String] { archivePane().filter { string($0, "AXSelected") == "true" }.map { rowName($0) } }
         // VoiceOver may move the selection, as in a native outline. It must
         // not open a folder or another archive.
@@ -608,6 +733,10 @@ main: do {
             let (item, heard) = (step["item"] as? String ?? "", step["heard"] as? [String] ?? [])
             if !heard.contains(where: { $0.contains(item) }) { problems.append("\(phase): \(step["key"] ?? "") goes to \(item), and VoiceOver says \(heard)") }
         }
+        entry["search_files_text"] = [searchBefore, searchText()]
+        if searchText() != searchBefore || searching && searchBefore != "doc" {
+            problems.append("\(phase): the text in Search Files was \(searchBefore), and is \(searchText()) (#753)")
+        }
         let previews = (entering + moved + arrow + rest).flatMap { $0["heard"] as? [String] ?? [] }.filter { $0.hasPrefix("Previewed ") }
         if !previews.isEmpty { problems.append("\(phase): VoiceOver says \(previews) for a preview that nobody asked for") }
         // The keyboard was in Search Files, and goes with the cursor.
@@ -627,7 +756,10 @@ main: do {
         let down: (CGKeyCode, String) = (125, "Down")
         entries["outline, a file selected"] = try viewEntry("outline", after: [down, down, down])
         entries["outline, an open folder selected"] = try viewEntry("outline", after: [down, (124, "Right")])
+        entries["outline, text in Search Files"] = try viewEntry("outline", searching: true)
         report["view_entries"] = entries
+        report["pop_up_buttons"] = try popUpButtons()
+        report["load_preview"] = try loadPreview()
     }
     if environment["VOICEOVER_PART"] == "views" {
         application.terminate()
