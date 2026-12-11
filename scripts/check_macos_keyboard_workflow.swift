@@ -469,6 +469,12 @@ func focusPlace() -> String {
     return "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")"
 }
 
+/// Whether the focused element is the archive list itself: with nothing
+/// selected a screen reader must be on the list, not on the window (#728).
+func focusIsTheListItself() -> Bool {
+    focused().map { text($0, "AXRole") == "AXOutline" && label($0) == "Archive contents" } ?? false
+}
+
 /// A trace of ArcForge's file system calls, to show whether a folder is read.
 final class FileTrace {
     private let process = Process()
@@ -907,6 +913,13 @@ do {
         capture("03-opened")
         return ["panel_buttons": panelButtons]
     }
+    try step("focus after an archive opens", recover: {}) {
+        let onList = (try? awaitState("focus on the list", timeout: 3) { focusIsTheListItself() ? true : nil }) != nil
+        let selected = [guide, notes].filter(isSelected)
+        try require(onList && selected.isEmpty,
+                    "With \(selected) selected the focused element is \(describe(focused())), not the list (#728)")
+        return ["focus": describe(focused()), "selected": selected]
+    }
     audit("workspace-opened")
 
     // The same shortcut later opens View > Inspector and Sort By. Trying it
@@ -1186,6 +1199,65 @@ do {
         moves.append(try lands(Key.escape, [], "Escape", on: "archive list"))
         try require(!moves.contains { $0["ok"] as? Bool != true }, "A key left a search field for the wrong place: \(moves)")
         return ["moves": moves]
+    }
+
+    try step("focus after a search hides the selection", recover: {}) {
+        for _ in 0..<3 where !isSelected(guide) { try key(Key.up, name: "Up") }
+        try require(isSelected(guide), "Guide.txt is not selected before the search")
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("Command-F did not focus a search field") { focusIsTextField() ? true : nil }
+        try type("notes", name: "notes")
+        _ = try awaitState("The search did not hide Guide.txt") { shown(notes) && !shown(guide) ? true : nil }
+        pause(0.4)
+        try key(Key.escape, name: "Escape (clear)")
+        _ = try awaitState("Escape did not restore both rows") { shown(notes) && shown(guide) ? true : nil }
+        let onList = (try? awaitState("focus on the list", timeout: 3) { focusIsTheListItself() ? true : nil }) != nil
+        let focus = describe(focused())
+        let selected = [guide, notes].filter(isSelected)
+        try key(Key.down, name: "Down")
+        pause(0.4)
+        let afterDown = [guide, notes].filter(isSelected)
+        try require(selected.isEmpty && onList, "With \(selected) selected the focused element is \(focus), not the list (#728)")
+        try require(afterDown.count == 1, "Down selected \(afterDown)")
+        return ["focus": focus, "selected": selected, "after_down": afterDown]
+    }
+
+    // A key acts only with its own modifiers (#729). The plain keys at the
+    // end are the control: without them a dead keyboard would pass.
+    try step("keys with an extra modifier do nothing", recover: {
+        for _ in 0..<2 where !sheets().isEmpty { try key(Key.escape, name: "Escape (recover)") }
+    }) {
+        for _ in 0..<3 where !isSelected(notes) { try key(Key.down, name: "Down") }
+        try require(isSelected(notes), "Notes.txt is not selected before the keys")
+        let before = rows().keys.sorted()
+        let title = windowTitle()
+        var seen: [[String: Any]] = []
+        for (code, flags, name) in [
+            (Key.o, [.maskControl, .maskCommand], "Control-Command-O"), (Key.r, [.maskControl, .maskCommand], "Control-Command-R"),
+            (Key.backspace, .maskAlternate, "Option-Delete"),
+        ] as [(CGKeyCode, CGEventFlags, String)] {
+            try key(code, flags, name: name)
+            pause(1.2)
+            seen.append(["key": name, "sheets": sheets().map(buttons), "rows": rows().keys.sorted(), "title": windowTitle()])
+            if !sheets().isEmpty { try key(Key.escape, name: "Escape (close \(name))") ; pause(0.6) }
+        }
+        try key(Key.backspace, name: "Delete")
+        pause(0.8)
+        let deleted = rows().keys.sorted()
+        try key(6, .maskCommand, name: "Command-Z")
+        pause(0.8)
+        let restored = rows().keys.sorted()
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let panel = (try? awaitState("Open panel", timeout: 6) { sheet(withButton: ["Open"]) }) != nil
+        try key(Key.escape, name: "Escape (close the panel)")
+        _ = try awaitState("The Open panel did not close") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        // The rename that follows starts from Notes.txt.
+        for _ in 0..<3 where !isSelected(notes) { try key(Key.down, name: "Down") }
+        let detail: [String: Any] = ["rows_before": before, "keys": seen, "delete": deleted, "undo": restored, "command_o_opens_the_panel": panel]
+        try require(deleted != before && restored == before && panel, "The plain keys did not work, so this proves nothing: \(detail)")
+        try require(!seen.contains { ($0["rows"] as? [String]) != before || !(($0["sheets"] as? [[String]]) ?? []).isEmpty || ($0["title"] as? String) != title },
+                    "A key acted with an extra modifier (#729): \(detail)")
+        return detail
     }
 
     try step("rename with Return") {

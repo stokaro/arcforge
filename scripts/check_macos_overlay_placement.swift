@@ -591,6 +591,14 @@ func shortcut(of title: String, in app: AXUIElement) -> [String: Any] {
 
 /// The two shortcuts ArcForge did not answer to, in an application:
 /// Control-Command-F for full screen and Control-F2 for the menu bar.
+/// Every full-screen item of the View menu: there must be one (#732).
+func fullScreenItems() -> [[String: Any]] {
+    guard let bar = element(appElement, "AXMenuBar"), let view = children(bar).first(where: { text($0, "AXTitle") == "View" }) else { return [] }
+    return children(view).flatMap(children).filter { (text($0, "AXTitle") ?? "").contains("Full Screen") }.map { item in
+        ["AXTitle", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXMenuItemCmdVirtualKey", "AXEnabled"]
+            .reduce(into: [String: Any]()) { $0[$1] = text(item, $1) ?? "none" }
+    }
+}
 func shortcutCheck(_ pid: pid_t) -> [String: Any] {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.8)
@@ -867,7 +875,18 @@ func filesHighlight() throws -> [String: Any] {
             }
         }
         let shown = rows.filter { $0["highlighted"] as? Bool == true }.compactMap { $0["name"] as? String }
-        steps[step] = ["rows": rows, "sidebar_color": empty, "highlighted": shown, "focus": describe(element(appElement, "AXFocusedUIElement"))]
+        var buttons: [String: Any] = [:]
+        for node in mainWindow().map({ descendants($0) }) ?? [] where text(node, "AXRole") == "AXButton" {
+            guard let name = label(node), ["Pin Folder to Sidebar", "Unpin Folder", "Rename Pinned Folder", "Move Location Up", "Move Location Down"].contains(name) else { continue }
+            buttons[name] = ["enabled": text(node, "AXEnabled") ?? "missing", "AXHelp": text(node, "AXHelp") ?? "none", "AXDescription": text(node, "AXDescription") ?? "none"]
+        }
+        if shown.first?.hasPrefix("Files sample.zip") == true {
+            for name in ["Unpin Folder", "Rename Pinned Folder", "Move Location Up", "Move Location Down"]
+            where (buttons[name] as? [String: String])?["enabled"] != "false" {
+                problems.append("\(step): \(name) is not off with an archive selected: \(buttons[name] ?? "missing")")
+            }
+        }
+        steps[step] = ["rows": rows, "buttons": buttons, "sidebar_color": empty, "highlighted": shown, "focus": describe(element(appElement, "AXFocusedUIElement"))]
         if shown.count != 1 || (highlighted.map { !shown[0].hasPrefix($0) } ?? false) {
             problems.append("\(step): \(shown) are highlighted, not only \(highlighted ?? "one row")")
         }
@@ -885,6 +904,14 @@ func filesHighlight() throws -> [String: Any] {
     try key(36)
     _ = try awaitState("Return did not open Files sample.zip", timeout: 10) { mainWindow().flatMap { text($0, "AXTitle") }?.contains("Files sample.zip") == true ? true : nil }
     look("the archive is open", frame: "17-files-opened", highlighted: nil)
+    if let row = named("Files sample.zip") {
+        var names: CFArray?
+        AXUIElementCopyAttributeNames(row, &names)
+        let all = (names as? [String] ?? []).reduce(into: [String: String]()) { if let value = text(row, $1) { $0[$1] = value } }
+        steps["open_archive_attributes"] = all
+        if !all.values.contains(where: { $0.contains("Open in this window") }) { problems.append("no attribute of the open archive says Open in this window: \(all)") }
+    }
+    steps["focus_after_opening"] = describe(element(appElement, "AXFocusedUIElement"))
     let before = ink["the keyboard on Downloads"] ?? 0, after = ink["the archive is open"] ?? 0
     steps["name_ink"] = ink
     if before <= 0 || after < before * 1.05 { problems.append("the open archive's name is not bolder: ink \(before) before, \(after) after") }
@@ -1060,6 +1087,17 @@ func rowFocusRequest() throws -> [String: Any] {
         part["selected_after_down"] = selection()
         entry["from_search_files, \(case_)"] = part
     }
+    if let search = findControls().search, let field = bounds(search),
+       let row = outlineRows("Files").first, let node = row["element"] {
+        click(CGPoint(x: field.midX, y: field.midY))
+        pause(0.3)
+        let before = describe(element(appElement, "AXFocusedUIElement"))
+        let result = AXUIElementSetAttributeValue(node as! AXUIElement, "AXFocused" as CFString, kCFBooleanTrue)
+        pause(0.8)
+        let focus = element(appElement, "AXFocusedUIElement")
+        entry["from_search_files, a Files row"] = ["row": row["name"] ?? "", "result": result.rawValue, "focus_before": before, "focus_after": describe(focus)]
+        if focus.flatMap(label) != row["name"] as? String { problems.append("a Files row: the keyboard stayed at \(describe(focus)) (#733)") }
+    } else { problems.append("no Files row to focus") }
     report["row_focus_request"] = entry
     try require(problems.isEmpty, "A focus request on a row from Search Files: \(problems.joined(separator: "; "))")
     try require(settable.boolValue && (entry["selected_after"] as? [String])?.contains(name) == true,
@@ -1228,9 +1266,15 @@ do {
     do {
         let entered = try setFullScreen(true)
         capture("02-full-screen")
+        let itemsInside = fullScreenItems()
         _ = record("full screen", baseline: ordinary)
         let left = try setFullScreen(false)
-        report["full_screen"] = ["entered_by": entered, "left_by": left]
+        let itemsOutside = fullScreenItems()
+        report["full_screen"] = ["entered_by": entered, "left_by": left, "menu_in_full_screen": itemsInside, "menu_in_a_window": itemsOutside]
+        for (items, title) in [(itemsInside, "Exit Full Screen"), (itemsOutside, "Enter Full Screen")]
+        where items.count != 1 || items[0]["AXTitle"] as? String != title {
+            failures.append("View does not show one \(title) item (#732): \(items)")
+        }
         capture("03-after-full-screen")
         _ = record("after full screen", baseline: ordinary)
         try require(entered == "Control-Command-F" && left == "Control-Command-F",
@@ -1305,7 +1349,11 @@ do {
     failures.append(String(describing: error))
 }
 if application.isRunning {
-    report["shortcuts: ArcForge"] = shortcutCheck(application.processIdentifier)
+    let shortcuts = shortcutCheck(application.processIdentifier)
+    report["shortcuts: ArcForge"] = shortcuts
+    for key in ["control_command_f", "globe_f"] where shortcuts[key] as? String != "entered full screen" {
+        failures.append("\(key) does not enter full screen (#732): \(shortcuts[key] ?? "not tried")")
+    }
     application.terminate()
     application.waitUntilExit()
 }

@@ -480,6 +480,20 @@ do {
     files["moves"] = [(115, "Home"), (125, "Down"), (125, "Down"), (119, "End"), (115, "Home")].map { code, name -> [String: Any] in
         ["key": name, "heard": press(CGKeyCode(code), [], name, phase: "files", listening: 2)]
     }
+    // The archive that is open here: what does VoiceOver say about it (#727)?
+    for _ in 0..<6 where focusDescription(app)["AXTitle"] != "Downloads" { press(125, [], "Down (to Downloads)", phase: "files", listening: 1) }
+    let archiveTitle = URL(fileURLWithPath: CommandLine.arguments[2]).lastPathComponent
+    press(124, [], "Right (opens Downloads)", phase: "files", listening: 2)
+    for _ in 0..<4 where focusDescription(app)["AXTitle"]?.hasPrefix(archiveTitle) != true { press(125, [], "Down (to the archive)", phase: "files", listening: 1) }
+    // Away and back, then long enough for a help text.
+    press(126, [], "Up", phase: "files", listening: 1.5)
+    let heardOnArchive = press(125, [], "Down to the open archive", phase: "files", listening: 9)
+    files["open_archive"] = ["focus": focusDescription(app), "heard": heardOnArchive,
+                             "cursor_to_focus": press(118, vo.union(.maskShift), "VO-Shift-F4 (cursor to keyboard focus)", phase: "files", listening: 4, extra: .maskSecondaryFn),
+                             "help": press(4, vo.union(.maskShift), "VO-Shift-H (help tag)", phase: "files", listening: 3)]
+    press(123, [], "Left (to Downloads)", phase: "files", listening: 1.2)
+    press(123, [], "Left (closes Downloads)", phase: "files", listening: 1.5)
+    press(115, [], "Home", phase: "files", listening: 1.2)
     note("files tree", files)
     report["files_tree"] = files
 
@@ -773,7 +787,7 @@ do {
             problems.append("\(item["key"] ?? "") did not leave the path bar (#718)")
         }
         // A file cannot open, so VoiceOver must not call it collapsed (#715).
-        let files = ["Guide.txt", "Notes.txt", "Readme.txt"]
+        let files = ["Guide.txt", "Notes.txt", "Readme.txt", "VoiceOver rows.zip"]
         let wrong = phrases.filter { phrase in files.contains { phrase.contains("\($0) collapsed") || phrase.contains("\($0) expanded") } }
         if !wrong.isEmpty { problems.append("VoiceOver says that a file is open or closed (#715): \(Set(wrong).sorted())") }
         for word in ["collapsed", "expanded"] where !phrases.contains(where: { $0.contains("Docs") && $0.contains(word) }) {
