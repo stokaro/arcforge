@@ -1026,9 +1026,10 @@ function Get-ConsoleWindows {
     @([ArcForgeWindows]::List() | Where-Object { $_[2] -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'PseudoConsoleWindow') })
 }
 # The console windows that appeared since $Before. Other programs of the
-# machine open consoles at any time, so a window counts as ArcForge's if its
-# process is ArcForge or was started by it. Windows Terminal hosts consoles of
-# any process, so its windows always count.
+# machine, such as the runner's agent, open consoles at any time, so a window
+# counts as ArcForge's if its process is ArcForge or was started by it. When
+# Windows Terminal shows the console of a program, that program still has a
+# conhost.exe of its own, which Get-ConsoleChildren finds.
 function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
     $found = [ordered]@{ arcforge = @(); others = @() }
     foreach ($window in @(Get-ConsoleWindows | Where-Object { $Before -notcontains $_[0] })) {
@@ -1040,8 +1041,7 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
             $next = Get-CimInstance Win32_Process -Filter "ProcessId = $($next.ParentProcessId)"
         }
         $entry = "$($window[2]) '$($window[3])' of $($owner.Name) ($($chain -join ' < '))"
-        $own = $chain -contains $ProcessId -or $window[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS'
-        $found[$(if ($own) { 'arcforge' } else { 'others' })] += $entry
+        $found[$(if ($chain -contains $ProcessId) { 'arcforge' } else { 'others' })] += $entry
     }
     $found
 }
