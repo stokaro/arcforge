@@ -904,23 +904,36 @@ function Find-Windows([int]$ProcessId) {
 function Get-ConsoleWindows {
     @([ArcForgeWindows]::List() | Where-Object { $_[2] -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'PseudoConsoleWindow') })
 }
+# The processes ArcForge started, directly or through another one. A process
+# may end while this looks, and Windows uses the number of an ended parent
+# again, so a child must be younger than ArcForge.
+function Get-Descendants([int]$ProcessId) {
+    $all = @(Get-CimInstance Win32_Process)
+    $root = $all | Where-Object { $_.ProcessId -eq $ProcessId } | Select-Object -First 1
+    if (-not $root) { return }
+    $seen = @($ProcessId)
+    $parents = @($ProcessId)
+    while ($parents.Count -gt 0) {
+        $children = @($all | Where-Object {
+            $parents -contains $_.ParentProcessId -and $seen -notcontains $_.ProcessId -and $_.CreationDate -ge $root.CreationDate
+        })
+        $parents = @($children | ForEach-Object { [int]$_.ProcessId })
+        $seen += $parents
+        $children
+    }
+}
 # The console windows that appeared since $Before. Other programs of the
 # machine, such as the runner's agent, open consoles at any time, so a window
-# counts as ArcForge's if its process is ArcForge or was started by it. When
+# counts as ArcForge's if its process is ArcForge or one it started. When
 # Windows Terminal shows the console of a program, that program still has a
-# conhost.exe of its own, which Get-ConsoleChildren finds.
+# conhost.exe of its own, which Get-ConsoleHosts finds.
 function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
     $found = [ordered]@{ arcforge = @(); others = @() }
+    $own = @($ProcessId) + @(Get-Descendants $ProcessId | ForEach-Object { [int]$_.ProcessId })
     foreach ($window in @(Get-ConsoleWindows | Where-Object { $Before -notcontains $_[0] })) {
-        $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($window[1])"
-        $chain = @($window[1])
-        $next = $owner
-        while ($next -and $chain.Count -lt 16 -and $chain -notcontains $next.ParentProcessId) {
-            $chain += $next.ParentProcessId
-            $next = Get-CimInstance Win32_Process -Filter "ProcessId = $($next.ParentProcessId)"
-        }
-        $entry = "$($window[2]) '$($window[3])' of $($owner.Name) ($($chain -join ' < '))"
-        $found[$(if ($chain -contains $ProcessId) { 'arcforge' } else { 'others' })] += $entry
+        $process = Get-Process -Id $window[1] -ErrorAction SilentlyContinue
+        $name = if ($process) { $process.ProcessName } else { 'a process that has ended' }
+        $found[$(if ($own -contains $window[1]) { 'arcforge' } else { 'others' })] += "$($window[2]) '$($window[3])' of $name ($($window[1]))"
     }
     $found
 }
@@ -986,8 +999,8 @@ function Save-ProgramsAndFeatures([string]$Name) {
     }
     Note 'Programs and Features did not open.'
 }
-function Get-ConsoleChildren([int]$ProcessId) {
-    @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ProcessId" | Where-Object { $_.Name -in @('conhost.exe', 'OpenConsole.exe', 'WindowsTerminal.exe') })
+function Get-ConsoleHosts([int]$ProcessId) {
+    @(Get-Descendants $ProcessId | Where-Object { $_.Name -in @('conhost.exe', 'OpenConsole.exe', 'WindowsTerminal.exe') })
 }
 # Wait for an ArcForge to close; if it does not, name its windows: a native
 # alert it opened holds the window open.
@@ -1163,7 +1176,7 @@ Invoke-Check 'startup-failure-dialog' {
     Assert ($dialog[3] -eq 'ArcForge') "Dialog title '$($dialog[3])'"
     Assert (($texts -join ' ') -match 'could not start' -and ($texts -join ' ') -match 'OpenGL') "Dialog text: $($texts -join ' | ')"
     $new = Get-NewConsoles $consoles $process.Id
-    Assert ($new.arcforge.Count -eq 0 -and @(Get-ConsoleChildren $process.Id).Count -eq 0) "A console appeared with the dialog: $($new.arcforge -join '; ')"
+    Assert ($new.arcforge.Count -eq 0 -and @(Get-ConsoleHosts $process.Id).Count -eq 0) "A console appeared with the dialog: $($new.arcforge -join '; ')"
     [ArcForgeWindows]::ClickCancel($dialog[0])
     Assert ($process.WaitForExit(15000)) 'ArcForge did not exit after Close.'
     Assert ($process.ExitCode -eq 1) "Exit code $($process.ExitCode) after a startup failure."
@@ -1182,8 +1195,8 @@ Invoke-Check 'first-launch-without-console' {
     Assert ($null -ne $window) 'ArcForge opened no window; a machine without OpenGL 2.0 needs -OpenGl.'
     Save-Capture $window[0] '04-first-launch' 'ArcForge started from its Start menu shortcut after a per-user installation' -Fit
     $new = Get-NewConsoles $consoles $process.Id
-    $children = @(Get-ConsoleChildren $process.Id)
-    Assert ($new.arcforge.Count -eq 0 -and $children.Count -eq 0) "A console appeared: $($new.arcforge.Count) windows, $($children.Count) hosts. $($new.arcforge -join '; ')"
+    $hosts = @(Get-ConsoleHosts $process.Id)
+    Assert ($new.arcforge.Count -eq 0 -and $hosts.Count -eq 0) "A console appeared: $($new.arcforge.Count) windows, $($hosts.Count) hosts. $($new.arcforge -join '; ')"
     # Without unsaved changes ArcForge never holds up a logoff.
     $logoff = [ArcForgeWindows]::QueryLogoff($window[0])
     Assert ($logoff -eq 1) "An unchanged window answered a logoff with $logoff."
