@@ -234,6 +234,14 @@ so that macOS runs it where it is; a copy made by scripting Finder's
 `duplicate` was not marked (`0081`), and macOS ran it translocated, from a
 random read-only folder, which a user's copy is not.
 
+The drag must not rest on the folder. The check first held the app there
+for almost a second, so Finder opened the Applications folder under the
+pointer. That went unnoticed until Software Update had volumes with long
+names mounted on a runner: the new window's sidebar was then so wide that
+the drop landed on its Downloads item, in two of seven runs on Apple
+silicon (#570). Nothing in the image causes this. The check now drops at
+once and measures the window at the drop point before it does.
+
 The free direct download is the same kind of image: signed ad hoc, never
 notarized. Its users take this path on the first install and again after
 every update, since each download is a new copy that Apple has not

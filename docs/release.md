@@ -691,8 +691,15 @@ Services' default apps are compared before and after, the Quick Look
 extension's registration is followed through upgrade and uninstall, and
 Finder moves the app to the Trash. A step that Finder or `hdiutil` refuses
 fails the check; where it falls back to go on, the fallback is recorded and
-the check still fails. If the drag misses Applications, the report says where
-the app went, and the screen before and after the drag is kept.
+the check still fails.
+
+The drag ends with a prompt drop. Finder opens a folder that a drag rests
+on, and a drop then goes to whatever the new window has under the pointer.
+So right before the drop the check requires that the image's own window is
+still at the drop point. If it is not, the check cancels the drag and fails
+with the windows it found there. It never drags twice. Whenever the app does
+not arrive in Applications, the report also says where it went, and the
+screen before and after the drag is kept.
 
 CI runs it on main only; pull requests skip it. The **Disk image install
 macOS 15 ARM64** job (`macos-dmg-install`) takes the aarch64 image the
