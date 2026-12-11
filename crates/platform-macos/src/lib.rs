@@ -430,6 +430,22 @@ pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String
     }
 }
 
+/// Whether the shell finds an overflow button in the default toolbar, for each
+/// width of a window that is never shown. Each width has some seconds to give
+/// the answer in `expected`. For a test, on the main thread.
+#[doc(hidden)]
+pub fn overflow_button_found(expected: &[(f64, bool)]) -> Result<Vec<bool>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::overflow_button_found(expected)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = expected;
+        Err("AppKit toolbars are only on macOS".into())
+    }
+}
+
 /// The titles of the toolbar's Move menu and whether each is enabled, as
 /// `first` made it and `then` changed it. For a test, on the main thread.
 #[doc(hidden)]
@@ -705,6 +721,9 @@ pub enum WorkspaceControl {
     InspectorPreview,
     OpenArchive,
     NewArchive,
+    /// The button AppKit adds to a toolbar with hidden buttons. It is in the
+    /// title bar and not over the workspace.
+    ToolbarOverflow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

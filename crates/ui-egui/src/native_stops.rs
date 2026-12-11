@@ -19,6 +19,10 @@ pub enum NativeControl {
     InspectorPreview,
     OpenArchive,
     NewArchive,
+    /// The button that opens the toolbar's overflow menu. It is not over the
+    /// workspace, and its place is before the archive list only while the
+    /// keyboard came from it.
+    ToolbarOverflow,
 }
 
 impl NativeControl {
@@ -32,7 +36,11 @@ impl NativeControl {
     fn needs_keyboard_navigation(self) -> bool {
         matches!(
             self,
-            Self::FilesRefresh | Self::ArchivePath | Self::InspectorTabs | Self::InspectorPreview
+            Self::FilesRefresh
+                | Self::ArchivePath
+                | Self::InspectorTabs
+                | Self::InspectorPreview
+                | Self::ToolbarOverflow
         )
     }
 }
@@ -48,6 +56,16 @@ pub(super) struct NativeStops {
     backward: bool,
     /// The controls that did not take the keyboard since the last Tab.
     refused: Vec<NativeControl>,
+    /// Tab went from the toolbar's overflow button to the archive list, and the
+    /// keyboard is still there. Shift-Tab goes back to the button (#781).
+    came_from_overflow: bool,
+}
+
+impl NativeStops {
+    /// The keyboard goes to the archive list from another place.
+    pub(super) fn forget_overflow(&mut self) {
+        self.came_from_overflow = false;
+    }
 }
 
 impl ArchiveWorkspace {
@@ -66,7 +84,12 @@ impl ArchiveWorkspace {
     ) {
         self.native_stops.backward = !forward;
         self.native_stops.refused.clear();
-        self.go_on_from(control, context);
+        if control == NativeControl::ToolbarOverflow && forward {
+            self.leave_search(context);
+            self.native_stops.came_from_overflow = true;
+        } else {
+            self.go_on_from(control, context);
+        }
     }
 
     fn go_on_from(&mut self, control: NativeControl, context: &Context) {
@@ -95,6 +118,23 @@ impl ArchiveWorkspace {
     /// Keep the place of a visible AppKit control in the Tab order.
     pub(super) fn native_stop(&mut self, ui: &Ui, control: NativeControl, bounds: Rect) {
         if self.reaches_native_stop(ui, control, bounds) {
+            self.native_stops.entering = Some(control);
+        }
+    }
+
+    /// The place of the toolbar's overflow button, just before the archive
+    /// list. A lasting place would close the way to the stops before the list,
+    /// because Shift-Tab goes from the toolbar to the list again.
+    pub(super) fn toolbar_overflow_stop(&mut self, ui: &Ui) {
+        let control = NativeControl::ToolbarOverflow;
+        if !self.native_stops.came_from_overflow
+            && self.native_stops.leaving != Some((control, false))
+        {
+            return;
+        }
+        let bounds = Rect::from_min_size(ui.max_rect().min, egui::Vec2::ZERO);
+        if self.reaches_native_stop(ui, control, bounds) {
+            self.native_stops.came_from_overflow = false;
             self.native_stops.entering = Some(control);
         }
     }
@@ -159,9 +199,12 @@ impl ArchiveWorkspace {
 
     /// The control the keyboard left is no longer on screen: continue from the
     /// archive list.
-    pub(super) fn finish_native_stops(&mut self) {
+    pub(super) fn finish_native_stops(&mut self, context: &Context) {
         if self.native_stops.leaving.take().is_some() {
             self.pane_focus_requested = Some(pane_focus::Pane::Archive);
+        }
+        if self.archive_focus_holder(context).is_none() {
+            self.native_stops.came_from_overflow = false;
         }
     }
 }

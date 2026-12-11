@@ -188,6 +188,14 @@ Tab and Shift-Tab then go to the stop after or before it (#718). In Settings
 and in the filename review, **Keyboard navigation** lets Tab reach each control
 (#758).
 
+On macOS, a narrow window has some of the toolbar's buttons in the menu of the
+**»** button. With **Keyboard navigation** on, Tab in the toolbar's search
+field goes to that button first, and from there to the archive list. Shift-Tab
+goes back the same way while the keyboard is still on the list, also after an
+arrow key. After the keyboard has been elsewhere, Shift-Tab in the list goes to
+the stop before the list, as it does without the **»** button. The order is the
+same in full screen (#781).
+
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
 The macOS path bar below the list follows a single selected item. Click a

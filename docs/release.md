@@ -102,9 +102,10 @@ extension point `com.apple.quicklook.preview`, the bundle and executable
 paths, the bundle ID, version and build, the architecture (from the
 executable's Mach-O CPU type; `universal` for the merged bundle), the
 minimum macOS, the executable's
-SHA-256, the declared content types, the license (MIT) and the notices
-that cover it (the app's `Contents/Resources/LICENSE`, `NOTICE`,
-`THIRD_PARTY_NOTICES.md` and `licenses`), the signature (`ad-hoc`, or
+SHA-256, the declared content types, the license of its own code (PolyForm Strict,
+[licensing](decisions/licensing.md)) and the notices that cover it (the app's
+`Contents/Resources/LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses`
+and `licenses/PolyForm-Strict-1.0.0.txt`), the signature (`ad-hoc`, or
 `developer-id` when the bundle carries the notarization report) and the
 evidence classes below. The record does not depend on the edition: the
 extension's identifier is the app's plus `.quicklook` in every edition,

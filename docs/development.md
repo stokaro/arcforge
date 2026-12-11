@@ -74,7 +74,7 @@ cargo xtask type-capture --directory target/native-type/local-review
 
 `xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
 
-`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone. `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
+`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release
@@ -287,10 +287,31 @@ desktop run does not.
 
 `scripts/check_macos_toolbar_overflow.swift` compares the toolbar's overflow
 menu with the buttons that are not in the toolbar, at 1050 and 900 points. It
-opens the menu with a real click, so it refuses to run anywhere except on a
-GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the bundle
-that the open-documents check unpacked. Its `report.json` is in the
+also follows Tab and Shift-Tab between the search field, the overflow button
+and the archive list, with **Keyboard navigation** on and off. It sends real
+clicks and keys and changes that setting, so it refuses to run anywhere except
+on a GitHub-hosted runner. CI's macOS native jobs run it on macOS 15 with the
+bundle that the open-documents check unpacked. Its `report.json` is in the
 `toolbar-overflow` folder of the native GUI evidence.
+
+### macOS keyboard check
+
+`scripts/check_macos_keyboard_workflow.swift` opens, browses, searches,
+renames, saves, extracts, sorts and closes an archive with the keyboard alone,
+and reads the state after each step from the accessibility tree. Then it starts
+ArcForge again with **Keyboard navigation** on, and Tab must reach each enabled
+control of every page of Settings, of the filename review, of **Open by Path…**,
+of the extraction sheets and of New Archive with its password sheet. Settings
+is a native window of its own: the check opens it with Command-Comma, moves
+through its pages with the arrow keys, and expects the keyboard back in the
+archive list after Command-W.
+
+It needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool, and
+it runs only on a GitHub-hosted runner, on a display that is large enough for
+the window (`capture_macos_window.swift --fit-desktop`). No CI job runs it.
+Start it from a probe branch after a change to the keyboard focus, to Settings
+or to the sheets. Its output folder also holds a fixture of 4 GiB, so upload
+only the `.json`, `.txt` and `.png` files.
 
 ### macOS test VMs
 
