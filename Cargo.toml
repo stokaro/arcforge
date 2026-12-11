@@ -71,6 +71,8 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# Set by `cargo xtask --variant app-store`; see docs/decisions/build-variants.md.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"

@@ -42,6 +42,8 @@ tempfile = "=3.27.0"
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+# As in the workspace's lints, which this crate cannot inherit.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
 
 [lints.clippy]
 dbg_macro = "deny"

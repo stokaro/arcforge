@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod archive;
+mod build_variant;
 mod durable;
 pub mod quicklook;
 pub mod settings;
@@ -9,6 +10,7 @@ pub mod settings;
 use std::fmt;
 
 use archive::{ArchiveCapability, FormatCapabilities, ProviderDescriptor, builtin_registry};
+pub use build_variant::BuildVariant;
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -6,7 +6,7 @@
   "files": {
     ".gitattributes": "cf8f8e22130c33f3c1f7ffce625f8850f3d6956e1d95471732bf8675de0de0ed",
     "Cargo.lock": "1352318d07e1fca1f9f306074d6edcd1b8453c56526720fec26200f5a47a2577",
-    "Cargo.toml": "0d7ea7ae02d971a965abf50ceb977a627daf1a119494f7d4f1d6843135cfb716",
+    "Cargo.toml": "ba31fa8905460a6534e64206393593c1c05e67cd0fa9778cfbfe52de47649bf9",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "31d08610a8879c02c14c0a85c03ea670074fb5c0885bec903cf2f846118c0463",
     "apps/arcforge/Cargo.toml": "0e0b2295d08bb85c65946f8d03964ce0a13613aa770dbde2b8d13914764f8abf",
@@ -19,7 +19,7 @@
     "crates/platform-macos/Cargo.toml": "4ac5236d689012f9e5613ae29973251f7f333838cf7128a26ce173fde756bde2",
     "crates/platform-windows/Cargo.toml": "5c5c6f43b62228cd5bbbfae5a3ae4881f9fdf550ae873d5c9f593c9d75d39ddf",
     "crates/preview-windows/Cargo.toml": "393eba614149cdf98608ce88e47598d702124a57e24131dad9ec4a81e905aeb5",
-    "crates/quicklook-macos/Cargo.toml": "5933490cca88fb2ae9ffe134eab320f77b3036ec2d2efad158986a07cd249e86",
+    "crates/quicklook-macos/Cargo.toml": "d376ae8a7bebd7a4d443624039f95d2841caeef55d20b00939bdc6048f48533e",
     "crates/save-name/Cargo.toml": "9e56f815ae642be1f8be03d8be8e156ea4b2b9b20f1087265153bbc692bd4f77",
     "crates/ui-egui/Cargo.toml": "d68463aea4b6449f256bd49166ccbb75075dc7cc9b7b8dbd8bd5cfae3a2c2098",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
