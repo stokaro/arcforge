@@ -2,9 +2,9 @@
   "status": "passed",
   "stage": "open Speech recap",
   "product": {
-    "application_sha256": "e2ad2f9defcba6e171fdbafc6110764b26db1d70f0fe4d513363ddabf5ea9046",
-    "driver_commit": "94a7e830dd21ca66a439e7d0e024f2ea8d5aa581",
-    "product_commit": "ac84fd7c8406803bae1dffbc83180e2428fea59d"
+    "application_sha256": "2ceda70f4fd0df55056873e76cb044289c906cfbc755567da8bc0fdf0e8bc8ea",
+    "driver_commit": "3aa75d6732e3cd564e849baf31fa0251e49188a6",
+    "product_commit": "e945d3403bc277c76e9cb905afda8506102ee294"
   },
   "desktop": {
     "product": "Windows 10 Enterprise",
@@ -12,7 +12,7 @@
     "build": "26200.9974",
     "architecture": "Arm64",
     "runner_image": "win11-vs2026-arm64",
-    "runner_image_version": "20261207.238.1",
+    "runner_image_version": "20261127.230.1",
     "screen": [
       1024,
       768
@@ -29,8 +29,8 @@
   "after_title_command": {
     "title": "Narrator reading.zip - ArcForge",
     "focused": {
-      "name": "Narrator reading.zip - ArcForge",
-      "control_type": "Window",
+      "name": "Archive contents",
+      "control_type": "Tree",
       "automation_id": "",
       "value": null,
       "selected": null,
@@ -74,11 +74,6 @@
   ],
   "checksum_trail": [
     "Workspace speech proof.txt",
-    "File",
-    "Edit",
-    "View",
-    "Go",
-    "Help",
     "Files",
     "Open",
     "Add files",
@@ -90,10 +85,7 @@
     "Search Files",
     "Refresh folder",
     "Pin Folder to Sidebar",
-    "Desktop",
-    "Documents",
     "Downloads",
-    "No archives",
     "Resize panel",
     "File",
     "Info",
@@ -114,152 +106,112 @@
     {
       "name": "Checksum algorithm",
       "control_type": "ComboBox",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Read the complete preview and verify CRC32",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Copy CRC32",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Resize panel",
       "control_type": "Separator",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Narrator reading.zip",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Workspace speech proof.txt",
       "control_type": "TreeItem",
-      "archive_row": true
-    },
-    {
-      "name": "File",
-      "control_type": "Button",
-      "archive_row": false
-    },
-    {
-      "name": "Edit",
-      "control_type": "Button",
-      "archive_row": false
-    },
-    {
-      "name": "View",
-      "control_type": "Button",
-      "archive_row": false
-    },
-    {
-      "name": "Go",
-      "control_type": "Button",
-      "archive_row": false
-    },
-    {
-      "name": "Help",
-      "control_type": "Button",
-      "archive_row": false
+      "list": "archive"
     },
     {
       "name": "Files",
       "control_type": "CheckBox",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Open",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Add files",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Extract",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Delete selected",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "View",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Search archive",
       "control_type": "CheckBox",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Inspector",
       "control_type": "CheckBox",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Search Files",
       "control_type": "Edit",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Refresh folder",
       "control_type": "Button",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Pin Folder to Sidebar",
       "control_type": "Button",
-      "archive_row": false
-    },
-    {
-      "name": "Desktop",
-      "control_type": "ListItem",
-      "archive_row": false
-    },
-    {
-      "name": "Documents",
-      "control_type": "ListItem",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Downloads",
-      "control_type": "ListItem",
-      "archive_row": false
-    },
-    {
-      "name": "No archives",
-      "control_type": "ListItem",
-      "archive_row": false
+      "control_type": "TreeItem",
+      "list": "files"
     },
     {
       "name": "Resize panel",
       "control_type": "Separator",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "File",
       "control_type": "TabItem",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Info",
       "control_type": "TabItem",
-      "archive_row": false
+      "list": ""
     },
     {
       "name": "Hex",
       "control_type": "TabItem",
-      "archive_row": false
+      "list": ""
     }
   ],
   "tab_problems": [],
@@ -346,11 +298,6 @@
     ],
     "checksum_trail": [
       "Workspace speech proof.txt",
-      "File",
-      "Edit",
-      "View",
-      "Go",
-      "Help",
       "Files",
       "Open",
       "Add files",
@@ -362,10 +309,7 @@
       "Search Files",
       "Refresh folder",
       "Pin Folder to Sidebar",
-      "Desktop",
-      "Documents",
       "Downloads",
-      "No archives",
       "Resize panel",
       "File",
       "Info",
@@ -404,7 +348,7 @@
   "recap": {
     "recap_window": "Speech recap",
     "text": [
-      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, \rNarrator reading.zip - ArcForge region\rPreviewed 39 bytes · CRC32 verified, \rArchive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, 1 of 2 level 1, selected, \rFile, button, \rEdit, button, \rView, button, \rGo, button, \rHelp, button, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rDesktop, 1 of 4, off, \rDocuments, 2 of 4, off, \rDownloads, 3 of 4, on, \rNo archives, 4 of 4, off, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, selected, \rInfo tab item, 2 of 3, \rSpace\rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rChecksum algorithm, CRC32, combo box, collapsed, \rRead the complete preview and verify CRC32, button, \rCopy CRC32, button, \rResize panel, separator, \rNarrator reading.zip, button, \rArchive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected, \rFile, button, \rEdit, button, \rView, button, \rGo, button, \rHelp, button, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rDesktop, 1 of 4, off, \rDocuments, 2 of 4, off, \rDownloads, 3 of 4, on, \rNo archives, 4 of 4, off, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, \rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rRead the complete preview and verify CRC32, button, \rCopy CRC32, button, \rResize panel, separator, \rNarrator reading.zip, button, \rArchive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected, \r1\r2 visible rows · 2 archive entries, \r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt disabled.\rWorkspace speech proof.txt, 1 of 2, selected, \r2\r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt disabled.\r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt, 1 of 2 level 1, selected, \rFile, button, \rEdit, button, \rView, button, \rGo, button, \rHelp, button, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rDesktop, 1 of 4, off, \rDocuments, 2 of 4, off, \rDownloads, 3 of 4, on, \rNo archives, 4 of 4, off, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, \rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rInspector tab, Hex tab item, 3 of 3, \rInfo tab item, 2 of 3, selected, \rFile tab item, 1 of 3, \rSpace\rFile tab item, 1 of 3, selected, \r,\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, ",
+      "\rStarting Narrator\rNarrator reading.zip - ArcForge region, Archive contents, tree, \rNarrator reading.zip - ArcForge region\rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, 1 of 2 level 1, selected, \rPreviewed 39 bytes · CRC32 verified, \rWorkspace speech proof.txt, 1 of 2 level 1, selected, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, selected, \rInfo tab item, 2 of 3, \rSpace\rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rChecksum algorithm, CRC32, combo box, collapsed, \rRead the complete preview and verify CRC32, button, \rCopy CRC32, button, \rResize panel, separator, \rNarrator reading.zip, button, \rArchive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, \rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rRead the complete preview and verify CRC32, button, \rCopy CRC32, button, \rResize panel, separator, \rNarrator reading.zip, button, \rArchive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected, \r1\rWorkspace speech proof.txt disabled.\r2 visible rows · 2 archive entries, \r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt, 1 of 2, selected, \r2\r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt disabled.\r2 visible rows · 2 archive entries, \rWorkspace speech proof.txt, 1 of 2 level 1, selected, \rFiles check box checked, \rOpen, button, \rAdd files, button, \rExtract, button, \rDelete selected, button, \rView, button, \rSearch archive check box unchecked, \rInspector check box checked, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rInspector tab, File tab item, 1 of 3, \rInfo tab item, 2 of 3, selected, \rHex tab item, 3 of 3, \rChecksum algorithm, CRC32, combo box, collapsed, \rInspector tab, Hex tab item, 3 of 3, \rInfo tab item, 2 of 3, selected, \rFile tab item, 1 of 3, \rSpace\rFile tab item, 1 of 3, selected, \r,\rArcForge Settings dialog, General tab item, 1 of 2, selected, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, \rArchive filename fallback, Automatic (use filename evidence), combo box, collapsed, Alt+ f, ",
       "Vertical"
     ]
   },
@@ -412,8 +356,8 @@
     "title": true,
     "row": true,
     "row_lines": [
-      "Archive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected",
       "Workspace speech proof.txt, 1 of 2 level 1, selected",
+      "Archive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected",
       "Workspace speech proof.txt disabled.",
       "Workspace speech proof.txt, 1 of 2, selected"
     ],
@@ -425,6 +369,9 @@
     "list_row_position": true,
     "list_stop_lines": [
       "Archive contents tree, Workspace speech proof.txt, 1 of 2 level 1, selected"
+    ],
+    "files_stop_lines": [
+      "Files tree, Downloads, 3 of 3 level 1, expanded, selected"
     ],
     "list_stop_row": true,
     "checksum_lines": [
