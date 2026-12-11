@@ -46,6 +46,7 @@ mod extraction_form;
 mod extraction_progress;
 mod file_icons;
 mod filename_review;
+mod form;
 pub(crate) mod open_documents;
 mod open_path;
 mod password;
@@ -57,6 +58,7 @@ pub use file_icons::{
     disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
     generic_file_icon,
 };
+pub use form::FormWindow;
 pub use password::ask_password;
 pub use save_panel::save_panel;
 
@@ -568,7 +570,9 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::NewArchive | Self::Open | Self::Settings => state.can_open,
+            Self::NewArchive | Self::Open => state.can_open,
+            // Windows of their own, which a running task does not block.
+            Self::Settings | Self::Activity => true,
             Self::OpenByPath => state.can_open_by_path,
             Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::MacMetadata => state.can_choose_mac_metadata,
@@ -978,6 +982,11 @@ define_class!(
                     return;
                 }
             }
+            if let Some(window) = form::key_panel(self.mtm())
+                && self.form_window_command(&window, action, sender)
+            {
+                return;
+            }
             let conflict_sheet = self.ivars().extraction_conflicts.get().filter(|sheet| sheet.is_key());
             let options_sheet = self.ivars().extraction_form.get().filter(|sheet| sheet.is_key());
             let progress_sheet = self.ivars().extraction_progress.get().filter(|sheet| sheet.is_key());
@@ -1262,6 +1271,33 @@ define_class!(
 );
 
 impl ShellTarget {
+    /// The menu commands that belong to a form window while it has the
+    /// keyboard. Its text and tables must never edit the archive. False
+    /// leaves the command to the workspace.
+    fn form_window_command(
+        &self,
+        window: &form::FormPanel,
+        action: Action,
+        sender: &NSMenuItem,
+    ) -> bool {
+        match action {
+            Action::Close => window.close_from_menu(),
+            Action::Search => {
+                window.find();
+            }
+            _ => {
+                let Some(selector) = action.edit_selector() else {
+                    return false;
+                };
+                let app = NSApplication::sharedApplication(self.mtm());
+                // SAFETY: These are AppKit's one-sender text-editing
+                // selectors. Nothing happens when no view takes one.
+                unsafe { app.sendAction_to_from(selector, None, Some(sender)) };
+            }
+        }
+        true
+    }
+
     /// Handles Escape and Tab in the two search fields. False leaves the
     /// command to AppKit.
     fn leave_search_field(&self, control: &NSControl, command: Sel) -> bool {
@@ -3296,6 +3332,8 @@ impl NativeShell {
             // the archive workspace itself cannot change its selection.
             let customizing = matches!(action, Action::CustomizeToolbar | Action::ToggleToolbar)
                 && self.toolbar.customizationPaletteIsRunning();
+            let closes_form =
+                matches!(action, Action::Close) && form::any_visible(self.target.mtm());
             let closes_filename_review = matches!(action, Action::Close)
                 && self
                     .target
@@ -3328,6 +3366,7 @@ impl NativeShell {
                     && (!open_path_active || edits_text)
                     && (!extraction_form_active || edits_text || closes_extraction_form)
                     && (closes_extraction_form
+                        || closes_form
                         || closes_filename_review
                         || edits_text
                         || self.target.action_enabled(action, state)),
