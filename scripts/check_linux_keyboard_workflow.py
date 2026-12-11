@@ -444,6 +444,9 @@ def run(application, output, source):
         if any_menu():
             press("Escape")
             expect("Escape closes the menu that Down opened", lambda: not any_menu())
+        # Down can leave the focus on a toolbar button. Return in a menu would
+        # then also press that button (#724), so start the next menu from the list.
+        focus_list()
 
     def choose_inspector_tab(name, frame=None):
         """View > Inspector Tab selects a page without Tab (#705, #708)."""
