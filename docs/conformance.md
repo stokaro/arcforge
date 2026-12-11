@@ -274,8 +274,10 @@ panicking, is reported and refused early:
   `unavailable_codecs` and stays offered.
 - Opening a stream, or a TAR inside one, whose codec failed, and writing one,
   fail with `provider_unavailable` and the reason before any work, and leave
-  the source and destination untouched. Other formats open without running
-  the checks.
+  the source and destination untouched.
+- ZIP, 7z and RAR archives open, read and write without running the checks. A
+  broken library shows there as a failed entry, or as a failed check of the
+  written archive before it is published.
 
 `cargo test -p arcforge-core --lib backends` injects an absent, a broken
 and a panicking library and checks each of these results.

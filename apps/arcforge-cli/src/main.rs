@@ -4002,8 +4002,6 @@ fn render_text(result: CommandResult) -> String {
     }
 }
 
-/// One line per format record: its summary status, provider and either
-/// the operations it offers here or the issues that own it.
 /// The codec libraries' self-checks in one line: those that failed, with
 /// the reason, or that every one passed.
 fn backend_summary(backends: &[arcforge_core::archive::backends::BackendStatus]) -> String {
@@ -4022,6 +4020,8 @@ fn backend_summary(backends: &[arcforge_core::archive::backends::BackendStatus])
     }
 }
 
+/// One line per format record: its summary status, provider and either
+/// the operations it offers here or the issues that own it.
 fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> String {
     use std::fmt::Write;
     let mut text = format!(
