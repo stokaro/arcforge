@@ -12,7 +12,7 @@ pub use windows::{
     create_stage_directory, current_user_sid, discard_open_file, file_attributes, file_change_time,
     file_inheritance, input_file_identity, make_private_directory, open_directory_security,
     open_for_removal, open_input_metadata, open_to_move, owned_by_current_user, publish_open_file,
-    remote_volume, replace_open_file, volume_space,
+    remote_volume, remove_open_item, replace_open_file, volume_space,
 };
 
 #[cfg(windows)]
@@ -33,7 +33,7 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
     InheritedAcl, clear_staging_acl, directory_has_mutating_grants,
-    directory_inherits_mutating_grants, has_extended_acl, inherited_acl,
+    directory_inherits_mutating_grants, has_extended_acl, inherited_acl, is_locked, unlock,
 };
 
 #[cfg(target_os = "macos")]
@@ -71,9 +71,10 @@ mod linux_memory;
 #[path = "macos/processes.rs"]
 mod macos_processes;
 
-/// The running processes, to end a program with everything it started.
+/// The running processes, to end a program with everything it started, and
+/// the signals this process ignores.
 #[cfg(target_os = "macos")]
-pub use macos_processes::{RunningProcess, running_processes};
+pub use macos_processes::{RunningProcess, running_processes, signal_is_ignored};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]

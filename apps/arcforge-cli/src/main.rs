@@ -380,9 +380,10 @@ reserve and an entry that repeats an archive it is inside.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage (also a --volume-size too
 small for a volume's headers), 3 operation not implemented, 4 archive operation
-failed, 130 stopped by Ctrl+C and 143 by SIGTERM (on Unix the process ends by the
-signal, which a shell reports as that status; on Windows Ctrl+C, Ctrl+Break and
-closing the console exit with 130; JSON exit_code is the same).
+failed, 130 stopped by Ctrl+C, 143 by SIGTERM and 129 by SIGHUP, when the terminal
+closes (on Unix the process ends by the signal, which a shell reports as that
+status; on Windows Ctrl+C, Ctrl+Break and closing the console exit with 130; JSON
+exit_code is the same).
 A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
@@ -4321,8 +4322,8 @@ fn memory_option(given: bool, limits: &StreamLimits) -> Option<u64> {
 /// wrong password, 15 for a password that was needed and not given, 16 for
 /// a file that needs --open-as or --inner ID=, 17 for a missing file the
 /// archive needs beside it, 18 for one that was refused, the status the
-/// shell sees when a signal stopped it (130 for Ctrl+C, 143 for SIGTERM),
-/// else 4.
+/// shell sees when a signal stopped it (130 for Ctrl+C, 143 for SIGTERM,
+/// 129 for SIGHUP), else 4.
 fn operation_exit_code(error: &ArchiveError) -> u8 {
     match error {
         ArchiveError::VolumeTooSmall { .. } => 2,
@@ -4718,6 +4719,7 @@ mod tests {
                 directories_merged: 0,
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
+                outputs: Vec::new(),
                 skipped: Vec::new(),
                 bytes_written: 23,
                 crc32_verified: false,
@@ -4768,6 +4770,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 11,
             crc32_verified: false,
@@ -4812,6 +4815,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 4,
             crc32_verified: true,

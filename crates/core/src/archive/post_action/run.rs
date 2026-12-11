@@ -8,6 +8,7 @@ use super::describe::{PlanLine, PlanSubject, TRASH, describe_plan};
 use super::extracted;
 use super::files::{Kept, Source, full_path};
 use super::host::{HostFeature, Notice, PostActionHost};
+use super::outputs::Outputs;
 use super::plan::{
     Placeholder, PlanError, PostActionOperation, PostActionPlan, PostActionStep, ProgramArgument,
     SourceAction, shown,
@@ -285,7 +286,11 @@ impl PreparedPostActions {
                 encrypted: snapshot.entries.iter().any(|entry| entry.encrypted),
             })
             .collect();
-        let whole = extracted::check_whole(snapshot, report);
+        let whole = extracted::check_whole(snapshot, report).and_then(|()| {
+            (self.plan.sources != SourceAction::Keep)
+                .then(|| Outputs::read(&self.result, report))
+                .transpose()
+        });
         let finished = report.status == ExtractionStatus::Completed;
         let mut actions = PostActions::new(self, files, Evidence::Extracted(whole));
         actions.hides_names = snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
@@ -339,8 +344,9 @@ fn holder<'a>(sources: &'a [PathBuf], path: &Path) -> Option<&'a PathBuf> {
 #[derive(Debug)]
 enum Evidence {
     Written(Vec<WrittenArchive>),
-    /// Everything was extracted, or why not.
-    Extracted(Result<(), String>),
+    /// Everything was extracted, or why not. The outputs are there when the
+    /// plan moves the archive.
+    Extracted(Result<Option<Outputs>, String>),
 }
 
 /// The actions after an operation that succeeded. Each runs once; one that
@@ -389,6 +395,17 @@ impl PostActions {
                 reason: reason.to_owned(),
             };
         }
+    }
+
+    /// The user stopped the operation, but its result was complete already.
+    /// Nothing runs after it then, and nothing can be tried again.
+    pub fn cancel(&mut self) {
+        self.refuse_all("you stopped the work before it");
+    }
+
+    /// Whether nothing will run, whatever is tried.
+    pub fn is_refused(&self) -> bool {
+        self.refused.is_some()
     }
 
     pub fn report(&self) -> &PostActionReport {
@@ -592,7 +609,13 @@ impl PostActions {
                         let kept = Kept::new(KeptReason::Incomplete, reason.clone());
                         files.iter().map(|_| relocate::keep(&kept)).collect()
                     }
-                    Ok(()) => move_archive(&self.prepared, files, before, host, work),
+                    Ok(outputs) => match outputs
+                        .iter()
+                        .try_for_each(|outputs| outputs.check_unchanged(work))
+                    {
+                        Ok(()) => move_archive(&self.prepared, files, before, host, work),
+                        Err(kept) => keep_archive(files, before, &kept),
+                    },
                 };
                 files
                     .iter()
@@ -706,6 +729,7 @@ fn move_input(
             reason: kept.reason,
             detail: kept.detail,
             copy,
+            unfinished_copy: kept.unfinished_copy,
         },
     }
 }
@@ -745,6 +769,31 @@ fn move_archive(
     outcomes
         .into_iter()
         .map(|outcome| outcome.unwrap_or_else(|| relocate::keep(&Kept::cancelled())))
+        .collect()
+}
+
+/// Keep the files of an archive that are still at their place. An earlier
+/// try can have moved some of a set, or left a copy.
+fn keep_archive(files: &[Source], before: &[SourceReport], kept: &Kept) -> Vec<SourceOutcome> {
+    files
+        .iter()
+        .map(|file| {
+            let earlier = before.iter().find(|report| report.path == file.path);
+            match earlier.map(|report| &report.outcome) {
+                Some(SourceOutcome::Kept {
+                    copy,
+                    unfinished_copy,
+                    ..
+                }) => SourceOutcome::Kept {
+                    reason: kept.reason,
+                    detail: kept.detail.clone(),
+                    copy: copy.clone(),
+                    unfinished_copy: unfinished_copy.clone(),
+                },
+                Some(moved) => moved.clone(),
+                None => relocate::keep(kept),
+            }
+        })
         .collect()
 }
 

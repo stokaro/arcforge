@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use arcforge_core::activity::{ActivityKind, ActivityOutcome};
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
@@ -798,6 +799,108 @@ fn a_filter_that_takes_no_file_says_so_in_the_review() {
         stage.detail()
     );
     assert!(!stage.labels().contains(&platform_case("Create Archive")));
+}
+
+/// The user cancels when the result is complete and only waits for the
+/// window. What a preset does afterward does not happen then.
+fn cancel_once(stage: &mut Stage, complete: impl Fn(&ArchiveWorkspace) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !complete(&stage.workspace) {
+        assert!(std::time::Instant::now() < deadline, "nothing was written");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    stage
+        .workspace
+        .dispatch_command(C::CancelOperation, &stage.context);
+    assert!(stage.workspace.status.starts_with("Cancellation requested"));
+    finish_job(&mut stage.workspace);
+    super::post_actions::finish(&mut stage.workspace, &stage.context);
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+}
+
+#[track_caller]
+fn assert_nothing_moved(stage: &Stage, expected: &str) {
+    assert_eq!(stage.workspace.status, expected);
+    let entries: Vec<_> = stage.workspace.activity.entries().iter().collect();
+    let (_, last) = entries
+        .iter()
+        .find(|(_, entry)| entry.kind == ActivityKind::PostActions)
+        .expect("it is in Activity");
+    assert_eq!(last.outcome, ActivityOutcome::Canceled);
+    assert_eq!(last.summary, expected);
+    assert!(
+        last.report.contains("Not started: Move the sources to"),
+        "{}",
+        last.report
+    );
+}
+
+#[test]
+fn a_new_archive_the_user_canceled_too_late_moves_no_source() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Tidy", tidy(folder));
+    });
+    fs::remove_file(stage.source().join("debug.log")).unwrap();
+    stage.review(LISTED);
+    stage
+        .answers
+        .lock()
+        .unwrap()
+        .push_back(platform_case("Create Archive"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !stage
+        .workspace
+        .new_archive
+        .as_ref()
+        .is_some_and(crate::new_archive::NewArchive::writing)
+    {
+        stage.workspace.poll();
+        stage
+            .workspace
+            .service_creation_alert(&NoNativeParent, &stage.context);
+        assert!(std::time::Instant::now() < deadline, "it did not start");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let archive = stage.archives().join("Field Notes.7z");
+    cancel_once(&mut stage, |_| archive.exists());
+    assert!(stage.source().join("notes.txt").exists());
+    assert_nothing_moved(
+        &stage,
+        "Created “Field Notes.7z” before you stopped it. No action after it ran, and nothing was moved.",
+    );
+}
+
+#[test]
+fn an_extraction_the_user_canceled_too_late_moves_no_archive() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+    });
+    let archive = stage.folder.path().join("field.zip");
+    fs::write(&archive, stored_zip(b"notes.txt", b"Read me.\n")).unwrap();
+    stage.workspace.open(archive.clone(), &stage.context);
+    finish_job(&mut stage.workspace);
+    stage
+        .workspace
+        .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    if stage.workspace.current.is_some() {
+        finish_job(&mut stage.workspace);
+    }
+    stage.workspace.start_extraction(&stage.context);
+    cancel_once(&mut stage, |workspace| {
+        let request = workspace.extraction.request.as_ref().unwrap();
+        let after = request.after.as_ref().unwrap();
+        let actions = after.take();
+        let complete = actions.is_some();
+        actions.into_iter().for_each(|actions| after.leave(actions));
+        complete
+    });
+    assert_eq!(stage.extraction_error(), None);
+    assert!(stage.archives().join("field-extracted/notes.txt").exists());
+    assert!(archive.exists());
+    assert_nothing_moved(
+        &stage,
+        "Extracted “field.zip” before you stopped it. No action after it ran, and nothing was moved.",
+    );
 }
 
 /// A rule about the date and an archive without dates: what stays out for

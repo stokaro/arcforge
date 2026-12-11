@@ -6,12 +6,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
+use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::registry::{
     ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
 };
-use super::super::source::ReadMeter;
+use super::super::source::{ReadMeter, open_regular};
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -175,6 +176,7 @@ impl ArchiveProvider for StreamProvider {
             meter,
         } = source;
         let stamp = Stamp::of(&file)?;
+        let identity = Handle::from_file(file.try_clone()?)?;
         let mut head = Vec::new();
         (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
         meter.add(head.len() as u64);
@@ -284,6 +286,7 @@ impl ArchiveProvider for StreamProvider {
             session: Arc::new(StreamSession {
                 path,
                 file: Mutex::new(file),
+                identity,
                 stamp,
                 facts,
                 opened_read,
@@ -368,6 +371,7 @@ impl Seek for Counted<'_> {
 struct StreamSession {
     path: PathBuf,
     file: Mutex<File>,
+    identity: Handle,
     stamp: Stamp,
     facts: StreamFacts,
     /// Bytes of the file the open read.
@@ -408,8 +412,15 @@ impl StreamSession {
             .or(self.facts.decoder_memory))
     }
 
-    fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
-        if Stamp::of(file)? == self.stamp {
+    /// The held file is as it was opened, and the path still names it.
+    /// Whoever moves or deletes the archive by its path afterward gets the
+    /// file that was read.
+    fn check_unchanged(&self, held: &File) -> Result<(), ArchiveError> {
+        let named = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        if Stamp::of(held)? == self.stamp
+            && Stamp::of(&named)? == self.stamp
+            && Handle::from_file(named).map_err(|_| ArchiveError::SourceChanged)? == self.identity
+        {
             Ok(())
         } else {
             Err(ArchiveError::SourceChanged)

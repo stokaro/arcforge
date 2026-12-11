@@ -35,7 +35,7 @@ use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
 };
-use super::{ArchiveWorkspace, PickerRepaint};
+use super::{ArchiveWorkspace, ExtractionState, PickerRepaint};
 
 /// What the platform does for the actions, shared with the thread they run
 /// on.
@@ -61,7 +61,8 @@ const fn try_again() -> &'static str {
 #[derive(Default)]
 pub(super) struct PostActionRuns {
     running: Vec<Run>,
-    /// Failures that wait for their alert, the oldest first.
+    /// Failures, and stops that left something to look at, which wait for
+    /// their alert, the oldest first.
     failed: VecDeque<Failure>,
     asking: Option<Asking>,
     /// The archive in the window was one of the sources that moved: where it
@@ -165,10 +166,45 @@ impl ArchiveWorkspace {
         self.help.desktop.as_ref()?.post_actions()
     }
 
+    /// Keep the actions after a new archive until its result is shown. This
+    /// comes before the window forgets that the user canceled the work.
+    pub(super) fn hold_creation_actions(&mut self) {
+        let creation = self.new_archive.as_ref();
+        let canceled = creation.is_some_and(|creation| creation.cancel_requested);
+        self.hold_actions(self.creation_actions(), canceled);
+    }
+
+    /// The same for an extraction.
+    pub(super) fn hold_extraction_actions(&mut self) {
+        let canceled = matches!(
+            self.extraction.state,
+            ExtractionState::Running {
+                cancel_requested: true,
+                ..
+            }
+        );
+        let request = self.extraction.request.as_ref();
+        let actions = request.and_then(|request| request.after.as_ref()?.take());
+        self.hold_actions(actions, canceled);
+    }
+
+    fn hold_actions(&mut self, mut actions: Option<PostActions>, canceled: bool) {
+        // The cancel came too late for the operation, not for these.
+        if let Some(actions) = actions.as_mut().filter(|_| canceled) {
+            actions.cancel();
+        }
+        self.actions_ready = actions;
+    }
+
     /// Run the actions of an operation that succeeded. Its own result is
     /// shown and logged already, and nothing here changes it.
     pub fn run_post_actions(&mut self, actions: PostActions, context: &egui::Context) {
-        if !actions.report().steps.is_empty() {
+        if actions.report().steps.is_empty() {
+            return;
+        }
+        if actions.is_refused() {
+            self.post_actions_ended(Box::new(actions), Vec::new(), activity::now());
+        } else {
             self.start_post_actions(Box::new(actions), false, context);
         }
     }
@@ -244,7 +280,7 @@ impl ArchiveWorkspace {
     }
 
     /// Whether the window has to stay open: actions still run, which this
-    /// stops, or the user has not seen yet that one failed.
+    /// stops, or the user has not seen yet what became of some.
     pub(super) fn hold_for_post_actions(&mut self) -> bool {
         for run in &self.post_actions.running {
             run.cancel.cancel();
@@ -341,17 +377,19 @@ impl ArchiveWorkspace {
             },
             actions.hides_names(),
         ));
-        if failed {
-            let alert = self.post_action_alert(&actions);
+        // A stop is no news to the user, but a source that could not go, or
+        // a copy that is left, is.
+        if failed || text::for_attention(&actions) != 0 {
+            let alert = self.post_action_alert(self.status.clone(), &actions);
             self.post_actions
                 .failed
                 .push_back(Failure { alert, actions });
         }
     }
 
-    fn post_action_alert(&self, actions: &PostActions) -> NativeAlert {
+    fn post_action_alert(&self, question: String, actions: &PostActions) -> NativeAlert {
         NativeAlert {
-            question: text::failure(actions),
+            question,
             detail: text::problems(actions),
             details: Some(text::log(actions).join("\n")),
             actions: (!actions.retryable().is_empty())

@@ -494,50 +494,15 @@ impl ProgramAction {
                 shown(&self.program)
             )));
         }
-        let Some(first) = self
-            .arguments
-            .iter()
-            .position(|argument| matches!(argument, ProgramArgument::Placeholder(_)))
-        else {
-            return Ok(());
-        };
-        let text = |argument: &ProgramArgument| match argument {
-            ProgramArgument::Text(text) => Some(text.to_ascii_lowercase()),
-            ProgramArgument::Placeholder(_) => None,
-        };
-        let before: Vec<String> = self.arguments[..first].iter().filter_map(text).collect();
-        let stem = lowercase(self.program.file_stem());
-        // `python3.12` and `ruby3.4` are interpreters too.
-        let interpreter = stem.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-        let refused = match interpreter {
-            // Everything after /c is one command line.
-            "cmd" => true,
-            // Without -File, the arguments are the command.
-            "powershell" | "pwsh" => !before
-                .iter()
-                .any(|argument| matches!(argument.as_str(), "-file" | "-f" | "/file" | "/f")),
-            "sh" | "ash" | "bash" | "dash" | "fish" | "ksh" | "mksh" | "zsh" | "csh" | "tcsh"
-            | "busybox" | "env" | "python" | "pythonw" | "py" | "pypy" | "perl" | "ruby"
-            | "node" | "deno" | "bun" | "php" | "lua" | "tclsh" | "java" | "javaw"
-            | "osascript" | "wscript" | "cscript" | "mshta" | "rundll" | "regsvr" | "msiexec" => {
-                // The script, module or command comes first, so it must be
-                // the plan's own text.
-                !before.iter().any(|argument| !argument.starts_with('-'))
-            }
-            _ => false,
-        };
-        if refused {
-            return Err(PlanError::invalid(format!(
-                "“{}” would run {} as a command or a script. Put a script of your own before it",
-                shown(&self.program),
-                self.arguments[first].text()
-            )));
-        }
-        Ok(())
+        // Whether the script is there is checked before the work.
+        super::interpreter::check(&self.program, &self.arguments, &|path| {
+            Some(path.to_owned())
+        })
+        .map_err(PlanError::invalid)
     }
 }
 
-fn lowercase(text: Option<&std::ffi::OsStr>) -> String {
+pub(super) fn lowercase(text: Option<&std::ffi::OsStr>) -> String {
     text.map(|text| text.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default()
 }

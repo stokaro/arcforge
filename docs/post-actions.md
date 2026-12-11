@@ -30,6 +30,9 @@ the sources stay. The result is still shown, and the notification says what was
 not done. After an archive operation that failed, was stopped or had nothing to
 change, no action runs.
 
+A stop that comes when the result is complete already cannot take the result back,
+but it does stop the actions: no program starts, and every source is kept.
+
 ## When a source may move
 
 What the sources are depends on the operation:
@@ -76,6 +79,12 @@ attributes that macOS gives each file itself (`com.apple.provenance`,
 file, folder and link. A warning alone, for example about a time that could not be
 set, does not keep the archive either.
 
+Right before the archive moves, ArcForge looks at everything that came out of it
+again. Each file must still be there with the size and time it had after the
+extraction, and each folder and link too. A program of the plan ran in between,
+and Try Again can come much later. When something is gone or has changed, the
+archive stays, because it may be the only whole copy.
+
 Some archives never move, and the command is refused before it starts: one inside
 another archive, a list recovered by a scan, an archive after a program or other
 data in its file, a TAR without its end marker, an archive with data after its
@@ -93,10 +102,25 @@ replaced or changed stays, and the report says so.
 
 On one volume a source is renamed, and nothing in the folder is replaced. To
 another volume it is copied under a hidden name, the copy is compared with the
-SHA-256 from the check, put in place, and only then is the source removed. Times,
-permissions, the owner and extended attributes go with it. A source whose
-attributes or owner cannot be carried stays. When the copy is complete but the
-source cannot be removed, the report names both.
+SHA-256 from the check, put in place, and only then is the source removed. Each
+file is looked at once more right before it is removed, and one that has changed
+stays.
+
+Times, permissions, the owner and extended attributes go with the copy. A source
+whose attributes or owner cannot be carried stays. Three things do not keep it:
+
+- attributes that the system gives each file itself: the three of macOS above,
+  and the labels and checksums of Linux (`security.selinux`,
+  `security.SMACK64`, `security.apparmor`, `security.ima`, `security.evm`)
+- the address a download came from on Linux (`user.xdg.origin.url`,
+  `user.xdg.referrer.url`), which is carried where the volume can hold it
+- the creation time, which macOS and Windows set on the copy where the volume has
+  one. Linux has no way to set it, so there the copy has a new one
+
+A file or folder that is locked on macOS (Locked in Finder, or `chflags uchg`)
+stays, and is not copied first. When the copy is complete but the source cannot be
+removed, the report names both. It also names a copy that did not get complete and
+could not be removed.
 
 The Trash is the system's: `NSFileManager` on macOS, the Recycle Bin on Windows,
 and `gio trash` on Linux. Where a volume has no Trash, the move fails and the
@@ -142,14 +166,35 @@ uses `native_path`, which holds every name exactly, also one with a newline. The
 document never has a password or a name from inside an archive. A program need
 not read it.
 
-An archive cannot choose or change what runs:
+ArcForge never takes the program, its script or the place of either from the
+archive. What the user's program does with the files it is given is up to that
+program: one that runs what it finds in the folder runs what the archive brought.
 
 - nothing in an archive is read as a plan, an option or an argument
 - a program inside the folder of the extraction is refused
 - the program's file must be the same after the archive work as before it
-- a file that an argument names, such as a script, must not be one the extraction
-  wrote or replaced
+- an argument that names something inside the folder of the extraction is refused
+  for every program, also as a part of it (`--require=FILE`, `-IFOLDER`, a class
+  path). It is checked before the work and again right before the program starts.
+  `{archive}` and `{result}` are the way to pass these paths
+- an interpreter that is given a placeholder needs a script of the user before it:
+  an existing file, which is not an option or the value of one
 - the program starts in the home folder, not where the files were extracted
+
+The last rule but one is for the shells, Python, Perl, Ruby, Node.js, Deno, Bun,
+PHP, Lua, Tcl, Java, `osascript`, the script hosts of Windows and PowerShell, also
+through `env`, `nohup`, `nice`, `time`, `timeout`, `sudo`, `busybox` and `toybox`.
+Program text in an argument (`-c`, `-e`, `-Command`) and a module name (`-m`) are
+refused together with a placeholder, and so is an option ArcForge does not know,
+since it cannot tell then which argument is the script. `cmd`, `wsl`, `ssh`,
+`xargs`, `rundll32`, `regsvr32` and `msiexec` take no placeholder at all. An
+interpreter that would read its program from the standard input is always refused,
+because the document above is there.
+
+```sh
+--after-run /usr/bin/python3 --after-run-argument /Users/me/bin/upload.py \
+  --after-run-argument '{archive}'
+```
 
 The limits of a program:
 
@@ -161,7 +206,9 @@ The limits of a program:
 
 When the time is over or the user stops the command, the program ends with
 everything it started: on macOS and Linux with `SIGTERM` and, a second later,
-`SIGKILL`; on Windows at once, through a job object. On macOS and Linux, a
+`SIGKILL`; on Windows at once, through a job object. The same happens when the
+terminal closes. A second Ctrl+C ends the command at once, and the program with
+it. On macOS and Linux, a
 process that detached itself completely (a new session and another parent) is not
 found. What a program leaves running after it ended by itself goes on.
 
@@ -246,6 +293,8 @@ document of the command has both, the actions in `data.post_actions`:
 | `status` | `succeeded`, `failed`, `cancelled`, `not_run` |
 | `result` of a source | `trashed`, `moved` (with `destination`, and `copied` for another volume), `kept` |
 | `reason` of a kept source | `incomplete`, `not_verified`, `changed`, `refused`, `cancelled` |
+| `copy` of a kept source | Where a complete copy of it is. Only when there is one |
+| `unfinished_copy` of a kept source | Where a copy that did not get complete is, when it could not be removed |
 | `program` of a step | `exit_code`, `stdout`, `stderr`, `output_truncated` |
 
 Exit codes:
@@ -255,7 +304,7 @@ Exit codes:
 | Everything was done | 0 | stdout |
 | The archive work succeeded, an action was not done | 19 | stdout |
 | The archive work failed | The command's own code | stderr |
-| A signal stopped the actions | 130 or 143 | stdout, with the finished archive |
+| A signal stopped the actions | 130, 143 or 129 (the terminal closed) | stdout, with the finished archive |
 
 A command does not try again by itself. The core's `PostActions::retry` repeats
 one failed or stopped action and nothing else: the archive is not written again,
@@ -275,7 +324,8 @@ Actions after several operations can run at once.
 | Actions run longer than 400 ms | The status bar names the action, with Stop |
 | Every action succeeded | One sentence in the status bar, one entry in Activity |
 | An action failed | An alert says what failed, which sources stay and why. Try Again repeats the failed actions only |
-| Stop | The actions end, and the sources that have not moved stay. No alert |
+| Stop | The actions end, and the sources that have not moved stay. An alert comes only when a source could not move for another reason, or a copy of one is left |
+| Stop during the archive work, but the archive was complete already | No action runs and nothing moves. The status bar and Activity say so |
 | The window closes or ArcForge quits | The actions are stopped as with Stop. The window waits until they have ended |
 | The archive in the window moved into a folder | The window shows it at its new place |
 | The archive in the window went to the Trash | The document closes. One with unsaved changes stays open and says so |
@@ -309,6 +359,13 @@ text after 255.
   Windows, which a stop cannot interrupt. The command line then ends after two
   seconds, as for any other work. The source is still there, and an unfinished
   copy with a hidden name (`.arcforge-…`) can stay in the folder.
+- After a move to another volume, the source gets a hidden name beside its old
+  place (`.arcforge-removing-…`) and is removed under that name. When ArcForge is
+  killed at that moment, or the computer loses power, what is left of the source
+  is still there under the hidden name. The copy in the new folder is complete by
+  then. To have the source back at its old place, rename the hidden item to its
+  old name; if a part of it is missing, take that from the copy. Finder shows
+  hidden items with Shift+Command+Period.
 - Access control lists of macOS folders and alternate data streams of Windows
   folders are not carried to another volume. Those of files are. On Windows the
   copy gets the access rights of its new folder, as with File Explorer.
