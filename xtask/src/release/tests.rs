@@ -212,9 +212,15 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         dist.join(format!("{}.sha256", target.filename())),
         format!("{digest}  {}\n", target.filename()),
     )?;
+    // A bundle's native evidence names its preview extension, if it has one.
+    let mut evidence = evidence_fixture(target, build, &digest);
+    let extensions = super::extensions::records(&staging.0, target)?;
+    if !extensions.is_empty() {
+        evidence["preview_extensions"] = json!(extensions);
+    }
     fs::write(
         dist.join(target.evidence_filename()),
-        serde_json::to_vec(&evidence_fixture(target, build, &digest))?,
+        serde_json::to_vec(&evidence)?,
     )?;
     if let (Some(installer), Some(evidence)) = (
         target.installer_filename(),
@@ -241,13 +247,6 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
-        // A macOS bundle's native evidence names its Quick Look extension.
-        let mut evidence = evidence_fixture(target, build, &digest);
-        evidence["preview_extensions"] = json!(super::extensions::records(&unpacked.0, target)?);
-        fs::write(
-            dist.join(target.evidence_filename()),
-            serde_json::to_vec(&evidence)?,
-        )?;
         let path = dist.join(&image);
         fs::write(&path, format!("fixture disk image for {}", target.target))?;
         let image_digest = crate::package::hash_file(&path)?;
@@ -297,6 +296,16 @@ fn msi_evidence_fixture(
         })).collect::<Vec<_>>(),
         "inventory": inventory,
     })
+}
+
+/// A check of the MSI evidence. The list grows, so no test counts on a place.
+fn check_named<'a>(evidence: &'a mut Value, name: &str) -> &'a mut Value {
+    evidence["checks"]
+        .as_array_mut()
+        .expect("checks")
+        .iter_mut()
+        .find(|check| check["name"] == name)
+        .unwrap_or_else(|| panic!("no check {name}"))
 }
 
 fn disk_image_evidence_fixture(
@@ -493,14 +502,16 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     )?;
     stale(
         &|e| {
-            e["checks"][14]["status"] = json!("skipped");
-            e["checks"][14]["skipped"] = json!("no interactive desktop");
+            let check = check_named(e, "other-preview-handlers-kept");
+            check["status"] = json!("skipped");
+            check["skipped"] = json!("no interactive desktop");
         },
         "did not pass",
     )?;
     let mut skipped = valid.clone();
-    skipped["checks"][6]["status"] = json!("skipped");
-    skipped["checks"][6]["skipped"] = json!("this machine provides OpenGL 2.0; the window started");
+    let check = check_named(&mut skipped, "startup-failure-dialog");
+    check["status"] = json!("skipped");
+    check["skipped"] = json!("this machine provides OpenGL 2.0; the window started");
     fs::write(&msi_evidence, serde_json::to_vec(&skipped)?)?;
     verify_release(&root, &options)?;
     fs::write(&msi_evidence, &original)?;
@@ -1652,4 +1663,15 @@ fn a_core_conformance_report_from_this_checkout_validates() -> Result<()> {
     )?;
     println!("{cases} cases");
     Ok(())
+}
+
+#[test]
+fn the_msi_script_runs_every_required_check_in_order() {
+    let script = include_str!("../../../scripts/check_windows_msi.ps1");
+    let checks: Vec<_> = script
+        .lines()
+        .filter_map(|line| line.strip_prefix("Invoke-Check '"))
+        .filter_map(|line| line.split('\'').next())
+        .collect();
+    assert_eq!(checks, super::msi::REQUIRED);
 }

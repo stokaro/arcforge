@@ -181,7 +181,12 @@ only, and `regsvr32 /u arcforge_preview.dll` removes it. Registration writes:
 - `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}`
   naming the class, for every extension of a format the build lists as
   readable (`arcforge-cli formats`). An extension whose key already names
-  another handler is left to it.
+  another handler, the user's or the machine's, is left to it.
+
+The [Windows installer](../../docs/decisions/windows-installer.md) writes the
+same values itself, for the user or for the machine, as the feature
+`ExplorerPreview`, and follows the same rule for other handlers. Run
+`regsvr32` only for a copy from the ZIP.
 
 It changes no ProgID and no default program. Removal walks every extension
 under the user's `SystemFileAssociations`, deletes an association only while
@@ -236,7 +241,9 @@ it registers the DLL, selects each fixture of
 [`generate_preview_handler_fixtures.py`](../../scripts/generate_preview_handler_fixtures.py)
 in the preview pane, checks that `prevhost.exe` loaded the DLL, drives the
 outline with the keyboard, toggles hidden items, resizes the pane, selects
-files in quick succession and unregisters. It also overwrites a 120 MiB
+files in quick succession and unregisters. Then it compares the preview of
+each archive of the [shared corpus](../../docs/native-preview-model.md#one-corpus-for-both-hosts)
+with what the corpus says. It also overwrites a 120 MiB
 TAR while the preview copies it, both in Explorer and with the handler
 hosted in the check's own process on a stream that lets writers in. The captures are in
 [`screenshots/native-archive-preview/windows`](../../screenshots/native-archive-preview/windows/README.md).

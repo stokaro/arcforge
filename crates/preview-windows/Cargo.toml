@@ -50,6 +50,9 @@ windows-core = "=0.62.2"
 # The private windows module is the only FFI boundary: it holds the COM
 # server, the registration, the IStream reader and the Win32 view, and
 # locally permits their calls. Portable code denies unsafe code.
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

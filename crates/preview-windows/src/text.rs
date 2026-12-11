@@ -21,6 +21,9 @@ pub trait Formats {
     fn size_column(&self, bytes: u64) -> String;
     /// The short date and time, or None when the time cannot be shown.
     fn date(&self, time: ModifiedTime) -> Option<String>;
+    /// The time `date` shows, as seconds since 1970-01-01 00:00 on the
+    /// user's clock, so that the column sorts as it reads.
+    fn clock_seconds(&self, time: ModifiedTime) -> Option<i64>;
     /// The short date alone, for a Date modified column too narrow for
     /// the time, or None when the date cannot be shown.
     fn short_date(&self, time: ModifiedTime) -> Option<String>;
@@ -147,11 +150,14 @@ pub fn summary(model: &ArchivePreviewModel, show_hidden: bool, formats: &dyn For
         PreviewState::Complete | PreviewState::Empty => {
             let visible = summary.visible;
             let mut text = items(visible.items, formats);
-            text.push_str(", ");
-            if visible.unknown_original_sizes > 0 {
-                text.push_str("at least ");
-            }
-            text.push_str(&formats.size(visible.original_bytes));
+            // A gzip or Brotli stream records no size.
+            text.push_str(
+                &match (visible.unknown_original_sizes, visible.original_bytes) {
+                    (0, bytes) => format!(", {}", formats.size(bytes)),
+                    (_, 0) => ", size unknown".to_owned(),
+                    (_, bytes) => format!(", at least {}", formats.size(bytes)),
+                },
+            );
             let hidden = summary.loaded.items.saturating_sub(visible.items);
             if !show_hidden && hidden > 0 {
                 text.push_str(&format!(", {} hidden", formats.count(hidden)));

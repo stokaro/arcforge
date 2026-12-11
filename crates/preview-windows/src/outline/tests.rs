@@ -253,6 +253,36 @@ fn sorting_reorders_siblings_and_keeps_record_order_for_ties() {
     assert_eq!(ids, [PreviewNodeId::Entry(2), PreviewNodeId::Entry(3)]);
 }
 
+/// The user's clock is two hours ahead of UTC here, so the moment 12:00 UTC
+/// shows as 14:00, after the MS-DOS time 13:00.
+#[test]
+fn dates_sort_as_they_read() {
+    let mut model = model(zip(&[
+        Entry::file("recorded moment.txt", b"1"),
+        Entry::file("wall clock.txt", b"1"),
+    ]));
+    let noon = 1_704_196_800;
+    for node in &mut model.nodes {
+        let time = &mut node.record.as_mut().unwrap().modified_time;
+        (time.utc_seconds, time.dos_seconds) = match node.label.as_str() {
+            "wall clock.txt" => (None, Some(noon + 3_600)),
+            _ => (Some(noon), None),
+        };
+    }
+    let mut outline = Outline::new(
+        false,
+        Sort {
+            column: Column::Modified,
+            ascending: true,
+        },
+    );
+    outline.rebuild(&model, &Plain);
+    assert_eq!(
+        labels(&outline, &model),
+        ["  wall clock.txt", "  recorded moment.txt"]
+    );
+}
+
 #[test]
 fn type_ahead_ignores_case_and_wraps() {
     let model = model(fixture());

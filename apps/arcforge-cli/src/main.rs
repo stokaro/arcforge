@@ -5,6 +5,7 @@ mod midnight_commander;
 mod open_progress;
 mod password;
 mod portable_cleanup;
+mod quicklook;
 mod recovery;
 mod rewrite_review;
 mod split_join;
@@ -53,7 +54,7 @@ Usage: arcforge-cli <command> [arguments]
   list ZIP --container --json  List entries in the provider-neutral model, with
                              parents, synthetic folders and unknown values as null
   inventory ZIP              Write a versioned archive inventory as JSON
-{mc_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
+{mc_commands}{quicklook_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
                              Write one verified entry to a new file
   info ZIP                   Inspect ZIP metadata and filename diagnostics; with
                              --entry, read the selected AppleDouble files and say
@@ -360,8 +361,14 @@ fn help() -> String {
     } else {
         ""
     };
+    let quicklook = if cfg!(target_os = "macos") {
+        "  quicklook status           Report where ArcForge's Quick Look extension stands\n"
+    } else {
+        ""
+    };
     HELP.replace("{filename_encodings}", &wrapped)
         .replace("{mc_commands}", mc)
+        .replace("{quicklook_commands}", quicklook)
 }
 
 fn main() -> ExitCode {
@@ -443,6 +450,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     } else {
         name
     };
+    if name == "quicklook" {
+        return quicklook::run(&args[1..]);
+    }
     if matches!(name, "split" | "join") {
         return split_join::run(name, &args[1..]);
     }
@@ -2088,7 +2098,7 @@ fn archive_operation(
                         _ => entry.compression_method.to_string(),
                     },
                     entry.name.state,
-                    escape_display(&entry.name.display)
+                    entry.name.shown()
                 );
                 if let Some(candidate) = entry.name.selected_candidate {
                     let _ = writeln!(text, "  Selected name evidence: {candidate}");
@@ -3592,7 +3602,7 @@ fn layer_label(parent: &ArchiveSnapshot, layer: &InnerLayer) -> String {
         Some(entry) => format!(
             "entry {} (“{}”) of “{inside}”",
             layer.entry,
-            escape_display(&entry.name.display)
+            entry.name.shown()
         ),
         None => format!("entry {} of “{inside}”", layer.entry),
     }

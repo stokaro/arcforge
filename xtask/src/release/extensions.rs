@@ -19,8 +19,10 @@
 //! `.quicklook`) and adds the store's signature. Activation of the two
 //! signed editions is recorded as not verified until their own checks run.
 //!
-//! macOS has the Quick Look extension. The Windows Explorer preview handler
-//! gets a record of the same shape when its installer registers it.
+//! macOS has the Quick Look extension and Windows the Explorer preview
+//! handler. A Windows ZIP carries the handler unregistered; its installer
+//! registers it, which the MSI lifecycle check
+//! (`scripts/check_windows_msi.ps1`) covers.
 
 use std::fs;
 use std::path::Path;
@@ -32,10 +34,12 @@ use super::macos_signing;
 use super::unpack::{read_small, regular_file};
 use crate::Result;
 use crate::package::macho::{self, MachO};
-use crate::package::quicklook;
+use crate::package::{explorer_preview, quicklook};
 
 /// The component name of the macOS Quick Look preview extension.
 pub(crate) const QUICK_LOOK: &str = "quicklook-preview-extension";
+/// The component name of the Windows Explorer preview handler.
+pub(crate) const EXPLORER: &str = "explorer-preview-handler";
 /// The app's notices, which also cover the extension inside it.
 const NOTICES: [&str; 5] = [
     "LICENSE",
@@ -44,9 +48,11 @@ const NOTICES: [&str; 5] = [
     "licenses",
     crate::licensing::POLYFORM_STRICT_TEXT,
 ];
-/// The license of the extension's own code; it contains MIT code of ArcForge
+/// The license of both extensions' own code; they contain MIT code of ArcForge
 /// too.
 pub(crate) const LICENSE: &str = crate::licensing::POLYFORM_STRICT;
+/// The release the installer's launch condition asks for.
+const MINIMUM_WINDOWS: &str = "10.0.17763";
 const APP_PLIST: &str = "ArcForge.app/Contents/Info.plist";
 const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
@@ -54,10 +60,13 @@ const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 /// attached image), after checking each against the bundle: none for a
 /// target without one.
 pub(crate) fn records(directory: &Path, target: &Target) -> Result<Vec<Value>> {
-    if target.minimum_macos.is_none() {
-        return Ok(Vec::new());
+    if target.minimum_macos.is_some() {
+        return Ok(vec![quick_look(directory, target)?]);
     }
-    Ok(vec![quick_look(directory, target)?])
+    if target.target.contains("windows") {
+        return Ok(vec![explorer(directory, target)?]);
+    }
+    Ok(Vec::new())
 }
 
 /// The release gate's check: the native evidence names exactly the records
@@ -140,11 +149,7 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
             return Err(format!("the Quick Look extension has CPU type {other:#x}").into());
         }
     };
-    let expected = target
-        .target
-        .split_once('-')
-        .map(|(architecture, _)| architecture)
-        .ok_or("invalid target")?;
+    let expected = architecture_of(target)?;
     if architecture != expected {
         return Err(format!(
             "the Quick Look extension is built for {architecture}, the package for {expected}"
@@ -162,19 +167,7 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
         .into());
     }
 
-    let mut notices = Vec::new();
-    for name in NOTICES {
-        let path = directory.join(RESOURCES).join(name);
-        let present = if name == "licenses" {
-            fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir())
-        } else {
-            regular_file(&path).is_ok()
-        };
-        if !present {
-            return Err(format!("the app does not carry {RESOURCES}/{name}").into());
-        }
-        notices.push(format!("{RESOURCES}/{name}"));
-    }
+    let notices = notices(directory, &format!("{RESOURCES}/"))?;
     let signature = if directory.join(macos_signing::REPORT).try_exists()? {
         "developer-id"
     } else {
@@ -206,6 +199,74 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
             },
         },
     }))
+}
+
+/// The Explorer preview handler: a complete DLL of the target's
+/// architecture with the COM entry points Explorer's preview host calls.
+/// The DLL carries no version resource: its version is the bundle's, whose
+/// build record names the source commit. The extensions it previews are
+/// those of the formats the bundle's CLI lists, so the record names none.
+fn explorer(directory: &Path, target: &Target) -> Result<Value> {
+    let library = target
+        .libraries()
+        .iter()
+        .find(|library| library.file == explorer_preview::LIBRARY)
+        .ok_or("the Windows bundle has no preview handler")?;
+    let executable = directory.join(library.file);
+    regular_file(&executable)?;
+    crate::package::verify_library(&executable, &target.target, library.exports)?;
+    Ok(json!({
+        "component": EXPLORER,
+        "platform": "windows",
+        "extension_point": explorer_preview::EXTENSION_POINT,
+        "path": library.file,
+        "executable": library.file,
+        "identifier": explorer_preview::CLASS_ID,
+        "version": super::VERSION,
+        "architecture": architecture_of(target)?,
+        "minimum_os": MINIMUM_WINDOWS,
+        "executable_sha256": crate::package::hash_file(&executable)?,
+        "license": LICENSE,
+        "notices": notices(directory, "")?,
+        "signature": "none",
+        "evidence_classes": {
+            "declaration": "verified",
+            "build": "verified",
+            "activation": {
+                "unsigned-installer": "native lifecycle check",
+                "authenticode": "unverified",
+            },
+        },
+    }))
+}
+
+fn architecture_of(target: &Target) -> Result<&str> {
+    Ok(target
+        .target
+        .split_once('-')
+        .map(|(architecture, _)| architecture)
+        .ok_or("invalid target")?)
+}
+
+/// The notices below `prefix`, after checking that each is there.
+fn notices(directory: &Path, prefix: &str) -> Result<Vec<String>> {
+    NOTICES
+        .into_iter()
+        .map(|name| {
+            let relative = format!("{prefix}{name}");
+            let path = directory.join(&relative);
+            let present = if name == "licenses" {
+                fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir())
+            } else {
+                regular_file(&path).is_ok()
+            };
+            if present {
+                Ok(relative)
+            } else {
+                Err(format!("the package does not carry {relative}").into())
+            }
+        })
+        .collect()
 }
 
 fn read_plist(path: &Path) -> Result<String> {
@@ -345,7 +406,7 @@ mod tests {
                 .is_err()
             );
         }
-        // Linux and Windows record none for now, and their evidence names none.
+        // Linux has none, and its evidence names none.
         let linux = manifest.target("x86_64-unknown-linux-gnu")?;
         assert!(records(Path::new("/nonexistent"), linux)?.is_empty());
         validate(&json!({}), Path::new("/nonexistent"), linux)?;
@@ -357,6 +418,72 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn each_windows_target_records_its_preview_handler() -> Result<()> {
+        let manifest = manifest()?;
+        for (name, arm) in [
+            ("aarch64-pc-windows-msvc", true),
+            ("x86_64-pc-windows-msvc", false),
+        ] {
+            let target = manifest.target(name)?;
+            let directory = Directory::new()?;
+            fs::create_dir_all(directory.0.join("licenses"))?;
+            for notice in [
+                "LICENSE",
+                "NOTICE",
+                "THIRD_PARTY_NOTICES.md",
+                crate::licensing::POLYFORM_STRICT_TEXT,
+            ] {
+                fs::write(directory.0.join(notice), "notice")?;
+            }
+            let library = &target.libraries()[0];
+            let path = directory.0.join(library.file);
+            let dll = |arm| crate::package::library_fixture(arm, library.exports, true);
+            fs::write(&path, dll(arm))?;
+            let records = records(&directory.0, target)?;
+            assert_eq!(records.len(), 1);
+            let record = &records[0];
+            assert_eq!(record["component"], EXPLORER);
+            assert_eq!(record["path"], "arcforge_preview.dll");
+            assert_eq!(
+                record["identifier"],
+                "{204aa67f-c8c6-40db-b501-418ea1aa8498}"
+            );
+            let architecture = if arm { "aarch64" } else { "x86_64" };
+            assert_eq!(record["architecture"], architecture);
+            assert_eq!(record["signature"], "none");
+            assert_eq!(
+                record["evidence_classes"]["activation"]["authenticode"],
+                "unverified"
+            );
+            validate(
+                &json!({"preview_extensions": records}),
+                &directory.0,
+                target,
+            )?;
+            assert!(validate(&json!({}), &directory.0, target).is_err());
+
+            // The other architecture, a missing notice, no DLL.
+            fs::write(&path, dll(!arm))?;
+            assert!(super::records(&directory.0, target).is_err());
+            fs::write(&path, dll(arm))?;
+            fs::remove_file(directory.0.join("NOTICE"))?;
+            let error = super::records(&directory.0, target)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("NOTICE"), "{error}");
+            fs::write(directory.0.join("NOTICE"), "notice")?;
+            fs::remove_file(&path)?;
+            assert!(super::records(&directory.0, target).is_err());
+        }
+        // The installer asks for the release the record names.
+        let package =
+            fs::read_to_string(crate::workspace_root()?.join(crate::package::msi::SOURCE))?;
+        let build = MINIMUM_WINDOWS.rsplit('.').next().unwrap_or_default();
+        assert!(package.contains(&format!("WINDOWSBUILDNUMBER &gt;= {build}")));
         Ok(())
     }
 

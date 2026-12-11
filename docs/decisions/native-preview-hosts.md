@@ -4,6 +4,8 @@ Status: accepted, 2026-12-08. Issue: #94, for the Quick Look extension (#96)
 and the Explorer preview handler (#97) of epic #13. Contracts:
 [shared preview model](../native-preview-model.md),
 [sources, detection and nesting](../architecture.md#sources-detection-and-nesting).
+What was checked, and on which systems, is in
+[native preview verification](../verification/native-previews.md).
 
 ## Decision
 
@@ -291,6 +293,11 @@ formats with large native decoders inside the preview.
   Declaring a content type is not proof that the system chose ArcForge,
   and ArcForge never changes another app's election.
 
+  `arcforge-cli quicklook status` (#684) reads the same list and says what
+  to do next. Its advice for a listed copy that is no longer on disk is
+  covered by tests with recorded answers only: on macOS 15 a deleted copy
+  left pluginkit's list by itself within 10 seconds.
+
   #98 (2026-12-10) adds no installer action, no election control and no
   registration command to ArcForge. The system route above is the only
   one, in every edition: the App Store edition cannot run install
@@ -326,9 +333,11 @@ formats with large native decoders inside the preview.
   [native evidence](../../screenshots/native-archive-preview/windows/README.md)
   records the registry before and after, and that removal left no key.
 
-The macOS lifecycle (#98) is recorded in the release contract. The
-Windows installer's registration and removal follow #59; signing and
-notarization are #61, the App Store edition #635.
+The lifecycle on both systems (#98) is recorded in the release contract: the
+[Quick Look extension](../release.md#quick-look-extension) comes with the app,
+and the [Windows installer](../release.md#windows-installer) registers and
+removes the Explorer handler. Signing and notarization are #61, the App Store
+edition #635.
 
 ## Not decided here
 

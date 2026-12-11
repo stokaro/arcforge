@@ -391,6 +391,7 @@ name = "arcforge-preview-windows"
 version = "0.1.0-dev"
 dependencies = [
  "arcforge-core",
+ "serde_json",
  "windows",
  "windows-core",
 ]
@@ -406,6 +407,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
+ "serde_json",
  "tempfile",
 ]
 
@@ -427,10 +429,12 @@ dependencies = [
  "image",
  "jiff",
  "open",
+ "png",
  "raw-window-handle",
  "rfd",
  "skrifa 0.44.0",
  "tempfile",
+ "tiff",
  "two-face",
  "unicode-segmentation",
  "zeroize",

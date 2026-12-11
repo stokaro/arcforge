@@ -81,9 +81,19 @@ pub fn model_of_stream(
     len: u64,
     limits: &PreviewLimits,
 ) -> (ArchivePreviewModel, Option<String>) {
+    model_of_named("fixture", head, len, limits)
+}
+
+/// [`model_of_stream`] for a file that Explorer calls `name`.
+pub fn model_of_named(
+    name: &str,
+    head: Vec<u8>,
+    len: u64,
+    limits: &PreviewLimits,
+) -> (ArchivePreviewModel, Option<String>) {
     let requests = PreviewRequests::new();
     let ticket = requests.begin();
-    let stream = HostStream::new(Box::new(Memory { head, len }), "fixture").unwrap();
+    let stream = HostStream::new(Box::new(Memory { head, len }), name).unwrap();
     let outcome = load_preview(PreviewSource::Lent(stream), &ticket, limits);
     (outcome.model, outcome.diagnostic)
 }
@@ -215,6 +225,13 @@ impl Formats for Plain {
         time.utc_seconds
             .or(time.dos_seconds)
             .map(|seconds| format!("@{seconds}"))
+    }
+
+    /// The user's clock is two hours ahead of UTC.
+    fn clock_seconds(&self, time: ModifiedTime) -> Option<i64> {
+        time.utc_seconds
+            .map(|seconds| seconds + 7_200)
+            .or(time.dos_seconds)
     }
 
     /// The day the time falls on, counted from 1970-01-01.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Write the archives the Explorer preview handler check selects.
 
+The shared preview corpus (native_preview_corpus.py) comes first: 7z, RAR,
+an empty archive, encrypted headers, a file that is no archive and others.
 Vacation Photos.zip is the shared native-preview fixture, and the TAR and
-.tar.gz hold the same scene. 7z and RAR come from the committed fixtures.
-The others give each state of the preview a file: an empty archive, a
-damaged central directory, entries flagged as encrypted, a RAR whose
-headers are encrypted, a file that is not an archive, a large outline, an
+.tar.gz hold the same scene. The others give more states a file: a damaged
+central directory, entries flagged as encrypted, a large outline, an
 archive over the entry limit, and a TAR one byte over the 256 MiB that a
 preview copies of a stream it reads only from a file.
 
@@ -19,9 +19,12 @@ import gzip
 import struct
 import sys
 import tarfile
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
+from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parent.parent
+# `python -I` leaves the script's folder out of the module path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_preview_corpus import central, decode, entry, write  # noqa: E402
+
 # A large outline well inside the preview's five-second budget, and one
 # over the ZIP reader's central-directory limit of 100,000 entries.
 MANY_ENTRIES = 50_000
@@ -34,23 +37,6 @@ SCENE_TIME = 1704164646
 # takes a moment, well inside the copy limit and the preview's time.
 CHANGING_PARTS = 12
 CHANGING_PART_BYTES = 10 * 1024 * 1024
-
-
-def decode(name: str, member: str = "") -> bytes:
-    """A hex fixture's bytes; in one of several files, where a line naming
-    each precedes its bytes, those of `member`."""
-    current, chunks = None, []
-    for line in (ROOT / "tests/fixtures" / name).read_text().split():
-        if all(character in "0123456789abcdefABCDEF" for character in line):
-            if not member or current == member:
-                chunks.append(line)
-        elif chunks:
-            break
-        else:
-            current = line
-    if not chunks:
-        sys.exit(f"{name}: no {member}")
-    return bytes.fromhex("".join(chunks))
 
 
 def scene_tar() -> bytes:
@@ -110,20 +96,6 @@ def write_changing_tar(path: Path, version: int) -> int:
     return path.stat().st_size
 
 
-def central_directory(data: bytes) -> int:
-    """The offset of the first central directory header, from the EOCD."""
-    end = data.rindex(b"PK\x05\x06")
-    return struct.unpack_from("<I", data, end + 16)[0]
-
-
-def entry(name: str) -> ZipInfo:
-    info = ZipInfo(name, (2024, 1, 2, 3, 4, 6))
-    info.create_system = 3
-    info.compress_type = ZIP_STORED
-    info.external_attr = (0o40755 << 16) | 0x10 if name.endswith("/") else 0o100644 << 16
-    return info
-
-
 def encrypted() -> bytes:
     """Two entries, the first flagged as ZipCrypto-encrypted in both its
     local and central headers. A metadata preview reads only the flags."""
@@ -134,8 +106,8 @@ def encrypted() -> bytes:
     data = bytearray(output.getvalue())
     local = data.index(b"PK\x03\x04")
     struct.pack_into("<H", data, local + 6, struct.unpack_from("<H", data, local + 6)[0] | 1)
-    central = central_directory(bytes(data))
-    struct.pack_into("<H", data, central + 8, struct.unpack_from("<H", data, central + 8)[0] | 1)
+    offset = central(bytes(data))
+    struct.pack_into("<H", data, offset + 8, struct.unpack_from("<H", data, offset + 8)[0] | 1)
     return bytes(data)
 
 
@@ -160,25 +132,19 @@ def main() -> None:
         )
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=False)
+    for case in write(output):
+        print(f"{case['file']}: {(output / case['file']).stat().st_size} bytes")
     vacation = decode("native-preview.hex")
     damaged = bytearray(vacation)
-    offset = central_directory(vacation)
+    offset = central(vacation)
     damaged[offset:offset + 4] = b"XXXX"
-    empty = BytesIO()
-    with ZipFile(empty, "w"):
-        pass
     tar = scene_tar()
     files = {
         "Vacation Photos.zip": vacation,
         "Vacation Photos.tar": tar,
         "Vacation Photos.tar.gz": gzip.compress(tar, mtime=SCENE_TIME),
-        "Solid.7z": decode("7zip-26.06-solid.hex"),
-        "Field Notes.rar": decode("rar-field-notes.hex"),
-        "Locked Headers.rar": decode("rar-header-encrypted-quick-open.hex", "bare.rar"),
-        "Empty.zip": empty.getvalue(),
         "Damaged.zip": bytes(damaged),
         "Encrypted.zip": encrypted(),
-        "Not an Archive.7z": b"This is a text file with a 7z extension.\r\n",
         "Many Entries.zip": many(MANY_ENTRIES),
         "Too Many Entries.zip": many(TOO_MANY_ENTRIES),
     }

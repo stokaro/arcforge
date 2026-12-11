@@ -391,7 +391,7 @@ fn a_lent_snapshot_lists_only_checks_the_host_stamp_and_has_no_path() {
     )
     .unwrap();
     let snapshot = open_lent_archive(
-        stream,
+        Arc::new(stream),
         &FilenamePolicy::default(),
         &ArchiveLimits::default(),
         LENT_COPY_BYTES,
@@ -483,10 +483,9 @@ fn damaged_truncated_and_empty_streams_match_the_file() {
         outcome.diagnostic
     );
     // A ZIP cut before the end of its end record has none at its end,
-    // which the ZIP provider refuses as a layout it does not read. A file's
+    // which the ZIP provider refuses as a layout it does not read. The
     // content is read again and shows a damaged ZIP, as the application's
-    // open alert says; a lent stream is gone with its open and keeps the
-    // provider's class.
+    // open alert says, for a file and for a lent stream.
     let bytes = fixture_bytes();
     let cut = bytes[..bytes.len() - 10].to_vec();
     let file = TempArchive::new(&cut);
@@ -527,12 +526,8 @@ fn damaged_truncated_and_empty_streams_match_the_file() {
         bytes: cut,
         ..Synthetic::default()
     }));
-    assert_eq!(
-        truncated.model.state,
-        PreviewState::Unavailable(PreviewFailure::Unsupported),
-        "{:?}",
-        truncated.diagnostic
-    );
+    assert_eq!(truncated.model.state, from_path.model.state);
+    assert_eq!(truncated.diagnostic, from_path.diagnostic);
     // A file that is not an archive stays unsupported.
     let text = TempArchive::new(b"plain text, not an archive\n");
     let not_archive = load(PreviewSource::Path(text.path.clone()));

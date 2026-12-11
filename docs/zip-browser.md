@@ -213,6 +213,20 @@ tree.
 
 ### Open a file in the default app
 
+The built-in viewer shows an image at up to 2,048 pixels a side. It decodes
+an image whole when the pixels take at most 96 MiB. A larger JPEG, PNG or
+TIFF is reduced while it is decoded: the JPEG decoder builds a smaller
+picture, and the rows, strips or tiles of a PNG or TIFF are averaged one by
+one, so the full picture is never in memory. A PNG of 8000 × 6000 pixels
+needed 67 MiB that way and 153 MiB whole, in the same time (release build,
+macOS ARM64, largest resident size of a separate decoder process). Choosing
+another entry stops the decoder. Other formats can only be decoded whole;
+above the limit the preview names the picture's size, the memory it needs
+and the limit, and the Hex tab keeps the bytes. A TIFF is refused with the
+reason when one of its strips or tiles takes more than 96 MiB, and, above
+the limit, when it keeps its colors in separate planes or has samples of
+other sizes than 8 or 16 bits (1 bit for black and white).
+
 A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive
@@ -1652,9 +1666,17 @@ planner captures the time zone for the ZIP date fields, which cover 1980
 through 2107 at two-second precision. An extended timestamp records UTC for
 nonnegative signed 32-bit Unix seconds. A time that fits only one format
 uses that field alone. A time outside both ranges or unavailable on disk
-leaves both fields absent. For an entry with only a UTC time, the archive
-outline, inspector and listing show it with the UTC zone. JSON plan entries
-report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+leaves both fields absent.
+
+The list, the Inspector and the extraction review show a time recorded in UTC
+on the user's own clock, as Finder and File Explorer show a file's time, and so
+do the Quick Look and Explorer previews. An MS-DOS time shows as recorded,
+because the archive does not say in which zone it is
+([#744](https://github.com/stokaro/arcforge/issues/744)). `arcforge list` keeps
+UTC: an entry with only a UTC time shows it with the mark `UTC`, and JSON has
+both fields in `modified_time`.
+
+JSON plan entries report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
 `unsupported_range` or `unknown`. `metadata.permissions` identifies the
 observed POSIX mode or read-only attribute. `metadata.disk_mode` is the
 projected mode to store. Creation and additions strip set-user-ID,

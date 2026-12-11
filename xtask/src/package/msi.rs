@@ -1,7 +1,8 @@
 //! The Windows installer (#59): an MSI built with WiX Toolset 5 from the
 //! files of the development bundle. `release/windows/ArcForge.wxs` holds the
 //! package; this module generates the file associations from the formats
-//! the packaged CLI lists, runs WiX and validates the result.
+//! the packaged CLI lists, runs WiX and validates the result. The sibling
+//! `explorer_preview` generates the preview handler's registration.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -128,6 +129,15 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
 /// The WiX fragment that registers ArcForge for Open with, Default Apps
 /// and App Paths. It never writes an extension's default value or a
 /// `UserChoice` key: the default app stays the user's choice.
+///
+/// `Capabilities` is what offers ArcForge for every type. An extension's
+/// `OpenWithProgids` makes it the program of a type that has none, but where
+/// the type has a class default and the user never chose, a second ProgID
+/// there makes Windows drop that default with its icon and type name
+/// (#748). Windows 11 opens `.7z`, `.rar`, `.tar` and others through such a
+/// default. Two searches read the default the user and the machine have,
+/// and each extension is a component of its own that is left out when there
+/// is one. A repair or an upgrade looks again.
 pub(crate) fn associations_source(associations: &[Association]) -> String {
     // [INSTALLFOLDER] rather than [#ArcForgeExe]: a file reference from
     // another component trips ICE69, and the path is the same.
@@ -137,6 +147,8 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
     let mut types = String::new();
     let mut capabilities = String::new();
     let mut prog_ids = String::new();
+    let mut searches = String::new();
+    let mut listed = String::new();
     for association in associations {
         let prog_id = &association.prog_id;
         prog_ids.push_str(&format!(
@@ -155,8 +167,24 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
             capabilities.push_str(&format!(
                 "          <RegistryValue Key=\"FileAssociations\" Name=\".{extension}\" Type=\"string\" Value=\"{prog_id}\" />\n"
             ));
-            prog_ids.push_str(&format!(
-                "        <RegistryValue Root=\"HKMU\" Key=\"Software\\Classes\\.{extension}\\OpenWithProgids\" Name=\"{prog_id}\" Type=\"string\" Value=\"\" />\n"
+            let id = extension.to_ascii_lowercase();
+            let upper = extension.to_ascii_uppercase();
+            let user = format!("ARCFORGE_DEFAULT_USER_{upper}");
+            let machine = format!("ARCFORGE_DEFAULT_MACHINE_{upper}");
+            searches.push_str(&format!(
+                r#"    <Property Id="{user}" Secure="yes">
+      <RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />
+    </Property>
+    <Property Id="{machine}" Secure="yes">
+      <RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />
+    </Property>
+"#
+            ));
+            listed.push_str(&format!(
+                r#"      <Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT {user} AND NOT {machine}">
+        <RegistryValue Root="HKMU" Key="Software\Classes\.{extension}\OpenWithProgids" Name="{prog_id}" Type="string" Value="" KeyPath="yes" />
+      </Component>
+"#
             ));
         }
     }
@@ -166,7 +194,7 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
      arcforge-cli lists (#59). Do not edit. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
-    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
+{searches}    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
       <Component Id="Associations">
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="Associations" Type="integer" Value="1" KeyPath="yes" />
         <!-- The name and icon Open with shows for arcforge.exe, and the
@@ -189,9 +217,11 @@ pub(crate) fn associations_source(associations: &[Association]) -> String {
         <RegistryKey Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\arcforge.exe" ForceDeleteOnUninstall="yes">
           <RegistryValue Type="string" Value="[INSTALLFOLDER]arcforge.exe" />
         </RegistryKey>
-        <!-- A ProgID per format, offered in Open with for its extensions. -->
+        <!-- A ProgID per format, which Capabilities names for its extensions. -->
 {prog_ids}      </Component>
-    </ComponentGroup>
+      <!-- The program of a type that has none. A second ProgID would take the
+           name, the icon and the program from a type that has a default. -->
+{listed}    </ComponentGroup>
   </Fragment>
 </Wix>
 "#
@@ -230,10 +260,14 @@ pub(crate) struct Sources<'a> {
     pub package: &'a Path,
     /// The generated association fragment.
     pub associations: &'a Path,
+    /// The generated registration of the Explorer preview handler.
+    pub explorer_preview: &'a Path,
     /// The staged bundle whose files the package installs.
     pub payload: &'a Path,
     /// The `arcforge.exe` it installs: the bundle's, or another build's.
     pub application: &'a Path,
+    /// The `arcforge_preview.dll` it installs, likewise.
+    pub preview_library: &'a Path,
     pub icon: &'a Path,
 }
 
@@ -261,6 +295,7 @@ pub(crate) fn build_arguments(
     };
     define("PayloadDir", sources.payload.as_os_str());
     define("ApplicationExe", sources.application.as_os_str());
+    define("PreviewLibrary", sources.preview_library.as_os_str());
     define("IconFile", sources.icon.as_os_str());
     define("ProductVersion", version.as_ref());
     if variant.older {
@@ -272,6 +307,7 @@ pub(crate) fn build_arguments(
     arguments.extend([
         sources.package.into(),
         sources.associations.into(),
+        sources.explorer_preview.into(),
         "-o".into(),
         output.into(),
     ]);
@@ -457,20 +493,25 @@ pub(crate) fn build(
         fs::remove_dir_all(&work)?;
     }
     fs::create_dir_all(&work)?;
+    let listed = listed_associations(cli)?;
     let associations = work.join("Associations.wxs");
-    fs::write(
-        &associations,
-        associations_source(&listed_associations(cli)?),
-    )?;
+    fs::write(&associations, associations_source(&listed))?;
+    let explorer_preview = work.join("ExplorerPreview.wxs");
+    fs::write(&explorer_preview, super::explorer_preview::source(&listed))?;
     let mut application = payload.join("arcforge.exe");
+    let mut preview_library = payload.join(super::explorer_preview::LIBRARY);
     if variant.older {
-        // A different build of the program, as in a real older release: the
-        // upgrade must replace the file, and close it while it runs. The
+        // Different builds of the program and the preview handler, as in a
+        // real older release: the upgrade must replace the files, also
+        // while the window or Explorer's preview host has them open. The
         // loader ignores bytes after the image.
-        let mut bytes = fs::read(&application)?;
-        bytes.extend_from_slice(b"\0ArcForge lifecycle check: older build\0");
-        application = work.join("arcforge.exe");
-        fs::write(&application, bytes)?;
+        for file in [&mut application, &mut preview_library] {
+            let mut bytes = fs::read(&*file)?;
+            bytes.extend_from_slice(b"\0ArcForge lifecycle check: older build\0");
+            let name = file.file_name().ok_or("invalid payload file")?;
+            *file = work.join(name);
+            fs::write(&*file, bytes)?;
+        }
     }
     // WiX picks its backend by the extension, so the partial file keeps .msi.
     let partial = output.with_extension("partial.msi");
@@ -480,8 +521,10 @@ pub(crate) fn build(
         &Sources {
             package: &root.join(SOURCE),
             associations: &associations,
+            explorer_preview: &explorer_preview,
             payload,
             application: &application,
+            preview_library: &preview_library,
             icon: &root.join("assets/brand/ArcForge.ico"),
         },
         version,
@@ -635,13 +678,17 @@ mod tests {
             assert!(source.contains(expected), "missing {expected}\n{source}");
         }
         // Every write goes to HKMU: HKCU per user, HKLM per machine.
-        for line in source.lines().filter(|line| line.contains("Root=")) {
+        let writes = |line: &&str| line.contains("Root=") && !line.contains("<RegistrySearch");
+        for line in source.lines().filter(writes) {
             assert!(line.contains(r#"Root="HKMU""#), "{line}");
         }
         // An extension key gets only an OpenWithProgids value: no default
         // value, no UserChoice, no OpenWithList.
-        for line in source.lines().filter(|line| line.contains(r"Classes\.")) {
-            assert!(line.contains(r"\OpenWithProgids"), "{line}");
+        for line in source.lines().filter(writes) {
+            assert!(
+                !line.contains(r"Classes\.") || line.contains(r"\OpenWithProgids"),
+                "{line}"
+            );
         }
         assert!(!source.contains("UserChoice"));
         assert!(!source.contains("OpenWithList"));
@@ -659,6 +706,43 @@ mod tests {
             .expect("read the WiX source");
         assert!(!template.contains(r"Classes\."));
         assert!(!template.contains("UserChoice"));
+    }
+
+    /// Windows drops a class default, with its name and icon, when a second
+    /// ProgID appears beside it (#748).
+    #[test]
+    fn a_type_with_a_default_keeps_its_open_with_list() {
+        let source = associations_source(&[Association {
+            prog_id: "ArcForge.compress".into(),
+            type_name: "compress compressed file".into(),
+            extensions: vec!["Z".into(), "taz".into()],
+        }]);
+        for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
+            for expected in [
+                // See `only_the_found_handlers_are_secure`.
+                format!(r#"<Property Id="ARCFORGE_DEFAULT_USER_{upper}" Secure="yes">"#),
+                format!(r#"<Property Id="ARCFORGE_DEFAULT_MACHINE_{upper}" Secure="yes">"#),
+                format!(
+                    r#"<RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />"#
+                ),
+                format!(
+                    r#"<RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />"#
+                ),
+                format!(
+                    r#"<Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT ARCFORGE_DEFAULT_USER_{upper} AND NOT ARCFORGE_DEFAULT_MACHINE_{upper}">"#
+                ),
+            ] {
+                assert!(source.contains(&expected), "missing {expected}\n{source}");
+            }
+        }
+        // No list is written outside those components.
+        let associations = source
+            .split(r#"<Component Id="Associations">"#)
+            .nth(1)
+            .and_then(|rest| rest.split("</Component>").next())
+            .expect("Associations component");
+        assert!(!associations.contains("OpenWithProgids"), "{associations}");
+        assert!(associations.contains(r#"Key="FileAssociations" Name=".Z""#));
     }
 
     #[test]
@@ -791,8 +875,10 @@ mod tests {
                 &Sources {
                     package: Path::new("ArcForge.wxs"),
                     associations: Path::new("Associations.wxs"),
+                    explorer_preview: Path::new("ExplorerPreview.wxs"),
                     payload: Path::new("C:\\bundle with space"),
                     application: Path::new("C:\\bundle with space\\arcforge.exe"),
+                    preview_library: Path::new("C:\\bundle with space\\arcforge_preview.dll"),
                     icon: Path::new("ArcForge.ico"),
                 },
                 "0.1.0",
@@ -811,7 +897,9 @@ mod tests {
         assert!(release.contains("-arch x64 "), "{release}");
         assert!(release.contains("-d PayloadDir=C:\\bundle with space "));
         assert!(release.contains("-d ApplicationExe=C:\\bundle with space\\arcforge.exe "));
+        assert!(release.contains("-d PreviewLibrary=C:\\bundle with space\\arcforge_preview.dll "));
         assert!(release.contains("-d ProductVersion=0.1.0 "));
+        assert!(release.contains(" Associations.wxs ExplorerPreview.wxs "));
         assert!(!release.contains("ArcForgeTest"), "{release}");
         let test = arguments(
             "aarch64-pc-windows-msvc",

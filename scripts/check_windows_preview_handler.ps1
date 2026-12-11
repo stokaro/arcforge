@@ -12,13 +12,23 @@
 # capture names the selected file. It fails when Explorer selected another
 # file, when the preview's rows are not as tall as Explorer's own, when a
 # column of the preview lies outside its list, or when the summary overlaps
-# the Show hidden items check box.
+# the Show hidden items check box. It also fails when an archive of the
+# shared corpus (tests/fixtures/native-preview-corpus.json, #99) shows
+# other rows, totals or another state than the corpus says, when a selected
+# file changed, or when the preview host keeps handles of past previews.
+#
+# With -Installed the handler is already registered by the installer, for
+# the user or the machine. The script then registers and removes nothing
+# and checks three archives in Explorer; -Upgrade runs msiexec with these
+# arguments while a preview is on the screen, and previews again.
 #
 # It changes the user's registry and Explorer settings, so it runs only on a
 # disposable GitHub-hosted runner.
 param(
     [Parameter(Mandatory)][string]$Dll,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [ValidateSet('', 'user', 'machine')][string]$Installed = '',
+    [string]$Upgrade = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -238,6 +248,7 @@ public static class ArcForgePreviewPane
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint parameter, out NativeRect value, uint update);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect value, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+    [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr process, uint kind);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint type, uint protect);
@@ -960,6 +971,15 @@ public static class ArcForgePreviewPane
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrast value, uint update);
 
+    // USER (1) or GDI (0) objects of a process.
+    public static uint GuiObjects(uint id, uint kind)
+    {
+        IntPtr process = OpenProcess(0x0400, false, id);
+        if (process == IntPtr.Zero) return 0;
+        try { return GetGuiResources(process, kind); }
+        finally { CloseHandle(process); }
+    }
+
     public static bool HighContrastOn()
     {
         var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
@@ -1298,12 +1318,14 @@ function Get-KeyValue([string]$Path, [string]$Name) {
     $key.GetValue($Name)
 }
 
-# Every value of ArcForge's per-user registration that exists.
+# Every value of ArcForge's registration that exists in the hive: the
+# user's, or the machine's after an installation for all users.
+$Hive = if ($Installed -eq 'machine') { 'HKLM:' } else { 'HKCU:' }
 function Get-Registration {
-    $class = "HKCU:\Software\Classes\CLSID\$Clsid"
+    $class = "$Hive\Software\Classes\CLSID\$Clsid"
     $result = [ordered]@{
         class = $null
-        previewHandlersValue = Get-KeyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers' $Clsid
+        previewHandlersValue = Get-KeyValue "$Hive\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers" $Clsid
         associations = [ordered]@{}
         foreignAssociations = [ordered]@{}
     }
@@ -1316,7 +1338,7 @@ function Get-Registration {
             ThreadingModel = Get-KeyValue "$class\InprocServer32" 'ThreadingModel'
         }
     }
-    $root = 'HKCU:\Software\Classes\SystemFileAssociations'
+    $root = "$Hive\Software\Classes\SystemFileAssociations"
     if (Test-Path -LiteralPath $root) {
         foreach ($extension in Get-ChildItem -LiteralPath $root) {
             $value = Get-KeyValue (Join-Path $extension.PSPath "shellex\$PreviewShellex") ''
@@ -1374,6 +1396,7 @@ $Shell = New-Object -ComObject Shell.Application
 $Advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $ExtensionsChanged = $false
 $DetailsChanged = $false
+$FixturesWritten = $false
 $Explorer = $null
 $Frame = 0
 $Registered = $false
@@ -1647,6 +1670,100 @@ function Show-Scene([string]$File, [string]$Scene, [scriptblock]$Ready, [scriptb
     $state
 }
 
+# What the preview host holds: a handle, window or drawing object that a
+# past preview did not give back would add up here.
+function Get-HostResources([uint32]$ProcessId) {
+    $process = Get-Process -Id $ProcessId
+    [ordered]@{
+        handles = $process.HandleCount
+        threads = $process.Threads.Count
+        userObjects = [ArcForgePreviewPane]::GuiObjects($ProcessId, 1)
+        gdiObjects = [ArcForgePreviewPane]::GuiObjects($ProcessId, 0)
+        privateBytes = $process.PrivateMemorySize64
+    }
+}
+
+# Click Show hidden items and wait until it shows the state asked for.
+function Switch-HiddenItems($State, [bool]$On) {
+    [ArcForgePreviewPane]::Click($State.Hidden)
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Read-Preview 0).HiddenChecked -ne $On -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+}
+
+# One archive of the shared corpus: what Explorer's preview shows against
+# what the corpus says, with every folder open and the hidden items on.
+function Test-CorpusCase([Collections.IDictionary]$Case) {
+    $expected = $Case['preview']
+    $file = $Case['file']
+    $entry = [ordered]@{ file = $file }
+    $wrong = [Collections.Generic.List[string]]::new()
+    $current = Read-Preview 0
+    $previous = if ($Selected -ne $file -and $current) { $current.Window } else { $null }
+    $ready = { param($s) $null -eq $previous -or $s.Window -ne $previous }.GetNewClosure()
+    Select-File $file
+    $state = Wait-Preview -Ready $ready
+    if (-not $state -or -not $Settled) {
+        $entry.wrong = @('the preview did not settle')
+        return $entry
+    }
+    if ($null -eq $expected['rows']) {
+        $title = if ($expected['state']['kind'] -eq 'empty') { 'This archive is empty' }
+        else {
+            @{
+                corrupt = "This archive is damaged and can't be read"
+                password_required = 'This archive is protected by a password'
+                unsupported = "ArcForge can't preview this file"
+            }[$expected['state']['reason']['kind']]
+        }
+        $entry.title = $state.Title
+        if (-not $state.StatusVisible -or $state.Title -cne $title) { $wrong.Add("the pane says '$($state.Title)', not '$title'") }
+        $entry.wrong = @($wrong)
+        return $entry
+    }
+    # The choice lasts as long as the preview host, so an earlier scene can
+    # have left it on.
+    if ($state.HiddenChecked) {
+        Switch-HiddenItems $state $false
+        $state = Read-Preview
+    }
+    $rows = @($expected['rows'])
+    $encrypted = @($rows | Where-Object { $_['encrypted'] }).Count
+    $line = if ($expected['items'] -eq 1) { '1 item, ' } else { "$($expected['items']) items, " }
+    $line = [regex]::Escape($line)
+    # The size in the locale's own form where it is not a plain number.
+    $line += if ($expected['unknown_sizes']) { 'size unknown' } elseif ($expected['bytes'] -lt 1024) { "$($expected['bytes']) bytes" } else { '[\d.,]+ [KMGTPE]B' }
+    if ($expected['hidden']) { $line += ", $($expected['hidden']) hidden" }
+    if ($encrypted) { $line += ", $encrypted encrypted" }
+    $entry.summary = $state.Summary
+    if ($state.Summary -cnotmatch "^$line$") { $wrong.Add("the summary is '$($state.Summary)', not '$line'") }
+    if ($expected['hidden']) {
+        Switch-HiddenItems $state $true
+        $state = Read-Preview
+    }
+    # From the last row up: * opens everything below the row, and the rows
+    # above it are still closed.
+    [ArcForgePreviewPane]::PostKey($state.List, 0x23)
+    foreach ($row in 1..$state.Rows) {
+        [ArcForgePreviewPane]::PostKey($state.List, 0x6A)
+        [ArcForgePreviewPane]::PostKey($state.List, 0x26)
+    }
+    $deadline = (Get-Date).AddSeconds(5)
+    do { Start-Sleep -Milliseconds 150; $state = Read-Preview } while ($state.Rows -ne $rows.Count -and (Get-Date) -lt $deadline)
+    $shown = [string[]]@($state.Names)
+    $names = [string[]]@($rows | ForEach-Object { $_['name'] })
+    [Array]::Sort($shown, [StringComparer]::Ordinal)
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $entry.names = @($state.Names)
+    if ($state.Rows -ne $rows.Count -or ($shown -join "`n") -cne ($names -join "`n")) {
+        $wrong.Add("the $($state.Rows) rows are $($shown -join ' | '), not $($names -join ' | ')")
+    }
+    if ($file -in 'Nested.zip', 'Unicode Names.zip', 'Invalid Names.zip') {
+        $entry.capture = Save-Capture "corpus-$([IO.Path]::GetFileNameWithoutExtension($file).ToLowerInvariant() -replace ' ', '-')"
+    }
+    $entry.wrong = @($wrong)
+    $entry
+}
+
 try {
     $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $Report.os = [ordered]@{
@@ -1669,18 +1786,25 @@ try {
     $Report.visibleWindowsAtStart = @([ArcForgePreviewPane]::VisibleTopWindows())
 
     # Fixtures.
+    $FixturesWritten = -not (Test-Path -LiteralPath $Folder)
     & python -I (Join-Path $PSScriptRoot 'generate_preview_handler_fixtures.py') $Folder
     if ($LASTEXITCODE -ne 0) { throw 'Could not write the preview fixtures.' }
-    $Report.fixtures = @(Get-ChildItem -LiteralPath $Folder | ForEach-Object { [ordered]@{ name = $_.Name; bytes = $_.Length } })
+    $Report.fixtures = @(Get-ChildItem -LiteralPath $Folder | ForEach-Object {
+        [ordered]@{ name = $_.Name; bytes = $_.Length; modified = $_.LastWriteTimeUtc.ToString('o')
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+    })
 
     # Registration, twice: the second run must change nothing.
+    $Report.installed = $Installed
     $Report.registry = [ordered]@{ before = Get-Registration }
-    $Report.regsvr32 = [ordered]@{ register = Invoke-Regsvr32 @('/s') }
-    $Registered = $true
+    if (-not $Installed) {
+        $Report.regsvr32 = [ordered]@{ register = Invoke-Regsvr32 @('/s') }
+        $Registered = $true
+    }
     $Report.registry.registered = Get-Registration
-    $Report.regsvr32.registerAgain = Invoke-Regsvr32 @('/s')
+    if (-not $Installed) { $Report.regsvr32.registerAgain = Invoke-Regsvr32 @('/s') }
     $Report.registry.registeredAgain = Get-Registration
-    if ($Report.regsvr32.register -ne 0 -or $Report.regsvr32.registerAgain -ne 0) { throw 'regsvr32 failed to register the DLL.' }
+    if (-not $Installed -and ($Report.regsvr32.register -ne 0 -or $Report.regsvr32.registerAgain -ne 0)) { throw 'regsvr32 failed to register the DLL.' }
     if (-not $Report.registry.registered.class -or $Report.registry.registered.class.InprocServer32 -ne $Dll) {
         throw 'The registration did not name the DLL.'
     }
@@ -1693,7 +1817,7 @@ try {
     # The handler in this process first, with its own message loop: each
     # call's result and what the view shows, without Explorer.
     $Report.inProcess = [ordered]@{}
-    foreach ($file in 'Vacation Photos.zip', 'Solid.7z') {
+    foreach ($file in @(if (-not $Installed) { 'Vacation Photos.zip', 'Solid.7z' })) {
         $hosted = [ArcForgePreviewPane]::HostInProcess($Clsid, (Join-Path $Folder $file), 3000)
         if ($hosted.ContainsKey('error') -and $hosted['error'] -like '*did not finish*') {
             $hosted['dumpError'] = [ArcForgePreviewPane]::WriteDump([uint32]$PID, (Join-Path $Output 'in-process.dmp'))
@@ -1789,6 +1913,42 @@ try {
         throw "The ArcForge preview window did not settle: status '$($first.Status)', list visible $($first.ListVisible), rows $($first.Rows)."
     }
 
+    if ($Installed) {
+        $Report.scenes = $Scenes
+        # The last selection stays on the screen for the upgrade.
+        foreach ($file in 'Solid.7z', 'Field Notes.rar', 'Vacation Photos.zip') {
+            $state = Show-Scene $file "installed-$([IO.Path]::GetExtension($file).TrimStart('.'))" { param($s) $s.ListVisible }
+            if (-not $state -or -not $Settled) { throw "The installed handler showed no outline of $file." }
+        }
+        if ($Upgrade) {
+            $log = Join-Path $Output 'upgrade-while-previewing.log'
+            $during = [ordered]@{
+                arguments = $Upgrade
+                prevhost_before = [ArcForgePreviewPane]::ProcessInfo((Read-Preview 0).ProcessId, 'arcforge_preview')
+                sha256_before = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            $Report.upgrade = $during
+            $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') `
+                -ArgumentList "$Upgrade /qn /l*v `"$log`"" -PassThru
+            $null = $process.Handle
+            if (-not $process.WaitForExit(600000)) { $process.Kill(); throw 'The upgrade did not finish in 10 minutes.' }
+            $during.exit_code = $process.ExitCode
+            $during.files_in_use = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'RESTART MANAGER|in use|reboot|Reboot' } |
+                ForEach-Object { $_.Trim() } | Select-Object -First 30)
+            $during.after = Save-Capture 'after-the-upgrade'
+            $during.sha256_after = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($during.exit_code -ne 0) { throw "The upgrade returned $($during.exit_code); 3010 means a file in use waits for a restart." }
+            if ($during.sha256_after -eq $during.sha256_before) { throw 'The upgrade left the older handler.' }
+            $state = Show-Scene 'Solid.7z' 'upgraded-7z' { param($s) $s.ListVisible }
+            if (-not $state -or -not $Settled) { throw 'No preview after the upgrade.' }
+            $during.prevhost_after = [ArcForgePreviewPane]::ProcessInfo($state.ProcessId, 'arcforge_preview')
+        }
+        if ($Report.errors.Count -gt 0) { throw 'The installed handler differs from the contract.' }
+        $Report.status = 'captured'
+        # The finally block closes Explorer and restores its settings.
+        return
+    }
+
     # Every format and state, one selection each.
     $null = Show-Scene 'Vacation Photos.zip' 'zip-read-in-place' { param($s) $s.ListVisible }
     $null = Show-Scene 'Vacation Photos.tar' 'tar-copy' { param($s) $s.ListVisible }
@@ -1805,6 +1965,12 @@ try {
     $null = Show-Scene 'Too Many Entries.zip' 'too-many-entries' { param($s) $s.StatusVisible }
     $null = Show-Scene 'Many Entries.zip' 'many-entries' { param($s) $s.ListVisible }
     $Report.scenes = $Scenes
+
+    # The shared corpus (#99).
+    $corpus = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../tests/fixtures/native-preview-corpus.json') -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    $Report.corpus = @(foreach ($case in $corpus['cases']) { Test-CorpusCase $case })
+    foreach ($entry in $Report.corpus) { foreach ($wrong in $entry.wrong) { $Report.errors.Add("corpus, $($entry.file): $wrong.") } }
+    if ($Report.corpus.Count -lt 20) { $Report.errors.Add("The corpus has only $($Report.corpus.Count) archives.") }
 
     # The preview's rows are as tall as Explorer's own details view in the
     # same window.
@@ -1892,6 +2058,7 @@ try {
     # Quick selection: every file three times, 80 ms apart, then one.
     $files = @($Report.fixtures | ForEach-Object { $_.name } | Where-Object { $_ -ne 'Field Notes.rar' })
     $expected = $Scenes['rar-copy'].preview
+    $resources = [ordered]@{ before = Get-HostResources $first.ProcessId }
     $count = 0
     $timer = [Diagnostics.Stopwatch]::StartNew()
     foreach ($round in 1..3) {
@@ -1910,6 +2077,15 @@ try {
         matchesSingleSelection = ($null -ne $final) -and (($final.Names -join '|') -eq ($expected.names -join '|')) -and ($final.Summary -eq $expected.summary)
         prevhostSameProcess = ($null -ne $final) -and ($final.ProcessId -eq $first.ProcessId)
         capture = Save-Capture 'after-quick-selection'
+    }
+    # A preview that kept one handle, window or drawing object would leave
+    # as many as there were selections.
+    $resources.after = Get-HostResources $first.ProcessId
+    $resources.selections = $count + 1
+    $Report.hostResources = $resources
+    foreach ($kind in 'handles', 'threads', 'userObjects', 'gdiObjects') {
+        $grown = $resources.after[$kind] - $resources.before[$kind]
+        if ($grown -gt $count / 4) { $Report.errors.Add("The preview host has $grown more $kind after $($count + 1) selections.") }
     }
 
     # Dark mode, if Explorer follows it.
@@ -2146,6 +2322,16 @@ try {
         if (-not $change.removed) { $Report.errors.Add('The changing TAR could not be removed.') }
     }
 
+    # Every file the previews read is as it was.
+    $Report.sourcesChanged = @(foreach ($fixture in $Report.fixtures) {
+        $item = Get-Item -LiteralPath (Join-Path $Folder $fixture.name)
+        if ($item.LastWriteTimeUtc.ToString('o') -ne $fixture.modified -or
+            (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fixture.sha256) { $fixture.name }
+    })
+    $Report.filesAdded = @(Get-ChildItem -LiteralPath $Folder -Force | Where-Object { $_.Name -notin @($Report.fixtures.name) } | ForEach-Object Name)
+    if ($Report.sourcesChanged.Count) { $Report.errors.Add("Previews changed $($Report.sourcesChanged -join ', ').") }
+    if ($Report.filesAdded.Count) { $Report.errors.Add("Files appeared beside the archives: $($Report.filesAdded -join ', ').") }
+
     $Report.prevhostAtEnd = [ArcForgePreviewPane]::ProcessInfo($first.ProcessId, 'arcforge_preview')
     $Report.lowFolderAtEnd = Get-LowFolder
     $Report.userSessionsAtEnd = Get-UserSessions
@@ -2177,6 +2363,14 @@ try {
             if ($null -eq $Report.detailsContainerBefore) { Remove-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -ErrorAction SilentlyContinue }
             else { Set-ItemProperty -LiteralPath $DetailsKey -Name 'DetailsContainer' -Type Binary -Value ([byte[]]$Report.detailsContainerBefore) }
         } catch { $Report.errors.Add("Restoring the preview pane setting failed: $($_.Exception.Message)") }
+    }
+    # A second check on the same machine writes the archives again.
+    if ($FixturesWritten) {
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Test-Path -LiteralPath $Folder) -and (Get-Date) -lt $deadline) {
+            try { Remove-Item -LiteralPath $Folder -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
+        }
+        if (Test-Path -LiteralPath $Folder) { $Report.errors.Add("The folder of the archives could not be removed: $Folder") }
     }
     if ($Registered) {
         try {

@@ -12,6 +12,7 @@ use zip::write::SimpleFileOptions;
 use crate::{Options, Result};
 
 pub(crate) mod dmg;
+pub(crate) mod explorer_preview;
 pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;

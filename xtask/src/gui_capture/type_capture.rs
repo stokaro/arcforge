@@ -258,6 +258,8 @@ fn capture_run(
         .arg(&app_directory)
         .arg("--")
         .arg(fixture)
+        // The window shows recorded moments in the local time zone (#744).
+        .env("TZ", "UTC")
         .current_dir(root);
     if let Some(scale) = scale {
         command.env("WINIT_X11_SCALE_FACTOR", scale.to_string());
@@ -266,7 +268,7 @@ fn capture_run(
     let mut appearances = serde_json::Map::new();
     for appearance in APPEARANCES {
         let app = read_json(&app_directory.join(format!("arcforge-{appearance}.json")))?;
-        verify_utc_cell(&app)?;
+        verify_time_cell(&app)?;
         verify_file_type_icons(&app, cfg!(target_os = "macos"))?;
         let app_png = app_directory.join(format!("arcforge-{appearance}.png"));
         let native_png = directory.join(format!("native-{appearance}.png"));
@@ -357,10 +359,10 @@ fn verify_file_type_icons(report: &Value, require_native_unknown: bool) -> Resul
     Ok(())
 }
 
-fn verify_utc_cell(report: &Value) -> Result<()> {
+fn verify_time_cell(report: &Value) -> Result<()> {
     let modified = &report["readme_modified"];
-    if modified["text"] != "1970-01-01 00:16:40 UTC" {
-        return Err("ArcForge did not render the type fixture's exact UTC date".into());
+    if modified["text"] != "1970-01-01 00:16:40" {
+        return Err("ArcForge did not render the type fixture's exact date".into());
     }
     let bounds = |key| -> Result<[f64; 4]> {
         let value = &modified[key];
@@ -681,26 +683,26 @@ mod tests {
     }
 
     #[test]
-    fn the_utc_specimen_requires_the_exact_label_inside_the_modified_clip() {
+    fn the_time_specimen_requires_the_exact_label_inside_the_modified_clip() {
         let mut frame = json!({"readme_modified": {
-            "text": "1970-01-01 00:16:40 UTC",
+            "text": "1970-01-01 00:16:40",
             "text_bounds_px": [430, 80, 590, 96],
             "clip_bounds_px": [425, 76, 604, 100],
         }});
-        verify_utc_cell(&frame).unwrap();
+        verify_time_cell(&frame).unwrap();
         frame["readme_modified"]["clip_bounds_px"][2] = json!(578);
         assert!(
-            verify_utc_cell(&frame)
+            verify_time_cell(&frame)
                 .unwrap_err()
                 .to_string()
                 .contains("clipped")
         );
-        frame["readme_modified"]["text"] = json!("1970-01-01 00:16:40");
+        frame["readme_modified"]["text"] = json!("1970-01-01 00:16:40 UTC");
         assert!(
-            verify_utc_cell(&frame)
+            verify_time_cell(&frame)
                 .unwrap_err()
                 .to_string()
-                .contains("exact UTC")
+                .contains("exact date")
         );
     }
 

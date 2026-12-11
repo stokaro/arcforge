@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
@@ -1331,6 +1331,14 @@ pub(super) enum Task {
     },
 }
 
+impl Task {
+    /// Whether the job opens an archive and writes nothing the user keeps:
+    /// a canceled one can end by itself while the next one runs.
+    fn opens(&self) -> bool {
+        matches!(self, Self::Open { .. } | Self::OpenNested { .. })
+    }
+}
+
 pub(super) struct Request {
     pub ticket: Ticket,
     pub order: super::columns::Order,
@@ -1518,24 +1526,26 @@ pub(super) fn preparation_sample(done: usize, total: usize) -> OpenProgress {
 /// The same for the open of `path`, which a capture may hold.
 fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -> OpenProgressSink {
     let progress = Arc::clone(progress);
-    #[cfg(feature = "native-capture")]
+    #[cfg(any(test, feature = "native-capture"))]
     let hold = path.and_then(open_hold::armed);
-    #[cfg(not(feature = "native-capture"))]
+    #[cfg(not(any(test, feature = "native-capture")))]
     let _ = path;
     OpenProgressSink::new(move |sample| {
         progress(JobProgress::Open(sample));
-        #[cfg(feature = "native-capture")]
+        #[cfg(any(test, feature = "native-capture"))]
         if let Some(hold) = &hold {
             hold.after(&sample);
         }
     })
 }
 
-/// Maintainer captures only: pause an open after an intermediate report
-/// from its search, its list preparation or the copy of an archive inside
-/// another. The window shows the worker's own progress while the capture
-/// runs.
-#[cfg(feature = "native-capture")]
+/// Maintainer captures and tests only: pause an open after an intermediate
+/// report from its search, its list preparation or the copy of an archive
+/// inside another. The window shows the worker's own progress while the
+/// capture runs. A test also holds an open at its first report, where it
+/// stays through a cancellation, as in a read that does not return.
+#[cfg(any(test, feature = "native-capture"))]
+#[allow(dead_code, reason = "captures and tests hold different phases")]
 pub(crate) mod open_hold {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -1563,6 +1573,7 @@ pub(crate) mod open_hold {
         Search,
         Preparation,
         Copy,
+        First,
     }
 
     #[derive(Default)]
@@ -1575,6 +1586,11 @@ pub(crate) mod open_hold {
     /// with some bytes scanned.
     pub(crate) fn arm(path: &Path) -> Arc<Hold> {
         arm_for(path, Phase::Search)
+    }
+
+    /// Hold the next open of `path` at its first report.
+    pub(crate) fn arm_first(path: &Path) -> Arc<Hold> {
+        arm_for(path, Phase::First)
     }
 
     /// Hold a real intermediate entry count during list preparation.
@@ -1629,6 +1645,10 @@ pub(crate) mod open_hold {
         }
 
         pub(super) fn after(&self, sample: &OpenProgress) {
+            if self.phase == Phase::First {
+                self.wait(sample);
+                return;
+            }
             let preparation = self.phase == Phase::Preparation;
             let (done, total) = match (sample.phase, self.phase) {
                 (OpenPhase::Preparing, Phase::Preparation) => {
@@ -1639,18 +1659,25 @@ pub(crate) mod open_hold {
                 }
                 _ => return,
             };
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if state.released || state.held.is_some() {
-                return;
-            }
             if done == 0 && !preparation {
+                let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.released || state.held.is_some() {
+                    return;
+                }
                 // The next report passes the sink's 100 ms pace, so the one
                 // held shows bytes scanned or copied rather than none.
                 drop(state);
                 std::thread::sleep(Duration::from_millis(150));
                 return;
             }
-            if !(1..total.unwrap_or(0)).contains(&done) {
+            if (1..total.unwrap_or(0)).contains(&done) {
+                self.wait(sample);
+            }
+        }
+
+        fn wait(&self, sample: &OpenProgress) {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.released || state.held.is_some() {
                 return;
             }
             state.held = Some(*sample);
@@ -1689,9 +1716,102 @@ pub(super) const EXPORT_ACTION: &str = "Exporting archive listing";
 /// A save names its steps after this: checking, writing and verifying.
 pub(super) const SAVE_ACTION: &str = "Saving the archive";
 
+/// How many canceled opens may still be ending when the next one starts.
+/// Each can hold a decoder's memory and a private copy until it returns.
+const ENDING_OPENS: usize = 2;
+
+/// Runs each open on a thread of its own (#562), so an open whose read does
+/// not return, as on a share that stopped answering, holds up no other.
+struct Opener {
+    context: egui::Context,
+    replies: SyncSender<Reply>,
+    opened: Receiver<Reply>,
+    /// The opens whose work has not returned, canceled ones included.
+    running: Arc<AtomicUsize>,
+    /// An open that waits until fewer canceled ones are still ending.
+    waiting: Option<Request>,
+}
+
+impl Opener {
+    /// Start `request`, once at most `ENDING_OPENS` others are ending. The
+    /// caller has canceled every open that runs.
+    fn start(
+        &mut self,
+        request: Request,
+        progress: &Arc<Mutex<Option<ProgressReply>>>,
+    ) -> Result<(), ArchiveError> {
+        if self.running.load(Ordering::Acquire) > ENDING_OPENS {
+            self.waiting = Some(request);
+            return Ok(());
+        }
+        let report = reporter(&request, progress, &self.context);
+        let (context, replies) = (self.context.clone(), self.replies.clone());
+        let running = Arc::clone(&self.running);
+        running.fetch_add(1, Ordering::AcqRel);
+        let started = std::thread::Builder::new()
+            .name("arcforge-open".into())
+            .spawn(move || {
+                let ticket = request.ticket;
+                // The window waits for the reply, so a panic sends one too.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    complete(&request, &report)
+                }))
+                .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
+                drop(request);
+                running.fetch_sub(1, Ordering::AcqRel);
+                // A closed window takes no reply.
+                let _ = replies.send(Reply { ticket, result });
+                context.request_repaint();
+            });
+        if let Err(error) = started {
+            self.running.fetch_sub(1, Ordering::AcqRel);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+}
+
+/// Where the job of `request` reports its progress: the slot that holds the
+/// latest report. A canceled open may report until it ends, beside the one
+/// that replaced it, so its reports are dropped.
+fn reporter(
+    request: &Request,
+    progress: &Arc<Mutex<Option<ProgressReply>>>,
+    context: &egui::Context,
+) -> ReportProgress {
+    let (progress, context) = (Arc::clone(progress), context.clone());
+    let ticket = request.ticket;
+    let open = request.task.opens().then(|| request.cancel.clone());
+    Arc::new(move |sample| {
+        if open.as_ref().is_some_and(CancellationToken::is_cancelled) {
+            return;
+        }
+        if let Ok(mut latest) = progress.lock() {
+            *latest = Some(ProgressReply {
+                ticket,
+                progress: sample,
+            });
+        }
+        context.request_repaint();
+    })
+}
+
+/// Run a job and sort the rows it built.
+fn complete(request: &Request, report: &ReportProgress) -> Result<Completed, ArchiveError> {
+    let mut result = execute(request, report);
+    if let Ok(completed) = &mut result
+        && request.order.active()
+    {
+        sort_completed(completed, &request.task, request.order, &request.cancel);
+    }
+    result
+}
+
 pub(super) struct Worker {
     requests: SyncSender<Request>,
     replies: Receiver<Reply>,
+    /// Runs the opens; a test without threads receives them as requests.
+    opener: Option<Opener>,
     pending: Option<Request>,
     cancellation: Option<CancellationToken>,
     // Filesystem outcomes must be delivered even when cancellation is requested.
@@ -1708,6 +1828,7 @@ impl Worker {
             Self {
                 requests,
                 replies,
+                opener: None,
                 pending: None,
                 cancellation: None,
                 exclusive: None,
@@ -1723,27 +1844,20 @@ impl Worker {
         let (outgoing, replies) = mpsc::sync_channel(1);
         let progress = Arc::<Mutex<Option<ProgressReply>>>::default();
         let worker_progress = progress.clone();
+        let (opened_by, opened) = mpsc::sync_channel(1);
+        let opener = Opener {
+            context: context.clone(),
+            replies: opened_by,
+            opened,
+            running: Arc::default(),
+            waiting: None,
+        };
         let thread = std::thread::Builder::new()
             .name("arcforge-archive".into())
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
-                    let report: ReportProgress = {
-                        let worker_progress = worker_progress.clone();
-                        let context = context.clone();
-                        let ticket = request.ticket;
-                        Arc::new(move |progress| {
-                            if let Ok(mut latest) = worker_progress.lock() {
-                                *latest = Some(ProgressReply { ticket, progress });
-                            }
-                            context.request_repaint();
-                        })
-                    };
-                    let mut result = execute(&request, &report);
-                    if let Ok(completed) = &mut result
-                        && request.order.active()
-                    {
-                        sort_completed(completed, &request.task, request.order, &request.cancel);
-                    }
+                    let report = reporter(&request, &worker_progress, &context);
+                    let result = complete(&request, &report);
                     if outgoing
                         .send(Reply {
                             ticket: request.ticket,
@@ -1761,6 +1875,7 @@ impl Worker {
         Ok(Self {
             requests,
             replies,
+            opener: Some(opener),
             pending: None,
             cancellation: None,
             exclusive: None,
@@ -1791,6 +1906,11 @@ impl Worker {
             self.exclusive = Some(request.ticket);
         }
         self.cancellation = Some(request.cancel.clone());
+        if request.task.opens()
+            && let Some(opener) = &mut self.opener
+        {
+            return opener.start(request, &self.progress);
+        }
         match self.requests.try_send(request) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(request)) => {
@@ -1820,6 +1940,12 @@ impl Worker {
                 }
             }
         }
+        if let Some(opener) = &mut self.opener {
+            replies.extend(opener.opened.try_iter());
+            if let Some(request) = opener.waiting.take() {
+                opener.start(request, &self.progress)?;
+            }
+        }
         if let Some(request) = self.pending.take() {
             match self.requests.try_send(request) {
                 Ok(()) => {}
@@ -1839,10 +1965,27 @@ impl Worker {
         if let Some(pending) = &self.pending {
             pending.cancel.cancel();
         }
+        if let Some(opener) = &mut self.opener {
+            opener.waiting = None;
+        }
         // A cancelled file operation still needs its terminal result.
         if self.exclusive.is_none() {
             self.pending = None;
         }
+    }
+
+    #[cfg(test)]
+    pub fn opens_running(&self) -> usize {
+        self.opener
+            .as_ref()
+            .map_or(0, |opener| opener.running.load(Ordering::Acquire))
+    }
+
+    /// Whether the current open waits for canceled ones to end.
+    pub fn open_waits(&self) -> bool {
+        self.opener
+            .as_ref()
+            .is_some_and(|opener| opener.waiting.is_some())
     }
 
     pub fn take_progress(&self) -> Option<ProgressReply> {
@@ -1892,11 +2035,11 @@ fn open_nested(
         cancel,
     );
     let policy = FilenamePolicy::default();
-    #[cfg(feature = "native-capture")]
+    #[cfg(any(test, feature = "native-capture"))]
     let held = open_hold::entry_key(open.parent.source.path(), &open.entry.name);
-    #[cfg(feature = "native-capture")]
+    #[cfg(any(test, feature = "native-capture"))]
     let sink = open_progress_of(progress, Some(&held));
-    #[cfg(not(feature = "native-capture"))]
+    #[cfg(not(any(test, feature = "native-capture")))]
     let sink = open_progress(progress);
     // The password the parent took is tried first, as the CLI does.
     let inherited = open.parent.source.password_for_reopen();
@@ -2919,6 +3062,7 @@ mod tests {
         let mut worker = Worker {
             requests,
             replies,
+            opener: None,
             pending: None,
             cancellation: None,
             exclusive: None,

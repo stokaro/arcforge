@@ -1017,7 +1017,7 @@ impl ProviderRegistry {
     /// the archive only, and checks the host's stamp before each operation.
     pub fn open_lent(
         &self,
-        source: super::source::HostStream,
+        source: Arc<super::source::HostStream>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         copy_limit: u64,
@@ -1029,7 +1029,6 @@ impl ProviderRegistry {
         let mut request = super::source::OpenRequest::new(policy, limits, &budget);
         request.lent_copy = copy_limit;
         let name = source.name().to_owned();
-        let source: Arc<dyn super::source::ReadSource> = Arc::new(source);
         let snapshot =
             super::source::open_detected(self, source, &name, Path::new(&name), None, &request)?;
         let read = budget.usage().read_bytes;
@@ -1096,7 +1095,7 @@ pub fn open_archive(
 /// Open the archive in a stream a native preview host lends, as
 /// [`ProviderRegistry::open_lent`] does.
 pub fn open_lent_archive(
-    source: super::source::HostStream,
+    source: Arc<super::source::HostStream>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     copy_limit: u64,

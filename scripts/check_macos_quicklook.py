@@ -40,8 +40,14 @@ developer Mac. The script
    rectangle, the front application and ArcForge's open files. The
    button opens the file itself, so the check also requires that the
    installed ArcForge declares no URL scheme;
-8. writes report.json next to the PNG files;
-9. unregisters and deletes what it installed, also after a failure.
+8. with --corpus, previews every archive of the shared corpus
+   (tests/fixtures/native-preview-corpus.json, #99) and compares the state
+   and the number of rows that the extension logged with what the corpus
+   says. With --automation it also passes all of them to one panel and
+   presses the right arrow through them faster than they load;
+9. compares the SHA-256 of every fixture with the one before the previews;
+10. writes report.json next to the PNG files;
+11. unregisters and deletes what it installed, also after a failure.
 
 A capture that macOS refuses (a locked screen, no screen-recording
 permission) is recorded as unavailable with the reason, not as a pass. The
@@ -54,7 +60,10 @@ not take the keyboard focus, the second preview of the reselect check
 did not show, or, with --automation, a Finder preview did not show its
 expected state, the extension did not log its close after Escape, or the
 panel named the first file before the right arrow key and not the next
-one after it, or, with --open-in-app, a click on Open in ArcForge did
+one after it, or, with --corpus, a preview differed from the corpus or the
+panel did not end at the last archive, or a preview changed a fixture or
+left a file beside it, or the extension still had a previewed file open,
+or, with --open-in-app, a click on Open in ArcForge did
 not open its file in ArcForge in front, Escape did not close the panel
 afterward, ArcForge declares a URL scheme, or ArcForge did not quit when
 asked.
@@ -90,6 +99,7 @@ import time
 import zipfile
 
 import check_macos_open_documents as open_documents
+import native_preview_corpus as corpus
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ID = "com.stokaro.arcforge.quicklook"
@@ -319,6 +329,19 @@ def screen_state() -> dict:
         "console_is_this_user": run("stat", "-f", "%u", "/dev/console").stdout.strip()
         == str(os.getuid()),
     }
+
+
+def logged_state(state: dict) -> str:
+    """A state of the corpus as the extension logs it: `Complete`,
+    `Unavailable(PasswordRequired)`, `Partial(Limit(Nodes))`."""
+    def camel(text: str) -> str:
+        return "".join(part.capitalize() for part in text.split("_"))
+
+    text = camel(state["kind"])
+    inner = state.get("reason", state.get("detail"))
+    if inner is None:
+        return text
+    return f"{text}({logged_state(inner) if isinstance(inner, dict) else camel(inner)})"
 
 
 def capture(png: Path, helper: Path | None, pid: int | None) -> dict:
@@ -578,6 +601,12 @@ def quick_look(
         # Let the outline draw before the capture.
         time.sleep(options.settle)
         result["capture"] = capture(png, helper, viewer.pid)
+        # The extension closes the file once its rows are read.
+        wanted = {path.resolve() for path in paths}
+        result["held_open"] = sorted({
+            file for pid in extension_processes() for file in descriptors(pid)
+            if Path(file).resolve() in wanted
+        })
     finally:
         stop(viewer)
     time.sleep(1)
@@ -1067,6 +1096,90 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
     return result
 
 
+def corpus_scenes(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> list:
+    """One qlmanage preview of each archive of the shared corpus."""
+    scenes = []
+    for case in corpus.cases():
+        name = case["file"]
+        stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        preview = previewed([fixtures / name], output / f"corpus-{stem}.png", helper, options)
+        scene = {"fixture": name, "covers": case["covers"], "qlmanage": preview}
+        scene["expected_state"] = logged_state(case["preview"]["state"])
+        scene["expected_rows"] = len(case["preview"].get("rows", []))
+        evaluate(scene, preview["log"], scene["expected_state"], version)
+        shown = scene["shown"]
+        scene["passed"] = (
+            scene["matches_expected"] and shown[-1]["rows"] == scene["expected_rows"]
+            and scene["version_matches"] and scene["focus_ok"] and not preview.get("held_open")
+        )
+        scenes.append(scene)
+    return scenes
+
+
+def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options) -> dict:
+    """Every archive of the corpus in one panel, and the right arrow key
+    pressed through them 80 ms apart, as a held key does. The panel must end
+    at the last archive, with its rows and no file left open."""
+    cases = corpus.cases()
+    last = cases[-1]
+    png = output / "corpus-quick-selection.png"
+    since = now_for_log()
+    time.sleep(1)
+    launched = time.time()
+    viewer = subprocess.Popen(
+        ["qlmanage", "-p", *(str(fixtures / case["file"]) for case in cases)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    result = {"files": len(cases), "last": last["file"], "problems": []}
+    problems = result["problems"]
+    try:
+        if not shown_requests(wait_for_shown(since, 1, options.timeout)):
+            problems.append("the first archive did not show")
+            return result
+        time.sleep(options.settle)
+        pressed = run(
+            "osascript",
+            "-e", "tell application \"System Events\"",
+            "-e", f"set frontmost of (first process whose unix id is {viewer.pid}) to true",
+            "-e", "delay 0.5",
+            "-e", f"repeat {len(cases) - 1} times",
+            "-e", "key code 124",
+            "-e", "delay 0.08",
+            "-e", "end repeat",
+            "-e", "end tell",
+            check=False, timeout=60,
+        )
+        if pressed.returncode != 0:
+            result["status"] = "unavailable"
+            result["reason"] = pressed.stderr.strip()
+            return result
+        result["title"] = wait_for_title(helper, viewer.pid, png, last["file"], options.timeout)
+        if result["title"].get("status") == "observed" and not result["title"]["shows"]:
+            problems.append(f"the panel did not end at {last['file']}")
+        time.sleep(options.settle)
+        result["capture"] = capture(png, helper, viewer.pid)
+        result["held_open"] = sorted({
+            Path(file).name for pid in extension_processes() for file in descriptors(pid)
+            if Path(file).resolve().is_relative_to(fixtures.resolve())
+        })
+        if result["held_open"]:
+            problems.append(f"the extension still has {', '.join(result['held_open'])} open")
+    finally:
+        stop(viewer)
+    time.sleep(1)
+    lines = log_lines(since)
+    result["shown"] = shown_requests(lines)
+    result["dropped"] = sum("dropped request" in line for line in lines)
+    expected = (logged_state(last["preview"]["state"]), len(last["preview"]["rows"]))
+    if expected not in [(shown["state"], shown["rows"]) for shown in result["shown"]]:
+        problems.append(f"the extension did not show {last['file']}")
+    result["system"] = system_log(since, png.with_suffix(".system.log"), launched)
+    if result["system"]["crash_reports"]:
+        problems.append("the extension crashed")
+    result["status"] = "passed" if not problems else "failed"
+    return result
+
+
 def moved(before: dict, after: dict, first: str) -> bool | None:
     """Whether the panel went to the next file: its title named the first
     file before the key and names the next one after it. When the title
@@ -1121,6 +1234,10 @@ def check(options, source: Path, output: Path) -> dict:
         scratch = Path(scratch)
         fixtures = scratch / "fixtures"
         write_fixtures(fixtures, source / CLI)
+        shared = fixtures / "Corpus"
+        if options.corpus:
+            corpus.write(shared)
+        before = corpus.digests(fixtures)
         helper = build_helper(scratch)
         report["capture_helper"] = "scripts/capture_macos_window.swift" if helper else None
         try:
@@ -1187,6 +1304,17 @@ def check(options, source: Path, output: Path) -> dict:
                 scene["served_by_arcforge"] = bool(scene["shown"]) and scene["version_matches"]
                 report["scenes"].append(scene)
             report["reselect"] = reselect(fixtures, output, helper, options, report["extension"]["version"])
+            if options.corpus:
+                version = report["extension"]["version"]
+                report["corpus"] = corpus_scenes(shared, output, helper, options, version)
+                if options.automation:
+                    report["quick_selection"] = rapid_selection(shared, output, helper, options)
+            after = corpus.digests(fixtures)
+            report["fixtures"] = {
+                "files": len(before),
+                "changed": sorted(name for name in before if after.get(name) != before[name]),
+                "added": sorted(set(after) - set(before)),
+            }
             if options.open_in_app:
                 report["open_in_app"] = open_in_arcforge(installed, fixtures, scratch, output, helper, options)
         finally:
@@ -1224,6 +1352,10 @@ def main() -> int:
         "--open-in-app", action="store_true",
         help="with --automation, also click Open in ArcForge in Finder's panel with a mouse event "
         "and check that ArcForge opens the file; posts the click on a GitHub-hosted runner only",
+    )
+    parser.add_argument(
+        "--corpus", action="store_true",
+        help="also preview every archive of the shared corpus and compare it with what the corpus says",
     )
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for a preview to show")
     parser.add_argument("--settle", type=float, default=1.0, help="seconds to let a shown preview draw before a capture")
@@ -1293,6 +1425,21 @@ def main() -> int:
         scene["fixture"] for scene in report["scenes"]
         if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
     ]
+    differing = [scene["fixture"] for scene in report.get("corpus", []) if not scene["passed"]]
+    for scene in report.get("corpus", []):
+        if not scene["passed"]:
+            print(
+                f"Corpus, {scene['fixture']}: expected {scene['expected_state']} with "
+                f"{scene['expected_rows']} rows, the extension logged {scene['shown']}.",
+                file=sys.stderr,
+            )
+    selection = report.get("quick_selection", {})
+    for problem in selection.get("problems", []):
+        print(f"Quick selection: {problem}.", file=sys.stderr)
+    changed = report["fixtures"]["changed"] + report["fixtures"]["added"]
+    held = sorted({
+        name for scene in report["scenes"] for name in scene["qlmanage"].get("held_open", [])
+    })
     clicked = report.get("open_in_app")
     opened = "not-run" if clicked is None else {
         "passed": clicked.get("passed"),
@@ -1330,6 +1477,11 @@ def main() -> int:
         "finder_not_shown_or_not_closed": finder_failed,
         "finder_ran": sum(scene.get("finder", {}).get("status") == "ran" for scene in report["scenes"]),
         "moved_in_panel": moved_in_panel,
+        "corpus": len(report.get("corpus", [])),
+        "corpus_differing": differing,
+        "quick_selection": selection.get("status"),
+        "fixtures_changed": changed,
+        "still_open_in_the_extension": held,
         "warm_up": {
             "shown": warm.get("shown"),
             "qlmanage_shown_after_seconds": warm.get("qlmanage", {}).get("shown_after_seconds"),
@@ -1345,6 +1497,7 @@ def main() -> int:
     }))
     passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
         not_served or unexpected or versions or focus or finder_failed
+        or differing or selection.get("problems") or changed or held
     ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed")))
     return 0 if passed else 1
 

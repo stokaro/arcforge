@@ -48,7 +48,7 @@ use objc2_uniform_type_identifiers::UTType;
 use crate::columns::{Column, ItemKind, Settings, item_kind, name_width_to_fill};
 use crate::load::{load, shown_diagnostic};
 use crate::outline::{Expansion, VisibleTree, is_folder};
-use crate::text::{self, CivilTime, DateStyle, Formats, StateMessage};
+use crate::text::{self, DateStyle, Formats, StateMessage};
 
 #[cfg(feature = "render-scenes")]
 pub(crate) mod render;
@@ -125,6 +125,9 @@ extern_protocol!(
     }
 );
 
+/// 2026-01-28 22:58 on a clock, and every 30 days after it, for the widest
+/// date.
+const WIDE_DATE: i64 = 1_769_641_080;
 /// Default keys in the extension's own (sandbox container) domain.
 const COLUMNS_KEY: &str = "Columns";
 const SHOW_HIDDEN_KEY: &str = "ShowHiddenItems";
@@ -1576,8 +1579,8 @@ impl NativeFormats {
         zero.setAllowedUnits(NSByteCountFormatterUnits::UseBytes);
         let zero_bytes = zero.stringFromByteCount(0).to_string();
         // The user's locale through the formatter styles, never a fixed
-        // format. No relative "Today": the archive does not say in which
-        // time zone a recorded time fell, so the day could be wrong.
+        // format. No relative "Today": a ZIP archive does not say in which
+        // time zone an MS-DOS time fell, so the day could be wrong.
         let dates = DateStyle::ALL.map(|style| {
             let dates = NSDateFormatter::new();
             dates.setDateStyle(match style {
@@ -1586,7 +1589,7 @@ impl NativeFormats {
                 DateStyle::Short => NSDateFormatterStyle::ShortStyle,
             });
             dates.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-            // Recorded wall-clock times are shown unchanged; see CivilTime.
+            // `date` takes the seconds on a clock, already converted.
             dates.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
             dates
         });
@@ -1608,30 +1611,23 @@ impl NativeFormats {
         &self.dates[index]
     }
 
-    /// The widest date of each style in points, as `field` draws it: the
-    /// 28th of every month at 22:58, so long month names, two-digit days
-    /// and hours count.
+    /// The widest date of each style in points, as `field` draws it: one
+    /// late day of every month of 2026 at 22:58, so long month names,
+    /// two-digit days and hours count.
     fn widest_dates(&self, field: &NSTextField) -> [f64; 3] {
         DateStyle::ALL.map(|style| {
-            (1..=12)
+            (0..12)
                 .map(|month| {
-                    let time = CivilTime {
-                        year: 2026,
-                        month,
-                        day: 28,
-                        hour: 22,
-                        minute: 58,
-                        second: 0,
-                    };
-                    field.setStringValue(&NSString::from_str(&self.format_date(style, &time)));
+                    let clock = WIDE_DATE + month * 30 * 86_400;
+                    field.setStringValue(&NSString::from_str(&self.format_date(style, clock)));
                     field.fittingSize().width
                 })
                 .fold(0.0, f64::max)
         })
     }
 
-    fn format_date(&self, style: DateStyle, time: &CivilTime) -> String {
-        let date = NSDate::dateWithTimeIntervalSince1970(time.seconds_as_utc() as f64);
+    fn format_date(&self, style: DateStyle, clock: i64) -> String {
+        let date = NSDate::dateWithTimeIntervalSince1970(clock as f64);
         self.formatter(style).stringFromDate(&date).to_string()
     }
 }
@@ -1656,8 +1652,13 @@ impl Formats for NativeFormats {
             .to_string()
     }
 
-    fn date(&self, time: &CivilTime) -> String {
-        self.format_date(self.date_style.get(), time)
+    fn date(&self, clock: i64) -> String {
+        self.format_date(self.date_style.get(), clock)
+    }
+
+    fn local(&self, utc_seconds: i64) -> i64 {
+        let date = NSDate::dateWithTimeIntervalSince1970(utc_seconds as f64);
+        utc_seconds + NSTimeZone::localTimeZone().secondsFromGMTForDate(&date) as i64
     }
 
     fn kind(&self, kind: ItemKind<'_>) -> String {

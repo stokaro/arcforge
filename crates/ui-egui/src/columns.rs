@@ -7,9 +7,11 @@ use std::{
 };
 
 use arcforge_core::archive::{
-    ArchiveEntry, ArchiveError, CancellationToken, NameProvenance, NameState, entry_properties,
+    ArchiveEntry, ArchiveError, CancellationToken, ModifiedTime, NameProvenance, NameState,
+    entry_properties,
 };
 use arcforge_core::settings::{MAX_ARCHIVE_COLUMN_WIDTH, MIN_ARCHIVE_COLUMN_WIDTH};
+use jiff::tz::TimeZone;
 
 use super::jobs::{PreparedDocument, ViewRow, check_cancel};
 use super::row_menu::{MenuCommand, MenuEntry};
@@ -169,7 +171,9 @@ impl Order {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Value<'a> {
-    Date(i64, &'a str),
+    /// The time that sorts, and whether it is a moment in UTC. An MS-DOS
+    /// time has only the text the archive's creator wrote.
+    Date(i64, bool, Option<&'a str>),
     Bytes(u64),
     Number(u64),
     Hex(u32),
@@ -183,7 +187,13 @@ enum Value<'a> {
 impl Value<'_> {
     fn display(self) -> String {
         match self {
-            Self::Date(_, text) => text.to_owned(),
+            Self::Date(seconds, utc, recorded) => {
+                let time = ModifiedTime {
+                    utc_seconds: utc.then_some(seconds),
+                    dos_seconds: None,
+                };
+                shown_time(time, recorded, &TimeZone::system())
+            }
             Self::Bytes(value) => super::format_bytes(value),
             Self::Number(value) => value.to_string(),
             Self::Hex(value) => format!("{value:08X}"),
@@ -193,6 +203,31 @@ impl Value<'_> {
             Self::Text(value) => super::bounded_display(&value),
         }
     }
+}
+
+/// A modification time as the window shows it. A recorded moment shows on the
+/// clock of `zone`, as the system's file manager shows a file's. An MS-DOS
+/// time shows as `recorded`: the archive does not say in which zone it is.
+fn shown_time(time: ModifiedTime, recorded: Option<&str>, zone: &TimeZone) -> String {
+    time.in_zone(zone)
+        .unwrap_or_else(|| recorded.unwrap_or("Unknown").to_owned())
+}
+
+/// Seconds since 1970-01-01 00:00 on the clock of `zone`, as an MS-DOS time
+/// is stored: the column sorts as it reads.
+fn clock_seconds(utc_seconds: i64, zone: &TimeZone) -> i64 {
+    jiff::Timestamp::from_second(utc_seconds).map_or(utc_seconds, |moment| {
+        utc_seconds + i64::from(zone.to_offset(moment).seconds())
+    })
+}
+
+/// The Inspector's Modified value.
+pub(super) fn modified(entry: &ArchiveEntry) -> String {
+    shown_time(
+        entry.modified_time,
+        entry.modified.as_deref(),
+        &TimeZone::system(),
+    )
 }
 
 fn path(document: &PreparedDocument, row: ViewRow) -> &str {
@@ -237,11 +272,12 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
         ),
         Column::Modified => {
             let entry = entry?;
-            let time = entry
-                .modified_time
-                .utc_seconds
-                .or(entry.modified_time.dos_seconds)?;
-            Some(Value::Date(time, entry.modified.as_deref()?))
+            let time = entry.modified_time;
+            Some(Value::Date(
+                time.utc_seconds.or(time.dos_seconds)?,
+                time.utc_seconds.is_some(),
+                entry.modified.as_deref(),
+            ))
         }
         Column::Size => size.map(Value::Bytes),
         Column::TotalSize => {
@@ -556,6 +592,48 @@ pub(super) fn sort_rows(
 fn option_sort_key(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Value<'_>> {
     match value(document, row, column)? {
         Value::Text(text) => Some(Value::Text(Cow::Owned(text.to_lowercase()))),
+        Value::Date(seconds, true, recorded) => Some(Value::Date(
+            clock_seconds(seconds, &TimeZone::system()),
+            true,
+            recorded,
+        )),
         value => Some(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recorded_moment_shows_on_the_users_clock_and_a_dos_time_as_recorded() {
+        let prague = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let time = |utc_seconds, dos_seconds| ModifiedTime {
+            utc_seconds,
+            dos_seconds,
+        };
+        let recorded = Some("2024-07-01 09:00:00");
+        // 2024-07-01 12:00 and 2024-01-02 03:04:06 UTC, in summer and winter.
+        for (seconds, shown) in [
+            (1_719_835_200, "2024-07-01 14:00:00"),
+            (1_704_164_646, "2024-01-02 04:04:06"),
+        ] {
+            let moment = time(Some(seconds), Some(0));
+            assert_eq!(shown_time(moment, recorded, &prague), shown);
+        }
+        let dos = time(None, Some(1_719_824_400));
+        assert_eq!(shown_time(dos, recorded, &prague), "2024-07-01 09:00:00");
+        assert_eq!(shown_time(time(None, None), None, &prague), "Unknown");
+    }
+
+    /// 12:00 UTC shows as 14:00 in Prague, after an MS-DOS time of 13:00.
+    #[test]
+    fn a_moment_and_a_dos_time_sort_as_they_read() {
+        let prague = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let noon = 1_719_835_200;
+        assert_eq!(clock_seconds(noon, &prague), noon + 2 * 3_600);
+        assert!(clock_seconds(noon, &prague) > noon + 3_600);
+        assert_eq!(clock_seconds(1_704_164_646, &prague), 1_704_168_246);
+        assert_eq!(clock_seconds(i64::MAX, &prague), i64::MAX);
     }
 }

@@ -19,6 +19,10 @@ skrifa.workspace = true
 image.workspace = true
 # Reduced JPEG decoding and cooperative cancellation for large previews.
 zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "1cb5863675ee5a05d04d2dbec3dd7b0b720f489e" }
+# Row, strip and tile access for previews of large PNG and TIFF images; the
+# versions the image crate uses.
+png = "=0.18.1"
+tiff = { version = "=0.11.3", default-features = false }
 hayro = "=0.7.1"
 rfd.workspace = true
 raw-window-handle.workspace = true

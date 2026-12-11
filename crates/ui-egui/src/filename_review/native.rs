@@ -133,7 +133,7 @@ impl ArchiveWorkspace {
         {
             scopes.push((
                 ReviewScope::Entry(id),
-                format!("Only {}", escape_display(&entry.name.display)),
+                format!("Only {}", entry.name.shown()),
             ));
         }
         scopes

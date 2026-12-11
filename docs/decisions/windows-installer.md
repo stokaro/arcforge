@@ -65,33 +65,41 @@ Contract: [Windows installer](../release.md#windows-installer).
    removes it. The default is off because a PATH entry changes how every
    shell resolves `arcforge-cli`, and most users start the desktop
    application.
-6. **Open with, never the default.** Each readable format gets its own ProgID
-   (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and open
-   command, and each extension lists it under `OpenWithProgids`. ArcForge
-   also registers `App Paths`, a `RegisteredApplications` entry with
-   `Capabilities\FileAssociations`, so Default apps in Settings can offer
-   ArcForge when the user chooses it, and the name, icon and supported types
-   under `Applications\arcforge.exe`. Windows creates that last key itself,
-   with an open command, when the user browses to a portable `arcforge.exe`
-   in Open with, and a default the user chose may name it. The package
-   therefore writes no open command there and removes only its own values,
-   never the key. The
-   package never writes an extension's default value, `UserChoice` or
-   anything under `FileExts`. The formats come from `arcforge-cli formats
-   --json` of the build being packaged, so the list follows the capability
-   report. Uninstallation removes all of these keys and values; another
-   application's default and `OpenWithProgids` entries stay as they were.
-   Where the user never chose a program for a type, Windows decides the
-   next double click: it opens the only program that lists the type, which
-   may then be ArcForge, and otherwise asks which program to use, as after
-   any application that registers for the type. On Windows 11 its own
-   archive support (`ArchiveFolder`) is the class default for `.7z`, `.rar`,
-   `.tar` and others, so those ask once after the installation; the answer
-   is the user's. Where the user chose a program (`UserChoice`), files keep
-   opening with it. After uninstallation every type opens as before. The
-   installer sends no shell change notification, because that takes custom
-   action code; a program that read the Open with lists before the
-   installation may show ArcForge only after it restarts.
+6. **Open with, never the default.** Each readable format gets its own
+   ProgID (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and
+   open command. A `RegisteredApplications` entry with
+   `Capabilities\FileAssociations` names the ProgID of every extension: that
+   puts ArcForge among the recommended programs of Open with and in Default
+   apps of Settings. ArcForge also registers `App Paths` and the name, icon
+   and supported types under `Applications\arcforge.exe`. Windows creates
+   that last key itself, with an open command, when the user browses to a
+   portable `arcforge.exe` in Open with, and a default the user chose may
+   name it. The package therefore writes no open command there and removes
+   only its own values, never the key. The package never writes an
+   extension's default value, `UserChoice` or anything under `FileExts`. The
+   formats come from `arcforge-cli formats --json` of the build being
+   packaged, so the list follows the capability report. Uninstallation
+   removes all of these keys and values; another application's default and
+   `OpenWithProgids` entries stay as they were. An extension lists its
+   ProgID under `OpenWithProgids` only when it has no class default, the
+   user's or the machine's, at the time of the installation. ArcForge then
+   opens the type, such as `.lz`, with its name and icon. Where a default
+   exists and the user never confirmed it, a second ProgID in that list
+   makes Windows drop the default: the type loses its name and icon, and the
+   next double click asks for a program (#748). On Windows 11 and Windows
+   Server 2025 that would happen to `.7z`, `.rar`, `.tar`, `.gz` and the
+   other types Windows opens itself (`ArchiveFolder`). A probe compared the
+   ways to register on both: `SupportedTypes` and `Capabilities` change no
+   default, `OpenWithProgids` does, and neither `NeverDefault` on the class
+   nor listing `ArchiveFolder` again prevents it. A repair and an upgrade
+   look for a default again. Windows Installer cannot list the values of a
+   key, so a type that another program claims only under `OpenWithProgids`,
+   without a class default, still makes Windows ask once. Where the user
+   chose a program (`UserChoice`), files keep opening with it. After
+   uninstallation every type opens as before. The installer sends no shell
+   change notification, because that takes custom action code; a program
+   that read the Open with lists before the installation may show ArcForge
+   only after it restarts.
 7. **Upgrades replace the whole product inside one transaction.**
    `MajorUpgrade` removes the old version after `InstallInitialize`, so a
    failed upgrade rolls back to the old version. Equal versions upgrade each
@@ -126,9 +134,30 @@ Contract: [Windows installer](../release.md#windows-installer).
     window station, such as a service, shows nothing and exits with code 1
     at once. The CLI stays a console executable with its streams and exit
     codes.
-12. **The Explorer preview handler is installed but not registered.**
-    `arcforge_preview.dll` is part of the payload, as in the ZIP. #98 adds its
-    registration as a separate component in the same feature.
+12. **Archive previews in File Explorer are a feature of their own, on by
+    default** (#98). The package writes the registry values that
+    `regsvr32 arcforge_preview.dll` writes, under HKCU or HKLM as the
+    installation's context says, so Windows Installer removes them on
+    uninstallation and puts them back on a rollback, without custom action
+    code. They go under `SystemFileAssociations`, never under an extension's
+    ProgID, so no default program changes. `REMOVE=ExplorerPreview` turns the
+    previews off and `ADDLOCAL=ExplorerPreview` on again; an upgrade keeps
+    the choice. A separate feature rather than a property, because Windows
+    Installer then keeps, repairs and migrates the choice by itself.
+    An upgrade while Explorer shows a preview succeeds without a restart:
+    Windows Installer moves the loaded DLL aside and puts the new one in its
+    place, the running preview host goes on with the old one until it ends,
+    and Windows deletes the old file at the next restart.
+13. **Another program's preview handler stays.** Every extension is a
+    component of its own with a condition on the handler it already has. A
+    per-user installation gives way to the user's and the machine's handler,
+    a per-machine one to the machine's, because a user's own handler wins
+    over it anyway. The conditions are read again by an upgrade and a repair,
+    so ArcForge takes an extension when the other handler is gone. Windows
+    Installer removes a registry value by its name, whatever it holds, so the
+    key of each association ends in a property: when another program has taken
+    the extension since, the property names a key that does not exist and the
+    other handler survives the uninstallation.
 
 ## Portable mode
 
@@ -136,6 +165,7 @@ The ZIP is the portable mode. Unpacking and running it writes no registry
 key, file association, shortcut or PATH entry, and installs nothing for
 other users. ArcForge's settings still go to `%APPDATA%\ArcForge`. Running
 `regsvr32` on the preview DLL is a manual, per-user step outside this mode.
+It gives way to other programs' handlers as the installer does.
 
 ## Rejected alternatives
 
@@ -167,19 +197,3 @@ happen in this order:
 The packager already writes the checksums after the MSI is built and the
 lifecycle check reads only the delivered MSI, so these steps go between
 packaging and verification without other changes.
-
-## What #98 needs from the installer
-
-- A component group for the preview handler, referenced from the
-  `ArcForge` feature, with HKMU registry values: per user they go to HKCU,
-  per machine to HKLM, like the associations.
-- Values generated from `crate::registration` of `arcforge-preview-windows`,
-  in the way `Associations.wxs` is generated from `arcforge-cli formats`,
-  rather than `DllRegisterServer` as a custom action: the package runs no
-  custom action code, and Windows Installer then removes the values on
-  uninstall and restores them on rollback.
-- A rule for an extension another handler already previews. The DLL's own
-  registration leaves such an extension alone; the MSI needs a condition or
-  must accept writing only to `SystemFileAssociations`.
-- The per-machine `PreviewHandlers` list lives under HKLM; check whether
-  Explorer honors the HKCU list for a per-user installation.

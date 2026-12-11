@@ -489,9 +489,11 @@ public sealed class ArcForgeMarquee
         transition.EndpointMilliseconds = endpoint;
         transition.LargestSampleGapMilliseconds = maxGap;
         // The disabled transition still waits for input processing and the next
-        // composition. Allow that latency while requiring the first changed
-        // width to be the endpoint and sampling far faster than the animation.
-        if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 175 || maxGap > 125))
+        // composition. The first changed width has to be the endpoint, and no
+        // gap between samples may hide a step of the 250 ms animation. The time
+        // until then is the delay of one software-rendered frame: 48 to 158 ms
+        // on hosted runners, and 206 ms once on ARM64 (#779).
+        if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 400 || maxGap > 125))
         {
             Capture(label + "-unexpected");
             throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");

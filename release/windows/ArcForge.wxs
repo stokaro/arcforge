@@ -7,9 +7,11 @@
   xtask defines:
     PayloadDir      the unpacked development bundle; the MSI installs its files
     ApplicationExe  arcforge.exe, from PayloadDir in a release package
+    PreviewLibrary  arcforge_preview.dll, likewise
     IconFile        assets/brand/ArcForge.ico
     ProductVersion  the Cargo version without its pre-release part
-  and generates Associations.wxs from the formats the packaged CLI lists.
+  and generates Associations.wxs and ExplorerPreview.wxs from the formats the
+  packaged CLI lists.
   The lifecycle check also defines ArcForgeTestOlder and ArcForgeTestFailure
   for its test packages; release packages never set them.
 -->
@@ -122,6 +124,15 @@
 <?ifdef ArcForgeTestOlder ?>
       <ComponentRef Id="ArcForgeTestObsoleteFile" />
 <?endif ?>
+      <!-- Archive previews in File Explorer (#98). REMOVE=ExplorerPreview
+           turns them off and ADDLOCAL=ExplorerPreview on again; an upgrade
+           keeps the choice. -->
+      <Feature Id="ExplorerPreview"
+               Title="Previews in File Explorer"
+               Description="Shows an archive's contents in File Explorer's preview pane."
+               AllowAbsent="yes">
+        <ComponentGroupRef Id="ExplorerPreview" />
+      </Feature>
     </Feature>
 
 <?ifdef ArcForgeTestFailure ?>
@@ -144,8 +155,12 @@
       <Component Id="Application">
         <File Id="ArcForgeExe" Source="$(ApplicationExe)" Name="arcforge.exe" KeyPath="yes" />
       </Component>
+      <Component Id="PreviewLibrary">
+        <File Id="PreviewLibrary" Source="$(PreviewLibrary)" Name="arcforge_preview.dll" KeyPath="yes" />
+      </Component>
       <Files Include="$(PayloadDir)\**">
         <Exclude Files="$(PayloadDir)\arcforge.exe" />
+        <Exclude Files="$(PayloadDir)\arcforge_preview.dll" />
         <!-- Describes the ZIP bundle, not an installation. -->
         <Exclude Files="$(PayloadDir)\DEVELOPMENT-BUNDLE.txt" />
       </Files>

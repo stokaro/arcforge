@@ -11,14 +11,15 @@
 //! released as soon as its request ends.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::preview_model::bounded_diagnostic;
 use super::{
     ArchiveError, ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy,
-    HostStream, OpenFailure, PreviewFailure, PreviewModelLimits, build_archive_preview,
-    diagnose_open, open_archive_for_preview, open_lent_archive,
+    HostStream, OpenDiagnosis, OpenFailure, PreviewFailure, PreviewModelLimits,
+    build_archive_preview, diagnose_open, diagnose_source, open_archive_for_preview,
+    open_lent_archive,
 };
 
 /// Where a preview's bytes come from.
@@ -207,21 +208,25 @@ fn open_and_build(
 ) -> PreviewOutcome {
     let policy = FilenamePolicy::default();
     let cancel = ticket.cancellation();
-    let (opened, path) = match source {
-        PreviewSource::Path(path) => (
-            open_archive_for_preview(&path, &policy, &limits.archive, cancel),
-            Some(path),
-        ),
-        PreviewSource::Lent(stream) => (
-            open_lent_archive(
-                stream,
+    let diagnose: Box<dyn Fn(&ArchiveError) -> OpenDiagnosis>;
+    let opened = match source {
+        PreviewSource::Path(path) => {
+            let opened = open_archive_for_preview(&path, &policy, &limits.archive, cancel);
+            diagnose = Box::new(move |error| diagnose_open(&path, error));
+            opened
+        }
+        PreviewSource::Lent(stream) => {
+            let stream = Arc::new(stream);
+            let opened = open_lent_archive(
+                Arc::clone(&stream),
                 &policy,
                 &limits.archive,
                 limits.lent_copy_bytes,
                 cancel,
-            ),
-            None,
-        ),
+            );
+            diagnose = Box::new(move |error| diagnose_source(stream.as_ref(), error));
+            opened
+        }
     };
     match opened {
         Ok(snapshot) => PreviewOutcome {
@@ -230,7 +235,7 @@ fn open_and_build(
             diagnostic: None,
         },
         Err(error) => {
-            let (failure, diagnostic) = failed_open(path.as_deref(), &error);
+            let (failure, diagnostic) = failed_open(&error, &diagnose);
             PreviewOutcome {
                 generation: ticket.generation(),
                 model: ArchivePreviewModel::unavailable(failure),
@@ -241,22 +246,21 @@ fn open_and_build(
 }
 
 /// The state and reason of a failed open. A provider refuses a ZIP whose
-/// end is missing as a layout it does not read; the file's content, which
-/// the application's open alert reads too, shows that it is damaged. Only a
-/// path can be read again: a lent stream is gone with its open, and keeps
-/// the provider's class.
-fn failed_open(path: Option<&Path>, error: &ArchiveError) -> (PreviewFailure, String) {
+/// end is missing as a layout it does not read; the first and last bytes of
+/// the source, which the application's open alert reads too, show that it
+/// is damaged. `diagnose` reads them.
+fn failed_open(
+    error: &ArchiveError,
+    diagnose: &dyn Fn(&ArchiveError) -> OpenDiagnosis,
+) -> (PreviewFailure, String) {
     let failure = PreviewFailure::from_archive_error(error);
-    let path = path.filter(|_| {
-        matches!(
-            failure,
-            PreviewFailure::Unsupported | PreviewFailure::Unreadable
-        )
-    });
-    let Some(path) = path else {
+    if !matches!(
+        failure,
+        PreviewFailure::Unsupported | PreviewFailure::Unreadable
+    ) {
         return (failure, bounded_diagnostic(error));
-    };
-    match diagnose_open(path, error).failure {
+    }
+    match diagnose(error).failure {
         OpenFailure::Incomplete => (
             PreviewFailure::Corrupt,
             "the end of the ZIP archive is missing".to_owned(),

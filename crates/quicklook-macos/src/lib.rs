@@ -31,6 +31,9 @@ pub fn run() -> ! {
 pub use macos::render::{RenderReport, RenderScene, render_scene};
 
 #[cfg(test)]
+mod corpus_tests;
+
+#[cfg(test)]
 mod test_fixture {
     use std::io::Write;
 

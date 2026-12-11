@@ -6,6 +6,9 @@ mod preview_model_tests;
 #[path = "preview_host_tests.rs"]
 mod preview_host_tests;
 
+#[path = "preview_corpus_tests.rs"]
+mod preview_corpus_tests;
+
 #[path = "filename_decision_tests.rs"]
 mod filename_decision_tests;
 

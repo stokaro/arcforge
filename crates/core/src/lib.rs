@@ -2,6 +2,7 @@
 
 pub mod archive;
 mod durable;
+pub mod quicklook;
 pub mod settings;
 
 use std::fmt;

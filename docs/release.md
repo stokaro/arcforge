@@ -34,7 +34,7 @@ cargo xtask package --target x86_64-unknown-linux-gnu
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 ```
 
-Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the unregistered Explorer preview handler `arcforge_preview.dll` beside them, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
+Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. Intel Mac hardware is no longer exercised in CI: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
@@ -113,9 +113,18 @@ app's and the manifest's, and its executable must be a thin Mach-O file
 of the target's architecture that records that minimum. `verify-dmg`
 checks the image's copy the same way. `verify-release` computes the record
 again from the delivered ZIP on any host and requires the evidence to name
-exactly it; the evidence of a Linux or Windows bundle names none. The
-Windows Explorer preview handler gets a record of the same shape once its
-installer registers it (after #59).
+exactly it; the evidence of a Linux bundle names none.
+
+A Windows bundle's record names its Explorer preview handler in the same
+shape: component `explorer-preview-handler`, the extension point
+`{8895b1c6-b41f-4c1c-a562-0d564250836f}`, the DLL and its SHA-256, its class,
+the bundle's version, the architecture, Windows 10 version 1809 as the minimum,
+the license and the notices. The DLL must be complete, built for the target's
+architecture and export the COM entry points Explorer's preview host calls.
+The extensions are those of the formats the bundle's CLI lists, so the record
+names none. The ZIP carries the DLL unregistered; the
+[installer lifecycle check](#installer-lifecycle-evidence) covers its
+registration.
 
 | Evidence class | What shows it | Status |
 | --- | --- | --- |
@@ -430,6 +439,9 @@ msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi MSIINSTALLPERUSER=""     # all users, as administrator
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi INSTALLFOLDER="D:\Tools\ArcForge"
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # arcforge-cli on PATH
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ArcForge         # install without archive previews in File Explorer
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi REMOVE=ExplorerPreview    # turn the previews of an installed ArcForge off
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ExplorerPreview  # and on again
 msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # remove
 ```
 
@@ -440,21 +452,26 @@ msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 | Registry | HKCU | HKLM |
 | PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
 
-The registry entries are ArcForge's ProgID for every readable format, the
-extensions' `OpenWithProgids` values, the name, icon and types under
+The registry entries are ArcForge's ProgID for every readable format, an
+`OpenWithProgids` value for each extension that has no default program, the
+name, icon and types under
 `Applications\arcforge.exe` (without an open command: Windows uses that key
 for a portable copy too), `App Paths`, `Software\Stokaro\ArcForge` with its
-`Capabilities`, and the `RegisteredApplications` value. The package never changes an extension's
-default or the user's choice. Where the user never chose a program for a
-type, Windows asks on the next open which one to use, as after any
-application that registers for the type; on Windows 11 that applies to
-`.7z`, `.rar`, `.tar` and the other types its own archive support opens.
+`Capabilities`, the `RegisteredApplications` value, and the Explorer preview
+handler: its class, its line in Windows' list of preview handlers and, under
+`SystemFileAssociations`, one value per extension. An extension that another
+program's handler previews stays with that program, also when it took the
+extension after the installation. The package never changes an extension's
+default or the user's choice. A type that Windows or another program opens
+by default keeps that program, its name and its icon, and Open with offers
+ArcForge beside it. A type without a default, such as `.lz`, opens in
+ArcForge.
 Uninstallation removes every file, key, value and shortcut it added;
 settings in `%APPDATA%\ArcForge` and user archives stay, and those types
 open as before. The ZIP stays the portable mode and registers nothing.
 
-An upgrade keeps the installation folder and the PATH choice without
-properties on its command line. Per-user and per-machine installations are
+An upgrade keeps the installation folder, the PATH choice and whether File
+Explorer's previews are on without properties on its command line. Per-user and per-machine installations are
 separate to Windows Installer, and an upgrade finds only the one of its own
 context: upgrade a per-machine installation with `MSIINSTALLPERUSER=""`
 again. Without it the installer stops and says so, instead of installing a
@@ -499,10 +516,12 @@ In order, the checks are:
 3. A failing installation rolls back completely.
 4. A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
-   and changes no default or user choice. Types the user never chose a
-   program for may switch to Windows asking, or to ArcForge when it is the
-   only program; the report lists them.
-5. Open with lists ArcForge for every registered extension.
+   and changes no default or user choice. Every type that had a program
+   keeps it with its type name and icon; the types without one open in
+   ArcForge, and the report lists them.
+5. Open with lists ArcForge for every registered extension. A default that
+   `.lz` gets later survives a repair, which takes ArcForge out of that
+   type's list, and the next repair without it puts ArcForge back.
 6. The installed CLI creates, lists, tests and extracts an archive with a
    non-ASCII name and returns 2 for a usage error and 4 for a missing file.
 7. Without OpenGL 2.0 the installed application shows its startup failure
@@ -514,30 +533,42 @@ In order, the checks are:
     captured.
 11. Uninstallation removes everything and keeps the competitor, the archives
     and the settings.
-12. An older version is refused.
-13. A failing upgrade rolls back to the older version.
-14. An upgrade closes the running older version through Restart Manager,
+12. The Explorer preview handler the package registers is the one
+    `regsvr32` registers: the same class, the same list entry and the same
+    extensions.
+13. `REMOVE=ExplorerPreview` and `ADDLOCAL=ExplorerPreview` turn the
+    previews off and on, an upgrade and a repair keep them off, and the DLL
+    stays installed.
+14. Another program's preview handler keeps its extension through an
+    installation, an upgrade, a repair and the uninstallation, for the user
+    and for the machine, also when it took the extension from ArcForge.
+15. File Explorer previews the fixtures with the installed handler, loaded
+    in `prevhost.exe`, and goes on after an upgrade that arrives while a
+    preview is on the screen.
+16. An older version is refused.
+17. A failing upgrade rolls back to the older version.
+18. An upgrade closes the running older version through Restart Manager,
     removes its obsolete file, keeps settings and starts ArcForge again.
-15. `ADD_CLI_TO_PATH=1` and `ADD_CLI_TO_PATH=0` with a reinstallation add
+19. `ADD_CLI_TO_PATH=1` and `ADD_CLI_TO_PATH=0` with a reinstallation add
     and remove the PATH entry.
-16. Uninstallation removes a PATH entry.
-17. The older version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII
+20. Uninstallation removes a PATH entry.
+21. The older version installed with `ADD_CLI_TO_PATH=1` and a non-ASCII
     `INSTALLFOLDER` upgrades without properties; the new version keeps the
     folder and a single PATH entry.
-18. The same per machine, with `MSIINSTALLPERUSER=""` on both command
+22. The same per machine, with `MSIINSTALLPERUSER=""` on both command
     lines.
-19. A portable copy's `Applications\arcforge.exe` open command survives
+23. A portable copy's `Applications\arcforge.exe` open command survives
     installation and uninstallation.
-20. A per-machine installation uses Program Files, HKLM and the all-users
-    shortcut, and nothing of the user's.
-21. Beside the older version installed per machine, a per-user
+24. A per-machine installation uses Program Files, HKLM and the all-users
+    shortcut, and nothing of the user's, and File Explorer previews with it.
+25. Beside the older version installed per machine, a per-user
     installation of this version stops with a message that names
     `MSIINSTALLPERUSER=""`, and leaves nothing.
-22. An installation folder with spaces, Cyrillic and Chinese works.
-23. A standard account installs and removes the package without elevation.
+26. An installation folder with spaces, Cyrillic and Chinese works.
+27. A standard account installs and removes the package without elevation.
     Windows Server refuses that by default (`DisableMSI`); on a server the
     check applies the Windows client rule and restores the policy.
-24. Every type opens as it did with the competitor in place; then the saved
+28. Every type opens as it did with the competitor in place; then the saved
     keys are restored and every type opens as before the run.
 
 The command writes `arcforge-{version}-{target}.msi.evidence.json` beside the

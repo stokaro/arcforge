@@ -7,16 +7,19 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 #[path = "preview_image_jpeg.rs"]
 mod jpeg;
+#[path = "preview_image_reduce.rs"]
+mod reduce;
 
 const MAX_INPUT_BYTES: usize = super::jobs::EXTENDED_PREVIEW_BYTES as usize;
 const MAX_PREVIEW_SIDE: u32 = 2048;
-const MAX_SOURCE_SIDE: u32 = 16_384;
-const MAX_SOURCE_PIXELS: u64 = 24 * 1024 * 1024;
+/// The largest raster decoded whole. A larger JPEG, PNG or TIFF is reduced
+/// while it is decoded.
 const MAX_DECODED_BYTES: u64 = 96 * 1024 * 1024;
 
-/// A known image with invalid or oversized contents remains available as raw
-/// Hex. Inspect dimensions and output size before decoding, then keep a bounded
-/// thumbnail so ordinary camera images fit the preview without a large texture.
+/// A known image with invalid contents, or one whose decoder needs too much
+/// memory, remains available as raw Hex. Choose how to decode by the output
+/// size, then keep a bounded thumbnail so that camera images fit the preview
+/// without a large texture.
 pub(super) fn decode(
     bytes: &[u8],
     name: Option<&str>,
@@ -45,25 +48,30 @@ fn decode_image(
     {
         return result;
     }
+    if format == ImageFormat::Tiff {
+        reduce::check_tiff(bytes)?;
+    }
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SOURCE_SIDE);
-    limits.max_image_height = Some(MAX_SOURCE_SIDE);
     limits.max_alloc = Some(128 * 1024 * 1024);
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(image_error)?;
     let (width, height) = decoder.dimensions();
-    if width == 0
-        || height == 0
-        || width > MAX_SOURCE_SIDE
-        || height > MAX_SOURCE_SIDE
-        || u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS
-        || decoder.total_bytes() > MAX_DECODED_BYTES
-    {
-        return Err("Image exceeds the preview source dimensions or decoder memory budget.".into());
+    if width == 0 || height == 0 {
+        return Err("The image has no pixels: its width or height is 0.".into());
     }
     let orientation = decoder.orientation().map_err(image_error)?;
-    let mut decoded = DynamicImage::from_decoder(decoder).map_err(image_error)?;
+    let needed = decoder.total_bytes();
+    let mut decoded = if needed <= MAX_DECODED_BYTES {
+        DynamicImage::from_decoder(decoder).map_err(image_error)?
+    } else {
+        drop(decoder);
+        match format {
+            ImageFormat::Png => reduce::png(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
+            ImageFormat::Tiff => reduce::tiff(bytes, MAX_PREVIEW_SIDE as u16, cancel)?,
+            _ => return Err(too_large(format, [width, height], needed)),
+        }
+    };
     decoded.apply_orientation(orientation);
     Ok(decoded)
 }
@@ -77,10 +85,24 @@ fn color_image(mut decoded: DynamicImage) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
 }
 
+/// The image's decoder can only decode it whole.
+fn too_large(format: ImageFormat, [width, height]: [u32; 2], needed: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    let name = match format {
+        ImageFormat::WebP => "WebP".to_owned(),
+        _ => format.extensions_str()[0].to_uppercase(),
+    };
+    format!(
+        "This {name} image of {width} × {height} pixels needs {} MiB to decode, more than the preview's limit of {} MiB. Open it in your default image app or view the bytes in Hex.",
+        needed.div_ceil(MIB),
+        MAX_DECODED_BYTES / MIB
+    )
+}
+
 fn image_error(error: image::ImageError) -> String {
     match error {
         image::ImageError::Limits(_) => {
-            "Image exceeds the preview dimensions or decoder memory budget.".into()
+            "This image needs more memory to decode than the preview allows. Open it in your default image app or view the bytes in Hex.".into()
         }
         _ => "Image data could not be decoded. The verified bytes remain available in Hex.".into(),
     }
@@ -88,6 +110,8 @@ fn image_error(error: image::ImageError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use image::{ImageEncoder as _, codecs::png::PngEncoder};
+
     use super::*;
 
     fn decode(bytes: &[u8], name: Option<&str>) -> Option<Result<egui::ColorImage, String>> {
@@ -194,10 +218,69 @@ mod tests {
     }
 
     #[test]
-    fn refuses_oversized_dimensions_and_input_without_decoding_pixels() {
-        let wide = encoded(MAX_SOURCE_SIDE + 1, 1, ImageFormat::Png);
-        assert!(wide.len() < MAX_INPUT_BYTES);
-        assert!(decode(&wide, None).expect("PNG recognized").is_err());
+    fn previews_png_and_tiff_images_too_large_to_decode_whole() {
+        // Few pixels, of 8 bytes each, keep the test fast.
+        let [width, height] = [13_000, 1_000];
+        assert!(u64::from(width * height) * 8 > MAX_DECODED_BYTES);
+        let [red, blue] = [[220 << 8, 0, 0, u16::MAX], [0, 0, 220 << 8, u16::MAX]];
+        let image: image::ImageBuffer<image::Rgba<u16>, _> =
+            image::ImageBuffer::from_fn(width, height, |_, y| {
+                image::Rgba(if y < height / 2 { red } else { blue })
+            });
+
+        let mut png = Vec::new();
+        let mut encoder = PngEncoder::new(&mut png);
+        // Orientation 6: a camera held upright.
+        let exif = b"II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        encoder.set_exif_metadata(exif.to_vec()).unwrap();
+        image.write_with_encoder(encoder).expect("encode PNG");
+        let preview = decode(&png, Some("panorama.png"))
+            .expect("PNG recognized")
+            .expect("reduced PNG");
+        assert_eq!(preview.size, [157, 2048], "turned as its Exif says");
+        let row = &preview.pixels[1024 * 157..][..157];
+        assert_eq!(row[2], egui::Color32::from_rgb(0, 0, 220));
+        assert_eq!(row[154], egui::Color32::from_rgb(220, 0, 0));
+
+        let mut tiff = Cursor::new(Vec::new());
+        tiff::encoder::TiffEncoder::new(&mut tiff)
+            .unwrap()
+            .with_compression(tiff::encoder::Compression::Lzw)
+            .write_image::<tiff::encoder::colortype::RGBA16>(width, height, &image)
+            .unwrap();
+        let preview = decode(tiff.get_ref(), Some("scan.tif"))
+            .expect("TIFF recognized")
+            .expect("reduced TIFF");
+        assert_eq!(preview.size, [2048, 157]);
+        assert_eq!(preview.pixels[0], egui::Color32::from_rgb(220, 0, 0));
+        let last = preview.pixels.last();
+        assert_eq!(last, Some(&egui::Color32::from_rgb(0, 0, 220)));
+    }
+
+    #[test]
+    fn a_format_without_a_reduced_decoder_names_its_size_and_the_limit() {
+        // A farbfeld header: 8 bytes a pixel.
+        let mut bytes = b"farbfeld".to_vec();
+        bytes.extend([0, 0, 0x20, 0, 0, 0, 0x10, 0]);
+        bytes.extend([0; 64]);
+        assert_eq!(
+            decode(&bytes, Some("large.ff"))
+                .expect("recognized")
+                .unwrap_err(),
+            "This FF image of 8192 × 4096 pixels needs 256 MiB to decode, more than the preview's limit of 96 MiB. Open it in your default image app or view the bytes in Hex."
+        );
+    }
+
+    #[test]
+    fn a_narrow_image_of_any_length_has_a_preview() {
+        let wide = decode(&encoded(20_000, 1, ImageFormat::Png), None)
+            .expect("PNG recognized")
+            .expect("decoded");
+        assert_eq!(wide.size, [2048, 1]);
+    }
+
+    #[test]
+    fn refuses_input_above_the_entry_limit() {
         let mut excess = encoded(1, 1, ImageFormat::Png);
         excess.resize(MAX_INPUT_BYTES + 1, 0);
         assert!(decode(&excess, None).expect("PNG recognized").is_err());

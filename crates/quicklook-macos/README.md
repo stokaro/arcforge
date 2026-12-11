@@ -141,10 +141,11 @@ The view is native AppKit:
   list, a limit or missing volumes it moves from the status bar to below
   the message, where it is the way on.
 
-Dates are the recorded wall-clock values, formatted in UTC so they are not
-shifted: ZIP stores local time without a zone. For the same reason the
-column never says "Today" or "Yesterday", as Finder can for files on disk:
-without the time zone a recorded time fell in, the day could be wrong.
+A time that the archive records in UTC shows on the user's clock, as Finder
+shows a file's. A ZIP entry with only an MS-DOS time shows it as recorded: it is
+the clock of whoever made the archive, in a zone the archive does not name. For
+that reason the column never says "Today" or "Yesterday", as Finder can for
+files on disk: the day could be wrong.
 Every message is written in full sentences that end with a period, as
 Finder and macOS alerts write theirs. A damaged, unsupported, unreadable or
 changed file shows the core's reason under the explanation, as a sentence;

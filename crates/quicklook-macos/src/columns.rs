@@ -222,7 +222,6 @@ fn column_list(keys: &[String]) -> Vec<Column> {
 mod tests {
     use super::*;
     use crate::test_fixture::preview_fixture;
-    use crate::text::CivilTime;
 
     struct Plain;
 
@@ -236,8 +235,11 @@ mod tests {
         fn bytes_in_sentence(&self, value: u64) -> String {
             format!("{value} B")
         }
-        fn date(&self, time: &CivilTime) -> String {
-            format!("{}", time.year)
+        fn date(&self, clock: i64) -> String {
+            clock.to_string()
+        }
+        fn local(&self, utc_seconds: i64) -> i64 {
+            utc_seconds
         }
         fn kind(&self, kind: ItemKind<'_>) -> String {
             format!("{kind:?}")

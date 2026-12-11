@@ -85,17 +85,17 @@ turning ArcForge's switch on does not always change it. Switching the other
 app's Quick Look extension off does: the format then goes to ArcForge.
 Formats only ArcForge previews, such as TAR or RAR, are not affected.
 
-To see which extensions macOS has and which are on, run in Terminal:
+To see where ArcForge's extension stands, run in Terminal:
 
 ```sh
-pluginkit -m -A -D -v -p com.apple.quicklook.preview
+/Applications/ArcForge.app/Contents/MacOS/arcforge-cli quicklook status
 ```
 
-A leading `+` marks an extension you switched on, `-` one you switched
-off, and no mark one at the default, which is on. ArcForge's line,
-`com.stokaro.arcforge.quicklook`, must show `/Applications/ArcForge.app`.
-If it is missing after you opened ArcForge once, or names a copy that no
-longer exists, see [repair](#repair-the-quick-look-extension).
+It lists each copy of ArcForge's extension that macOS knows, whether it is
+on and whether its executable is there, then the other extensions that are
+on for the same file types, and says what to do next. It only reads, and
+`--json` prints the same for a script. If it still reports a problem after
+you followed its steps, see [repair](#repair-the-quick-look-extension).
 
 ## Use the command-line tool
 
@@ -144,8 +144,8 @@ Quick Look shows nothing for an archive after you opened ArcForge, install
 it again: open the disk image, drag ArcForge onto Applications, choose
 Replace, and open ArcForge once. `codesign --verify --deep --strict
 /Applications/ArcForge.app` prints nothing for an intact copy; for a
-damaged one it names the file that changed. Afterwards the `pluginkit`
-command above lists one ArcForge line, from `/Applications`.
+damaged one it names the file that changed. Afterwards `arcforge-cli
+quicklook status` lists one copy, from `/Applications`, and no repair step.
 
 ## Uninstall
 

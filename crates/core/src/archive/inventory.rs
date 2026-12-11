@@ -140,7 +140,7 @@ impl<'a> From<&'a ArchiveEntry> for Entry<'a> {
             kind: entry.kind,
             name: Name {
                 path: (entry.name.state == NameState::Resolved).then_some(&entry.name.display),
-                display: escape_display(&entry.name.display),
+                display: entry.name.shown(),
                 raw_hex: &entry.raw_name_hex,
                 state: entry.name.state,
                 provenance: entry.name.provenance,
