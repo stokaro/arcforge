@@ -27,7 +27,7 @@ fn failed_native_retry_removes_previous_success_evidence() -> Result<()> {
         dist.join(format!("{}.sha256", target.filename())),
         format!("{}  {}\n", "0".repeat(64), target.filename()),
     )?;
-    let evidence = dist.join(target.evidence_filename());
+    let evidence = dist.join(target.evidence_filename(&host));
     fs::write(&evidence, b"old successful evidence")?;
     let options = Options {
         target: Some(host),
@@ -66,30 +66,35 @@ fn fixture_root(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A Mach-O fixture: the same code for a file and an architecture wherever
+/// it is, with a signature of its own per target.
+fn mac_executable(target: &str, path: &Path) -> Vec<u8> {
+    use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
+    let name = path.file_name().unwrap().to_string_lossy();
+    let image = |cpu: u32| {
+        fixtures::signed(
+            cpu,
+            format!("{name} for {cpu:#x}").as_bytes(),
+            format!("signature of {target}").as_bytes(),
+        )
+    };
+    match target {
+        UNIVERSAL => fixtures::universal(&[image(CPU_X86_64), image(CPU_ARM64)]),
+        "aarch64-apple-darwin" => image(CPU_ARM64),
+        _ => image(CPU_X86_64),
+    }
+}
+
 fn executable(target: &str, path: &Path) -> Vec<u8> {
+    if target.contains("apple") {
+        return mac_executable(target, path);
+    }
     let arm = target.starts_with("aarch64");
     // Long enough for a PE optional header up to NumberOfRvaAndSizes.
     let mut bytes = vec![0; 200];
     if target.contains("linux") {
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[18..20].copy_from_slice(&(if arm { 183_u16 } else { 62_u16 }).to_le_bytes());
-    } else if target.contains("apple") {
-        bytes[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
-        bytes[4..8].copy_from_slice(
-            &(if arm {
-                0x0100_000c_u32
-            } else {
-                0x0100_0007_u32
-            })
-            .to_le_bytes(),
-        );
-        bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
-        bytes[20..24].copy_from_slice(&24_u32.to_le_bytes());
-        bytes[32..36].copy_from_slice(&0x32_u32.to_le_bytes()); // LC_BUILD_VERSION
-        bytes[36..40].copy_from_slice(&24_u32.to_le_bytes());
-        bytes[40..44].copy_from_slice(&1_u32.to_le_bytes()); // PLATFORM_MACOS
-        bytes[44..48].copy_from_slice(&0x000b_0000_u32.to_le_bytes()); // macOS 11.0
-        bytes[48..52].copy_from_slice(&0x001a_0000_u32.to_le_bytes()); // SDK 26.0
     } else {
         bytes[..2].copy_from_slice(b"MZ");
         bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());
@@ -215,10 +220,19 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     if !extensions.is_empty() {
         evidence["preview_extensions"] = json!(extensions);
     }
-    fs::write(
-        dist.join(target.evidence_filename()),
-        serde_json::to_vec(&evidence)?,
-    )?;
+    if target.is_universal() {
+        let manifest = Manifest::load(root)?;
+        let parts = universal::parts(root, dist, &manifest, Some(COMMIT), false)?;
+        evidence["slices"] = json!(universal::compare(&staging.0, &parts)?);
+    }
+    for host in target.evidence_hosts() {
+        record_host(&mut evidence, target, host)?;
+        evidence["conformance"] = conformance::passing_section(host)?;
+        fs::write(
+            dist.join(target.evidence_filename(host)),
+            serde_json::to_vec(&evidence)?,
+        )?;
+    }
     if let (Some(installer), Some(evidence)) = (
         target.installer_filename(),
         target.installer_evidence_filename(),
@@ -251,18 +265,50 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             dist.join(format!("{image}.sha256")),
             format!("{image_digest}  {image}\n"),
         )?;
-        fs::write(
-            dist.join(format!("{image}.evidence.json")),
-            serde_json::to_vec(&disk_image_evidence_fixture(
-                target,
-                build,
-                &image_digest,
-                &digest,
-                &app,
-            ))?,
-        )?;
+        let mut evidence = disk_image_evidence_fixture(target, build, &image_digest, &digest, &app);
+        for host in target.evidence_hosts() {
+            record_host(&mut evidence, target, host)?;
+            fs::write(
+                dist.join(target.disk_image_evidence_filename(host).unwrap()),
+                serde_json::to_vec(&evidence)?,
+            )?;
+        }
     }
     Ok(digest)
+}
+
+/// Make evidence say that it was recorded on `host`.
+fn record_host(evidence: &mut Value, target: &Target, host: &str) -> Result<()> {
+    evidence["host_target"] = json!(host);
+    if target.is_universal() {
+        evidence["machine"] = json!({"apple_silicon": host.starts_with("aarch64")});
+    }
+    Ok(())
+}
+
+/// A source folder and the complete unsigned release built from it.
+fn release_fixture(root: &Path, dist: &Path) -> Result<Manifest> {
+    fixture_root(root)?;
+    fs::create_dir_all(root.join("release"))?;
+    fs::copy(
+        crate::workspace_root()?.join("release/targets.json"),
+        root.join("release/targets.json"),
+    )?;
+    let manifest = Manifest::load(root)?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(root, dist, target, &build)?;
+    }
+    universal_fixture(root, dist, &manifest)?;
+    Ok(manifest)
+}
+
+/// The universal bundle of the per-architecture ones in `dist`.
+fn universal_fixture(root: &Path, dist: &Path, manifest: &Manifest) -> Result<()> {
+    let parts = universal::parts(root, dist, manifest, Some(COMMIT), false)?;
+    let build = universal::build_info(manifest, &parts, Some(COMMIT), false);
+    bundle_fixture(root, dist, &manifest.universal, &build)?;
+    Ok(())
 }
 
 fn msi_evidence_fixture(
@@ -352,20 +398,10 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
 
 #[test]
 fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
-    let manifest = Manifest::load(&crate::workspace_root()?)?;
     let directory = Directory::new()?;
     let root = directory.0.join("source");
     let dist = directory.0.join("dist");
-    fixture_root(&root)?;
-    fs::create_dir_all(root.join("release"))?;
-    fs::copy(
-        crate::workspace_root()?.join("release/targets.json"),
-        root.join("release/targets.json"),
-    )?;
-    for target in &manifest.targets {
-        let build = build_info(&manifest, target, Some(COMMIT), false);
-        bundle_fixture(&root, &dist, target, &build)?;
-    }
+    let manifest = release_fixture(&root, &dist)?;
     let options = Options {
         directory: Some(dist.clone()),
         commit: Some(COMMIT.to_owned()),
@@ -389,6 +425,7 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     for name in manifest
         .targets
         .iter()
+        .chain([&manifest.universal])
         .flat_map(Target::disk_image_asset_names)
     {
         fs::rename(dist.join(&name), held.join(&name))?;
@@ -412,7 +449,7 @@ fn release_requires_every_asset_and_matching_source_evidence() -> Result<()> {
     }
     verify_release(&root, &options)?;
     let target = &manifest.targets[0];
-    let evidence_path = dist.join(target.evidence_filename());
+    let evidence_path = dist.join(target.evidence_filename(&target.target));
     let original = fs::read(&evidence_path)?;
     fs::remove_file(&evidence_path)?;
     assert!(
@@ -923,20 +960,10 @@ fn macos_bundle_requires_the_quick_look_extension_and_its_contract() -> Result<(
 
 #[test]
 fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result<()> {
-    let manifest = Manifest::load(&crate::workspace_root()?)?;
     let directory = Directory::new()?;
     let root = directory.0.join("source");
     let dist = directory.0.join("dist");
-    fixture_root(&root)?;
-    fs::create_dir_all(root.join("release"))?;
-    fs::copy(
-        crate::workspace_root()?.join("release/targets.json"),
-        root.join("release/targets.json"),
-    )?;
-    for target in &manifest.targets {
-        let build = build_info(&manifest, target, Some(COMMIT), false);
-        bundle_fixture(&root, &dist, target, &build)?;
-    }
+    let manifest = release_fixture(&root, &dist)?;
     let options = Options {
         directory: Some(dist.clone()),
         commit: Some(COMMIT.to_owned()),
@@ -944,7 +971,7 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
     };
     verify_release(&root, &options)?;
     let target = manifest.target("x86_64-apple-darwin")?;
-    let path = dist.join(target.evidence_filename());
+    let path = dist.join(target.evidence_filename(&target.target));
     let original = fs::read(&path)?;
     let mut evidence: Value = serde_json::from_slice(&original)?;
     assert_eq!(evidence["preview_extensions"][0]["architecture"], "x86_64");
@@ -982,7 +1009,7 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
     // A Linux bundle's evidence names no extension.
     fs::write(&path, &original)?;
     let linux = manifest.target("x86_64-unknown-linux-gnu")?;
-    let linux_path = dist.join(linux.evidence_filename());
+    let linux_path = dist.join(linux.evidence_filename(&linux.target));
     evidence = serde_json::from_slice(&fs::read(&linux_path)?)?;
     evidence["preview_extensions"] = json!([]);
     fs::write(&linux_path, serde_json::to_vec(&evidence)?)?;
@@ -1416,6 +1443,10 @@ fn a_host_runs_its_own_target_and_never_another_platform() {
         execution("x86_64-apple-darwin", "aarch64-apple-darwin"),
         None
     );
+    for host in ["x86_64-apple-darwin", "aarch64-apple-darwin"] {
+        assert_eq!(execution(host, UNIVERSAL), Some(Execution::Native));
+    }
+    assert_eq!(execution("x86_64-unknown-linux-gnu", UNIVERSAL), None);
     assert_eq!(
         execution("aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"),
         None
@@ -1671,4 +1702,331 @@ fn the_msi_script_runs_every_required_check_in_order() {
         .filter_map(|line| line.split('\'').next())
         .collect();
     assert_eq!(checks, super::msi::REQUIRED);
+}
+
+/// The release gate's universal bundle (#570): it needs all its assets, the
+/// per-architecture bundles it was merged from, and evidence recorded on
+/// both kinds of Mac.
+#[test]
+fn release_requires_the_universal_bundle_and_evidence_from_both_macs() -> Result<()> {
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let manifest = release_fixture(&root, &dist)?;
+    let target = &manifest.universal;
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    verify_release(&root, &options)?;
+    let refused = |expected: &str| {
+        let error = verify_release(&root, &options)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {expected}"))
+            .to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+
+    // Every asset of the universal bundle is required.
+    let assets: Vec<_> = target
+        .asset_names()
+        .into_iter()
+        .chain(target.disk_image_asset_names())
+        .collect();
+    assert_eq!(assets.len(), 8);
+    for name in &assets {
+        let held = directory.0.join("held");
+        fs::rename(dist.join(name), &held)?;
+        refused(&format!("missing: [\"{name}\"]"));
+        fs::rename(&held, dist.join(name))?;
+    }
+    // A run that does not merge it says so, and then has none of its files.
+    let without = Options {
+        without_universal: true,
+        directory: options.directory.clone(),
+        commit: options.commit.clone(),
+        ..Options::default()
+    };
+    let error = verify_release(&root, &without).unwrap_err().to_string();
+    assert!(
+        error.contains("unexpected") && error.contains(&target.filename()),
+        "{error}"
+    );
+
+    let [intel, arm] = ["x86_64-apple-darwin", "aarch64-apple-darwin"];
+    for name in [
+        target.evidence_filename(intel),
+        target.disk_image_evidence_filename(intel).unwrap(),
+    ] {
+        let path = dist.join(&name);
+        let original = fs::read(&path)?;
+        let with = |change: &dyn Fn(&mut Value), expected: &str| -> Result<()> {
+            let mut evidence: Value = serde_json::from_slice(&original)?;
+            change(&mut evidence);
+            fs::write(&path, serde_json::to_vec(&evidence)?)?;
+            refused(expected);
+            Ok(())
+        };
+        // Rosetta 2 does not count as the Intel check, recorded as a
+        // translation or not.
+        with(
+            &|evidence| evidence["translation"] = json!(crate::package::ROSETTA),
+            "evidence for universal-apple-darwin",
+        )?;
+        with(
+            &|evidence| evidence["machine"]["apple_silicon"] = json!(true),
+            "evidence for universal-apple-darwin",
+        )?;
+        with(
+            &|evidence| {
+                evidence.as_object_mut().unwrap().remove("machine");
+            },
+            "evidence for universal-apple-darwin",
+        )?;
+        // Nor does the other architecture's evidence under this name.
+        with(
+            &|evidence| {
+                record_host(evidence, target, arm).unwrap();
+            },
+            "was recorded on",
+        )?;
+        fs::write(&path, &original)?;
+    }
+    let path = dist.join(target.evidence_filename(arm));
+    let original = fs::read(&path)?;
+    let mut evidence: Value = serde_json::from_slice(&original)?;
+    evidence["slices"][0]["code_sha256"] = json!("0".repeat(64));
+    fs::write(&path, serde_json::to_vec(&evidence)?)?;
+    refused("names other code");
+    fs::write(&path, &original)?;
+    verify_release(&root, &options)?;
+
+    // A per-architecture bundle packaged again after the merge: the build
+    // record names the archives the universal bundle comes from.
+    let built = manifest.target(arm)?;
+    fs::write(root.join("docs/example.md"), b"changed\n")?;
+    for target in &manifest.targets {
+        let build = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &build)?;
+    }
+    refused("merged_from");
+    universal_fixture(&root, &dist, &manifest)?;
+    verify_release(&root, &options)?;
+
+    // Without the universal bundle, when the run says so.
+    for name in &assets {
+        fs::remove_file(dist.join(name))?;
+    }
+    refused("missing");
+    verify_release(&root, &without)?;
+    // Both architectures must be the checkout's own revision to merge.
+    let dirty = build_info(&manifest, built, Some(COMMIT), true);
+    bundle_fixture(&root, &dist, built, &dirty)?;
+    let error = universal::parts(&root, &dist, &manifest, Some(COMMIT), false)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("needs the aarch64-apple-darwin bundle of this revision")
+            && error.contains("source_dirty is true instead of false"),
+        "{error}"
+    );
+    let other = build_info(&manifest, built, Some(&"f".repeat(40)), false);
+    bundle_fixture(&root, &dist, built, &other)?;
+    let error = universal::parts(&root, &dist, &manifest, Some(COMMIT), false)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("source_commit is \"ffff") && error.contains(COMMIT),
+        "{error}"
+    );
+    Ok(())
+}
+
+/// Unpacked per-architecture bundles, without their archives.
+fn unpacked_parts<'a>(
+    root: &Path,
+    dist: &Path,
+    manifest: &'a Manifest,
+) -> Result<Vec<universal::Part<'a>>> {
+    fixture_root(root)?;
+    for slice in &manifest.universal.slices {
+        let target = manifest.target(&slice.target)?;
+        let build = build_info(manifest, target, Some(COMMIT), false);
+        bundle_fixture(root, dist, target, &build)?;
+    }
+    universal::parts(root, dist, manifest, Some(COMMIT), false)
+}
+
+/// What `lipo -create` and signing again do, without Apple's tools.
+fn join(sources: &[PathBuf], destination: &Path) -> Result<()> {
+    let images = sources
+        .iter()
+        .map(fs::read)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    Ok(fs::write(
+        destination,
+        crate::package::macho::fixtures::universal(&images),
+    )?)
+}
+
+const GUI: &str = "ArcForge.app/Contents/MacOS/arcforge";
+
+#[test]
+fn merging_needs_the_same_files_in_both_bundles() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let parts = unpacked_parts(&root, &dist, &manifest)?;
+    let staging = directory.0.join("staging");
+    crate::package::universal::merge(&parts, &staging, &join)?;
+    let merged = relative_files(&staging, &staging)?;
+    assert!(merged.contains(GUI) && merged.contains("docs/example.md"));
+    // The packager writes these for the universal bundle itself.
+    for own in [
+        "BUILD-INFO.json",
+        "DEPENDENCIES.json",
+        "DEVELOPMENT-BUNDLE.txt",
+        "ArcForge.app/Contents/Resources/BUILD-INFO.json",
+        macos_signing::EXTRA_FILES[1],
+    ] {
+        assert!(!merged.contains(own), "{own}");
+    }
+    let refused = |expected: &str| {
+        let staging = directory.0.join("refused");
+        let error = crate::package::universal::merge(&parts, &staging, &join)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {expected}"))
+            .to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+
+    let arm = &parts[1].directory.0;
+    // A file that depends on the architecture, and a script in place of
+    // one architecture's executable.
+    for file in ["ArcForge.app/Contents/Info.plist", GUI] {
+        let path = arm.join(file);
+        let original = fs::read(&path)?;
+        fs::write(&path, b"#!/bin/sh\n")?;
+        refused(&format!("{file} differs between"));
+        fs::write(&path, original)?;
+    }
+    // A file only one of them has.
+    let extra = arm.join("ArcForge.app/Contents/MacOS/helper");
+    fs::write(&extra, b"helper")?;
+    refused("only in the second: [\"ArcForge.app/Contents/MacOS/helper\"]");
+    fs::remove_file(extra)?;
+    fs::remove_file(arm.join("docs/example.md"))?;
+    refused("only in the first: [\"docs/example.md\"]");
+    Ok(())
+}
+
+#[test]
+fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
+    use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let parts = unpacked_parts(&root, &dist, &manifest)?;
+    let merged = directory.0.join("merged");
+    crate::package::universal::merge(&parts, &merged, &join)?;
+    fs::write(
+        merged.join("DEPENDENCIES.json"),
+        br#"{"target": "universal-apple-darwin"}"#,
+    )?;
+
+    let records = universal::compare(&merged, &parts)?;
+    // Two slices each of the app, its CLI, the standalone CLI and the
+    // Quick Look extension.
+    assert_eq!(records.len(), 8);
+    assert_eq!(records[0]["file"], GUI);
+    assert_eq!(records[0]["architecture"], "x86_64");
+    assert_eq!(records[1]["architecture"], "arm64");
+    assert_ne!(records[0]["code_sha256"], records[1]["code_sha256"]);
+
+    let refused = |expected: &str| {
+        let error = universal::compare(&merged, &parts)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {expected}"))
+            .to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+    let path = merged.join(GUI);
+    let original = fs::read(&path)?;
+    let built = |index: usize| fs::read(parts[index].directory.0.join(GUI));
+    let [intel, arm] = [built(0)?, built(1)?];
+
+    // Signed again: other signatures over the same code.
+    let code = |cpu: u32| format!("arcforge for {cpu:#x}").into_bytes();
+    let sign = |cpu: u32, code: &[u8]| fixtures::signed(cpu, code, &[9; 500]);
+    fs::write(
+        &path,
+        fixtures::universal(&[
+            sign(CPU_X86_64, &code(CPU_X86_64)),
+            sign(CPU_ARM64, &code(CPU_ARM64)),
+        ]),
+    )?;
+    let signed = universal::compare(&merged, &parts)?;
+    assert_eq!(signed[0]["code_sha256"], records[0]["code_sha256"]);
+    assert_ne!(signed[0]["bytes"], records[0]["bytes"]);
+
+    // One architecture's code from another build.
+    let mut other = code(CPU_ARM64);
+    other[0] ^= 1;
+    fs::write(
+        &path,
+        fixtures::universal(&[intel.clone(), sign(CPU_ARM64, &other)]),
+    )?;
+    refused(&format!("the arm64 code of {GUI}"));
+    // A missing slice, and a third one.
+    fs::write(&path, &intel)?;
+    refused("it holds x86_64");
+    fs::write(
+        &path,
+        fixtures::universal(&[intel.clone(), arm.clone(), arm]),
+    )?;
+    refused("it holds x86_64, arm64, arm64");
+    fs::write(&path, &original)?;
+
+    // Another file, one that is not delivered, and a missing one.
+    let license = merged.join("LICENSE");
+    let text = fs::read(&license)?;
+    fs::write(&license, b"changed")?;
+    refused("LICENSE in the universal bundle differs");
+    fs::write(&license, text)?;
+    let extra = merged.join("ArcForge.app/Contents/Resources/extra");
+    fs::write(&extra, b"extra")?;
+    refused("unexpected: [\"ArcForge.app/Contents/Resources/extra\"]");
+    fs::remove_file(extra)?;
+    fs::write(
+        merged.join("DEPENDENCIES.json"),
+        br#"{"target": "universal-apple-darwin", "packages": []}"#,
+    )?;
+    refused("list different packages");
+    fs::write(merged.join("DEPENDENCIES.json"), b"{}")?;
+    universal::compare(&merged, &parts)?;
+    fs::remove_file(merged.join("docs/example.md"))?;
+    refused("missing: [\"docs/example.md\"]");
+    Ok(())
+}
+
+/// The machine record follows the hardware, so an x86_64 build under
+/// Rosetta 2 cannot pass for an Intel Mac.
+#[test]
+#[cfg(target_os = "macos")]
+fn only_the_macs_own_architecture_counts_as_native() -> Result<()> {
+    let (own, other) = if cfg!(target_arch = "aarch64") {
+        ("aarch64-apple-darwin", "x86_64-apple-darwin")
+    } else {
+        ("x86_64-apple-darwin", "aarch64-apple-darwin")
+    };
+    let machine = universal::machine(own)?;
+    assert_eq!(machine["apple_silicon"], cfg!(target_arch = "aarch64"));
+    assert!(machine["os_version"].is_string() && machine["model"].is_string());
+    assert!(universal::machine(other).is_err());
+    Ok(())
 }

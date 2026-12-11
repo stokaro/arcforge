@@ -118,33 +118,50 @@ def validate_report(staging):
     return report
 
 
+def architectures(path):
+    """The architectures of an executable. Each slice of a universal file is
+    signed on its own: `codesign --verify` checks them all, but `--display`
+    shows one unless it is told which."""
+    names = command("lipo", "-archs", path).stdout.split()
+    if not names:
+        raise ValueError(f"lipo found no architecture in {path.name}")
+    return names
+
+
 def verify_identity(path):
-    result = command("codesign", "--display", "--verbose=4", path)
-    details = result.stdout + result.stderr
-    if (
-        f"TeamIdentifier={TEAM_ID}" not in details
-        or "Authority=Developer ID Application:" not in details
-        or not re.search(r"^Timestamp=.+", details, re.MULTILINE)
-        or "runtime" not in details
-    ):
-        raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name}")
+    for architecture in architectures(path):
+        result = command("codesign", "--display", "--architecture", architecture, "--verbose=4", path)
+        details = result.stdout + result.stderr
+        if (
+            f"TeamIdentifier={TEAM_ID}" not in details
+            or "Authority=Developer ID Application:" not in details
+            or not re.search(r"^Timestamp=.+", details, re.MULTILINE)
+            or "runtime" not in details
+        ):
+            raise ValueError(f"not a timestamped hardened Developer ID signature: {path.name} ({architecture})")
 
 
 def verify_extension(staging):
     """The extension's signature is valid and carries exactly the committed
-    entitlements: the App Sandbox, without which macOS does not load it, and
-    nothing that was not reviewed."""
+    entitlements in every architecture: the App Sandbox, without which macOS
+    does not load it, and nothing that was not reviewed."""
     command("codesign", "--verify", "--strict", "--verbose=2", staging / APPEX)
-    printed = command("codesign", "--display", "--entitlements", "-", "--xml", staging / APPEX).stdout
-    try:
-        signed = plistlib.loads(printed.encode())
-    except Exception as error:  # plistlib raises several parser errors
-        raise ValueError(f"codesign printed no entitlements for the Quick Look extension: {error}") from None
-    if signed != plistlib.loads(APPEX_ENTITLEMENTS.read_bytes()):
-        raise ValueError(
-            "the Quick Look extension's signed entitlements differ from "
-            "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
-        )
+    committed = plistlib.loads(APPEX_ENTITLEMENTS.read_bytes())
+    for architecture in architectures(staging / EXTENSION[0]):
+        printed = command(
+            "codesign", "--display", "--architecture", architecture, "--entitlements", "-", "--xml", staging / APPEX
+        ).stdout
+        try:
+            signed = plistlib.loads(printed.encode())
+        except Exception as error:  # plistlib raises several parser errors
+            raise ValueError(
+                f"codesign printed no {architecture} entitlements for the Quick Look extension: {error}"
+            ) from None
+        if signed != committed:
+            raise ValueError(
+                f"the Quick Look extension's signed {architecture} entitlements differ from "
+                "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
+            )
 
 
 def sign_bundle(staging, identity, keychain=None):

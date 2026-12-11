@@ -8,6 +8,7 @@ pub(crate) mod extensions;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
+pub(crate) mod universal;
 pub(crate) mod unpack;
 
 #[cfg(test)]
@@ -22,7 +23,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub(crate) use manifest::{Manifest, Target, VERSION};
+pub(crate) use manifest::{Manifest, Target, UNIVERSAL, VERSION};
 use unpack::{Directory, read_small, regular_file};
 
 use crate::{Options, Result};
@@ -63,6 +64,12 @@ const SMOKE_EXTRACT_BYTES: u64 =
 
 pub fn matrix(root: &Path) -> Result<()> {
     println!("{}", Manifest::load(root)?.matrix());
+    Ok(())
+}
+
+/// The runners that check the universal bundle natively.
+pub fn universal_matrix(root: &Path) -> Result<()> {
+    println!("{}", Manifest::load(root)?.universal_matrix());
     Ok(())
 }
 
@@ -127,6 +134,41 @@ pub(crate) fn build_info(
     })
 }
 
+/// A delivered bundle, unpacked and inspected.
+struct Delivery {
+    directory: Directory,
+    /// The archive's SHA-256.
+    digest: String,
+    /// The build record it carries, which is the expected one.
+    build: Value,
+    /// The code of each architecture, for the universal bundle only.
+    slices: Vec<Value>,
+}
+
+/// Inspect a target's bundle in `dist`. The universal one is also compared
+/// with the bundles it was merged from, which must lie beside it.
+fn inspect(
+    root: &Path,
+    dist: &Path,
+    manifest: &Manifest,
+    target: &Target,
+    commit: Option<&str>,
+    dirty: bool,
+) -> Result<Delivery> {
+    if target.is_universal() {
+        let parts = universal::parts(root, dist, manifest, commit, dirty)?;
+        return universal::inspect(root, dist, manifest, &parts, commit, dirty);
+    }
+    let build = build_info(manifest, target, commit, dirty);
+    let (directory, digest) = inspect_package(root, dist, target, &build)?;
+    Ok(Delivery {
+        directory,
+        digest,
+        build,
+        slices: Vec::new(),
+    })
+}
+
 pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
@@ -135,7 +177,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         .directory
         .clone()
         .unwrap_or_else(|| root.join("dist"));
-    let evidence_path = dist.join(target.evidence_filename());
+    let evidence_path = dist.join(target.evidence_filename(&host));
     // A failing attempt must never leave an earlier success eligible for release.
     remove_if_present(&evidence_path)?;
     let Some(execution) = crate::package::execution(&host, &target.target) else {
@@ -145,9 +187,17 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         )
         .into());
     };
+    let machine = target
+        .is_universal()
+        .then(|| universal::machine(&host))
+        .transpose()?;
     let (commit, dirty) = source_state(root)?;
-    let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
-    let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+    let Delivery {
+        directory,
+        digest,
+        build: expected_build,
+        slices,
+    } = inspect(root, &dist, &manifest, target, commit.as_deref(), dirty)?;
     if target.target.ends_with("-apple-darwin") {
         let signed = macos_signing::validate(&directory.0, &expected_build)?;
         if options.sign_macos && !signed {
@@ -158,13 +208,13 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         }
         // The extension loads only with a valid signature that carries the
         // App Sandbox entitlement, ad hoc or Developer ID.
-        crate::package::quicklook::verify_signatures(&directory.0)?;
+        crate::package::quicklook::verify_signatures(&directory.0, target)?;
     }
     // Fail early, before any archive command, on a missing, damaged or
     // foreign component or a backend that was not compiled in.
     backends::check_components(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
-    let (providers, reports) = backends::probe(root, &directory.0, target)?;
+    let (providers, reports) = backends::probe(root, &directory.0, target, &host)?;
     let faults = backends::inject_faults(root, &directory.0, target, &reports)?;
     let checks = smoke(&directory.0, target)?;
     let mut conformance = conformance::run(&directory.0, &target.cli)?;
@@ -193,7 +243,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
             &mut conformance,
             &std::path::absolute(output)?,
             &package,
-            &target.target,
+            target.runs_as(&host),
         )?;
     }
     let cases = conformance.cases.len();
@@ -210,6 +260,10 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     });
     if let Some(translation) = execution.translation() {
         evidence["translation"] = json!(translation);
+    }
+    if let Some(machine) = machine {
+        evidence["machine"] = machine;
+        evidence["slices"] = json!(slices);
     }
     // Each preview extension as a component of its own (#98).
     let extensions = extensions::records(&directory.0, target)?;
@@ -355,38 +409,30 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     // The unsigned development disk images are part of a development
     // release only; Developer ID signing delivers its own image (#61).
     let disk_images = !options.sign_macos;
-    let assets = verify_inventory(&manifest, &dist, disk_images)?;
+    let with_universal = !options.without_universal;
+    let assets = verify_inventory(&manifest, &dist, disk_images, with_universal)?;
+    let mut parts = Vec::new();
     for target in &manifest.targets {
-        let expected_build = build_info(&manifest, target, Some(commit), false);
-        let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
-        if disk_images && target.disk_image_filename().is_some() {
-            disk_image::validate_release(&dist, target, &expected_build, &digest, &directory.0)?;
-        }
-        if options.sign_macos
-            && target.target.ends_with("-apple-darwin")
-            && !macos_signing::validate(&directory.0, &expected_build)?
+        let delivery = inspect(root, &dist, &manifest, target, Some(commit), false)?;
+        verify_delivery(&dist, target, &delivery, options)?;
+        // Kept unpacked for the comparison with the universal bundle.
+        if with_universal
+            && manifest
+                .universal
+                .slices
+                .iter()
+                .any(|slice| slice.target == target.target)
         {
-            return Err("macOS release requires Developer ID signing and notarization".into());
-        }
-        let evidence: Value = serde_json::from_slice(&read_small(
-            &dist.join(target.evidence_filename()),
-            256 * 1024,
-        )?)?;
-        extensions::validate(&evidence, &directory.0, target)?;
-        validate_evidence(&evidence, target, &expected_build, &digest)?;
-        if let Some(evidence_name) = target.installer_evidence_filename() {
-            let installer = msi::installer_digest(&dist, target)?;
-            let evidence: Value =
-                serde_json::from_slice(&read_small(&dist.join(evidence_name), 16 * 1024 * 1024)?)?;
-            msi::validate(
-                &evidence,
+            parts.push(universal::Part {
                 target,
-                &expected_build,
-                &digest,
-                &installer,
-                &msi::bundle_inventory(&directory.0)?,
-            )?;
+                directory: delivery.directory,
+                digest: delivery.digest,
+            });
         }
+    }
+    if with_universal {
+        let delivery = universal::inspect(root, &dist, &manifest, &parts, Some(commit), false)?;
+        verify_delivery(&dist, &manifest.universal, &delivery, options)?;
     }
     let reports = match &options.conformance_reports {
         Some(directory) => {
@@ -418,26 +464,84 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         .filter(|target| target.installer.is_some())
         .count();
     println!(
-        "Verified complete release: {} native bundles, {installers} installers, {assets} exact assets, {reports}, source {commit}",
+        "Verified complete release: {} native bundles, {}, {installers} installers, {assets} exact assets, {reports}, source {commit}",
         manifest.targets.len(),
+        if with_universal {
+            "the universal macOS bundle"
+        } else {
+            "no universal macOS bundle (--without-universal)"
+        },
     );
     Ok(())
 }
 
+/// Check one inspected bundle's signature, disk image, installer and native
+/// evidence in `dist`.
+fn verify_delivery(
+    dist: &Path,
+    target: &Target,
+    delivery: &Delivery,
+    options: &Options,
+) -> Result<()> {
+    let Delivery {
+        directory,
+        digest,
+        build,
+        slices,
+    } = delivery;
+    if !options.sign_macos && target.disk_image_filename().is_some() {
+        disk_image::validate_release(dist, target, build, digest, &directory.0)?;
+    }
+    if options.sign_macos
+        && target.target.ends_with("-apple-darwin")
+        && !macos_signing::validate(&directory.0, build)?
+    {
+        return Err("macOS release requires Developer ID signing and notarization".into());
+    }
+    for host in target.evidence_hosts() {
+        let evidence: Value = serde_json::from_slice(&read_small(
+            &dist.join(target.evidence_filename(host)),
+            256 * 1024,
+        )?)?;
+        extensions::validate(&evidence, &directory.0, target)?;
+        validate_evidence(&evidence, target, build, digest)?;
+        if target.is_universal() {
+            universal::validate_evidence(&evidence, host, slices)?;
+        }
+    }
+    if let Some(evidence_name) = target.installer_evidence_filename() {
+        let installer = msi::installer_digest(dist, target)?;
+        let evidence: Value =
+            serde_json::from_slice(&read_small(&dist.join(evidence_name), 16 * 1024 * 1024)?)?;
+        msi::validate(
+            &evidence,
+            target,
+            build,
+            digest,
+            &installer,
+            &msi::bundle_inventory(&directory.0)?,
+        )?;
+    }
+    Ok(())
+}
+
 /// Check that `dist` holds exactly the release assets; return their number.
-fn verify_inventory(manifest: &Manifest, dist: &Path, disk_images: bool) -> Result<usize> {
-    let mut expected: BTreeSet<_> = manifest
+fn verify_inventory(
+    manifest: &Manifest,
+    dist: &Path,
+    disk_images: bool,
+    with_universal: bool,
+) -> Result<usize> {
+    let mut expected = BTreeSet::new();
+    for target in manifest
         .targets
         .iter()
-        .flat_map(Target::asset_names)
-        .collect();
-    if disk_images {
-        expected.extend(
-            manifest
-                .targets
-                .iter()
-                .flat_map(Target::disk_image_asset_names),
-        );
+        .chain(with_universal.then_some(&manifest.universal))
+    {
+        expected.extend(target.asset_names());
+        if disk_images {
+            expected.extend(target.disk_image_asset_names());
+        }
     }
     let mut actual = BTreeSet::new();
     for entry in fs::read_dir(dist)? {
@@ -481,8 +585,9 @@ fn inspect_package(
     )?)?;
     if &delivered_build != expected_build {
         return Err(format!(
-            "source/version/target metadata mismatch for {}",
-            target.filename()
+            "source/version/target metadata mismatch for {}: {}",
+            target.filename(),
+            record_differences(&delivered_build, expected_build)
         )
         .into());
     }
@@ -539,6 +644,27 @@ fn inspect_package(
         crate::package::quicklook::inspect(&directory.0, target)?;
     }
     Ok((directory, digest))
+}
+
+/// The fields in which a bundle's build record differs from the expected
+/// one, with both values.
+fn record_differences(delivered: &Value, expected: &Value) -> String {
+    let keys: BTreeSet<_> = [delivered, expected]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flat_map(|record| record.keys())
+        .collect();
+    keys.into_iter()
+        .filter(|key| delivered[key.as_str()] != expected[key.as_str()])
+        .map(|key| {
+            format!(
+                "{key} is {} instead of {}",
+                delivered[key.as_str()],
+                expected[key.as_str()]
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn relative_files(root: &Path, directory: &Path) -> Result<BTreeSet<String>> {
@@ -610,10 +736,10 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
         return Err(format!(
-            "bundle layout mismatch; missing: {:?}; unexpected: {:?}; rebuild the bundle with `cargo xtask package --target {}` from this checkout",
+            "bundle layout mismatch; missing: {:?}; unexpected: {:?}; {}",
             expected.difference(&actual).collect::<Vec<_>>(),
             actual.difference(&expected).collect::<Vec<_>>(),
-            target.target
+            target.rebuild()
         )
         .into());
     }
@@ -786,10 +912,7 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
-        let rebuild = format!(
-            "rebuild the bundle with `cargo xtask package --target {}`",
-            target.target
-        );
+        let rebuild = target.rebuild();
         let output = Command::new(directory.join(helper))
             .current_dir(directory)
             .stdin(Stdio::null())
@@ -1461,8 +1584,12 @@ fn validate_smoke_csv(stdout: &[u8]) -> Result<()> {
 }
 
 /// The executables ran on the target itself, or as x86_64 macOS under
-/// Rosetta 2 on Apple silicon, recorded as such.
+/// Rosetta 2 on Apple silicon, recorded as such. The universal bundle must
+/// run natively.
 fn ran_as_target(evidence: &Value, target: &Target) -> bool {
+    if target.is_universal() {
+        return universal::ran_natively(evidence, target);
+    }
     match evidence.get("translation") {
         None => evidence["host_target"] == target.target,
         Some(translation) => {
@@ -1503,7 +1630,10 @@ fn validate_evidence(evidence: &Value, target: &Target, build: &Value, digest: &
         }
     }
     backends::validate(&evidence["backends"])
-        .and_then(|()| conformance::validate(&evidence["conformance"], &target.target))
+        .and_then(|()| {
+            let host = evidence["host_target"].as_str().unwrap_or_default();
+            conformance::validate(&evidence["conformance"], target.runs_as(host))
+        })
         .map_err(|error| format!("{}: {error}", target.target).into())
 }
 
