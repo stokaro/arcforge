@@ -103,7 +103,7 @@
     "vendor/pdfcraft-renderer/hayro-postscript/Cargo.toml": "f4d3a179a58f7d2c8e4cacf86c703f7b0a84198d73dc4d215ceb19022d7f2a8e",
     "vendor/pdfcraft-renderer/hayro-postscript/LICENSE-APACHE": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
     "vendor/pdfcraft-renderer/hayro-postscript/LICENSE-MIT": "51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac",
-    "vendor/pdfcraft-renderer/hayro-syntax/Cargo.toml": "2520802133a82f9bfca9be7fe4a384af1bce05ada198fd9d637d99d877625333",
+    "vendor/pdfcraft-renderer/hayro-syntax/Cargo.toml": "81f9fc9baf498ace5abe8548ba25926ac0e3d9339172f15d75708cae6e647b8a",
     "vendor/pdfcraft-renderer/hayro-syntax/LICENSE-APACHE": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
     "vendor/pdfcraft-renderer/hayro-syntax/LICENSE-MIT": "51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac",
     "vendor/pdfcraft-renderer/vello_common/Cargo.toml": "29aa311583298e5da41be7df1313dc23592cdb588b4904d18d1ebbdc2e38742b",

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
+use arcforge_core::{BuildVariant, EditionFeature};
 use hayro::hayro_interpret::{InterpreterSettings, InterpreterWarning};
 use hayro::hayro_syntax::page::{MAX_PREVIEW_PAGE_COUNT, Page};
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
@@ -284,6 +285,11 @@ fn load_pdf(bytes: Arc<Vec<u8>>) -> Result<Pdf, String> {
     let pdf = catch_unwind(AssertUnwindSafe(|| Pdf::new(bytes)))
         .map_err(|_| "The PDF could not be read.")?
         .map_err(|error| match error {
+            LoadPdfError::Decryption(_)
+                if !BuildVariant::CURRENT.has(EditionFeature::Passwords) =>
+            {
+                "This edition of ArcForge does not open encrypted PDF files."
+            }
             LoadPdfError::Decryption(_) => "This PDF requires a password.",
             LoadPdfError::Invalid => "The PDF could not be read.",
         })?;
