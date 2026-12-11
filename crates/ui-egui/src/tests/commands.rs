@@ -24,6 +24,11 @@ macro_rules! commands {
 }
 
 const IN_A_MENU: Option<&str> = None;
+const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
+    Some("AppKit customizes the toolbar in its own sheet")
+} else {
+    IN_A_MENU
+};
 
 commands! {
     C::PortableCleanup => C::PortableCleanup, IN_A_MENU;
@@ -33,7 +38,7 @@ commands! {
     C::OpenAs => C::OpenAs, IN_A_MENU;
     C::OpenAsInterpretation(_) => C::OpenAsInterpretation(String::new()), Some("Open As… asks for it");
     C::OpenSettings => C::OpenSettings, IN_A_MENU;
-    C::OpenToolbarSettings => C::OpenToolbarSettings, IN_A_MENU;
+    C::OpenToolbarSettings => C::OpenToolbarSettings, CUSTOMIZES_IN_PLACE;
     C::OpenPlacesSettings => C::OpenPlacesSettings, IN_A_MENU;
     C::ShowActivity => C::ShowActivity, IN_A_MENU;
     C::FindCommand => C::FindCommand, IN_A_MENU;
