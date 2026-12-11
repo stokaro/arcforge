@@ -49,6 +49,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, the activity log, the command search and the menus, with the accessible controls of each window |
+| [Free macOS edition](free-edition/README.md) | Menus, toolbar, Settings, New Archive and About of the packaged free edition on macOS 15 and 26, and a RAR archive that it opens read-only |
 | [Command availability](command-availability/README.md) | Before Find a Command: owned Windows dialog with a scrollable read-only catalog, keyboard access, and return to the archive |
 | [Windows Settings dialog](windows-native-settings/README.md) | Owned Win32 Settings with General and Toolbar pages, keyboard and pointer input, minimum size, and MSAA roles |
 | [Settings accessibility](secondary-window-accessibility/README.md) | Opening and operating the separate Settings window through native accessibility APIs |

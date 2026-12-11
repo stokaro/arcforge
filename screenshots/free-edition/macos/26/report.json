@@ -1,0 +1,2627 @@
+{
+  "backing_scale" : 2,
+  "controls" : {
+
+  },
+  "dark_toolbar" : {
+    "actions" : [
+      "AXShowMenu"
+    ],
+    "name" : "",
+    "parts" : [
+      {
+        "actions" : [
+          "AXPress",
+          "Name:Move next\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "Sidebar",
+        "parts" : [
+
+        ],
+        "role" : "AXButton",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXPress"
+            ],
+            "name" : "Extract",
+            "parts" : [
+
+            ],
+            "role" : "AXMenuButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Save",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Test",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXPress"
+            ],
+            "name" : "Move",
+            "parts" : [
+
+            ],
+            "role" : "AXMenuButton",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Add",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "View",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Delete",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "New Folder",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Inspector",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              },
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Share",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              }
+            ],
+            "role" : "AXGroup",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXConfirm"
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Search",
+                "parts" : [
+
+                ],
+                "role" : "AXButton",
+                "subrole" : ""
+              }
+            ],
+            "role" : "AXTextField",
+            "subrole" : "AXSearchField"
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      }
+    ],
+    "role" : "AXToolbar",
+    "subrole" : ""
+  },
+  "display_points" : [
+    1480,
+    960
+  ],
+  "failures" : [
+
+  ],
+  "input" : "Quartz keyboard events. AXPress only where a step says so.",
+  "light_toolbar" : {
+    "actions" : [
+      "AXShowMenu"
+    ],
+    "name" : "",
+    "parts" : [
+      {
+        "actions" : [
+          "AXPress",
+          "Name:Move next\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "Sidebar",
+        "parts" : [
+
+        ],
+        "role" : "AXButton",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXPress"
+            ],
+            "name" : "Extract",
+            "parts" : [
+
+            ],
+            "role" : "AXMenuButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Save",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Test",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXPress"
+            ],
+            "name" : "Move",
+            "parts" : [
+
+            ],
+            "role" : "AXMenuButton",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Add",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "View",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "Delete",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          },
+          {
+            "actions" : [
+              "AXPress"
+            ],
+            "name" : "New Folder",
+            "parts" : [
+
+            ],
+            "role" : "AXButton",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Move next\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Inspector",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              },
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Share",
+                "parts" : [
+
+                ],
+                "role" : "AXCheckBox",
+                "subrole" : "AXSegment"
+              }
+            ],
+            "role" : "AXGroup",
+            "subrole" : ""
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      },
+      {
+        "actions" : [
+          "Name:Move previous\nTarget:0x0\nSelector:(null)",
+          "Name:Remove from toolbar\nTarget:0x0\nSelector:(null)"
+        ],
+        "name" : "",
+        "parts" : [
+          {
+            "actions" : [
+              "AXShowMenu",
+              "AXConfirm"
+            ],
+            "name" : "",
+            "parts" : [
+              {
+                "actions" : [
+                  "AXPress"
+                ],
+                "name" : "Search",
+                "parts" : [
+
+                ],
+                "role" : "AXButton",
+                "subrole" : ""
+              }
+            ],
+            "role" : "AXTextField",
+            "subrole" : "AXSearchField"
+          }
+        ],
+        "role" : "AXGroup",
+        "subrole" : ""
+      }
+    ],
+    "role" : "AXToolbar",
+    "subrole" : ""
+  },
+  "os" : "Version 26.6.2 (Build 25G83)",
+  "settings_after_the_free_edition" : {
+    "default_presets" : {
+      "create" : "bc7c6fa67047f723"
+    },
+    "filters" : [
+      {
+        "id" : "a1",
+        "name" : "Without logs",
+        "value" : {
+          "exclude" : {
+            "name" : {
+              "test" : "glob",
+              "value" : "*.log"
+            }
+          },
+          "include" : "everything",
+          "version" : 1
+        }
+      }
+    ],
+    "presets" : [
+      {
+        "id" : "bc7c6fa67047f723",
+        "name" : "Weekly 7z",
+        "value" : {
+          "format" : "7z",
+          "kind" : "create",
+          "version" : 1
+        }
+      }
+    ]
+  },
+  "settings_of_the_full_edition" : {
+    "default_presets" : {
+      "create" : "bc7c6fa67047f723"
+    },
+    "filters" : [
+      {
+        "id" : "a1",
+        "name" : "Without logs",
+        "value" : {
+          "exclude" : {
+            "name" : {
+              "test" : "glob",
+              "value" : "*.log"
+            }
+          },
+          "include" : "everything",
+          "version" : 1
+        }
+      }
+    ],
+    "presets" : [
+      {
+        "id" : "bc7c6fa67047f723",
+        "name" : "Weekly 7z",
+        "value" : {
+          "format" : "7z",
+          "kind" : "create",
+          "version" : 1
+        }
+      }
+    ]
+  },
+  "source_commit" : "dec539629c6e29f0709a7495d19483ac437f50fb",
+  "steps" : [
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "window",
+      "step" : "selected in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "",
+      "part" : "window",
+      "step" : "captured 01-archive-window-light.png",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive…",
+        "Open…",
+        "Open by Path…",
+        "Open As…",
+        "Quick Look",
+        "Close Archive",
+        "Extract All…",
+        "Extract Selected…",
+        "Save",
+        "Save As…",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved",
+        "New Folder",
+        "Add Files…",
+        "Add Folder…",
+        "Export Listing",
+        "Test Archive",
+        "Repair Archive…",
+        "Rebuild Volumes…",
+        "Portable Cleanup…",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "Filename Encoding…",
+        "Convert Filenames to UTF-8…",
+        "Cancel Operation",
+        "Full Archive",
+        "Current View",
+        "Selection",
+        "CSV…",
+        "Text…",
+        "CSV…",
+        "Text…",
+        "CSV…",
+        "Text…"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read File with its submenus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Delete Selected",
+        "Select All",
+        "Deselect All",
+        "Find…",
+        "Search in Files",
+        "AutoFill",
+        "Start Dictation…",
+        "Emoji & Symbols",
+        "Contact…",
+        "Passwords…",
+        "Credit Card…"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Edit with its submenus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline",
+        "as List",
+        "as Columns",
+        "as Icons",
+        "as Flat List",
+        "Preview Selected",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "Only Staged Changes",
+        "Hide Sidebar",
+        "Hide Inspector",
+        "Inspector",
+        "Focus Previous Pane",
+        "Focus Next Pane",
+        "Show Hidden Files",
+        "Refresh Sidebar",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar",
+        "Customize Toolbar…",
+        "Appearance",
+        "Enter Full Screen",
+        "Archive Order",
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Ratio",
+        "Ascending",
+        "Descending",
+        "Auto Size Columns",
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Packed",
+        "Ratio",
+        "Attributes",
+        "Path",
+        "CRC-32",
+        "Comment",
+        "Index",
+        "Status",
+        "Total Size",
+        "Method",
+        "Overview",
+        "Information",
+        "Hex",
+        "System",
+        "Light",
+        "Dark"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read View with its submenus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back",
+        "Forward",
+        "Open",
+        "Enclosing Folder"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Go with its submenus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize",
+        "Minimize All",
+        "Zoom",
+        "Zoom All",
+        "Fill",
+        "Center",
+        "Move & Resize",
+        "Full Screen Tile",
+        "Remove Window from Set",
+        "Move to Apple Virtual",
+        "Activity",
+        "Bring All to Front",
+        "Arrange in Front",
+        "Trip Photos.zip",
+        "Halves",
+        "Left",
+        "Right",
+        "Top",
+        "Bottom",
+        "Quarters",
+        "Top Left",
+        "Top Right",
+        "Bottom Left",
+        "Bottom Right",
+        "Arrange",
+        "Left & Right",
+        "Left & Quarters",
+        "Right & Left",
+        "Right & Quarters",
+        "Top & Bottom",
+        "Top & Quarters",
+        "Bottom & Top",
+        "Bottom & Quarters",
+        "Quarters",
+        "Return to Previous Size",
+        "Left of Screen",
+        "Right of Screen"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Window with its submenus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0]",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1]",
+        "Add Files… [D, modifiers 0]",
+        "Add Folder…",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup…",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8…",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        314,
+        737
+      ],
+      "part" : "menus",
+      "step" : "opened File"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Delete Selected",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [🌐, modifiers 8]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        217,
+        331
+      ],
+      "part" : "menus",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline [2, modifiers 0]",
+        "as List [1, modifiers 0]",
+        "as Columns [3, modifiers 0]",
+        "as Icons [4, modifiers 0]",
+        "as Flat List [5, modifiers 0]",
+        "Preview Selected",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "-",
+        "Only Staged Changes (off)",
+        "-",
+        "Hide Sidebar [B, modifiers 0]",
+        "Hide Inspector [I, modifiers 0]",
+        "Inspector",
+        "Focus Previous Pane [, modifiers 2]",
+        "Focus Next Pane [, modifiers 2]",
+        "Show Hidden Files [., modifiers 1]",
+        "Refresh Sidebar",
+        "-",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar [T, modifiers 2]",
+        "Customize Toolbar…",
+        "-",
+        "Appearance",
+        "-",
+        "Enter Full Screen [F, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        238,
+        665
+      ],
+      "part" : "menus",
+      "step" : "opened View"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back [[, modifiers 0] (off)",
+        "Forward [], modifiers 0] (off)",
+        "Open [, modifiers 0] (off)",
+        "Enclosing Folder [, modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        180,
+        106
+      ],
+      "part" : "menus",
+      "step" : "opened Go"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize [M, modifiers 0]",
+        "Minimize All [M, modifiers 2]",
+        "Zoom",
+        "Zoom All",
+        "Fill [F, modifiers 28]",
+        "Center [C, modifiers 28]",
+        "-",
+        "Move & Resize",
+        "Full Screen Tile",
+        "-",
+        "Remove Window from Set",
+        "-",
+        "Move to Apple Virtual",
+        "-",
+        "Activity [0, modifiers 2]",
+        "-",
+        "Bring All to Front",
+        "Arrange in Front",
+        "-",
+        "Trip Photos.zip"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        278,
+        340
+      ],
+      "part" : "menus",
+      "step" : "opened Window"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "_SC_SEARCH_FIELD",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "extract"
+      },
+      "items" : [
+        "-",
+        "ArcForge Help",
+        "-",
+        "Release Notes",
+        "License and Notices",
+        "-",
+        "Report an Issue…",
+        "Copy Diagnostics",
+        "-",
+        "Show Settings File in Finder"
+      ],
+      "keys" : "Control-F2, Right, Down, extract",
+      "menu_points" : [
+        360,
+        98
+      ],
+      "part" : "menus",
+      "step" : "opened Help"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Escape",
+      "part" : "menus",
+      "step" : "closed the menus"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Open in Default App",
+        "Open With",
+        "Preferred App",
+        "Open as Archive",
+        "Preview",
+        "-",
+        "Extract Selected…",
+        "-",
+        "New Folder",
+        "-",
+        "Copy",
+        "Paste (off)",
+        "-",
+        "Delete Selected",
+        "-",
+        "Show Inspector"
+      ],
+      "keys" : "a right click",
+      "part" : "context menu",
+      "step" : "opened the context menu of a row"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Extract All (off)",
+        "Downloads (off)",
+        "Documents (off)",
+        "Desktop (off)",
+        "Other Folder… [R, modifiers 0]",
+        "-",
+        "Extract Selected…",
+        "-"
+      ],
+      "keys" : "AXShowMenu on AXMenuButton",
+      "part" : "context menu",
+      "step" : "opened the Extract menu of the toolbar"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Command-Comma",
+      "pages" : [
+        "General",
+        "Columns",
+        "Extracting",
+        "Creating and Saving",
+        "Opening Files",
+        "Formats",
+        "Places",
+        "Passwords",
+        "Advanced"
+      ],
+      "part" : "Settings",
+      "step" : "opened Settings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 10-settings-pages-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "RAR",
+            ".rar",
+            "Extract, repair",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected RAR",
+      "texts" : [
+        "RAR\nProvider: rars 0.13.3+arcforge, native Rust, part of ArcForge\n\nBrowse: partial. Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. A volume set opens from any of its volumes (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause.\nExtract: partial. Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files are decrypted with the session's password; without one, extraction asks for it before anything is written.\nTest: partial. Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are tested with the session's password; without one they are reported as needing it, and with a wrong one as such, separately from damage.\nCreate: not in this edition\nEdit: not in this edition\nRepair: partial. File > Repair Archive… and `repair` write a repaired copy of a RAR 2.0 to 7 archive or volume from its recovery record into a new file, as RAR's r does, and check it: repaired again, its record must find nothing left to repair. An archive whose headers are damaged so that it does not open is repaired from the RAR 5 record found in its bytes; Repair… in the open alert starts it. Damage the record does not cover, such as a RAR 2.0 to 4 main header, which RAR cannot repair either, is refused with the reason, as is an archive without a record. File > Rebuild Volumes… and `rebuild-volumes` rebuild the missing and damaged volumes of a RAR 3 to 7 set from its recovery volumes (.rev), byte for byte as RAR's rc does, and `check-volumes` says which volumes are missing or damaged (exit 10). Each rebuilt volume is checked against the recovery volumes before any appears. Neither operation changes a file it reads or replaces one, so a damaged volume is rebuilt into another folder; canceling or a failure leaves nothing. Repair and rebuilding read and write a stripe at a time, without a size or time limit; an archive that does not open and a RAR 5 archive that ends at its recovery record are read whole for the repair."
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "RAR",
+            ".rar",
+            "Extract, repair",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 11-settings-formats-light.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Settings",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Control-F2, Right, Down, Down, Return",
+      "part" : "New Archive",
+      "step" : "chose New Archive…"
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "New Archive",
+        "0 items selected. Add files or folders, then review the archive contents.\nZIP write limits · No Limits"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Add Files…"
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Cancel",
+        "Open",
+        "back",
+        "forward",
+        "search"
+      ],
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "Choose Files for New Archive",
+        "Recents",
+        "Shared",
+        "Favorites",
+        "Applications",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Locations",
+        "iCloud Drive",
+        "admin",
+        "Macintosh HD",
+        "Tags",
+        "Red",
+        "Orange",
+        "Yellow",
+        "Green",
+        "Blue",
+        "Purple",
+        "Gray",
+        "All Tags…",
+        "Media",
+        "Music",
+        "Photos",
+        "Movies"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "New Archive",
+        "1 item selected. Add files or folders, then review the archive contents.\nZIP write limits · No Limits"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "_NS:87",
+        "name" : "alert",
+        "role" : "AXSheet"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Review Contents…"
+    },
+    {
+      "appearance" : "light",
+      "buttons" : [
+        "Choose Destination…",
+        "Add More Inputs…",
+        "Options…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "Review New ZIP Archive",
+        "1 entry · 37 B · Deflate level 6 · ZIP64 when needed\nZIP write limits · No Limits\n\nZIP stores modification times and basic permissions. Ownership, ACLs, extended attributes, and resource forks stay on disk.",
+        "Meeting notes.txt · Modification time 2026-12-11 17:49:59 UTC · Keep disk mode 0644"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "saveAsNameTextField",
+        "name" : "Save As:",
+        "role" : "AXTextField",
+        "value" : "Meeting notes.txt.zip"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Choose Destination…"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "saveAsNameTextField",
+        "name" : "Save As:",
+        "role" : "AXTextField",
+        "value" : "Meeting notes.txt.zip"
+      },
+      "focused_window" : "",
+      "items" : [
+        "ZIP archive (.zip)",
+        "-",
+        "TAR archive (.tar)",
+        "TAR archive with gzip (.tar.gz)",
+        "TAR archive with XZ (.tar.xz)",
+        "TAR archive with Zstandard (.tar.zst)",
+        "TAR archive with bzip2 (.tar.bz2)",
+        "TAR archive with lzip (.tar.lz)",
+        "TAR archive with Brotli (.tar.br)",
+        "TAR archive with zlib (.tar.zz)",
+        "-",
+        "gzip file (.gz)",
+        "XZ file (.xz)",
+        "Zstandard file (.zst)",
+        "bzip2 file (.bz2)",
+        "lzip file (.lz)",
+        "Brotli file (.br)",
+        "zlib file (.zz)"
+      ],
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "selected" : "ZIP archive (.zip)",
+      "step" : "opened the list of formats"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "_NS:154",
+        "role" : "AXWindow",
+        "subrole" : "AXDialog"
+      },
+      "focused_window" : "",
+      "keys" : "Control-F2, Right, Down, Down, Return",
+      "part" : "About",
+      "step" : "opened About ArcForge",
+      "texts" : [
+        "ArcForge",
+        "Version 0.1.0 (0.1.0)",
+        "Free edition"
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "identifier" : "_NS:154",
+        "role" : "AXWindow",
+        "subrole" : "AXDialog"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "About",
+      "step" : "captured 14-about-arcforge-light.png",
+      "window_points" : [
+        284,
+        191
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "keys" : "Down, AXPress",
+      "part" : "RAR",
+      "step" : "opened a RAR archive with View > Inspector > Information",
+      "texts" : [
+        "This edition of ArcForge reads RAR archives but does not change them; extract the files to work with them."
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "keys" : "",
+      "part" : "RAR",
+      "step" : "captured 15-rar-read-only-light.png",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0]",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1] (off)",
+        "Add Files… [D, modifiers 0] (off)",
+        "Add Folder… (off)",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup… (off)",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8… (off)",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "part" : "RAR",
+      "step" : "opened File for a RAR archive"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Delete Selected (off)",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [🌐, modifiers 8]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "part" : "RAR",
+      "step" : "opened Edit for a RAR archive"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "role" : "none"
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "window",
+      "step" : "selected in the archive list"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "",
+      "part" : "window",
+      "step" : "captured 01-archive-window-dark.png",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive…",
+        "Open…",
+        "Open by Path…",
+        "Open As…",
+        "Quick Look",
+        "Close Archive",
+        "Extract All…",
+        "Extract Selected…",
+        "Save",
+        "Save As…",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved",
+        "New Folder",
+        "Add Files…",
+        "Add Folder…",
+        "Export Listing",
+        "Test Archive",
+        "Repair Archive…",
+        "Rebuild Volumes…",
+        "Portable Cleanup…",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "Filename Encoding…",
+        "Convert Filenames to UTF-8…",
+        "Cancel Operation",
+        "Full Archive",
+        "Current View",
+        "Selection",
+        "CSV…",
+        "Text…",
+        "CSV…",
+        "Text…",
+        "CSV…",
+        "Text…"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read File with its submenus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Delete Selected",
+        "Select All",
+        "Deselect All",
+        "Find…",
+        "Search in Files",
+        "AutoFill",
+        "Start Dictation…",
+        "Emoji & Symbols",
+        "Contact…",
+        "Passwords…",
+        "Credit Card…"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Edit with its submenus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline",
+        "as List",
+        "as Columns",
+        "as Icons",
+        "as Flat List",
+        "Preview Selected",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "Only Staged Changes",
+        "Hide Sidebar",
+        "Hide Inspector",
+        "Inspector",
+        "Focus Previous Pane",
+        "Focus Next Pane",
+        "Show Hidden Files",
+        "Refresh Sidebar",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar",
+        "Customize Toolbar…",
+        "Appearance",
+        "Enter Full Screen",
+        "Archive Order",
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Ratio",
+        "Ascending",
+        "Descending",
+        "Auto Size Columns",
+        "Name",
+        "Modified",
+        "Size",
+        "Kind",
+        "Packed",
+        "Ratio",
+        "Attributes",
+        "Path",
+        "CRC-32",
+        "Comment",
+        "Index",
+        "Status",
+        "Total Size",
+        "Method",
+        "Overview",
+        "Information",
+        "Hex",
+        "System",
+        "Light",
+        "Dark"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read View with its submenus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back",
+        "Forward",
+        "Open",
+        "Enclosing Folder"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Go with its submenus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize",
+        "Minimize All",
+        "Zoom",
+        "Zoom All",
+        "Fill",
+        "Center",
+        "Move & Resize",
+        "Full Screen Tile",
+        "Remove Window from Set",
+        "Move to Apple Virtual",
+        "Activity",
+        "Bring All to Front",
+        "Arrange in Front",
+        "Trip Photos.zip",
+        "Halves",
+        "Left",
+        "Right",
+        "Top",
+        "Bottom",
+        "Quarters",
+        "Top Left",
+        "Top Right",
+        "Bottom Left",
+        "Bottom Right",
+        "Arrange",
+        "Left & Right",
+        "Left & Quarters",
+        "Right & Left",
+        "Right & Quarters",
+        "Top & Bottom",
+        "Top & Quarters",
+        "Bottom & Top",
+        "Bottom & Quarters",
+        "Quarters",
+        "Return to Previous Size",
+        "Left of Screen",
+        "Right of Screen"
+      ],
+      "keys" : "",
+      "part" : "window",
+      "step" : "read Window with its submenus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0]",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1]",
+        "Add Files… [D, modifiers 0]",
+        "Add Folder…",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup…",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8…",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        314,
+        737
+      ],
+      "part" : "menus",
+      "step" : "opened File"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Delete Selected",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [🌐, modifiers 8]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        217,
+        331
+      ],
+      "part" : "menus",
+      "step" : "opened Edit"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "as Outline [2, modifiers 0]",
+        "as List [1, modifiers 0]",
+        "as Columns [3, modifiers 0]",
+        "as Icons [4, modifiers 0]",
+        "as Flat List [5, modifiers 0]",
+        "Preview Selected",
+        "Folders First",
+        "Sort By",
+        "Columns",
+        "Large List Icons",
+        "-",
+        "Only Staged Changes (off)",
+        "-",
+        "Hide Sidebar [B, modifiers 0]",
+        "Hide Inspector [I, modifiers 0]",
+        "Inspector",
+        "Focus Previous Pane [, modifiers 2]",
+        "Focus Next Pane [, modifiers 2]",
+        "Show Hidden Files [., modifiers 1]",
+        "Refresh Sidebar",
+        "-",
+        "Toolbar Icons Only",
+        "Toolbar Icons and Text",
+        "Toolbar Text Only",
+        "Hide Toolbar [T, modifiers 2]",
+        "Customize Toolbar…",
+        "-",
+        "Appearance",
+        "-",
+        "Enter Full Screen [F, modifiers 24]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        238,
+        665
+      ],
+      "part" : "menus",
+      "step" : "opened View"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Back [[, modifiers 0] (off)",
+        "Forward [], modifiers 0] (off)",
+        "Open [, modifiers 0] (off)",
+        "Enclosing Folder [, modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        180,
+        106
+      ],
+      "part" : "menus",
+      "step" : "opened Go"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Minimize [M, modifiers 0]",
+        "Minimize All [M, modifiers 2]",
+        "Zoom",
+        "Zoom All",
+        "Fill [F, modifiers 28]",
+        "Center [C, modifiers 28]",
+        "-",
+        "Move & Resize",
+        "Full Screen Tile",
+        "-",
+        "Remove Window from Set",
+        "-",
+        "Move to Apple Virtual",
+        "-",
+        "Activity [0, modifiers 2]",
+        "-",
+        "Bring All to Front",
+        "Arrange in Front",
+        "-",
+        "Trip Photos.zip"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "menu_points" : [
+        278,
+        340
+      ],
+      "part" : "menus",
+      "step" : "opened Window"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "_SC_SEARCH_FIELD",
+        "role" : "AXTextField",
+        "subrole" : "AXSearchField",
+        "value" : "extract"
+      },
+      "items" : [
+        "-",
+        "ArcForge Help",
+        "-",
+        "Release Notes",
+        "License and Notices",
+        "-",
+        "Report an Issue…",
+        "Copy Diagnostics",
+        "-",
+        "Show Settings File in Finder"
+      ],
+      "keys" : "Control-F2, Right, Down, extract",
+      "menu_points" : [
+        360,
+        98
+      ],
+      "part" : "menus",
+      "step" : "opened Help"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Escape",
+      "part" : "menus",
+      "step" : "closed the menus"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Open in Default App",
+        "Open With",
+        "Preferred App",
+        "Open as Archive",
+        "Preview",
+        "-",
+        "Extract Selected…",
+        "-",
+        "New Folder",
+        "-",
+        "Copy",
+        "Paste (off)",
+        "-",
+        "Delete Selected",
+        "-",
+        "Show Inspector"
+      ],
+      "keys" : "a right click",
+      "part" : "context menu",
+      "step" : "opened the context menu of a row"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "items" : [
+        "Extract All (off)",
+        "Downloads (off)",
+        "Documents (off)",
+        "Desktop (off)",
+        "Other Folder… [R, modifiers 0]",
+        "-",
+        "Extract Selected…",
+        "-"
+      ],
+      "keys" : "AXShowMenu on AXMenuButton",
+      "part" : "context menu",
+      "step" : "opened the Extract menu of the toolbar"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "Command-Comma",
+      "pages" : [
+        "General",
+        "Columns",
+        "Extracting",
+        "Creating and Saving",
+        "Opening Files",
+        "Formats",
+        "Places",
+        "Passwords",
+        "Advanced"
+      ],
+      "part" : "Settings",
+      "step" : "opened Settings"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "pages",
+        "name" : "Pages",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "General"
+          ]
+        ]
+      },
+      "focused_window" : "General",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 10-settings-pages-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "RAR",
+            ".rar",
+            "Extract, repair",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "selected RAR",
+      "texts" : [
+        "RAR\nProvider: rars 0.13.3+arcforge, native Rust, part of ArcForge\n\nBrowse: partial. Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. A volume set opens from any of its volumes (#84). An archive whose headers are encrypted, RAR 5 or RAR 2.9 to 4, opens with the password given for the session; RAR 5 says when the password is wrong, while RAR 4 can only say that the decrypted headers fail their checksum, which damage would also cause.\nExtract: partial. Files and folders, each checked against its CRC32 or BLAKE2sp before it is kept; a solid archive is decoded once for the whole selection. Symbolic links and junctions are created when their target stays inside the destination and refused otherwise; a hard link links to its file and a file copy copies it, or either is decoded from the archive when its file is not extracted. Encrypted files are decrypted with the session's password; without one, extraction asks for it before anything is written.\nTest: partial. Decodes every file and checks its CRC32 or BLAKE2sp, going on past a damaged one. An older link, whose target is its data, is checked the same way; a RAR 5 link is verified by its header, whose CRC32 is checked on opening, and a hard link or file copy by the file it names. Encrypted files are tested with the session's password; without one they are reported as needing it, and with a wrong one as such, separately from damage.\nCreate: not in this edition\nEdit: not in this edition\nRepair: partial. File > Repair Archive… and `repair` write a repaired copy of a RAR 2.0 to 7 archive or volume from its recovery record into a new file, as RAR's r does, and check it: repaired again, its record must find nothing left to repair. An archive whose headers are damaged so that it does not open is repaired from the RAR 5 record found in its bytes; Repair… in the open alert starts it. Damage the record does not cover, such as a RAR 2.0 to 4 main header, which RAR cannot repair either, is refused with the reason, as is an archive without a record. File > Rebuild Volumes… and `rebuild-volumes` rebuild the missing and damaged volumes of a RAR 3 to 7 set from its recovery volumes (.rev), byte for byte as RAR's rc does, and `check-volumes` says which volumes are missing or damaged (exit 10). Each rebuilt volume is checked against the recovery volumes before any appears. Neither operation changes a file it reads or replaces one, so a damaged volume is rebuilt into another folder; canceling or a failure leaves nothing. Repair and rebuilding read and write a stripe at a time, without a size or time limit; an archive that does not open and a RAR 5 archive that ends at its recovery record are read whole for the repair."
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "row.50",
+        "name" : "Formats",
+        "role" : "AXTable",
+        "selected" : [
+          [
+            "RAR",
+            ".rar",
+            "Extract, repair",
+            "ArcForge"
+          ]
+        ]
+      },
+      "focused_window" : "Formats",
+      "keys" : "",
+      "part" : "Settings",
+      "step" : "captured 11-settings-formats-dark.png",
+      "window_points" : [
+        800,
+        540
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Captions.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Command-W",
+      "part" : "Settings",
+      "step" : "closed ArcForgeSettings"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Down",
+      "part" : "Settings",
+      "step" : "moved in the archive list"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Trip Photos.zip",
+      "keys" : "Control-F2, Right, Down, Down, Return",
+      "part" : "New Archive",
+      "step" : "chose New Archive…"
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "New Archive",
+        "0 items selected. Add files or folders, then review the archive contents.\nZIP write limits · No Limits"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Add Files…"
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Cancel",
+        "Open",
+        "back",
+        "forward",
+        "search"
+      ],
+      "focus" : {
+        "role" : "AXList"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "Choose Files for New Archive",
+        "Recents",
+        "Shared",
+        "Favorites",
+        "Applications",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Locations",
+        "iCloud Drive",
+        "admin",
+        "Macintosh HD",
+        "Tags",
+        "Red",
+        "Orange",
+        "Yellow",
+        "Green",
+        "Blue",
+        "Purple",
+        "Gray",
+        "All Tags…",
+        "Media",
+        "Music",
+        "Photos",
+        "Movies"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Add Files…",
+        "Add Folders…",
+        "Review Contents…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "New Archive",
+        "1 item selected. Add files or folders, then review the archive contents.\nZIP write limits · No Limits"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "Lisbon",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Review Contents…"
+    },
+    {
+      "appearance" : "dark",
+      "buttons" : [
+        "Choose Destination…",
+        "Add More Inputs…",
+        "Options…",
+        "Cancel"
+      ],
+      "focus" : {
+        "identifier" : "action-button-2",
+        "name" : "Cancel",
+        "role" : "AXButton"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "New Archive",
+      "step" : "a sheet of New Archive",
+      "texts" : [
+        "Review New ZIP Archive",
+        "1 entry · 37 B · Deflate level 6 · ZIP64 when needed\nZIP write limits · No Limits\n\nZIP stores modification times and basic permissions. Ownership, ACLs, extended attributes, and resource forks stay on disk.",
+        "Meeting notes.txt · Modification time 2026-12-11 17:51:42 UTC · Keep disk mode 0644"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "saveAsNameTextField",
+        "name" : "Save As:",
+        "role" : "AXTextField",
+        "value" : "Meeting notes.txt.zip"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "step" : "pressed Choose Destination…"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "saveAsNameTextField",
+        "name" : "Save As:",
+        "role" : "AXTextField",
+        "value" : "Meeting notes.txt.zip"
+      },
+      "focused_window" : "",
+      "items" : [
+        "ZIP archive (.zip)",
+        "-",
+        "TAR archive (.tar)",
+        "TAR archive with gzip (.tar.gz)",
+        "TAR archive with XZ (.tar.xz)",
+        "TAR archive with Zstandard (.tar.zst)",
+        "TAR archive with bzip2 (.tar.bz2)",
+        "TAR archive with lzip (.tar.lz)",
+        "TAR archive with Brotli (.tar.br)",
+        "TAR archive with zlib (.tar.zz)",
+        "-",
+        "gzip file (.gz)",
+        "XZ file (.xz)",
+        "Zstandard file (.zst)",
+        "bzip2 file (.bz2)",
+        "lzip file (.lz)",
+        "Brotli file (.br)",
+        "zlib file (.zz)"
+      ],
+      "keys" : "AXPress",
+      "part" : "New Archive",
+      "selected" : "ZIP archive (.zip)",
+      "step" : "opened the list of formats"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "_NS:154",
+        "role" : "AXWindow",
+        "subrole" : "AXDialog"
+      },
+      "focused_window" : "",
+      "keys" : "Control-F2, Right, Down, Down, Return",
+      "part" : "About",
+      "step" : "opened About ArcForge",
+      "texts" : [
+        "ArcForge",
+        "Version 0.1.0 (0.1.0)",
+        "Free edition"
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "identifier" : "_NS:154",
+        "role" : "AXWindow",
+        "subrole" : "AXDialog"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "About",
+      "step" : "captured 14-about-arcforge-dark.png",
+      "window_points" : [
+        284,
+        191
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "keys" : "Down, AXPress",
+      "part" : "RAR",
+      "step" : "opened a RAR archive with View > Inspector > Information",
+      "texts" : [
+        "This edition of ArcForge reads RAR archives but does not change them; extract the files to work with them."
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "keys" : "",
+      "part" : "RAR",
+      "step" : "captured 15-rar-read-only-dark.png",
+      "window_points" : [
+        1280,
+        800
+      ]
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "items" : [
+        "New Archive… [N, modifiers 0]",
+        "Open… [O, modifiers 0]",
+        "Open by Path…",
+        "Open As… (off)",
+        "Quick Look [Y, modifiers 0]",
+        "Close Archive [W, modifiers 0]",
+        "-",
+        "Extract All… [R, modifiers 0]",
+        "Extract Selected… [R, modifiers 1]",
+        "Save [S, modifiers 0] (off)",
+        "Save As… [S, modifiers 1] (off)",
+        "ZIP Write Limits…",
+        "macOS Metadata in Archives…",
+        "Rename…",
+        "Move To…",
+        "Revert to Saved (off)",
+        "-",
+        "New Folder [N, modifiers 1] (off)",
+        "Add Files… [D, modifiers 0] (off)",
+        "Add Folder… (off)",
+        "Export Listing",
+        "Test Archive [T, modifiers 0]",
+        "Repair Archive… (off)",
+        "Rebuild Volumes… (off)",
+        "Portable Cleanup… (off)",
+        "-",
+        "Forget Remembered Password",
+        "Forget All Remembered Passwords…",
+        "-",
+        "Filename Encoding… [E, modifiers 1]",
+        "Convert Filenames to UTF-8… (off)",
+        "-",
+        "Cancel Operation [., modifiers 0] (off)"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "part" : "RAR",
+      "step" : "opened File for a RAR archive"
+    },
+    {
+      "appearance" : "dark",
+      "focus" : {
+        "name" : "hello.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Data.rar",
+      "items" : [
+        "Undo [Z, modifiers 0]",
+        "Redo [Z, modifiers 1]",
+        "-",
+        "Cut [X, modifiers 0]",
+        "Copy [C, modifiers 0]",
+        "Paste [V, modifiers 0]",
+        "Delete Selected (off)",
+        "Select All [A, modifiers 0]",
+        "Deselect All [A, modifiers 2]",
+        "-",
+        "Find… [F, modifiers 0]",
+        "Search in Files [F, modifiers 2]",
+        "-",
+        "AutoFill",
+        "Start Dictation… [D, modifiers 24]",
+        "Emoji & Symbols [🌐, modifiers 8]"
+      ],
+      "keys" : "Control-F2, Right, Down",
+      "part" : "RAR",
+      "step" : "opened Edit for a RAR archive"
+    }
+  ],
+  "toolbar_stops_to Extract" : [
+    "AXRow Captions.txt",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXRow Downloads",
+    "AXSplitter Resize panel",
+    "AXRadioButton Overview",
+    "AXButton Open Preview Window",
+    "AXButton Filename and archive metadata",
+    "AXSplitter Resize panel",
+    "AXButton Trip Photos.zip",
+    "AXRow Captions.txt",
+    "AXList path",
+    "AXTextField Search Files",
+    "AXButton Refresh Folder",
+    "AXButton Pin Folder to Sidebar",
+    "AXRow Downloads",
+    "AXSplitter Resize panel",
+    "AXRadioButton Overview",
+    "AXButton Open Preview Window",
+    "AXButton Filename and archive metadata",
+    "AXSplitter Resize panel",
+    "AXButton Trip Photos.zip"
+  ]
+}

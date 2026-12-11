@@ -338,6 +338,11 @@ commands](../commands.md) have their shortcut in the menus.
 
 [Captures on macOS, Windows and Linux](../../screenshots/settings-and-activity/README.md)
 
+The [free macOS edition](../decisions/build-variants.md#what-the-free-edition-has)
+has the same windows without the commands and pages that it leaves out
+([captures](../../screenshots/free-edition/README.md)). Nothing in it is dimmed to
+show what another edition has.
+
 ### Select by Filter
 
 BetterZip has its filters in Settings and applies one by name while it
