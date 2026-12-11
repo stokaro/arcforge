@@ -257,7 +257,9 @@ public static class ArcForgeDesktop
     {
         var text = new StringBuilder(256);
         GetMenuStringW(menu, position, text, text.Capacity, 0x400);
-        return text.ToString().Split('\t')[0].Replace("&", "").TrimEnd('.', '…').Trim();
+        // A doubled ampersand is a literal one; a single one marks the access key.
+        string title = text.ToString().Split('\t')[0].Replace("&&", "\0").Replace("&", "").Replace("\0", "&");
+        return title.TrimEnd('.', '…').Trim();
     }
 
     // Each open native popup as one line; the highlighted item in brackets

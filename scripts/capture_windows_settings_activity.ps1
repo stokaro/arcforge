@@ -1,6 +1,7 @@
-# Capture Settings, Activity, Find a Command and the open menus on Windows.
-# Every action is a SendInput keyboard event. The report names the control
-# that has the focus after each step.
+# Capture Settings, Activity, Find a Command and the open menus on Windows,
+# with the scenes and names of capture_linux_settings_activity.py. Then move
+# the archive with File > Move archive to. Every action is a SendInput keyboard
+# event. The report names the control that has the focus after each step.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
@@ -18,8 +19,15 @@ $null = New-Item -ItemType Directory -Path $Output
 $work = (New-Item -ItemType Directory -Path (Join-Path $Output 'files')).FullName
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
 $env:ARCFORGE_PORTABLE_HOME = $settings
-[IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
-    "{`"appearance`":`"$Appearance`",`"window`":{`"width`":960,`"height`":620}}")
+$shelf = (New-Item -ItemType Directory -Path (Join-Path $work 'R&D archives')).FullName
+# Two folders of Settings > Places. The second one does not exist.
+$places = foreach ($path in @($shelf, (Join-Path $work 'Old server'))) {
+    $bytes = [Text.Encoding]::Unicode.GetBytes($path)
+    [ordered]@{ label = Split-Path -Leaf $path
+        path = [ordered]@{ encoding = 'windows-wide-le-hex'; value = [Convert]::ToHexString($bytes).ToLowerInvariant() } }
+}
+[IO.File]::WriteAllText((Join-Path $settings 'settings.json'), (ConvertTo-Json -Depth 5 -Compress ([ordered]@{
+    appearance = $Appearance; window = [ordered]@{ width = 960; height = 620 }; favorite_places = @($places) })))
 
 $files = [ordered]@{
     'Notes.txt' = "Field notes of the first week.`n"
@@ -84,7 +92,8 @@ function Start-Workspace([string]$Archive) {
     } 30
     [ArcForgeDesktop]::MoveIntoView($workspace)
     # Away from the windows, where it would highlight a row.
-    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(0, 767)
+    $corner = [System.Drawing.Point]::new(0, [ArcForgeDesktop]::Screen()[1] - 1)
+    [System.Windows.Forms.Cursor]::Position = $corner
     Start-Sleep -Milliseconds 800
 }
 
@@ -181,6 +190,30 @@ function Close-Reports {
     $titles.ToArray()
 }
 
+# Open File > Move archive to.
+function Open-MoveMenu {
+    Press 'Alt+F'
+    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Test archive') }
+    Move-MenuTo $app.Id 'Move archive to'
+    Press 'Right'
+    $null = Wait-For 'the open Move archive to menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Move to Recycle Bin') }
+    Start-Sleep -Milliseconds 300
+}
+
+function Close-Menus {
+    for ($i = 0; $i -lt 4 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
+        Press 'Escape'
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+# Where Explorer says the files in the Recycle Bin came from.
+function Get-RecycledFrom([string]$Name) {
+    $bin = (New-Object -ComObject Shell.Application).NameSpace(10)
+    @($bin.Items() | Where-Object { $_.Name -in @($Name, [IO.Path]::GetFileNameWithoutExtension($Name)) } |
+        ForEach-Object { $_.ExtendedProperty('System.Recycle.DeletedFrom') })
+}
+
 function Wait-AlertWith([string]$Button, [string]$Text) {
     Wait-For "the alert with $Button" {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
@@ -194,20 +227,25 @@ try {
     Start-Workspace $damaged
     $report.archive_window = [ordered]@{
         dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace); client_pixels = [ArcForgeDesktop]::ClientSize($workspace) }
-    Invoke-Found 'test archive'
+    Press 'Ctrl+T'
     $null = Wait-For 'the failed test in the log' { (Get-Log).Count -eq 1 } 30
+    Start-Sleep -Milliseconds 1200
+    Save-Frame $workspace '06-test-failed'
     $closed = Close-Reports
     Wait-Workspace 'the failed test'
-    Add-Step 'test a damaged archive' @('Ctrl+Shift+P', 'type test archive', 'Enter', 'Escape') (Get-WorkspaceFocus) $closed
+    Add-Step 'test a damaged archive' @('Ctrl+T', 'Escape') (Get-WorkspaceFocus) $closed
     Press 'Alt+F4'
     if (-not $app.WaitForExit(10000)) { throw 'ArcForge did not exit after Alt+F4.' }
 
     $report.stage = 'test and extract an archive'
     Start-Workspace $good
-    Invoke-Found 'test archive'
+    Press 'Ctrl+T'
     $null = Wait-For 'the passed test in the log' { (Get-Log).Count -eq 2 } 30
-    $null = Close-Reports
+    Start-Sleep -Milliseconds 1200
+    Save-Frame $workspace '01-archive-tested'
+    $closed = Close-Reports
     Wait-Workspace 'the test'
+    Add-Step 'test an intact archive' @('Ctrl+T') (Get-WorkspaceFocus) $closed
     Invoke-Found 'extract all'
     $null = Wait-For 'the folder dialog' {
         $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
@@ -235,50 +273,65 @@ try {
     $null = Close-Reports
     Wait-Workspace 'the extraction'
     $report.log = @(Get-Log | ForEach-Object { [ordered]@{ kind = $_.kind; outcome = $_.outcome; summary = $_.summary } })
-    Add-Step 'test and extract an archive' @('Ctrl+Shift+P', 'type the command', 'Enter', 'answer the questions') (Get-WorkspaceFocus)
+    Add-Step 'extract the archive' @('Ctrl+Shift+P', 'type extract all', 'Enter', 'answer the questions') (Get-WorkspaceFocus)
+
+    $report.stage = 'the menus'
+    foreach ($menu in @(@('File', 'F', 'Test archive'), @('Edit', 'E', 'Undo'), @('View', 'V', 'Activity'), @('Go', 'G', 'Back'),
+            @('Help', 'H', 'Find a command'))) {
+        $name, $letter, $item = $menu
+        Press "Alt+$letter"
+        $null = Wait-For "the open $name menu" { [ArcForgeDesktop]::PopupContains($app.Id, $item) }
+        Start-Sleep -Milliseconds 300
+        Add-Step "open the $name menu" @("Alt+$letter") $null @([ArcForgeDesktop]::Popups($app.Id))
+        Save-Frame $workspace "02-menu-$($name.ToLowerInvariant())"
+        Close-Menus
+        Wait-Workspace "Escape in the $name menu"
+    }
+    Open-MoveMenu
+    $items = @([ArcForgeDesktop]::PopupLabels($app.Id))
+    Add-Step 'open File > Move archive to' @('Alt+F', 'Down until Move archive to', 'Right') $null @([ArcForgeDesktop]::Popups($app.Id))
+    Save-Frame $workspace '02-menu-file-move-archive-to'
+    if ('R&D archives' -notin $items) { throw "The Move menu has no item R&D archives: $($items -join ', ')" }
+    Close-Menus
+    Wait-Workspace 'Escape in the Move menu'
 
     $report.stage = 'Settings'
     Press 'Ctrl+Comma'
     $window = Wait-Window 'ArcForge Settings'
     Add-Step 'open Settings' @('Ctrl+Comma') (Get-NativeFocus $window)
-    Save-Frame $window '01-settings-general'
+    Save-Frame $window '03-settings-0-opened'
     $cycle = Get-NativeTabCycle $window
     Add-Step 'go once around General' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
-
-    $focus = Open-Page $window 'Toolbar'
-    Add-Step 'open Toolbar' @('Home', 'Down until Toolbar') $focus
-    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' -and $focus.name -cne 'Pages' }
-    Add-Step 'go to the buttons of the toolbar' @('Tab until the list') $focus
-    Save-Frame $window '02-settings-toolbar'
-
-    $focus = Open-Page $window 'Formats'
-    Add-Step 'open Formats' @('Shift+Tab until Pages', 'Home', 'Down until Formats') $focus
-    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Formats' }
-    # The first row has the focus and is not selected yet.
-    Press 'Down'
-    $focus = Move-NativeFocus $window 'Down' { param($focus) Test-Item $focus '^7z\b' } 12
-    Start-Sleep -Milliseconds 800
-    Add-Step 'select a format' @('Tab until the list', 'Down until 7z') $focus
-    Save-Frame $window '03-settings-formats'
-
-    $focus = Open-Page $window 'Opening files'
-    Add-Step 'open Opening files' @('Shift+Tab until Pages', 'Home', 'Down until Opening files') $focus
-    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Not archives' }
-    Add-Step 'go to Not archives' @('Tab until Not archives') $focus
-    Start-Sleep -Milliseconds 400
-    Save-Frame $window '04-settings-opening-files'
-
-    # The choices about the activity log.
-    $focus = Open-Page $window 'Advanced'
-    Add-Step 'open Advanced' @('Shift+Tab until Pages', 'Home', 'Down until Advanced') $focus
-    Save-Frame $window '05-settings-advanced'
+    $number = 1
+    foreach ($page in @('General', 'Toolbar', 'Extracting', 'Creating and saving', 'Opening files', 'Formats', 'Places',
+            'Passwords', 'Advanced')) {
+        $focus = Open-Page $window $page
+        Add-Step "open $page" @('Shift+Tab until Pages', 'Home', "Down until $page") $focus
+        switch ($page) {
+            'Formats' {
+                $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Formats' }
+                # The first row has the focus and is not selected yet.
+                Press 'Down'
+                $focus = Move-NativeFocus $window 'Down' { param($focus) Test-Item $focus '^7z\b' } 12
+                Start-Sleep -Milliseconds 800
+                Add-Step 'select a format' @('Tab until the list', 'Down until 7z') $focus
+            }
+            'Opening files' {
+                $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Not archives' }
+                Add-Step 'go to Not archives' @('Tab until Not archives') $focus
+            }
+        }
+        Start-Sleep -Milliseconds 400
+        Save-Frame $window "03-settings-$number-$($page.ToLowerInvariant().Replace(' ', '-'))"
+        $number++
+    }
 
     Press 'Ctrl+F'
     Add-Step 'go to the search field' @('Ctrl+F') (Get-NativeFocus $window)
-    [ArcForgeDesktop]::TypeText($app.Id, 'hidden')
+    [ArcForgeDesktop]::TypeText($app.Id, 'quarantine')
     Start-Sleep -Milliseconds 500
-    Save-Frame $window '06-settings-search'
-    Add-Step 'search' @('type hidden') (Get-NativeFocus $window)
+    Save-Frame $window '04-settings-search'
+    Add-Step 'search' @('type quarantine') (Get-NativeFocus $window)
     Press 'Enter'
     Start-Sleep -Milliseconds 200
     Add-Step 'go to the result' @('Enter') (Get-NativeFocus $window)
@@ -290,56 +343,71 @@ try {
     Wait-Workspace 'Escape in Settings'
     Add-Step 'close Settings' @('Escape') (Get-WorkspaceFocus)
 
-    $report.stage = 'Activity'
-    Press 'Ctrl+J'
-    $window = Wait-Window 'Activity'
-    Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window)
-    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
-    Press 'Home'
-    Start-Sleep -Milliseconds 800
-    Add-Step 'select the extraction' @('Tab until the list', 'Home') (Get-NativeFocus $window)
-    Save-Frame $window '07-activity-extraction'
-    Press 'End'
-    Start-Sleep -Milliseconds 800
-    Add-Step 'select the failed test' @('End') (Get-NativeFocus $window)
-    Save-Frame $window '08-activity-failed-test'
-    $cycle = Get-NativeTabCycle $window
-    Add-Step 'go once around Activity' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
-    Press 'Escape'
-    Wait-Workspace 'Escape in Activity'
-    Add-Step 'close Activity' @('Escape') (Get-WorkspaceFocus)
-
     $report.stage = 'Find a Command'
     Press 'Ctrl+Shift+P'
     $window = Wait-Window 'Find a Command'
     Add-Step 'open Find a Command' @('Ctrl+Shift+P') (Get-NativeFocus $window)
-    [ArcForgeDesktop]::TypeText($app.Id, 'archive')
+    [ArcForgeDesktop]::TypeText($app.Id, 'unzip')
     Press 'Down'
     Start-Sleep -Milliseconds 600
-    Add-Step 'search and move to the second match' @('type archive', 'Down') (Get-NativeFocus $window)
-    Save-Frame $window '09-find-a-command'
+    Add-Step 'search and move to the second match' @('type unzip', 'Down') (Get-NativeFocus $window)
+    Save-Frame $window '05-find-a-command'
     Press 'Escape'
     Start-Sleep -Milliseconds 300
     Press 'Escape'
     Wait-Workspace 'Escape in Find a Command'
     Add-Step 'close Find a Command' @('Escape', 'Escape') (Get-WorkspaceFocus)
 
-    $report.stage = 'the menus'
-    $number = 10
-    foreach ($menu in @(@('View', 'V', 'Activity'), @('Go', 'G', 'Back'), @('Edit', 'E', 'Undo'), @('File', 'F', 'Test archive'),
-            @('Help', 'H', 'Find a command'))) {
-        $name, $letter, $item = $menu
-        Press "Alt+$letter"
-        $null = Wait-For "the open $name menu" { [ArcForgeDesktop]::PopupContains($app.Id, $item) }
-        Start-Sleep -Milliseconds 300
-        Add-Step "open the $name menu" @("Alt+$letter") $null @([ArcForgeDesktop]::Popups($app.Id))
-        Save-Frame $workspace ('{0:d2}-menu-{1}' -f $number++, $name.ToLowerInvariant())
-        for ($i = 0; $i -lt 4 -and [ArcForgeDesktop]::Popups($app.Id).Count; $i++) {
-            Press 'Escape'
-            Start-Sleep -Milliseconds 250
-        }
-        Wait-Workspace "Escape in the $name menu"
-    }
+    $report.stage = 'Activity'
+    Press 'Ctrl+J'
+    $window = Wait-Window 'Activity'
+    Add-Step 'open Activity' @('Ctrl+J') (Get-NativeFocus $window)
+    Start-Sleep -Milliseconds 400
+    Save-Frame $window '07-activity'
+    $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
+    Press 'End'
+    Start-Sleep -Milliseconds 800
+    Add-Step 'select the failed test' @('End') (Get-NativeFocus $window)
+    Save-Frame $window '08-activity-report'
+    $cycle = Get-NativeTabCycle $window
+    Add-Step 'go once around Activity' @("Tab, $($cycle.Count) times") (Get-NativeFocus $window) $cycle
+    Press 'Escape'
+    Wait-Workspace 'Escape in Activity'
+    Add-Step 'close Activity' @('Escape') (Get-WorkspaceFocus)
+
+    $report.stage = 'Move archive to'
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'Edit places'
+    Press 'Enter'
+    $window = Wait-Window 'ArcForge Settings'
+    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Pages' }
+    if (-not (Test-Item $focus '^Places$')) { throw "Edit places opened another page: $($focus | ConvertTo-Json -Compress)" }
+    Press 'Escape'
+    Wait-Workspace 'Escape in Settings'
+    Add-Step 'edit the places' @('Alt+F', 'Move archive to', 'Edit places…', 'Enter', 'Escape') (Get-WorkspaceFocus) @($focus)
+
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'R&D archives'
+    Press 'Enter'
+    $moved = Join-Path $shelf 'Field report.zip'
+    $null = Wait-For 'the archive in R&D archives' { (Test-Path -LiteralPath $moved) -and -not (Test-Path -LiteralPath $good) }
+    $hash = (Get-FileHash -LiteralPath $moved).Hash.ToLowerInvariant()
+    if ($hash -cne $report.fixture_sha256['Field report.zip']) { throw 'The moved archive has other bytes.' }
+    $null = Wait-For 'the moved archive in its window' { Find-Row $workspace 'Notes.txt' }
+    Start-Sleep -Milliseconds 800
+    Wait-Workspace 'the move'
+    Add-Step 'move the archive to R&D archives' @('Alt+F', 'Move archive to', 'R&D archives', 'Enter') (Get-WorkspaceFocus) `
+        @('the file is in the folder with the same bytes')
+
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'Move to Recycle Bin'
+    Press 'Enter'
+    $null = Wait-For 'the archive to leave its folder' { -not (Test-Path -LiteralPath $moved) }
+    $from = Wait-For 'the archive in the Recycle Bin' { Get-RecycledFrom 'Field report.zip' | Where-Object { $_ -eq $shelf } }
+    $null = Wait-For 'the empty window' { [ArcForgeDesktop]::Title($workspace) -ceq 'ArcForge' }
+    Wait-Workspace 'the move to the Recycle Bin'
+    Add-Step 'move the archive to the Recycle Bin' @('Alt+F', 'Move archive to', 'Move to Recycle Bin', 'Enter') `
+        (Get-WorkspaceFocus) @("the Recycle Bin has the file from $from")
     $report.status = 'captured'
     $report.stage = 'done'
 } catch {
