@@ -247,7 +247,10 @@ impl ArchiveWorkspace {
                 MoveTarget::Favorite(index),
             )
         }));
-        entries.push(MenuEntry::Separator);
+        // Without a folder the separator above is enough.
+        if !matches!(entries.last(), Some(MenuEntry::Separator)) {
+            entries.push(MenuEntry::Separator);
+        }
         entries.push(item(
             &super::new_archive::platform_case(OTHER_FOLDER),
             movable,
