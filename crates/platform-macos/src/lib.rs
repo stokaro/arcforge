@@ -621,6 +621,18 @@ pub const ARCHIVE_COLUMNS: [&str; 14] = [
     "Method",
 ];
 
+/// An AppKit control that the shell places over the workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkspaceControl {
+    FilesSearch,
+    FilesRefresh,
+    ArchivePath,
+    InspectorTabs,
+    InspectorPreview,
+    OpenArchive,
+    NewArchive,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -730,10 +742,12 @@ pub enum Command {
     FocusNextPane,
     SearchQuery(String),
     FilesSearchQuery(String),
-    /// Escape or Tab left an AppKit search field; `files` for a forward Tab
-    /// out of Search Files, whose next stop is the Files tree.
-    LeaveSearch {
-        files: bool,
+    /// Escape, Tab or Shift-Tab left the toolbar's search field.
+    LeaveSearch,
+    /// Tab (`forward`) or Shift-Tab left an AppKit control over the workspace.
+    LeaveControl {
+        control: WorkspaceControl,
+        forward: bool,
     },
     RefreshSelectedPlace,
     SelectAll,

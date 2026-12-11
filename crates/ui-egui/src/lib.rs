@@ -34,6 +34,7 @@ mod marquee;
 mod memory_prompt;
 mod moving;
 mod native_path;
+mod native_stops;
 mod nested;
 mod new_archive;
 mod new_folder;
@@ -146,6 +147,7 @@ use jobs::{
     ViewMode, ViewRow, Worker,
 };
 use lifecycle::{PendingTransition, Transition};
+pub use native_stops::NativeControl;
 use nested::{KeptLevel, level_label};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -791,7 +793,8 @@ pub struct ArchiveWorkspace {
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
     quick_look_anchor: Option<(EntryId, egui::Rect)>,
-    native_startup_controls: [Option<(egui::Rect, bool)>; 2],
+    native_startup_controls: [Option<egui::Rect>; 2],
+    native_stops: native_stops::NativeStops,
     native_filename_review_attached: bool,
     native_extraction_form_attached: bool,
     native_extraction_conflicts_attached: bool,
@@ -1207,6 +1210,7 @@ impl ArchiveWorkspace {
             #[cfg(target_os = "macos")]
             quick_look_anchor: None,
             native_startup_controls: [None; 2],
+            native_stops: native_stops::NativeStops::default(),
             native_filename_review_attached: false,
             native_extraction_form_attached: false,
             native_extraction_conflicts_attached: false,
@@ -3401,6 +3405,7 @@ impl ArchiveWorkspace {
             self.show_drawn_menu(ui.ctx());
             self.drag_badge(ui.ctx());
         }
+        self.finish_native_stops();
         self.finish_workspace_pane_focus(ui);
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
@@ -4946,8 +4951,8 @@ impl ArchiveWorkspace {
         self.native_preview_control
     }
 
-    /// The native Open Archive and New Archive positions and focus requests.
-    pub fn native_startup_controls(&self) -> [Option<(egui::Rect, bool)>; 2] {
+    /// The places of the native Open Archive and New Archive buttons.
+    pub fn native_startup_controls(&self) -> [Option<egui::Rect>; 2] {
         self.native_startup_controls
     }
 
@@ -5057,6 +5062,7 @@ impl ArchiveWorkspace {
         let (bounds, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         if self.can_open_preview_window() && ui.clip_rect().contains_rect(bounds) {
             self.native_preview_control = Some(bounds);
+            self.native_stop(ui, NativeControl::InspectorPreview, bounds);
         }
     }
 
@@ -6263,20 +6269,15 @@ impl ArchiveWorkspace {
             if native_startup {
                 let can_focus = self.workspace_idle() && !self.show_open_path;
                 let button_size = egui::vec2(open_size.x.min(ui.available_width()), open_size.y);
-                for placement in &mut self.native_startup_controls {
-                    let (id, bounds) = ui.allocate_space(button_size);
+                let buttons = [NativeControl::OpenArchive, NativeControl::NewArchive];
+                for (index, button) in buttons.into_iter().enumerate() {
+                    let (_, bounds) = ui.allocate_space(button_size);
                     if ui.clip_rect().contains_rect(bounds) {
                         // A clipped AppKit button has no native focus target.
-                        let focus = can_focus && {
-                            let response =
-                                ui.interact(bounds, id, egui::Sense::focusable_noninteractive());
-                            let focus = response.gained_focus();
-                            if focus {
-                                response.surrender_focus();
-                            }
-                            focus
-                        };
-                        *placement = Some((bounds, focus));
+                        if can_focus {
+                            self.native_stop(ui, button, bounds);
+                        }
+                        self.native_startup_controls[index] = Some(bounds);
                     }
                 }
             } else if ui
@@ -7207,17 +7208,12 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Escape or Tab left an AppKit search field. A forward Tab out of Search
-    /// Files goes to the Files tree; the others go to the archive list (#711).
-    pub fn leave_native_search(&mut self, files: bool, context: &egui::Context) {
+    /// Escape, Tab or Shift-Tab left the toolbar's search field, which has no
+    /// place in the workspace: the keyboard goes to the archive list (#711).
+    pub fn leave_native_search(&mut self, context: &egui::Context) {
         self.files_search_focus_pending = false;
-        if files && self.favorites_rows.iter().any(FavoritesRow::is_item) {
-            self.last_workspace_pane = Some(pane_focus::Pane::Files);
-            context.memory_mut(|memory| memory.request_focus(pane_focus::Pane::Files.id()));
-        } else {
-            self.last_workspace_pane = Some(pane_focus::Pane::Archive);
-            self.pane_focus_requested = Some(pane_focus::Pane::Archive);
-        }
+        self.last_workspace_pane = Some(pane_focus::Pane::Archive);
+        self.pane_focus_requested = Some(pane_focus::Pane::Archive);
         context.request_repaint();
     }
 
@@ -7316,20 +7312,19 @@ impl ArchiveWorkspace {
                         return;
                     }
                     if native_footer {
-                        let (bounds, place) = ui.allocate_exact_size(
+                        let (bounds, _) = ui.allocate_exact_size(
                             egui::vec2(ui.available_width(), 26.0),
-                            egui::Sense::focusable_noninteractive(),
+                            egui::Sense::hover(),
                         );
-                        // Tab reaches the AppKit search field from here. Its own
-                        // element is the one screen readers see (#711).
-                        ui.ctx()
-                            .accesskit_node_builder(place.id, |node| node.set_hidden());
-                        // AppKit subviews are outside egui's clip. Place them
-                        // only once the slide exposes their full hit area.
+                        // The AppKit controls are outside egui's clip. Place
+                        // them only once the slide exposes their full hit area.
                         if ui.clip_rect().contains_rect(bounds) {
                             self.native_files_controls = Some(bounds);
-                            if place.has_focus() {
+                            if self.reaches_native_stop(ui, NativeControl::FilesSearch, bounds) {
                                 self.files_search_focus_pending = true;
+                            }
+                            if self.selected_place.is_some() {
+                                self.native_stop(ui, NativeControl::FilesRefresh, bounds);
                             }
                         }
                     } else {
@@ -9296,6 +9291,10 @@ impl ArchiveWorkspace {
                     }
                 }
             });
+        // The path bar is below the list, so Tab reaches it after the list.
+        if let Some(bounds) = self.native_archive_path_bounds {
+            self.native_stop(ui, NativeControl::ArchivePath, bounds);
+        }
         self.keyboard_context_menu(ui.ctx(), focused_column_header);
     }
 
@@ -9507,7 +9506,8 @@ impl ArchiveWorkspace {
     fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if self.uses_native_inspector_tabs() {
             // AppKit places its control in this region above the inspector.
-            ui.add_space(48.0);
+            let bounds = ui.allocate_space(egui::vec2(ui.available_width(), 48.0)).1;
+            self.native_stop(ui, NativeControl::InspectorTabs, bounds);
         } else {
             let compact = ui.available_width() < 136.0;
             egui::Frame::NONE

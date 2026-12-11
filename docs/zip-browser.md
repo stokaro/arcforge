@@ -136,7 +136,11 @@ archive list (#721).
 On macOS, Escape in the toolbar's search field clears the search and returns
 the keyboard to the archive list. Tab reaches **Search Files** before the
 Files tree, and Tab and Shift-Tab leave either search field for the
-workspace (#711).
+workspace (#711). With **Keyboard navigation** on in System Settings, Tab also
+stops at **Refresh**, the path bar, the Inspector's page control and **Open
+Preview Window**, each where it is in the window. With the setting off, Tab
+passes over these controls, but VoiceOver can still put the keyboard on one.
+Tab and Shift-Tab then go to the stop after or before it (#718).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.

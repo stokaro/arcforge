@@ -8725,16 +8725,19 @@ fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
         0,
         FavoritesRowKind::Archive,
     )];
-    let files = super::pane_focus::Pane::Files.id();
-    let list = super::pane_focus::Pane::Archive.id();
-    for (forward_from_files, pane) in [(true, files), (false, list)] {
+    for from_files in [true, false] {
         // The host reports the field's focus before it moves the keyboard.
         workspace.set_native_text_editing(false);
         workspace.set_native_files_search_focused(false);
-        workspace.leave_native_search(forward_from_files, &context);
+        if from_files {
+            workspace.leave_native_control(NativeControl::FilesSearch, true, &context);
+        } else {
+            workspace.leave_native_search(&context);
+        }
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
         native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
-        assert_eq!(context.memory(|memory| memory.focused()), Some(pane));
+        assert_eq!(workspace.archive_receives_navigation(&context), !from_files);
+        assert!(context.memory(|memory| memory.focused()).is_some());
     }
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
     native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
@@ -9682,9 +9685,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     let size = egui::vec2(1280.0, 800.0);
     let empty = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let [open, create] = workspace.native_startup_controls();
-    let (open, open_focused) = open.expect("native Open Archive button");
-    let (create, create_focused) = create.expect("native New Archive button");
-    assert!(!open_focused && !create_focused);
+    let open = open.expect("native Open Archive button");
+    let create = create.expect("native New Archive button");
     let (label, _) = painted_text_rect(&empty, "Drop an archive here to open").unwrap();
     assert!(open.top() > label.bottom());
     assert!(create.top() > open.bottom());
@@ -9698,8 +9700,8 @@ fn appkit_workspace_reserves_both_startup_buttons_only_without_an_archive() {
     let compact = egui::vec2(450.0, 220.0);
     native_workspace_frame(&context, &mut workspace, compact, 2, vec![]);
     let [open, create] = workspace.native_startup_controls();
-    let (open, _) = open.expect("compact Open Archive button");
-    let (create, _) = create.expect("compact New Archive button");
+    let open = open.expect("compact Open Archive button");
+    let create = create.expect("compact New Archive button");
     assert!(create.top() > open.bottom());
     assert!(create.bottom() <= compact.y);
 
@@ -13539,6 +13541,149 @@ fn a_click_on_a_row_takes_the_keyboard_from_another_pane() {
         finish_job(&mut workspace);
         assert!(workspace.row_selected(&RowKey::Entry(1)));
     }
+}
+
+/// Tab enters and leaves each AppKit control at its place in the window, in
+/// both directions and with or without "Keyboard navigation" (#718).
+#[cfg(target_os = "macos")]
+#[test]
+fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
+    use super::pane_focus::Pane;
+    use NativeControl::{ArchivePath, FilesRefresh, FilesSearch, InspectorTabs};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = workspace_with_three_panes(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.selected_place = Some(fixture.path.parent().unwrap().join("Desktop"));
+    let size = egui::vec2(1100.0, 700.0);
+    let frame = |workspace: &mut ArchiveWorkspace, events| {
+        native_workspace_frame(&context, workspace, size, 1, events)
+    };
+    // Where the keyboard is once the host has placed it.
+    let settle = |workspace: &mut ArchiveWorkspace| {
+        frame(workspace, vec![]);
+        let output = frame(workspace, vec![]);
+        let mut native = None;
+        workspace.enter_native_control(&context, |control| {
+            native = Some(control);
+            true
+        });
+        workspace.try_focus_native_files_search(&context, || {
+            native = Some(FilesSearch);
+            true
+        });
+        // The field has no editor in this test.
+        workspace.set_native_text_editing(false);
+        workspace.set_native_files_search_focused(false);
+        let focused = context.memory(|memory| memory.focused());
+        match (native, focused) {
+            (Some(control), None) => Ok(control),
+            (None, Some(id)) if id == Pane::Files.id() => Err("Files tree".to_owned()),
+            (None, Some(id)) if id == Pane::Archive.id() => Err("Archive list".to_owned()),
+            (None, Some(id)) => {
+                let update = output.platform_output.accesskit_update.unwrap();
+                let node = update
+                    .nodes
+                    .iter()
+                    .find(|(node, _)| *node == id.accesskit_id());
+                Err(node.unwrap().1.label().unwrap_or_default().to_owned())
+            }
+            both => panic!("two places have the keyboard, or none: {both:?}"),
+        }
+    };
+    let trail = |workspace: &mut ArchiveWorkspace| {
+        context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+        let mut stops = vec![settle(workspace)];
+        while stops.len() < 40 {
+            match &stops[stops.len() - 1] {
+                // AppKit has the key; the host passes it on.
+                Ok(control) => workspace.leave_native_control(*control, true, &context),
+                Err(_) => {
+                    frame(
+                        workspace,
+                        archive_key(egui::Key::Tab, egui::Modifiers::NONE),
+                    );
+                }
+            }
+            let stop = settle(workspace);
+            if stop == stops[0] {
+                break;
+            }
+            stops.push(stop);
+        }
+        stops
+    };
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    let drawn = |label: &str| Err(label.to_owned());
+    let stops = [
+        drawn("Archive list"),
+        Ok(ArchivePath),
+        Ok(FilesSearch),
+        Ok(FilesRefresh),
+        drawn("Pin Folder to Sidebar"),
+        drawn("Files tree"),
+        drawn("Resize panel"),
+        Ok(InspectorTabs),
+        drawn("Comment"),
+        drawn("Archive metadata"),
+        drawn("Resize panel"),
+        drawn("fixture.zip"),
+    ];
+    workspace.set_native_keyboard_navigation(true);
+    assert_eq!(trail(&mut workspace), stops);
+    // Without the setting only the text field is a stop.
+    workspace.set_native_keyboard_navigation(false);
+    let without_buttons = stops
+        .iter()
+        .filter(|stop| stop.is_err() || **stop == Ok(FilesSearch))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(trail(&mut workspace), without_buttons);
+
+    // Any control can have the keyboard, with or without the setting, because
+    // VoiceOver gives it to the control under its cursor.
+    for navigation in [false, true] {
+        workspace.set_native_keyboard_navigation(navigation);
+        for (index, stop) in stops.iter().enumerate() {
+            let Ok(control) = stop else { continue };
+            let is_stop = |stop: &&Result<NativeControl, String>| {
+                navigation || stop.is_err() || **stop == Ok(FilesSearch)
+            };
+            let around = stops.iter().cycle().skip(index + 1).take(stops.len() - 1);
+            let next = around.clone().find(is_stop);
+            let previous = around.filter(is_stop).last();
+            for (forward, expected) in [(true, next), (false, previous)] {
+                workspace.leave_native_control(*control, forward, &context);
+                let reached = settle(&mut workspace);
+                assert_eq!(
+                    Some(&reached),
+                    expected,
+                    "{control:?} {forward} {navigation}"
+                );
+            }
+        }
+    }
+
+    // A control that cannot take the keyboard is passed over.
+    context.memory_mut(|memory| memory.request_focus(Pane::Archive.id()));
+    frame(&mut workspace, vec![]);
+    let tab = archive_key(egui::Key::Tab, egui::Modifiers::NONE);
+    frame(&mut workspace, tab);
+    frame(&mut workspace, vec![]);
+    workspace.enter_native_control(&context, |control| {
+        assert_eq!(control, ArchivePath);
+        false
+    });
+    assert_eq!(settle(&mut workspace), Ok(FilesSearch));
+
+    // From a control that is no longer in the window, Tab goes to the list.
+    workspace.leave_native_control(NativeControl::OpenArchive, true, &context);
+    assert_eq!(settle(&mut workspace), drawn("Archive list"));
 }
 
 /// The VoiceOver cursor goes into named groups only, so each row and control
