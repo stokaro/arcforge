@@ -4,12 +4,13 @@
 
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use arcforge_form::{
     Accept, Column, Control as Value, Form, FormEvent, Page, Row, Table, TableButton, TableRow,
 };
+use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -20,7 +21,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
-    VK_ESCAPE, VK_F, VK_HOME, VK_RETURN, VK_SPACE, VK_TAB,
+    VK_ESCAPE, VK_F, VK_RETURN, VK_SPACE, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, CB_GETCURSEL, CB_SHOWDROPDOWN, CreateWindowExW, DestroyWindow, DispatchMessageW,
@@ -37,11 +38,9 @@ use super::FormWindow;
 use super::controls::wide;
 use super::session::{ACCEPT, CLOSE, PAGES, SEARCH};
 use crate::OwnerWindow;
+use crate::windows::dialog_tests::DESKTOP;
 
 const LIMIT: Duration = Duration::from_secs(10);
-
-/// Held while a test shows its window. A desktop has one active window.
-static DESKTOP: Mutex<()> = Mutex::new(());
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -746,6 +745,11 @@ fn form_controls_report_once_and_updates_report_nothing() {
 fn form_pages_change_at_once_and_follow_the_workspace() {
     let mut form = settings();
     let shown = Shown::new(form.clone());
+    let handle = shown.window().window_handle().unwrap().as_raw();
+    assert!(
+        matches!(handle, RawWindowHandle::Win32(handle) if handle.hwnd.get() == shown.dialog),
+        "a question about the form gets its window as the owner"
+    );
     shown.key(VK_DOWN);
     assert_eq!(shown.only(), FormEvent::Page(1));
     shown.named("Destination");
@@ -996,6 +1000,13 @@ fn form_table_selects_checks_filters_and_presses_buttons() {
         .find(|&child| text(child) == "No format is enabled.")
         .unwrap();
     assert!(visible(empty));
+    // The list paints around the controls that are above it.
+    let controls = children(shown.pane());
+    let place = |control| controls.iter().position(|&child| child == control);
+    assert!(place(empty) < place(shown.list()));
+    let covered = rect(empty, shown.list());
+    let list = client(shown.list());
+    assert!(covered.top > 0 && covered.bottom <= list.bottom && covered.right <= list.right);
 }
 
 #[test]
@@ -1261,6 +1272,8 @@ fn form_closed_by_the_user_reports_it_once() {
         assert!(shown.owner.is_on(), "{name}: the owner is on again");
         assert_eq!(shown.window().error(), None);
         assert_eq!(shown.window().window(), None);
+        let handle = shown.window().window_handle();
+        assert!(matches!(handle, Err(HandleError::Unavailable)));
         // A window that is gone ignores its owner's calls.
         shown.window().update(settings());
         shown.window().activate();
@@ -1468,7 +1481,20 @@ fn resize(shown: &Shown, width: i32, height: i32) {
 fn form_layout_holds_at_every_scale_and_size() {
     // Windows scales the font with the display: 9 points at 144 and at 192
     // DPI are as tall as 14 and 18 points at 96 DPI.
+    let mut height = 0;
     for (points, dpi) in [(9, 96), (14, 144), (18, 192)] {
+        {
+            let shown = Shown::with(table_window(log(0..3)), false, points);
+            let taller = client(shown.item(CLOSE)).bottom;
+            // Without Segoe UI, Windows takes a bitmap font of one size, and
+            // the other scales would repeat this one.
+            assert!(
+                taller * 4 >= height * 5,
+                "{points} points give buttons of {taller} pixels after {height}. Install a \
+                 scalable font named Segoe UI"
+            );
+            height = taller;
+        }
         for (name, mut form) in [("short", settings()), ("long", long_settings())] {
             for page in 0..2 {
                 form.page = page;
@@ -1563,17 +1589,14 @@ fn form_tab_reaches_every_control_and_scrolls_it_into_view() {
     assert_eq!(names, expected);
     assert_eq!(reached.last(), Some(&shown.item(CLOSE)));
     assert_eq!(reached.first(), Some(&shown.item(PAGES)));
-    let _ = VK_HOME;
 }
 
-/// Draw windows into files, to look at them where there is no desktop:
-/// `ARCFORGE_FORM_PICTURES` names the folder. The colors and controls are
-/// those of the system that runs the test.
+/// Draw windows into files, to look at them where there is no desktop. The
+/// colors and controls are those of the system that runs this.
 #[test]
+#[ignore = "writes pictures into the folder in ARCFORGE_FORM_PICTURES"]
 fn form_pictures() {
-    let Some(folder) = std::env::var_os("ARCFORGE_FORM_PICTURES") else {
-        return;
-    };
+    let folder = std::env::var_os("ARCFORGE_FORM_PICTURES").expect("ARCFORGE_FORM_PICTURES");
     let folder = std::path::PathBuf::from(folder);
     let mut second = settings();
     second.page = 1;

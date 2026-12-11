@@ -2,8 +2,9 @@
 //! dialog, the popup menu calls, the message-only window that starts a
 //! menu, the thread timer that closes it, the uxtheme calls that choose the
 //! menus' appearance, the shell's association handlers for Open with, the
-//! common item Save dialog with its type list, and the window station and
-//! processor queries of the startup failure report.
+//! common item Save dialog with its type list, the form windows with their
+//! system controls, and the window station and processor queries of the
+//! startup failure report.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
