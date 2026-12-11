@@ -1,107 +1,102 @@
-# Decision: separate macOS distribution policies
+# Decision: macOS editions and where they are distributed
 
-Status: owner-decided distribution boundary, 7 December 2026.
-Implementation tracking: [#571](https://github.com/stokaro/arcforge/issues/571)
+Status: owner-decided, 10 December 2026. It replaces the plan of
+7 December 2026, which kept every macOS binary off GitHub and had two store
+products. Tracking: [#571](https://github.com/stokaro/arcforge/issues/571)
 and [#641](https://github.com/stokaro/arcforge/issues/641).
 
 ## Decision
 
-ArcForge has two intended macOS distribution channels and three explicit product
-variants. App Store restrictions belong only to the selected store products.
-The direct edition keeps the existing application's full functionality and is
-intended for the owner's website. The paid Mac App Store product retains all
-feasible functionality; the separate **ArcForge Unpacker Free** product is
-limited to unpacking unencrypted ZIP and TAR.GZ. macOS binaries are not published
-in GitHub Releases.
+ArcForge has three macOS editions and two build variants. The restrictions of
+the App Store belong only to the store variant.
 
-| Concern | Full direct ArcForge | Paid MAS ArcForge | ArcForge Unpacker Free |
+| Concern | Mac App Store | Paid direct download | Free GitHub build |
 | --- | --- | --- | --- |
-| Selection | Normal build remains the default | Explicit paid store build/package input | Explicit free store build/package input |
-| Archive formats | Existing full behavior retained | Retain all feasible formats and operations | Unencrypted ZIP and gzip-compressed TAR only; `.tgz` is an alias |
-| Creation and editing | Existing full behavior retained | Retain feasible creation/editing workflows with scoped access | No archive creation, update, rename, delete, Save or Save As; safe extraction writes destination files only |
-| Archive encryption | Existing full support retained | Classify actual crypto under #637 before considering minimal necessary exclusions | No archive cryptography, password prompts or password storage |
-| Application signature | Developer ID Application | Apple Distribution / Mac App Distribution | Apple Distribution / Mac App Distribution, with the free product's own profile |
-| Delivery | Website ZIP/DMG, destination still to be implemented | Signed installer package uploaded to the paid app | Separate signed installer package uploaded to the free app |
-| Notarization | Existing Developer ID notarization and stapling | App Store distribution path | App Store distribution path |
-| App Sandbox | Not introduced by store preparation | Required; scope access through the macOS adapter | Required; reuse the same authorization boundary |
-| CLI / MC integration | Existing CLI and integration commands retained | Helper inventory and allowed integration behavior need specific validation | Do not embed the full CLI or helpers that restore excluded operations |
-| Application updates | Website channel, tracked separately | Apple's update channel | Apple's update channel |
-| Purchase verification | No StoreKit dependency imposed | Optional product decision | Free standalone app; full ArcForge remains a separate product |
-| Credentials | Existing organization `APPLE_*` inputs | Separate store environment and selected paid profile | Explicit free bundle/profile selection; never silently reuse the paid identity |
+| Price and priority | Paid, highest priority | Paid, medium priority | Free, low priority |
+| Build variant | Store variant, selected explicitly | Ordinary build, the default | Ordinary build, the default |
+| Functionality | Reduced, see [below](#what-the-store-edition-leaves-out) | Everything | Everything in the ordinary build |
+| Signature | Apple Distribution, with the store profile | Developer ID Application | Ad hoc |
+| Notarization | App Store path | Notarized and stapled | Never |
+| First launch | Ordinary | Ordinary | Gatekeeper's Open Anyway, again after each downloaded update; see [installing on macOS](../install-macos.md) |
+| App Sandbox | Required | No | No |
+| CLI and Midnight Commander integration | Decided per helper in [#635](https://github.com/stokaro/arcforge/issues/635) | Included | Included |
+| Delivery | Signed installer package uploaded to App Store Connect | Disk image from the owner's site, route to be built | GitHub, see [below](#what-github-publishes) |
+| Updates | Apple's channel | Its own channel, tracked separately | Download the next build |
+| Credentials | `mac-app-store` environment | Organization `APPLE_*` inputs | None |
 
-The ordinary platform permissions and archive-safety guarantees continue to
-apply to all three variants. Preserving direct functionality does not bypass macOS
-privacy controls or the application's safe extraction and transactional writes.
+The permissions of macOS and the guarantees of extraction and of transactional
+writes are the same in all three.
+
+## What the store edition leaves out
+
+The owner called the store edition the reduced one. Until the owner names
+features to remove on purpose, it leaves out only what Apple's rules or the
+sandbox do not allow. Every such omission is recorded in the capability table
+of [#633](https://github.com/stokaro/arcforge/issues/633) with its reason. Known
+today:
+
+- The Quick Look extension has no Open in ArcForge button, because it needs a
+  temporary sandbox exception
+  ([decision](native-preview-hosts.md#open-in-arcforge)).
+- Archive encryption stays unless the review in
+  [#637](https://github.com/stokaro/arcforge/issues/637) finds an exclusion
+  necessary; then the smallest affected part is left out at compile time.
+
+Where macOS offers a way to authorize an operation, the store edition uses it
+instead of dropping the operation.
 
 ## Implementation boundary
 
-The archive core remains shared and independent of AppKit and egui. Native file
-authorization, bookmark lifetimes and store integration policy belong at the
-existing platform/application boundary. Merely providing store credentials must
-never change normal build behavior. Build provenance must distinguish flavors;
-feature unification or reused Cargo outputs must not transfer the free product's
-restrictions into paid MAS or direct packages.
+The archive core stays shared and independent of AppKit and egui. File
+authorization, bookmark lifetimes and store policy belong to the platform and
+application layers. The variant is an explicit build and package input: store
+credentials, a receipt or the state of the machine never select it. Provenance
+names the variant, and feature unification or reused Cargo outputs must not
+carry a store restriction into an ordinary build.
 
-The free unpacker is implementation work under
-[#643](https://github.com/stokaro/arcforge/issues/643). Its final runtime graph,
-executable and bundled helpers must exclude unsupported providers, archive
-cryptography and archive-writing code. Compile-time selection must cover backend
-dispatch and native UI actions, not just menus. Read-only browsing and supported
-previews are permitted. Raw TAR, standalone gzip payloads, other TAR compression,
-RAR and 7z are outside its scope, including through nested/open-as routes.
-Integrity checks and OS security remain in place. Final dependency inspection
-and export classification are still required for each actual binary.
-
-The paid ArcForge identity is `com.stokaro.arcforge`, team `G663WAP3L2`.
-Do not silently replace it with a new `.mas` ID or revert to the old `org.*`
-identifier. Coexistence, settings and Keychain migration are an explicit part of
+The store identity is `com.stokaro.arcforge`, team `G663WAP3L2`. Do not
+replace it with a new `.mas` ID or the old `org.*` identifier. Coexistence with
+the other editions, settings and Keychain are part of
 [#633](https://github.com/stokaro/arcforge/issues/633) and
 [#635](https://github.com/stokaro/arcforge/issues/635); parallel installation is
-not established by this decision.
+not established by this decision. App Store record identifiers and SKUs stay out
+of the public repository.
 
-The free identity is `com.stokaro.arcforge.unpacker`.
-It must use a separate app record, profile selection, container and
-listing; keep private App Store record identifiers and SKUs out of the public
-repository. Do not rename or reduce the existing paid product to create the free
-unpacker. The separate [free listing](../../appstore/free-listing.json) is a draft,
-not evidence that this variant has been built or submitted.
+## What GitHub publishes
 
-## First-party promotion
+GitHub gets the ad hoc signed macOS build only. A Developer ID signed file and
+a store package never go there, so nobody takes the paid edition from the wrong
+place. Today the free build is an artifact of the CI run. Whether it also becomes
+an asset of the public GitHub release is open in
+[#641](https://github.com/stokaro/arcforge/issues/641); until then the release
+workflow attaches Windows and Linux files only, and keeps the signed macOS files
+as a separate Actions artifact for the site.
 
-The free product may include a restrained informational link about full
-ArcForge's archive-creation capability, such as a secondary Help/About entry.
-It does not use a third-party advertising SDK or require another app to unpack
-supported files. The destination may be the full product's published App Store
-page or neutral official documentation. Check the actual wording and destination
-against applicable storefront rules; do not assume an external purchase banner
-is universally permitted. No external unlock or downloaded code restores the
-free product's excluded functionality.
+Building and verifying all six native targets stays required whatever is
+published where.
 
-## Publication inventory
+## ArcForge Unpacker Free is on hold
 
-Building and verifying all six native targets remains required. Public GitHub
-Release assets are a separate inventory containing Windows/Linux files only.
-macOS build/test artifacts may remain in GitHub Actions for CI and the eventual
-website handoff. These artifacts are not the public macOS download channel.
-The website storage provider, public URLs and update service remain work under
-#641; no provider credentials are invented before the destination is selected.
+The plan of 7 December had a second store product, **ArcForge Unpacker Free**
+(`com.stokaro.arcforge.unpacker`,
+[#643](https://github.com/stokaro/arcforge/issues/643)), which only unpacks
+unencrypted ZIP and TAR.GZ. The list of 10 December does not have it. Its
+credential slots, preflight option and
+[listing draft](../../appstore/free-listing.json) stay in the repository
+unused, and nothing is built for it until the owner confirms it. The variant
+selection must allow a third product without a redesign.
 
 ## Delivery order
 
-1. Establish the three-product flavor boundary (#633), implement the free
-   unpacker (#643), and apply security-scoped access throughout the document
-   lifecycle (#634).
-2. Verify MAS previews, storage, Keychain and helpers (#635); reuse universal
-   assembly work (#570).
-3. Package and upload correctly signed store candidates (#636), finish
-   candidate-specific compliance (#637), and verify both sandboxed products and
-   the unchanged full direct application (#639).
-4. Finalize separate paid/free listings, screenshots and review notes (#638).
-   The owner completes account agreements, real credentials, the paid price and
-   release decisions (#640).
-
-Preparation scripts and content drafts do not implement a sandboxed application.
-Track each implementation and validation result separately in #571.
+1. Establish the store variant (#633) and apply security-scoped access through
+   the document lifecycle (#634).
+2. Verify previews, storage, Keychain and helpers (#635); reuse the universal
+   bundle (#570).
+3. Package and upload the signed store candidate (#636), finish its compliance
+   review (#637), and verify both the sandboxed product and the unchanged
+   ordinary build (#639).
+4. Finish the listing, screenshots and review notes (#638). The owner completes
+   account agreements, real credentials, the price and release decisions (#640).
 
 ## References
 

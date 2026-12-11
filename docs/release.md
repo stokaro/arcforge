@@ -4,17 +4,20 @@ ArcForge builds portable development archives for six primary native targets. Or
 
 ## macOS distribution channels
 
-The [owner's distribution decision](decisions/macos-distribution.md) keeps the
-full direct edition for a separate website channel. Public GitHub Releases
-contain Windows/Linux assets only. All six targets, including both macOS
-architectures, still build and pass the complete verification gate; macOS
-outputs remain Actions artifacts for testing and direct-delivery preparation.
-Website publication is not implemented by this routing change (#641).
+The [owner's distribution decision](decisions/macos-distribution.md) has three
+macOS editions: the Mac App Store edition, the paid direct download from the
+owner's site and the free GitHub build. The last two are the ordinary build and
+differ in their signature. The free build is the ad hoc signed artifact of the
+CI run. The release workflow signs both macOS targets with Developer ID, keeps
+them as Actions artifacts for the direct download and attaches Windows and Linux
+files only to the public GitHub release; splitting that by edition and building
+the site's delivery is #641. All six targets still build and pass the complete
+verification gate.
 
-Mac App Store adaptation is a separate, explicitly selected flavor under
+The Mac App Store edition is a separate, explicitly selected build variant under
 [#571](https://github.com/stokaro/arcforge/issues/571). App Sandbox, store-only
-file-access changes and feature restrictions must not affect ordinary builds or
-the direct edition. The current packager does not yet produce a MAS candidate.
+file-access changes and feature restrictions must not affect ordinary builds.
+The current packager does not yet produce a store candidate.
 That flavor's Quick Look extension must carry no temporary exception and
 show no Open in ArcForge button; see
 [Quick Look extension](#quick-look-extension).
