@@ -916,6 +916,59 @@ jobs:
           path: ${{ runner.temp }}/arcforge-quicklook/
           if-no-files-found: error
           retention-days: 14
+  # The Mac App Store variant (#633), see docs/decisions/build-variants.md. It
+  # compiles every dependency again, so like the job above it runs on main
+  # only. Nothing here starts the sandboxed application. The packages named
+  # below are the ones that ask for the variant; the native legs test the rest.
+  macos-app-store:
+    if: ${{ !inputs.macos_signing_smoke && github.ref == 'refs/heads/main' }}
+    name: App Store variant macOS ARM64
+    runs-on: macos-15
+    # Packaging took 12 minutes on this runner in December 2026.
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-app-store
+      - name: Package the App Store variant
+        run: cargo xtask package --target "$TARGET" --variant app-store
+      - name: Verify the package, its entitlements and its variant
+        run: cargo xtask verify-package --target "$TARGET" --variant app-store
+      - name: Clippy and tests of the code that asks for the variant
+        env:
+          RUSTFLAGS: --cfg arcforge_variant="app-store"
+          CARGO_TARGET_DIR: target/app-store
+        run: |
+          cargo clippy --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-quicklook-macos --all-targets --all-features -- -D warnings
+          cargo test --locked -p arcforge-core --lib build_variant
+          cargo test --locked -p arcforge-ui-egui --lib help::
+          cargo test --locked -p arcforge-quicklook-macos --all-features
+      - name: Upload the App Store bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Not arcforge-*: the release check takes every artifact of that name.
+          name: app-store-bundle-aarch64-apple-darwin
+          path: dist-app-store/
+          if-no-files-found: error
+          retention-days: 14
   filename-conformance:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: ZIP filename interoperability
