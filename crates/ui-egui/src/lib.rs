@@ -4204,7 +4204,11 @@ impl ArchiveWorkspace {
                 mode,
                 expanded,
                 changed_only,
+                marked,
             }) => {
+                if let Some(selecting) = &mut self.selecting {
+                    selecting.marked = marked;
+                }
                 self.show_changes = changed_only;
                 self.applied_show_changes = changed_only;
                 self.status = view_status(
@@ -4884,6 +4888,15 @@ impl ArchiveWorkspace {
     }
 
     fn filter(&mut self, context: &egui::Context) {
+        self.filter_and_select(None, context);
+    }
+
+    /// Make the list again, and find the rows in it of what a filter takes.
+    fn filter_and_select(
+        &mut self,
+        select: Option<Arc<filter_preview::Preview>>,
+        context: &egui::Context,
+    ) {
         if self.edit_pending
             || self.transition.is_some()
             || self.reverting.is_some()
@@ -4939,6 +4952,7 @@ impl ArchiveWorkspace {
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
                 changed_only: self.show_changes,
+                select,
             }
         };
         self.submit(task, true, "Filtering entries…", context);
@@ -5820,13 +5834,26 @@ impl ArchiveWorkspace {
 
     /// Extract with the preset of `choice`, or with the default one.
     fn open_extraction_with(&mut self, scope: ExtractionScope, choice: Option<PresetChoice>) {
+        self.open_extraction_by(scope, choice, |_| {});
+    }
+
+    /// The same, with the preset as `change` leaves it for this extraction.
+    fn open_extraction_by(
+        &mut self,
+        scope: ExtractionScope,
+        choice: Option<PresetChoice>,
+        change: impl FnOnce(&mut arcforge_core::archive::preset::ExtractPreset),
+    ) {
         if !self.can_open_extraction(scope) {
             return;
         }
         self.preset_left_out = None;
-        let Ok(preset) = self.extraction_preset(choice) else {
+        let Ok(mut preset) = self.extraction_preset(choice) else {
             return;
         };
+        if let Some(preset) = &mut preset {
+            change(&mut preset.values);
+        }
         self.next_extraction_preset = preset;
         self.request_extraction_parent(scope, false);
     }

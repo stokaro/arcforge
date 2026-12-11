@@ -1279,6 +1279,8 @@ pub(super) enum Task {
         expanded: BTreeSet<String>,
         /// Show only the rows the next save changes.
         changed_only: bool,
+        /// Find the rows of what a filter takes (#47).
+        select: Option<Arc<super::filter_preview::Preview>>,
     },
     Preview {
         document: Arc<PreparedDocument>,
@@ -1423,6 +1425,7 @@ pub(super) enum Completed {
         mode: ViewMode,
         expanded: BTreeSet<String>,
         changed_only: bool,
+        marked: Option<super::filter_preview::Marked>,
     },
     Preview(PreparedPreview),
     /// The editor copy was saved again before the approved version was pinned.
@@ -1839,13 +1842,22 @@ fn reporter(
     })
 }
 
-/// Run a job and sort the rows it built.
+/// Run a job, sort the rows it built and find those of a filter in them.
 fn complete(request: &Request, report: &ReportProgress) -> Result<Completed, ArchiveError> {
     let mut result = execute(request, report);
     if let Ok(completed) = &mut result
         && request.order.active()
     {
         sort_completed(completed, &request.task, request.order, &request.cancel);
+    }
+    // The first row to select is known once the rows are in order.
+    if let Ok(Completed::Filter { rows, marked, .. }) = &mut result
+        && let Task::Filter {
+            select: Some(taken),
+            ..
+        } = &request.task
+    {
+        *marked = taken.mark(rows, &request.cancel);
     }
     result
 }
@@ -2479,6 +2491,7 @@ pub(super) fn execute(
             mode,
             expanded,
             changed_only,
+            select: _,
         } => {
             let changed_only = *changed_only && document.has_row_changes();
             let rows = document.view_rows_with(
@@ -2496,6 +2509,7 @@ pub(super) fn execute(
                 folder: folder.clone(),
                 mode: *mode,
                 expanded: expanded.clone(),
+                marked: None,
             })
         }
         Task::Preview {

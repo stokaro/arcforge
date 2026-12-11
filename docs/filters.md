@@ -17,7 +17,7 @@ The list is made again after each change of the rules and of the archive: a stag
 | Button | What it does |
 | --- | --- |
 | Select | Selects the entries in the archive window. It clears the search, goes to the top of the archive, opens the folders that hold them, and shows Columns and Icons as Outline, because these two show one folder at a time |
-| Extract… | Selects them and asks where to extract, as Extract Selected does |
+| Extract… | Selects them and asks where to extract, as Extract Selected does. The filter of a default preset does not count: what was in the list is extracted |
 | Delete | Stages their deletion. Nothing is written before Save, and Undo brings all of them back at once |
 
 A rule that is not finished or not valid says what is wrong, beside its value. Until it is corrected the filter takes nothing.
