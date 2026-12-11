@@ -262,6 +262,7 @@ dependencies = [
 name = "arcforge"
 version = "0.1.0-dev"
 dependencies = [
+ "arboard",
  "arcforge-core",
  "arcforge-platform-linux",
  "arcforge-platform-macos",

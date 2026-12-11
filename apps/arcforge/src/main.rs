@@ -17,6 +17,8 @@ mod startup_failure;
 mod type_capture;
 mod window_size;
 #[cfg(windows)]
+mod windows_clipboard;
+#[cfg(windows)]
 mod windows_extraction;
 #[cfg(windows)]
 mod windows_settings;
@@ -137,6 +139,7 @@ fn main() -> ExitCode {
             if let Some(settings) = settings {
                 workspace.load_settings(settings, &creation.egui_ctx);
             }
+            platform::install_clipboard(&creation.egui_ctx);
             platform::install_alerts(&mut workspace);
             platform::install_credentials(&mut workspace);
             platform::install_file_icons(&mut workspace, &creation.egui_ctx);

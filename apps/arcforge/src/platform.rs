@@ -165,6 +165,16 @@ pub(crate) fn install_credentials(workspace: &mut ArchiveWorkspace) {
     }
 }
 
+/// Every window made from [`native_options`] needs this. On Windows another
+/// process can keep the clipboard open for longer than the window layer
+/// waits, and the copy or paste is then lost without a word (#709).
+pub(crate) fn install_clipboard(context: &eframe::egui::Context) {
+    #[cfg(windows)]
+    arcforge_ui_egui::install_clipboard(context, crate::windows_clipboard::WindowsClipboard);
+    #[cfg(not(windows))]
+    let _ = context;
+}
+
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
@@ -1609,6 +1619,12 @@ impl NativeShell {
         (ids.0 != 0 && ids.1 != 0).then_some(ids)
     }
 
+    /// The folder name the Extract sheet shows.
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_extraction_folder_name(&self) -> Option<String> {
+        self.inner.as_ref()?.capture_extraction_folder_name()
+    }
+
     #[cfg(all(feature = "native-capture", target_os = "macos"))]
     pub(crate) fn capture_continue_extraction_form(&self, window_id: u32) -> bool {
         isize::try_from(window_id).is_ok_and(|number| {
@@ -2485,6 +2501,8 @@ pub(crate) fn native_options(
 
     eframe::NativeOptions {
         viewport,
+        // ArcForge's own clipboard handles these on Windows.
+        clipboard_shortcuts: !cfg!(windows),
         #[cfg(target_os = "macos")]
         renderer: if arcforge_platform_macos::supports_native_shell() {
             eframe::Renderer::Wgpu

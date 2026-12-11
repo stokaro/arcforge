@@ -1348,7 +1348,7 @@ fn a_zip_encrypted_entry_keeps_its_reason_until_zip_decryption() {
     );
 }
 
-/// Scenes 112 to 114 reach their ready state with a real copy, held part
+/// Scenes 115 to 117 reach their ready state with a real copy, held part
 /// way, so a native capture run only has to add the pixels (#54).
 #[cfg(feature = "native-capture")]
 #[test]
@@ -1410,7 +1410,7 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
         }
     };
 
-    // Scene 112: the parent on screen, Releases shown with the inner ZIP
+    // Scene 115: the parent on screen, Releases shown with the inner ZIP
     // selected, while its copy is held part way.
     let progress = ready(&mut workspace, Scene::NestedOpenProgress);
     assert_eq!(progress.file_name, "Project files.zip");
@@ -1437,7 +1437,7 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
     );
     assert!(workspace.toolbar_state().can_cancel);
 
-    // Scene 113: the child in its Notes folder, with Info.
+    // Scene 116: the child in its Notes folder, with Info.
     let child = ready(&mut workspace, Scene::NestedArchive);
     assert_eq!(child.depth, 1);
     assert_ne!(child.snapshot_id, progress.snapshot_id);
@@ -1474,7 +1474,7 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
     rows.sort();
     assert_eq!(rows, ["Notes/Readings.csv", "Notes/Station log.txt"]);
 
-    // Scene 114: Back twice returns to the parent's own snapshot, in
+    // Scene 117: Back twice returns to the parent's own snapshot, in
     // Releases with the entry selected and its File tab.
     let back = ready(&mut workspace, Scene::NestedReturn);
     assert_eq!(back.depth, 0);
