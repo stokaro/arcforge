@@ -50,3 +50,67 @@ Ctrl+Q ends the process with status 0.
 
 GNOME Shell and Openbox were not captured for this topic. The script accepts
 both sessions.
+
+## Windows
+
+Windows Server 2025 Datacenter 24H2 x64, build 26100.33828 (runner image
+`win25-vs2026` 20261129.326.1), 1024 × 768 at 96 DPI. A debug build of
+`051f2ecd` with `cargo build --locked --target x86_64-pc-windows-msvc -p
+arcforge --features native-capture` and Mesa's software OpenGL. The archive
+window has a client area of 960 × 620. The frames are cut from the desktop:
+they have the window frames of the system, and where a menu is taller than the
+window, a part of the desktop too. ArcForge's own appearance was Light and
+Dark.
+
+[`capture_windows_settings_activity.ps1`](../../scripts/capture_windows_settings_activity.ps1)
+makes them, with keys only, in the
+[run](https://github.com/stokaro/arcforge/actions/runs/48750955676) that also passed
+the input replay, the keyboard workflow and the Narrator check. The script
+writes the two ZIP files, each with three stored text files. One has a changed
+letter in `Photos/Harbor.txt`. It also writes the settings with the two
+folders, in a portable home of its own.
+
+| Scene | Light | Dark |
+| --- | --- | --- |
+| Archive after Test archive | [light](windows/light/01-archive-tested.png) | [dark](windows/dark/01-archive-tested.png) |
+| File menu | [light](windows/light/02-menu-file.png) | [dark](windows/dark/02-menu-file.png) |
+| Edit menu | [light](windows/light/02-menu-edit.png) | [dark](windows/dark/02-menu-edit.png) |
+| View menu | [light](windows/light/02-menu-view.png) | [dark](windows/dark/02-menu-view.png) |
+| Go menu | [light](windows/light/02-menu-go.png) | [dark](windows/dark/02-menu-go.png) |
+| Help menu | [light](windows/light/02-menu-help.png) | [dark](windows/dark/02-menu-help.png) |
+| Settings > General | [light](windows/light/03-settings-1-general.png) | [dark](windows/dark/03-settings-1-general.png) |
+| Settings > Toolbar | [light](windows/light/03-settings-2-toolbar.png) | [dark](windows/dark/03-settings-2-toolbar.png) |
+| Settings > Extracting | [light](windows/light/03-settings-3-extracting.png) | [dark](windows/dark/03-settings-3-extracting.png) |
+| Settings > Creating and saving | [light](windows/light/03-settings-4-creating-and-saving.png) | [dark](windows/dark/03-settings-4-creating-and-saving.png) |
+| Settings > Opening files, with the focus in Not archives | [light](windows/light/03-settings-5-opening-files.png) | [dark](windows/dark/03-settings-5-opening-files.png) |
+| Settings > Formats, with 7z selected | [light](windows/light/03-settings-6-formats.png) | [dark](windows/dark/03-settings-6-formats.png) |
+| Settings > Places. Old server does not exist | [light](windows/light/03-settings-7-places.png) | [dark](windows/dark/03-settings-7-places.png) |
+| Settings > Passwords | [light](windows/light/03-settings-8-passwords.png) | [dark](windows/dark/03-settings-8-passwords.png) |
+| Settings > Advanced | [light](windows/light/03-settings-9-advanced.png) | [dark](windows/dark/03-settings-9-advanced.png) |
+| A search for "quarantine" finds the download mark | [light](windows/light/04-settings-search.png) | [dark](windows/dark/04-settings-search.png) |
+| Find a Command: "unzip", then Down to Extract all | [light](windows/light/05-find-a-command.png) | [dark](windows/dark/05-find-a-command.png) |
+| Test of a damaged archive, in the task dialog | [light](windows/light/06-test-failed.png) | [dark](windows/dark/06-test-failed.png) |
+| Activity after a failed test, a test and an extraction | [light](windows/light/07-activity.png) | [dark](windows/dark/07-activity.png) |
+| Report of the failed test | [light](windows/light/08-activity-report.png) | [dark](windows/dark/08-activity-report.png) |
+| File > Move archive to, with the focus on R&D archives | [light](windows/light/09-move-archive-to.png) | [dark](windows/dark/09-move-archive-to.png) |
+| The archive after the move to R&D archives | [light](windows/light/10-archive-moved.png) | [dark](windows/dark/10-archive-moved.png) |
+
+`replay.json` beside the frames ([light](windows/light/replay.json),
+[dark](windows/dark/replay.json)) has the keys of each step and the control
+that has the focus after it, from Microsoft Active Accessibility in the Win32
+windows and from UI Automation in the archive window. `03-settings-0-opened`
+in it is the same picture as General.
+
+- Settings opens on the list of pages. Tab goes through the page, Close and
+  the search field and returns to the list after 8 stops. Enter in the search
+  goes to the setting that was found. The first Escape clears the search, the
+  second closes Settings.
+- Activity opens on its list, and Find a Command in its search field.
+- The focus returns to the archive list after Escape in each window.
+- The menu shows the name with the ampersand, and Old server is off. Edit
+  places… opens Settings at Places. The moved archive has its original bytes.
+  Move to Recycle Bin puts it in the Recycle Bin, which names the folder it
+  came from, and the window is empty then.
+
+The task dialog stays light, because Windows has no dark one. Other display
+scales and Windows 11 were not captured for this topic.
