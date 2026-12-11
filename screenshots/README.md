@@ -152,7 +152,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, the shared corpus of 20 archives on macOS 26.7 and Intel macOS 15.7, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
 | [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
-| [Archive opening progress](archive-open-progress/README.md) | Byte progress and Stop while ArcForge searches for the archive header |
+| [Archive opening progress](archive-open-progress/README.md) | The phase, its counter and Stop while ArcForge searches, decodes and lists an archive |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Captures from CI
