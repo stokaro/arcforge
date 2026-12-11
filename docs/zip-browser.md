@@ -659,7 +659,7 @@ File > Open does not ask, because you chose the file there. Separate the extensi
 
 ### Activity
 
-The Activity window lists what ArcForge did with your archives: extract, test, create, save, export a listing, repair and rebuild volumes. Open it with **Window > Activity** (Option-Command-0) on macOS and **View > Activity** (Ctrl+J) on Windows and Linux, or click the result in the status bar, which selects that operation.
+The Activity window lists what ArcForge did with your archives: extract, test, create, save, export a listing, repair and rebuild volumes. Open it with **Window > Activity** (Option-Command-0) on macOS and **View > Activity** (Ctrl+J) on Windows and Linux, or choose **Details…** beside the result in the status bar, which selects that operation.
 
 A row has the start time, the operation, the archive and the result. A canceled or failed operation has a row too. The text under the list is the full report: source and destination, duration, the counts, the warnings and, up to 500 of each kind, the files that were skipped, replaced or kept twice. Search and the filters narrow the list. **Copy** copies the report of the selected row and **Copy All** the whole log, for a bug report for example. Read it first: a report has paths. **Show in Finder** (**Open file location**, **Show in Folder**) shows the output, or the archive when there is none.
 

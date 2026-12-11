@@ -3078,6 +3078,7 @@ impl ArchiveWorkspace {
             self.quick_look_anchor = None;
         }
         self.native_startup_controls = [None; 2];
+        accessible_bounds::name_window(ui.ctx(), &self.portable_window_title());
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -4915,8 +4916,9 @@ impl ArchiveWorkspace {
         if self.prepare_quick_look(context, &document, entry) {
             return;
         }
+        let title = self.preview_window_title().expect("selected preview entry");
         let builder = egui::ViewportBuilder::default()
-            .with_title(self.preview_window_title().expect("selected preview entry"))
+            .with_title(&title)
             .with_inner_size([780.0, 540.0])
             .with_min_inner_size([320.0, 240.0])
             .with_transparent(false)
@@ -4925,6 +4927,9 @@ impl ArchiveWorkspace {
         let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
             keys::drop_modified_activation(ui.ctx(), false);
             let native = class == egui::ViewportClass::Immediate;
+            if native {
+                accessible_bounds::name_window(ui.ctx(), &title);
+            }
             let close = (native && ui.input(|input| input.viewport().close_requested()))
                 || ui.input_mut(|input| {
                     keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
