@@ -438,8 +438,9 @@ msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi MSIINSTALLPERUSER=""     # all users, as administrator
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi INSTALLFOLDER="D:\Tools\ArcForge"
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # arcforge-cli on PATH
-msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi REMOVE=ExplorerPreview    # no archive previews in File Explorer
-msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ExplorerPreview  # previews on again
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ArcForge         # install without archive previews in File Explorer
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi REMOVE=ExplorerPreview    # turn the previews of an installed ArcForge off
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ExplorerPreview  # and on again
 msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # remove
 ```
 
