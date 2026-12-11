@@ -734,6 +734,8 @@ pub struct ArchiveWorkspace {
     extraction_progress_serial: u64,
     #[cfg(feature = "native-capture")]
     capture_extraction_progress: Option<native_capture::ProgressCapture>,
+    #[cfg(feature = "native-capture")]
+    capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
     native_workspace_colors: Option<NativeWorkspaceColors>,
@@ -1142,6 +1144,8 @@ impl ArchiveWorkspace {
             extraction_progress_serial: 0,
             #[cfg(feature = "native-capture")]
             capture_extraction_progress: None,
+            #[cfg(feature = "native-capture")]
+            capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
             native_workspace_colors: None,
