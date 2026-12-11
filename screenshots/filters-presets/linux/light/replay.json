@@ -1,0 +1,1976 @@
+{
+  "source": "226e4d463",
+  "session": "plasma",
+  "appearance": "light",
+  "architecture": "aarch64",
+  "application_sha256": "c75641f4a86c97f8706f1abc6a2fccb1a7ed6a25f0688005348b2fcc9c4a82b7",
+  "frames": {
+    "01-edit-menu": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "02-filter-new": {
+      "window": "Select by Filter",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "Select by Filter": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Select by Filter",
+          "focused": true
+        },
+        {
+          "role": "combo box",
+          "name": "Filter, New Filter"
+        },
+        {
+          "role": "entry",
+          "name": "Save as",
+          "disabled": true
+        },
+        {
+          "role": "list box",
+          "name": "Rules",
+          "description": "A folder that matches brings everything in it. Select a rule to change it."
+        },
+        {
+          "role": "list item",
+          "name": "Take entries that match all of these:"
+        },
+        {
+          "role": "list item",
+          "name": "    Name contains “” (incomplete)",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "Leave nothing out"
+        },
+        {
+          "role": "button",
+          "name": "Add Rule"
+        },
+        {
+          "role": "button",
+          "name": "Add Group"
+        },
+        {
+          "role": "button",
+          "name": "Remove"
+        },
+        {
+          "role": "button",
+          "name": "Start Over",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Save Changes",
+          "disabled": true
+        },
+        {
+          "role": "combo box",
+          "name": "Rule, Name contains"
+        },
+        {
+          "role": "entry",
+          "name": "Value",
+          "description": "Enter the text to look for."
+        },
+        {
+          "role": "check box",
+          "name": "Match case"
+        },
+        {
+          "role": "list box",
+          "name": "Affected entries"
+        },
+        {
+          "role": "button",
+          "name": "Select",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Extract…",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Delete",
+          "disabled": true
+        }
+      ]
+    },
+    "03-filter-rule": {
+      "window": "Select by Filter",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "Select by Filter": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Select by Filter"
+        },
+        {
+          "role": "combo box",
+          "name": "Filter, New Filter"
+        },
+        {
+          "role": "entry",
+          "name": "Save as"
+        },
+        {
+          "role": "list box",
+          "name": "Rules",
+          "description": "A folder that matches brings everything in it. Select a rule to change it."
+        },
+        {
+          "role": "list item",
+          "name": "Take entries that match all of these:"
+        },
+        {
+          "role": "list item",
+          "name": "    Name contains “harbor”",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "Leave nothing out"
+        },
+        {
+          "role": "button",
+          "name": "Add Rule"
+        },
+        {
+          "role": "button",
+          "name": "Add Group"
+        },
+        {
+          "role": "button",
+          "name": "Remove"
+        },
+        {
+          "role": "button",
+          "name": "Start Over"
+        },
+        {
+          "role": "button",
+          "name": "Save Changes",
+          "disabled": true
+        },
+        {
+          "role": "combo box",
+          "name": "Rule, Name contains"
+        },
+        {
+          "role": "entry",
+          "name": "Value",
+          "description": "The name of the file or folder, without its path.",
+          "focused": true
+        },
+        {
+          "role": "check box",
+          "name": "Match case"
+        },
+        {
+          "role": "list box",
+          "name": "Affected entries: 8 files, 478.5 KiB"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 1/Harbor 1.jpg, JPEG image, 8.8 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 1/Harbor 1.raw, RAW file, 39.1 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 2/Harbor 2.jpg, JPEG image, 17.6 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 2/Harbor 2.raw, RAW file, 78.1 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 3/Harbor 3.jpg, JPEG image, 26.4 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 3/Harbor 3.raw, RAW file, 117.2 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 4/Harbor 4.jpg, JPEG image, 35.2 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 4/Harbor 4.raw, RAW file, 156.2 KiB, Matches"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Select"
+        },
+        {
+          "role": "button",
+          "name": "Extract…"
+        },
+        {
+          "role": "button",
+          "name": "Delete"
+        }
+      ]
+    },
+    "04-filter-saved": {
+      "window": "Select by Filter",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "Select by Filter": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Select by Filter"
+        },
+        {
+          "role": "combo box",
+          "name": "Filter, Photos without previews",
+          "focused": true
+        },
+        {
+          "role": "entry",
+          "name": "Save as"
+        },
+        {
+          "role": "list box",
+          "name": "Rules",
+          "description": "A folder that matches brings everything in it. Select a rule to change it."
+        },
+        {
+          "role": "list item",
+          "name": "Take entries that match all of these:"
+        },
+        {
+          "role": "list item",
+          "name": "    Path matches pattern “Photos/**”",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "Leave out entries that match any of these:"
+        },
+        {
+          "role": "list item",
+          "name": "    Name matches pattern “*.jpg”"
+        },
+        {
+          "role": "list item",
+          "name": "    Name is “.DS_Store”"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Add Rule"
+        },
+        {
+          "role": "button",
+          "name": "Add Group"
+        },
+        {
+          "role": "button",
+          "name": "Remove"
+        },
+        {
+          "role": "button",
+          "name": "Start Over",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Save Changes",
+          "disabled": true
+        },
+        {
+          "role": "combo box",
+          "name": "Rule, Path matches pattern"
+        },
+        {
+          "role": "entry",
+          "name": "Value",
+          "description": "The path starts at the top of the archive. * stays in one folder, and ** goes through any number of them."
+        },
+        {
+          "role": "check box",
+          "name": "Match case"
+        },
+        {
+          "role": "list box",
+          "name": "Affected entries: 4 files, 390.6 KiB"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 1/Harbor 1.raw, RAW file, 39.1 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 2/Harbor 2.raw, RAW file, 78.1 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 3/Harbor 3.raw, RAW file, 117.2 KiB, Matches"
+        },
+        {
+          "role": "list item",
+          "name": "Photos/Day 4/Harbor 4.raw, RAW file, 156.2 KiB, Matches"
+        },
+        {
+          "role": "button",
+          "name": "Select"
+        },
+        {
+          "role": "button",
+          "name": "Extract…"
+        },
+        {
+          "role": "button",
+          "name": "Delete"
+        }
+      ]
+    },
+    "05-filter-takes-nothing": {
+      "window": "Select by Filter",
+      "windows": {
+        "Field notes.zip — ArcForge": false,
+        "Select by Filter": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Select by Filter"
+        },
+        {
+          "role": "combo box",
+          "name": "Filter, New Filter"
+        },
+        {
+          "role": "entry",
+          "name": "Save as"
+        },
+        {
+          "role": "list box",
+          "name": "Rules",
+          "description": "A folder that matches brings everything in it. Select a rule to change it."
+        },
+        {
+          "role": "list item",
+          "name": "Take entries that match all of these:"
+        },
+        {
+          "role": "list item",
+          "name": "    Name contains “nothing like it”",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "Leave nothing out"
+        },
+        {
+          "role": "button",
+          "name": "Add Rule"
+        },
+        {
+          "role": "button",
+          "name": "Add Group"
+        },
+        {
+          "role": "button",
+          "name": "Remove"
+        },
+        {
+          "role": "button",
+          "name": "Start Over"
+        },
+        {
+          "role": "button",
+          "name": "Save Changes",
+          "disabled": true
+        },
+        {
+          "role": "combo box",
+          "name": "Rule, Name contains"
+        },
+        {
+          "role": "entry",
+          "name": "Value",
+          "description": "The name of the file or folder, without its path.",
+          "focused": true
+        },
+        {
+          "role": "check box",
+          "name": "Match case"
+        },
+        {
+          "role": "list box",
+          "name": "Affected entries: none"
+        },
+        {
+          "role": "button",
+          "name": "Select",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Extract…",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Delete",
+          "disabled": true
+        }
+      ]
+    },
+    "06-filter-selected": {
+      "window": "Field notes.zip — ArcForge",
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Field notes.zip — ArcForge"
+        },
+        {
+          "role": "menu bar",
+          "name": ""
+        },
+        {
+          "role": "menu item",
+          "name": "File"
+        },
+        {
+          "role": "menu item",
+          "name": "Edit"
+        },
+        {
+          "role": "menu item",
+          "name": "View"
+        },
+        {
+          "role": "menu item",
+          "name": "Go"
+        },
+        {
+          "role": "menu item",
+          "name": "Help"
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "checked": true
+        },
+        {
+          "role": "button",
+          "name": "Open",
+          "description": "Open"
+        },
+        {
+          "role": "button",
+          "name": "Add files",
+          "description": "Add files"
+        },
+        {
+          "role": "button",
+          "name": "Extract",
+          "description": "Extract"
+        },
+        {
+          "role": "button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Delete selected",
+          "description": "Delete selected"
+        },
+        {
+          "role": "button",
+          "name": "View",
+          "description": "View"
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive"
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "checked": true
+        },
+        {
+          "role": "status bar",
+          "name": "The filter selected 4 files."
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files"
+        },
+        {
+          "role": "button",
+          "name": "Refresh folder",
+          "description": "Refresh folder"
+        },
+        {
+          "role": "button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar"
+        },
+        {
+          "role": "button",
+          "name": "Unpin Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Up",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Down",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "tree",
+          "name": "Files"
+        },
+        {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "selected": true
+        },
+        {
+          "role": "tree item",
+          "name": "Done",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Inbox",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Reports",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Shelf",
+          "description": "Collapsed"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector"
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "selected": true
+        },
+        {
+          "role": "page tab",
+          "name": "Info"
+        },
+        {
+          "role": "page tab",
+          "name": "Hex"
+        },
+        {
+          "role": "entry",
+          "name": "Comment"
+        },
+        {
+          "role": "toggle button",
+          "name": "Archive metadata"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "button",
+          "name": "Field notes.zip",
+          "description": "Field notes.zip"
+        },
+        {
+          "role": "button",
+          "name": "Back",
+          "description": "Back",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Forward",
+          "description": "Forward",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Field notes.zip",
+          "description": "Field notes.zip"
+        },
+        {
+          "role": "tree table",
+          "name": "Archive contents"
+        },
+        {
+          "role": "column header",
+          "name": "Name"
+        },
+        {
+          "role": "column header",
+          "name": "Modified"
+        },
+        {
+          "role": "column header",
+          "name": "Size"
+        },
+        {
+          "role": "column header",
+          "name": "Kind"
+        },
+        {
+          "role": "column header",
+          "name": "Ratio"
+        },
+        {
+          "role": "table row",
+          "name": "Drafts",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Drafts"
+        },
+        {
+          "role": "table row",
+          "name": "Notes",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Notes"
+        },
+        {
+          "role": "table row",
+          "name": "Photos",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Photos"
+        },
+        {
+          "role": "table row",
+          "name": ".DS_Store",
+          "description": "Photos/.DS_Store"
+        },
+        {
+          "role": "table row",
+          "name": "Day 1",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 1"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.jpg",
+          "description": "Photos/Day 1/Harbor 1.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.raw",
+          "description": "Photos/Day 1/Harbor 1.raw",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 2",
+          "description": "Expanded"
+        },
+        {
+          "role": "tool tip",
+          "name": ""
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 2"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.jpg",
+          "description": "Photos/Day 2/Harbor 2.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.raw",
+          "description": "Photos/Day 2/Harbor 2.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 3",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 3"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.jpg",
+          "description": "Photos/Day 3/Harbor 3.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.raw",
+          "description": "Photos/Day 3/Harbor 3.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 4",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 4"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.jpg",
+          "description": "Photos/Day 4/Harbor 4.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.raw",
+          "description": "Photos/Day 4/Harbor 4.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Plan.txt",
+          "description": "Plan.txt"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar"
+        }
+      ]
+    },
+    "07-extract-with-preset": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "08-extraction": {
+      "window": "Field notes.zip — ArcForge",
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Field notes.zip — ArcForge"
+        },
+        {
+          "role": "menu bar",
+          "name": ""
+        },
+        {
+          "role": "menu item",
+          "name": "File"
+        },
+        {
+          "role": "menu item",
+          "name": "Edit"
+        },
+        {
+          "role": "menu item",
+          "name": "View"
+        },
+        {
+          "role": "menu item",
+          "name": "Go"
+        },
+        {
+          "role": "menu item",
+          "name": "Help"
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "checked": true
+        },
+        {
+          "role": "button",
+          "name": "Open",
+          "description": "Open",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Add files",
+          "description": "Add files"
+        },
+        {
+          "role": "button",
+          "name": "Extract",
+          "description": "Extract"
+        },
+        {
+          "role": "button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Delete selected",
+          "description": "Delete selected"
+        },
+        {
+          "role": "button",
+          "name": "View",
+          "description": "View"
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive"
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "checked": true
+        },
+        {
+          "role": "status bar",
+          "name": "The filter selected 4 files."
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files"
+        },
+        {
+          "role": "button",
+          "name": "Refresh folder",
+          "description": "Refresh folder"
+        },
+        {
+          "role": "button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar"
+        },
+        {
+          "role": "button",
+          "name": "Unpin Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Up",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Down",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "tree",
+          "name": "Files"
+        },
+        {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "selected": true
+        },
+        {
+          "role": "tree item",
+          "name": "Done",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Inbox",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Reports",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Shelf",
+          "description": "Collapsed"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector"
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "selected": true
+        },
+        {
+          "role": "page tab",
+          "name": "Info"
+        },
+        {
+          "role": "page tab",
+          "name": "Hex"
+        },
+        {
+          "role": "entry",
+          "name": "Comment"
+        },
+        {
+          "role": "toggle button",
+          "name": "Archive metadata"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "button",
+          "name": "Back",
+          "description": "Back",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Forward",
+          "description": "Forward",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Field notes.zip",
+          "description": "Field notes.zip"
+        },
+        {
+          "role": "tree table",
+          "name": "Archive contents"
+        },
+        {
+          "role": "column header",
+          "name": "Name"
+        },
+        {
+          "role": "column header",
+          "name": "Modified"
+        },
+        {
+          "role": "column header",
+          "name": "Size"
+        },
+        {
+          "role": "column header",
+          "name": "Kind"
+        },
+        {
+          "role": "column header",
+          "name": "Ratio"
+        },
+        {
+          "role": "table row",
+          "name": "Drafts",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Drafts"
+        },
+        {
+          "role": "table row",
+          "name": "Notes",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Notes"
+        },
+        {
+          "role": "table row",
+          "name": "Photos",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Photos"
+        },
+        {
+          "role": "table row",
+          "name": ".DS_Store",
+          "description": "Photos/.DS_Store"
+        },
+        {
+          "role": "table row",
+          "name": "Day 1",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 1"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.jpg",
+          "description": "Photos/Day 1/Harbor 1.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.raw",
+          "description": "Photos/Day 1/Harbor 1.raw",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 2",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 2"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.jpg",
+          "description": "Photos/Day 2/Harbor 2.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.raw",
+          "description": "Photos/Day 2/Harbor 2.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 3",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 3"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.jpg",
+          "description": "Photos/Day 3/Harbor 3.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.raw",
+          "description": "Photos/Day 3/Harbor 3.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 4",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 4"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.jpg",
+          "description": "Photos/Day 4/Harbor 4.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.raw",
+          "description": "Photos/Day 4/Harbor 4.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Plan.txt",
+          "description": "Plan.txt"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar"
+        },
+        {
+          "role": "frame",
+          "name": "Extract"
+        },
+        {
+          "role": "button",
+          "name": "Close window"
+        },
+        {
+          "role": "radio button",
+          "name": "Selected (4)"
+        },
+        {
+          "role": "radio button",
+          "name": "All entries (15)",
+          "checked": true
+        },
+        {
+          "role": "button",
+          "name": "Choose…"
+        },
+        {
+          "role": "radio button",
+          "name": "Directly in “Inbox”",
+          "checked": true
+        },
+        {
+          "role": "radio button",
+          "name": "In a new folder"
+        },
+        {
+          "role": "entry",
+          "name": "Folder name",
+          "disabled": true
+        },
+        {
+          "role": "combo box",
+          "name": "If a file exists, Skip"
+        },
+        {
+          "role": "combo box",
+          "name": "If a folder exists, Merge"
+        },
+        {
+          "role": "check box",
+          "name": "Leave out the archive's folders"
+        },
+        {
+          "role": "check box",
+          "name": "Leave out empty folders"
+        },
+        {
+          "role": "toggle button",
+          "name": "Extraction limits"
+        },
+        {
+          "role": "button",
+          "name": "Continue…"
+        },
+        {
+          "role": "button",
+          "name": "Cancel"
+        }
+      ]
+    },
+    "09-extraction-metadata": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "10-extraction-complete": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "11-archive-stays": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "12-after-the-alerts": {
+      "window": "Field notes.zip — ArcForge",
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Field notes.zip — ArcForge"
+        },
+        {
+          "role": "menu bar",
+          "name": ""
+        },
+        {
+          "role": "menu item",
+          "name": "File"
+        },
+        {
+          "role": "menu item",
+          "name": "Edit"
+        },
+        {
+          "role": "menu item",
+          "name": "View"
+        },
+        {
+          "role": "menu item",
+          "name": "Go"
+        },
+        {
+          "role": "menu item",
+          "name": "Help"
+        },
+        {
+          "role": "check box",
+          "name": "Files",
+          "description": "Files",
+          "checked": true
+        },
+        {
+          "role": "button",
+          "name": "Open",
+          "description": "Open"
+        },
+        {
+          "role": "button",
+          "name": "Add files",
+          "description": "Add files"
+        },
+        {
+          "role": "button",
+          "name": "Extract",
+          "description": "Extract"
+        },
+        {
+          "role": "button",
+          "name": "Save changes",
+          "description": "Save changes",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Delete selected",
+          "description": "Delete selected"
+        },
+        {
+          "role": "button",
+          "name": "View",
+          "description": "View"
+        },
+        {
+          "role": "check box",
+          "name": "Search archive",
+          "description": "Search archive"
+        },
+        {
+          "role": "check box",
+          "name": "Inspector",
+          "description": "Inspector",
+          "checked": true
+        },
+        {
+          "role": "status bar",
+          "name": "Extracted “Field notes.zip”, but one action after it was not done."
+        },
+        {
+          "role": "button",
+          "name": "Details…"
+        },
+        {
+          "role": "entry",
+          "name": "Search Files",
+          "description": "Search Files"
+        },
+        {
+          "role": "button",
+          "name": "Refresh folder",
+          "description": "Refresh folder"
+        },
+        {
+          "role": "button",
+          "name": "Pin Folder to Sidebar",
+          "description": "Pin Folder to Sidebar"
+        },
+        {
+          "role": "button",
+          "name": "Unpin Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Rename Pinned Folder",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Up",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Move Location Down",
+          "description": "Select a pinned folder first.",
+          "disabled": true
+        },
+        {
+          "role": "tree",
+          "name": "Files"
+        },
+        {
+          "role": "tree item",
+          "name": "Home",
+          "description": "Expanded",
+          "selected": true
+        },
+        {
+          "role": "tree item",
+          "name": "Done",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Inbox",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Reports",
+          "description": "Collapsed"
+        },
+        {
+          "role": "tree item",
+          "name": "Shelf",
+          "description": "Collapsed"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "page tab list",
+          "name": "Inspector"
+        },
+        {
+          "role": "page tab",
+          "name": "File",
+          "selected": true
+        },
+        {
+          "role": "page tab",
+          "name": "Info"
+        },
+        {
+          "role": "page tab",
+          "name": "Hex"
+        },
+        {
+          "role": "entry",
+          "name": "Comment"
+        },
+        {
+          "role": "toggle button",
+          "name": "Archive metadata"
+        },
+        {
+          "role": "separator",
+          "name": "Resize panel"
+        },
+        {
+          "role": "button",
+          "name": "Field notes.zip",
+          "description": "Field notes.zip"
+        },
+        {
+          "role": "button",
+          "name": "Back",
+          "description": "Back",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Forward",
+          "description": "Forward",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Field notes.zip",
+          "description": "Field notes.zip"
+        },
+        {
+          "role": "tree table",
+          "name": "Archive contents"
+        },
+        {
+          "role": "column header",
+          "name": "Name"
+        },
+        {
+          "role": "column header",
+          "name": "Modified"
+        },
+        {
+          "role": "column header",
+          "name": "Size"
+        },
+        {
+          "role": "column header",
+          "name": "Kind"
+        },
+        {
+          "role": "column header",
+          "name": "Ratio"
+        },
+        {
+          "role": "table row",
+          "name": "Drafts",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Drafts"
+        },
+        {
+          "role": "table row",
+          "name": "Notes",
+          "description": "Collapsed"
+        },
+        {
+          "role": "button",
+          "name": "Expand Notes"
+        },
+        {
+          "role": "table row",
+          "name": "Photos",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Photos"
+        },
+        {
+          "role": "table row",
+          "name": ".DS_Store",
+          "description": "Photos/.DS_Store"
+        },
+        {
+          "role": "table row",
+          "name": "Day 1",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 1"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.jpg",
+          "description": "Photos/Day 1/Harbor 1.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 1.raw",
+          "description": "Photos/Day 1/Harbor 1.raw",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 2",
+          "description": "Expanded"
+        },
+        {
+          "role": "tool tip",
+          "name": ""
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 2"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.jpg",
+          "description": "Photos/Day 2/Harbor 2.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 2.raw",
+          "description": "Photos/Day 2/Harbor 2.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 3",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 3"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.jpg",
+          "description": "Photos/Day 3/Harbor 3.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 3.raw",
+          "description": "Photos/Day 3/Harbor 3.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Day 4",
+          "description": "Expanded"
+        },
+        {
+          "role": "button",
+          "name": "Collapse Day 4"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.jpg",
+          "description": "Photos/Day 4/Harbor 4.jpg"
+        },
+        {
+          "role": "table row",
+          "name": "Harbor 4.raw",
+          "description": "Photos/Day 4/Harbor 4.raw",
+          "selected": true
+        },
+        {
+          "role": "table row",
+          "name": "Plan.txt",
+          "description": "Plan.txt"
+        },
+        {
+          "role": "scroll bar",
+          "name": "Horizontal scroll bar"
+        }
+      ]
+    },
+    "13-new-archive-with-preset": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": true
+      }
+    },
+    "14-choose-items": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "15-items-chosen": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "16-creation-review": {
+      "window": null,
+      "windows": {
+        "Field notes.zip — ArcForge": false
+      }
+    },
+    "17-archive-made": {
+      "window": null,
+      "windows": {
+        "Summary.txt.7z — ArcForge": true
+      }
+    },
+    "18-settings-filters": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Summary.txt.7z — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Columns"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Filters",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Presets"
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "list box",
+          "name": "Saved filters",
+          "description": "Select by Filter uses them. A search in the archive window never changes one."
+        },
+        {
+          "role": "list item",
+          "name": "Photos without previews, Path matches pattern “Photos/**”; but not: Name matches pattern “*.jpg” or Name is “.DS_Store”"
+        },
+        {
+          "role": "list item",
+          "name": "Large files of this year, Size is larger than 50 KB and Modified on or after 2026-01-01"
+        },
+        {
+          "role": "button",
+          "name": "New…"
+        },
+        {
+          "role": "button",
+          "name": "Edit…",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Duplicate",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Copy as JSON",
+          "disabled": true
+        },
+        {
+          "role": "entry",
+          "name": "Filter name",
+          "description": "Names the selected filter.",
+          "disabled": true
+        }
+      ]
+    },
+    "18-settings-presets": {
+      "window": "ArcForge Settings",
+      "windows": {
+        "Summary.txt.7z — ArcForge": false,
+        "ArcForge Settings": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "ArcForge Settings"
+        },
+        {
+          "role": "entry",
+          "name": "Search"
+        },
+        {
+          "role": "page tab list",
+          "name": "Pages"
+        },
+        {
+          "role": "page tab",
+          "name": "General"
+        },
+        {
+          "role": "page tab",
+          "name": "Toolbar"
+        },
+        {
+          "role": "page tab",
+          "name": "Columns"
+        },
+        {
+          "role": "page tab",
+          "name": "Extracting"
+        },
+        {
+          "role": "page tab",
+          "name": "Creating and Saving"
+        },
+        {
+          "role": "page tab",
+          "name": "Opening Files"
+        },
+        {
+          "role": "page tab",
+          "name": "Formats"
+        },
+        {
+          "role": "page tab",
+          "name": "Places"
+        },
+        {
+          "role": "page tab",
+          "name": "Filters"
+        },
+        {
+          "role": "page tab",
+          "name": "Presets",
+          "selected": true,
+          "focused": true
+        },
+        {
+          "role": "page tab",
+          "name": "Passwords"
+        },
+        {
+          "role": "page tab",
+          "name": "Advanced"
+        },
+        {
+          "role": "toggle button",
+          "name": "For new archives"
+        },
+        {
+          "role": "toggle button",
+          "name": "For extracting"
+        },
+        {
+          "role": "list box",
+          "name": "Presets",
+          "description": "Named choices for new archives and for extracting. arcforge-cli uses them after --preset."
+        },
+        {
+          "role": "list item",
+          "name": "Notes for the shelf, 7z, /work/cap4-light/flow/home/Shelf, Everything but what 1 rule takes, Show a notification when everything is finished."
+        },
+        {
+          "role": "list item",
+          "name": "Small parts, RAR 5, Best, 100 MB, 3%"
+        },
+        {
+          "role": "button",
+          "name": "New…"
+        },
+        {
+          "role": "button",
+          "name": "Edit…",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Duplicate",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Export…",
+          "disabled": true
+        },
+        {
+          "role": "button",
+          "name": "Import…",
+          "description": "Adds the presets of an exported file. Their programs do not run until you allow them."
+        }
+      ]
+    },
+    "19-activity": {
+      "window": "Activity",
+      "windows": {
+        "Summary.txt.7z — ArcForge": false,
+        "Activity": true
+      },
+      "controls": [
+        {
+          "role": "frame",
+          "name": "Activity"
+        },
+        {
+          "role": "entry",
+          "name": "Search",
+          "focused": true
+        },
+        {
+          "role": "toggle button",
+          "name": "All"
+        },
+        {
+          "role": "toggle button",
+          "name": "Problems"
+        },
+        {
+          "role": "toggle button",
+          "name": "Extract"
+        },
+        {
+          "role": "toggle button",
+          "name": "Create and save"
+        },
+        {
+          "role": "toggle button",
+          "name": "Test and repair"
+        },
+        {
+          "role": "list box",
+          "name": "Activity"
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 16:58, Afterward, Summary.txt.7z, Created “Summary.txt.7z”, then showed a notification.",
+          "selected": true
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 16:58, New Archive, Summary.txt.7z, Created Summary.txt.7z · 1 entry · 146 B"
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 16:57, Afterward, Field notes.zip, Extracted “Field notes.zip”, but one action after it was not done."
+        },
+        {
+          "role": "list item",
+          "name": "2026-12-11 16:57, Extract, Field notes.zip, Extracted 13 files · 492.3 KiB · Source archive unchanged"
+        },
+        {
+          "role": "entry",
+          "name": "Details",
+          "disabled": true
+        },
+        {
+          "role": "scroll bar",
+          "name": "Vertical scroll bar"
+        },
+        {
+          "role": "button",
+          "name": "Copy"
+        },
+        {
+          "role": "button",
+          "name": "Copy All"
+        },
+        {
+          "role": "button",
+          "name": "Show in Folder"
+        },
+        {
+          "role": "button",
+          "name": "Clear Log…"
+        }
+      ]
+    }
+  },
+  "findings": [],
+  "status": "passed",
+  "unsettled_frames": [
+    "03-filter-rule",
+    "05-filter-takes-nothing"
+  ],
+  "exit": 0,
+  "shelf": [
+    "Summary.txt.7z"
+  ]
+}
