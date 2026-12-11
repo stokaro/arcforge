@@ -44,6 +44,8 @@ pub(super) struct TablePane {
     pub(super) table: Retained<FormTable>,
     columns: Vec<Column>,
     checkable: bool,
+    /// Whether the list has few rows.
+    pub(super) short: bool,
     empty: Retained<NSTextField>,
     detail: Option<(Retained<NSScrollView>, Retained<NSTextView>)>,
     buttons: Vec<(u16, Retained<NSButton>)>,
@@ -229,6 +231,7 @@ impl TablePane {
             table: list,
             columns: table.columns.clone(),
             checkable: table.checkable,
+            short: table.short,
             empty,
             detail,
             buttons,
@@ -250,6 +253,7 @@ impl TablePane {
         self.key == row.key
             && self.columns == table.columns
             && self.checkable == table.checkable
+            && self.short == table.short
             && self.detail.is_some() == table.shows_detail
             && self.filter_count() == table.filters.len()
             && buttons

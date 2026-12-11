@@ -16,7 +16,7 @@ The current Linux window backend delivers disk drops on X11. Native Wayland file
 
 The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
-Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
+Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder, with a small picture in place of the type icon for an image that needs no password and is not larger than 16 MiB. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
 
 Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
@@ -104,7 +104,11 @@ the list are not Tab stops. A screen reader can still focus a heading;
 **Shift+F10** or the **Menu** key then opens its menu, and Escape returns
 focus to the heading. The file selection stays in place. Drag a heading's right
 divider to set a manual width and switch off auto sizing. ArcForge remembers the manual widths when auto sizing is
-turned back on. **Name** always stays visible. Auto sizing samples the
+turned back on. Drag a heading itself to move its column, with a line that
+shows where it goes, or choose **Move Left** or **Move Right** in the
+heading's menu. Escape puts a dragged heading back. **Settings > Columns**
+has the same choices as a list, with **Move Up** and **Move Down**, for the
+keyboard. **Name** always stays visible and is the first column. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
 metadata columns use less space when the pane narrows. Name keeps its usual
@@ -210,6 +214,10 @@ page (#705). On macOS the page control, Search Files with its Refresh
 button, and the path bar below the list are AppKit controls next to the
 workspace view, so VoiceOver reaches them in the window's accessibility
 tree.
+
+### Select by rules
+
+**Edit > Select by Filter…** chooses entries by name, path, kind, size and date, with exceptions, and lists every entry it takes before anything happens to them. From there they can be selected, extracted or staged for deletion. [Filters](filters.md) describes the rules, the patterns and the saved filters.
 
 ### Open a file in the default app
 
@@ -382,7 +390,7 @@ Open, indexing, search, reinterpretation, and preview use one worker with bounde
 
 ### Move, rename or trash the archive file
 
-The toolbar's **Move** button on macOS, and **File > Move Archive To** on Windows and Linux, move the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. The menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, the folders you added to Files (with their paths where two have the same name), **Other Folder…**, which opens the platform's folder panel, and **Edit Places…**, which opens Settings at that list of folders. A folder that was not there when Files last looked is off in the menu. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux File has **Rename Archive…**. Rename opens the save panel in the archive's folder with its current name.
+The toolbar's **Move** button on macOS, and **File > Move Archive To** on Windows and Linux, move the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. The menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, the folders you added to Files (with their paths where two have the same name), **Other Folder…**, which opens the platform's folder panel, and **Edit Places…**, which opens Settings at that list of folders. A folder that was not there when Files last looked is off in the menu. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux File has **Rename Archive…**. Rename opens the save panel in the archive's folder with its current name. On Windows, where Explorer hides file name extensions by default, a name typed without one keeps the archive's.
 
 When the archive has staged edits, ArcForge first asks Save, Don't Save or Cancel, as it does before closing. Save writes the archive in place and moves the saved file. Don't Save keeps the edits until the file has moved, so a failed move loses nothing.
 
@@ -533,8 +541,11 @@ Plasma, KDE's new-password dialog has its own match line and strength meter
 and no Suggest button. The prompt also offers to remember the password,
 which is stored once the new archive is written and verified.
 
-The CLI does not use the store: it reads a password only when a command asks
-for one, as described below.
+The CLI does not look for an archive's remembered password in the store: it
+reads a password only when a command asks for one, as described below. It
+reads the store in one case, the [preset](presets.md#passwords) of a `create`
+or `extract` that names a password kept there. **Forget All Remembered
+Passwords** deletes those too.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
@@ -646,12 +657,13 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | Opening Files | The filename encoding of the open archive, the types that are not archives, the applications chosen in Open With |
 | Formats | What ArcForge can do with each format, what does it, and which application opens it |
 | Places | The folders you added to Files and the Move menu: add, remove, reorder and rename |
+| Filters | The saved [filters](filters.md): make, edit, rename, duplicate, remove and copy as JSON |
 | Passwords | Forget every remembered password, where the system has a password store |
 | Advanced | How long the activity log is kept, Show Activity, Reset Settings |
 
 The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
 
-**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
+**Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, removes the saved filters, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
 
 #### Formats
 
@@ -714,6 +726,7 @@ arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
+arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
 arcforge-cli extract archive.zip --into Downloads --dry-run
 arcforge-cli extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
 arcforge-cli extract archive.zip --output photos --flat --if-exists keep-both
@@ -732,6 +745,9 @@ arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --j
 arcforge-cli comment archive.zip --text-file notes.txt --in-place
 arcforge-cli comment archive.zip --clear --output plain.zip
 arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+arcforge-cli create Photos --preset Release --dry-run
+arcforge-cli extract archive.zip --preset Inbox
+arcforge-cli preset list
 arcforge-cli check-volumes Photos.part01.rar --json
 arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
 arcforge-cli repair damaged.rar --output repaired.rar --json
@@ -743,6 +759,10 @@ arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+`--preset` uses the named settings the desktop saved. [Presets](presets.md) has their format, which value wins, and how programs in them are approved.
+
+`list`, `test`, `hash`, `extract`, `delete`, `create` and `update` also choose by rules: names, paths, kinds, sizes and dates. [Filters](filters.md#on-the-command-line) has the options and the JSON form. `--list-affected` prints the entry IDs a filter takes and does nothing else.
 
 Each `list --json` entry also has a `container` object with the provider-neutral facts: `size`, `packed_size`, `checksums` and `codec`, where `null` means the format does not record the value. `list --container --json` prints the [container entry model](architecture.md#container-entry-model) instead: parents, explicit synthetic folders for paths without a directory record, and the same facts. `formats` prints the [format support records](formats.md) with this machine's provider availability.
 

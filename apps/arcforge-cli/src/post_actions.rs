@@ -48,6 +48,8 @@ pub(crate) struct Options {
     sources: Option<SourceAction>,
     reveal: bool,
     notify: bool,
+    /// The whole plan, from a preset and these options.
+    resolved: Option<PostActionPlan>,
 }
 
 impl Options {
@@ -113,8 +115,18 @@ impl Options {
         }
     }
 
+    /// Use `plan`, what a preset and the options gave, instead of the
+    /// options.
+    pub(crate) fn resolve(&mut self, plan: PostActionPlan) {
+        *self = Self {
+            resolved: (!plan.is_empty()).then_some(plan),
+            ..Self::default()
+        };
+    }
+
     pub(crate) fn given(&self) -> bool {
-        self.plan.is_some()
+        self.resolved.is_some()
+            || self.plan.is_some()
             || self.program.is_some()
             || !self.arguments.is_empty()
             || self.time_limit.is_some()
@@ -125,9 +137,9 @@ impl Options {
 
     /// The plan the options describe, or `None` without any. A plan file is
     /// read now; nothing in it runs.
-    fn into_plan(self) -> Result<Option<PostActionPlan>, String> {
-        if !self.given() {
-            return Ok(None);
+    pub(crate) fn into_plan(self) -> Result<Option<PostActionPlan>, String> {
+        if self.resolved.is_some() || !self.given() {
+            return Ok(self.resolved);
         }
         if let Some(file) = self.plan {
             if self.program.is_some()

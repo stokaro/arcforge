@@ -154,7 +154,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. |
-| list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. An archive the user opens has no entry or header budget beyond the 128 MiB decoder cap, shows its progress and stops on Cancel; background reads keep a 2 MiB header allowance. |
+| list | partial |  | Plain and compressed headers with supported, unencrypted header codecs. An archive you open can have any number of entries; only the decoder is limited, to 128 MiB of memory. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB. |
 | metadata | partial |  | Names, types, sizes, modification times, member CRCs, and supported filters. Solid blocks share packed bytes. |
 | read_stream | partial |  | Stored, LZMA, and LZMA2 can decode one BCJ x86, BCJ ARM64, or Delta filter. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview. |
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. |

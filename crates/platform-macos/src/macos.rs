@@ -168,6 +168,17 @@ pub fn review_inputs(
     Ok(())
 }
 
+/// Put a text view into its scroll view, as wide as the visible part. A scroll
+/// bar that is always shown takes part of the width, and macOS 15 does not make
+/// the text narrower for it (#769). The scroll bar can be there already, or
+/// come later with the text or with a mouse.
+fn show_scrolled_text(scroll: &NSScrollView, text: &NSTextView) {
+    scroll.setDocumentView(Some(text));
+    let height = text.frame().size.height;
+    text.setFrameSize(NSSize::new(scroll.contentSize().width, height));
+    text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+}
+
 fn present_input_review(
     window: Retained<NSWindow>,
     review: InputReview<'_>,
@@ -195,7 +206,7 @@ fn present_input_review(
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         text.setString(&NSString::from_str(review.entries));
-        scroll.setDocumentView(Some(&text));
+        show_scrolled_text(&scroll, &text);
         alert.setAccessoryView(Some(&scroll));
     }
 
@@ -428,6 +439,7 @@ enum Action {
     RefreshFiles,
     QuickLook,
     EditPlaces,
+    SelectByFilter,
     /// A folder the user added, in the Move menu; its tag is
     /// `MOVE_PLACE_TAG` plus the folder's index in `State::move_places`.
     MovePlace,
@@ -581,6 +593,7 @@ impl Action {
             95 => Self::RefreshFiles,
             96 => Self::QuickLook,
             97 => Self::EditPlaces,
+            98 => Self::SelectByFilter,
             tag if move_place(tag).is_some() => Self::MovePlace,
             tag if column_index(tag, SORT_COLUMN_TAG).is_some() => Self::SortColumn,
             tag if column_index(tag, TOGGLE_COLUMN_TAG).is_some() => Self::ToggleColumn,
@@ -655,6 +668,7 @@ impl Action {
             // archive selection is unavailable; it owns that distinction.
             Self::SelectAll => true,
             Self::DeselectAll => state.can_clear_selection,
+            Self::SelectByFilter => state.can_select_by_filter,
             Self::RefreshFiles => state.can_refresh_files,
             Self::Back => state.can_go_back,
             Self::Forward => state.can_go_forward,
@@ -698,6 +712,7 @@ impl Action {
             Self::PortableCleanup => Command::PortableCleanup,
             Self::Activity => Command::ShowActivity,
             Self::DeselectAll => Command::ClearSelection,
+            Self::SelectByFilter => Command::SelectByFilter,
             Self::RefreshFiles => Command::RefreshSelectedPlace,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
@@ -2211,6 +2226,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     deselect
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
     deselect.setAlternate(true);
+    target.add_menu_item(&edit, "Select by Filter…", "", Action::SelectByFilter);
     edit.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&edit, "Find…", "f", Action::Search);
     let search_files = target.add_menu_item(&edit, "Search in Files", "f", Action::FilesSearch);

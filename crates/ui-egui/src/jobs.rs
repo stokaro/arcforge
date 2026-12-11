@@ -2149,7 +2149,8 @@ pub(super) fn execute(
                 InputLimits::from(&write_limits)
             };
             let (plan, summary) = if let Some(output) = *separate {
-                let batch = plan_create_batch(sources, output, &input_limits, &request.cancel)?;
+                let batch =
+                    plan_create_batch(sources, output, None, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;
@@ -2510,6 +2511,7 @@ pub(super) fn execute(
                     sources,
                     destination: &target.destination,
                     mode: target.mode,
+                    filter: None,
                 },
                 &InputLimits::from(&write_limits),
                 &request.cancel,

@@ -1766,6 +1766,7 @@ fn plan_streams(sources: &[PathBuf], format: StreamFormat) -> super::super::Crea
     super::super::plan_create_batch(
         sources,
         super::super::BatchOutput::Stream(format),
+        None,
         &InputLimits::from(&StreamLimits::user_started()),
         &CancellationToken::new(),
     )

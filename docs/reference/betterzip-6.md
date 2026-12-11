@@ -48,7 +48,7 @@ The owner supplied the following further images on 2026-11-28. Their display sca
 | Image | Pixels | Observed state / implementation consequence | SHA-256 |
 | --- | --- | --- | --- |
 | `image(20261128-100559).png` | 2048 × 1325 | `BetterZip-6.0b3.zip` workspace, expanded filesystem Favorites, narrow scrollable Info panel and icon preview. Shows sidebar counts and archive children; does not license copying its icon artwork. | `4cbc5b801bda785bd356bd997936cc850e6a44f023c5715d51fed06facadd64a` |
-| `image(20261128-100609).png` | 1926 × 1300 | Filtering settings with a modal Edit Filter sheet: All/Any group, field/operator/value rows, add/remove controls, filter name and Cancel/OK. Keep this as the target for the planned filter editor, not as evidence that filtering is implemented. | `74ce7dc3cfc4bda2afbe81b687678697c979b2d54176b074c66b3f1a2d055ec6` |
+| `image(20261128-100609).png` | 1926 × 1300 | Filtering settings with a modal Edit Filter sheet: All/Any group, field/operator/value rows, add/remove controls, filter name and Cancel/OK. The reference for [Select by Filter](#select-by-filter). | `74ce7dc3cfc4bda2afbe81b687678697c979b2d54176b074c66b3f1a2d055ec6` |
 | `image(20261128-100624).png` | 1024 × 716 | Empty Untitled document: places at left, central dashed drop target, No files selected inspector. The chrome is visibly from an older macOS style; use its observed empty-document structure, while retaining the current v6 shell reference. This supersedes the proposed OpenZip pane-free empty layout. | `0b2bd817d641047ef2b20ebfed9ff2226fe5c5131cdd0fbd8f1d03a62d17d635` |
 | `image(20261128-100632).png` | 2047 × 1301 | General Settings with tabs General, Presets, Helpers, Filtering, Archive Types, Files, Passwords, Places, Extensions, Advanced. Startup, Finder-opening, metadata and conflict settings are visible; functionality remains planned where unsupported. | `655d65716c35fcaa2f257bbc42ad84b82201f38e340af4ed1b9dbb2a7f2b8fb5` |
 | `image(20261128-100656).png` | 2047 × 1301 | Native Extract menu with Downloads/Documents/Desktop, Other Folder, preset section and Edit Presets; toolbar icon-and-label mode. Resolves action order as Extract, Save, Test, Move, Add, View, Delete, New Folder, Collect, Direct Mode, Share, Search. | `55f48e9485706f93eb7ffbb03aaff2e7dbd3f278995a02f7f1a7b4d4ad551f81` |
@@ -86,9 +86,9 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | New Folder | Toolbar and menu item described as "Create a new folder in the selected place inside the archive"; default name "untitled folder" (strings in the 6.1 resources) | Implemented: inside the selected folder, otherwise the open folder; the platform file manager's default name, numbered when taken; the row is selected with its name editor open, as in Finder, Explorer and GNOME Files; saved as an explicit directory record. [Native capture](../../screenshots/zip-new-folder/README.md) | #32, #153 |
 | Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Implemented: [task-based pages with search and one-line explanations](#settings-activity-and-find-a-command), only for what exists | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
-| Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | Presets with a plain summary and a path preview for the current archive | #48, #38, #64 |
+| Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | The core and the command line have [presets](../presets.md) with a summary in words, checks before the work and the resolved path. The Settings page and a path preview for the current archive are planned; there is no batch rename for a preset to hold | #48, #38, #64 |
 | Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. An external helper appears there when ArcForge gets one | #144, #42, #56 |
-| Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Shared filters with an exact affected-entry preview | #47 |
+| Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Implemented: [Select by Filter](#select-by-filter), with every entry a filter takes on screen before anything happens | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
 | Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | Implemented for Favorites: native folder selection, ordered custom places, display-only labels, missing/removable status and bounded nonrecursive refresh. Files and the Move menu read the same list. A role per folder was left out: a folder worth pinning is also a useful destination, and one list is easier to keep. The Extract menu follows with the presets. | #67 |
@@ -293,12 +293,12 @@ and Archive Types both deal with formats, and Advanced collects unrelated
 switches. Its Transcript window is a text log. ArcForge takes the subjects and
 orders them by task (#142, #144, #146, #147).
 
-- **Pages by task.** General, Toolbar, Extracting, Creating and Saving,
-  Opening Files, Formats, Places, Passwords and Advanced. Each setting has one
-  line that says what it does, so a page needs no manual. Settings for
-  features that do not exist yet are not shown.
+- **Pages by task.** General, Toolbar, Columns, Extracting, Creating and
+  Saving, Opening Files, Formats, Places, Filters, Presets, Passwords and
+  Advanced. Each setting has one line that says what it does, so a page
+  needs no manual. Settings for features that do not exist yet are not shown.
 - **Search finds the setting, not only the page.** It knows synonyms, such as
-  "quarantine" and "mark of the web" for the download mark. Nine pages are
+  "quarantine" and "mark of the web" for the download mark. Twelve pages are
   too many to look through.
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
@@ -311,7 +311,7 @@ orders them by task (#142, #144, #146, #147).
   no passwords, and no names from an archive that hides them.
 
 The hosts differ where the systems do. macOS has a settings window with a
-sidebar, like System Settings, because nine toolbar tabs do not fit a window
+sidebar, like System Settings, because ten or more toolbar tabs do not fit a window
 that also has a search field. It is modeless: macOS applications let you
 change a setting and look at the document. Windows has a Win32 dialog with the
 same page list at the left, owned by the archive window, as a dialog of a
@@ -337,6 +337,32 @@ commands](../commands.md) have their shortcut in the menus.
 | Quit | Ctrl+Q on Linux | GNOME's and KDE's standard. Windows shows Exit without a key, because Alt+F4 belongs to the system. |
 
 [Captures on macOS, Windows and Linux](../../screenshots/settings-and-activity/README.md)
+
+### Select by Filter
+
+BetterZip has its filters in Settings and applies one by name while it
+extracts or saves. The user learns what the filter took from the result.
+ArcForge has the rules and what they take in one window (#47), so the list
+answers "what exactly?" while the rule is written, and the same list is what
+Select, Extract and Delete act on.
+
+- **A list of rules, and fields for the selected one.** BetterZip's sheet, like
+  Finder's search, has a line of pop-up menus and a field for each rule. Such
+  lines have no room for groups inside groups, an explanation of the value or
+  a message about a wrong one, and a screen reader meets the same three
+  unnamed controls on every line. The list reads as a sentence, and the
+  fields have their names. It also needs no control that the form windows
+  did not have on all three systems.
+- **Exceptions have their place.** "Leave out" is always on screen below
+  "Take". Most filters are "all of these, but not those", which a single
+  All/Any group cannot say.
+- **The list shows files, not a number alone.** A folder that matches brings
+  its contents, so each entry is listed with the folder it comes from.
+- **What cannot be answered is listed too.** An archive may have no dates or
+  sizes. Such an entry is never taken, and Undecided says why.
+- **In the Edit menu, without a shortcut.** It belongs to Select All. Ctrl+S is
+  Save, Ctrl+Shift+A is Deselect in KDE, and the numeric keypad's + of
+  two-pane file managers is missing on most laptops.
 
 ### Inspector filename encoding
 
@@ -674,7 +700,12 @@ List, Columns, and Icons. [Original frames](../../screenshots/archive-views/READ
 
 The column menu provides Folders First, Auto Size Columns, and a choice of
 metadata columns. Heading dividers can be dragged to set persistent manual
-widths. Shift+F10 or the Menu key opens the menu for the focused heading.
+widths. A heading can be dragged to another place, as in Finder, File
+Explorer and Nautilus, and Name stays the first column, as it does in
+Finder's list. The menu of a heading has Move Left and Move Right for those
+who cannot drag, and the Columns page of Settings has the list with Move Up
+and Move Down for the keyboard, because the headings are not Tab stops (#51).
+Shift+F10 or the Menu key opens the menu for the focused heading.
 Using the menu retains the file selection and returns focus to the heading
 when it remains visible.
 [Windows keyboard navigation](https://support.microsoft.com/en-gb/accessibility/windows/use-a-screen-reader-to-explore-and-navigate-the-windows-desktop) · [GTK keyboard focus](https://gnome.pages.gitlab.gnome.org/gtk/gtk4/input-handling.html) · [Column menu capture and replay](../../screenshots/column-keyboard-menu/README.md)
@@ -1470,7 +1501,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) · [Guarded Save on Wayland](../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland) | Delete with Filter, save settings and external-editor round trips |
 | Password / encryption | Owner's New password sheet | Encrypted RAR archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. New Archive's Password… types a new password twice, with Password and Verify fields on macOS as in the reference sheet. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
-| Save / extract presets | Owner's Settings → Presets and Extract menu | Reference inventory and disabled planned actions only | Preset model, editor, defaults and supported options are planned; visible names/options do not imply implementation |
+| Save / extract presets | Owner's Settings → Presets and Extract menu | [Preset model](../presets.md) shared by the desktop and the CLI, with a stated order of precedence, import and export, opaque password references and programs that wait for approval; BetterZip stores scripts in its presets and the reference does not show such a question | The desktop editor and the menus; rename rules |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |
 | Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. The macOS [Quick Look extension](../../crates/quicklook-macos/README.md) (#96) shows it in an AppKit outline: Name, Date Modified and Size by default, Packed Size, Ratio and Kind from the header menu as in Finder, Finder's own kind strings from LaunchServices, dates in the longest of the locale's long, medium and short styles that fits the column, as in Finder's list view, but never "Today" or "Yesterday", because an archive does not record the time zone of a time, columns that fit the panel by giving way in Name while a divider drag trades width with the last column, as in Finder's list view, expansion tooltips for truncated text, system icons per type, a summary from `NSByteCountFormatter`, Show Hidden Items keeping expansion, and Open in ArcForge. It improves on the reference with typed states for damaged, encrypted, partial, too-large and multi-volume archives instead of a blank panel, and puts Open in ArcForge under the states only the application can resolve. The [Explorer preview handler](../../crates/preview-windows/README.md) (#97) shows the same model in File Explorer's preview pane on Windows x64 and ARM64 for every listed format, with Explorer's own list control, tree glyphs, keyboard rules and status line rather than a copy of the Quick Look layout | Every format the core opens by path is declared, and each loaded with its expected state inside the Quick Look sandbox through `qlmanage` on macOS 27.2.1 and through Finder's Space bar on Apple silicon macOS 15.8 and Intel macOS 15.7. A RAR volume set shows Other Volumes Needed with Open in ArcForge, because the sandbox grants the first volume only. The [macOS evidence](../../screenshots/native-archive-preview/macos/README.md) has Finder panel captures with window chrome from CI and client-area frames of the real controller; the [Windows evidence](../../screenshots/native-archive-preview/windows/README.md) covers the preview pane. Open in ArcForge opens a URL with the file's path that ArcForge accepts only from its own extension, checked by code signature before it reads the path; it needs one sandbox exception, Launch Services opens, so the direct edition has it and the App Store edition has neither the exception nor the button ([decision](../decisions/native-preview-hosts.md#open-in-arcforge)). The native check clicks it in Finder's panel on macOS 15 on Apple silicon, on Intel and under Rosetta 2, and on Apple silicon macOS 26, with ArcForge not running and running, and forged requests open nothing. Explorer offers no command area, so there is no Open in ArcForge button on Windows. Installer activation (#98) remains planned; a preview pane is not an Explorer namespace extension |
 | Linux archive preview / folder browsing | Functional target from the owner's Quick Look scene, adapted to the actual Linux host | [#14](https://github.com/stokaro/arcforge/issues/14) is a feasibility investigation with separate interactive preview, folder navigation, thumbnail and launch-action outcomes | Host/API comparison, bounded prototype, packaging and native runtime evidence are pending; no universal Linux integration is promised |

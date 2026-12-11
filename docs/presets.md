@@ -1,0 +1,184 @@
+# Presets
+
+A preset is a named set of choices for creating archives or for extracting them ([#48](https://github.com/stokaro/arcforge/issues/48)). The desktop and the command line read the same presets from the same settings file and resolve them with the same function, so one preset gives one plan in both.
+
+A preset sets only what it names. Everything else is decided as it would be without the preset.
+
+## Which value wins
+
+For each setting, the first of these that has a value decides:
+
+1. the option given for this one operation, in its window or on the command line;
+2. the preset;
+3. the user's settings, where one exists: the ZIP write limits, the macOS metadata choice and the download mark;
+4. what ArcForge does by itself.
+
+The plan shows each value with its origin before the work starts: `option`, `preset`, `settings` or `default`. `--dry-run` prints it, and `--dry-run --json` has it in `data.preset`.
+
+Three rules follow from that:
+
+- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused.
+- A filter is one value. A filter given for the operation replaces the preset's. The same goes for the actions afterward. `--entry` beside a preset with a filter is refused, as it is beside `--include`.
+- A path given for the operation replaces the preset's destination, and whether one archive is made or one for each item.
+
+## Use one on the command line
+
+```sh
+arcforge-cli create ~/Reports --preset Release --dry-run
+arcforge-cli create ~/Reports --preset Release --level 5 --output reports.rar
+arcforge-cli extract archive.zip --preset Inbox
+arcforge-cli create ~/Reports --preset-file release.json --output reports.zip
+```
+
+`--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file.
+
+The command line uses a preset only when it is named. The default presets are a proposal for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
+
+There are options only for turning things on, such as `--solid` and `--flat`. Use another preset to leave out what a preset turns on.
+
+```sh
+arcforge-cli preset list
+arcforge-cli preset show Release
+arcforge-cli preset import release.json
+arcforge-cli preset export Release --output release.json
+arcforge-cli preset rename Release "Release 2.1"
+arcforge-cli preset duplicate Release Nightly
+arcforge-cli preset remove Nightly
+arcforge-cli preset default Release
+arcforge-cli preset default --clear create
+```
+
+Each takes `--json`, except `export`, which writes JSON already. A `preset` command that fails exits with 4 and leaves the settings file as it was. `remove` with several names removes all of them or none. A preset that cannot be used in a `create` or `extract` exits with 2, as a wrong option does.
+
+The settings are in `settings.json` in ArcForge's folder of the user's configuration. `ARCFORGE_PORTABLE_HOME` names another folder, for the desktop and the command line alike.
+
+## What is checked before the work
+
+The plan is checked before anything is written, and every problem is named with its setting and what to do about it: a format this build does not write, a level or size out of range, an option the format does not have, a password for a format written without one, a choice for existing items that cannot apply, a folder that is gone or is not a full path on this system, macOS metadata that only macOS can apply, rules that are not valid, and a system without a credential store for a preset that needs one.
+
+## Passwords
+
+A preset never holds a password. It says one of three things:
+
+| `password` | Create | Extract |
+| --- | --- | --- |
+| `{"use": "none"}` | No password | The preset brings none. The desktop asks for an encrypted archive as usual; the command line exits with 15 |
+| `{"use": "ask"}` | Ask for a new one, typed twice | Ask when the archive needs one |
+| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask |
+
+The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for.
+
+Nobody can be asked without a terminal. A create then fails and names `--password-stdin`, which replaces the password of any preset. An extraction goes on, and exits with 15 if the archive needs a password.
+
+Anything else in `password`, such as the password itself, is refused when the preset is read. The message does not repeat what was written there, and neither do `preset list` and `preset show`.
+
+## Programs and sources
+
+A preset can name [actions for after the operation](post-actions.md), the same as the `--after-*` options: run a program, move the sources to the Trash or to a folder, show the result, show a notification. They run only after the archive work succeeded, and a `create` or `extract` whose actions were not all done exits with 19.
+
+A program of a preset runs only when the user approved it on this computer:
+
+- Importing a preset, opening its file or looking at it runs nothing. An imported preset is never approved, whatever its file says: the file has no place for an approval.
+- The approval is kept beside the presets, as a SHA-256 digest of the programs, their arguments and their time limits. A change to any of them, in an editor or in the file, takes the approval away. Other changes to the preset do not.
+- The command line refuses a preset with programs that are not approved, before it creates or extracts anything. `--allow-programs` allows them for one command. The preset of a `--preset-file` always needs it.
+- `--dry-run` shows the programs, their arguments and what happens to the sources, and runs none of them.
+- An `--after-*` option replaces all actions of the preset. What you type for one command needs no approval.
+
+## Import and export
+
+An exported file is JSON with one or more presets:
+
+```json
+{
+  "version": 1,
+  "presets": [
+    {
+      "name": "Release",
+      "preset": {
+        "version": 1,
+        "kind": "create",
+        "format": "rar",
+        "level": 5,
+        "volume_size": 100000000,
+        "recovery_record": 3,
+        "destination": { "place": "folder", "folder": "/srv/releases" },
+        "gitignore": true,
+        "filter": {
+          "version": 1,
+          "include": "everything",
+          "exclude": { "name": { "test": "glob", "value": "*.log" } }
+        },
+        "password": { "use": "ask" },
+        "encrypt_names": true
+      }
+    }
+  ]
+}
+```
+
+**An export has the paths of folders and the programs with all their arguments in it.** Read it before you give it to someone, and do not put a secret into an argument. IDs, approvals and the choice of default presets belong to one computer and are not exported.
+
+An import adds every preset of the file or none:
+
+- A file has at most 1 MiB and 100 presets. The settings have room for 100 presets.
+- A preset with an unknown word, a missing version or a value of the wrong type is refused, and the message gives its place in the file and its name. An unknown setting is not skipped, because the operation would then do something else than the file says.
+- A preset of a newer version is refused, with its version.
+- A name that is in use gets a number, such as “Release 2”. `--keep-names` fails instead.
+- The settings file is replaced only after everything was read and added.
+
+A newer ArcForge on the same computer may have saved presets this one cannot read. They are listed with the reason and cannot be used here. They stay in the settings unchanged, can be renamed and removed, and are exported as they are. A damaged preset is listed and kept too, but not exported, because what is wrong in it may be a password someone typed there.
+
+## The JSON of a preset
+
+`version` (1) and `kind` (`create` or `extract`) are required. Every other member can be left out.
+
+For both kinds:
+
+| Member | Value |
+| --- | --- |
+| `destination` | `{"place": "ask"}`, `{"place": "beside"}`, or `{"place": "folder", "folder": PATH}` with a full path |
+| `filter` | The rules of a filter, as `--filter` reads them |
+| `password` | See [Passwords](#passwords) |
+| `after` | The actions for afterward: `{"version": 1, "programs": [{"program": PATH, "arguments": ["{archive}"], "time_limit_seconds": 60}], "sources": {"action": "keep"}, "reveal": false, "notify": true}`. `action` is `keep`, `trash`, or `move` with a `folder` |
+
+A path that is not valid Unicode is written as an object with its `encoding` and its bytes in `hex`.
+
+For `create`:
+
+| Member | Value |
+| --- | --- |
+| `format` | The word `--format` takes: `zip`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz` and the other compressed TARs, `gzip` and the other single-file formats |
+| `compression` | ZIP: `stored` or `deflate` |
+| `level` | A number in the range of the format, or `"smallest"` for RAR 5 |
+| `zip64` | ZIP: whether ZIP64 may be written where it is needed |
+| `tar_format` | TAR: `ustar`, `pax` or `gnu` |
+| `solid` | RAR: `true` or `false` |
+| `volume_size` | RAR: the most bytes of a volume |
+| `recovery_record` | RAR: percent of the archive |
+| `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
+| `outputs` | `one` archive, or one for `each` selected item |
+| `gitignore` | Leave out `.git` and what `.gitignore` files name |
+| `encrypt_names` | Encrypt the list of names too |
+
+For `extract`:
+
+| Member | Value |
+| --- | --- |
+| `placement` | `new_folder` in the destination, or `existing_folder` |
+| `existing_files` | `stop`, `skip`, `replace`, `keep_both` or `keep_newer` |
+| `existing_folders` | `merge`, `skip`, `keep_both` or `stop` |
+| `flat` | Extract files without their folders |
+| `skip_empty_folders` | Leave out folders that would stay empty |
+| `preserve_metadata` | Restore times and safe permissions |
+| `apple_double` | `apply`, `keep` or `skip` for the macOS metadata in `._` files |
+| `leave_out_download_mark` | Do not pass the archive's download mark on |
+
+### Names in a folder the preset chose
+
+A new archive from one item takes the item's name and the suffix of the format, such as `Reports.zip` or `notes.txt.zip`. Several items of one folder take the name of that folder, and other selections `Archive`. One archive for each item is named as without a preset. An extraction into a new folder uses the archive's name and `-extracted`. Nothing is replaced and no number is added: if the new archive or folder exists, the operation stops before it writes.
+
+## Not in a preset yet
+
+- Rules that rename files. ArcForge renames one item at a time, so there is nothing for a preset to repeat.
+- Passwords of ZIP, 7z and TAR archives, which ArcForge does not write.
+- Choices for one path of one extraction, skipping inputs with problems, the limits of a single command and the encoding of names. They depend on the archive or the inputs at hand.

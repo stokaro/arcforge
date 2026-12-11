@@ -235,6 +235,7 @@ impl ArchiveWorkspace {
                             "Nothing has run yet.".into()
                         },
                         shows_detail: true,
+                        short: false,
                     }),
                 }],
             }],

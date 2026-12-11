@@ -53,6 +53,7 @@ const COLUMN_WIDTH: f32 = 210.0;
 const COMPACT_COLUMN_MIN_WIDTH: f32 = 180.0;
 const ICON_CELL_WIDTH: f32 = 108.0;
 const ICON_CELL_HEIGHT: f32 = 88.0;
+const ICON_SIDE: f32 = 48.0;
 
 impl ArchiveWorkspace {
     pub(super) fn spatial_entries(&mut self, ui: &mut Ui, document: &PreparedDocument) {
@@ -232,6 +233,12 @@ impl ArchiveWorkspace {
         } else {
             scroll
         };
+        if self.thumbnails.is_none() {
+            self.thumbnails = super::thumbnails::Thumbnails::start(ui.ctx());
+        }
+        if let Some(thumbnails) = &mut self.thumbnails {
+            thumbnails.begin(document, ICON_SIDE, ui.ctx().pixels_per_point());
+        }
         let mut content_bottom = ui.next_widget_position().y;
         let marquee_id = ui.scope_id().with("archive_icons_marquee");
         let output = scroll.show_rows_contrasted(ui, ICON_CELL_HEIGHT, rows, |ui, range| {
@@ -279,6 +286,9 @@ impl ArchiveWorkspace {
                 }
             }
         });
+        if let Some(thumbnails) = &mut self.thumbnails {
+            thumbnails.finish();
+        }
         self.list_rect = Some(output.inner_rect);
         self.set_marquee_lane_viewport(output.inner_rect.intersect(ui.clip_rect()));
         self.spatial_empty_area(
@@ -360,7 +370,10 @@ impl ArchiveWorkspace {
         }
 
         let icon = if grid {
-            Rect::from_center_size(pos2(rect.center().x, rect.top() + 30.0), vec2(48.0, 48.0))
+            Rect::from_center_size(
+                pos2(rect.center().x, rect.top() + 30.0),
+                vec2(ICON_SIDE, ICON_SIDE),
+            )
         } else {
             Rect::from_center_size(
                 pos2(rect.left() + 16.0, rect.center().y),
@@ -371,16 +384,23 @@ impl ArchiveWorkspace {
         let icon_name = entry
             .filter(|entry| folder.is_none() && !entry.is_directory)
             .map(|entry| entry.name.display.as_str());
-        paint_file_type_icon(
-            &mut self.file_icons,
-            ui,
-            icon,
-            icon_name,
-            None,
-            row.folder
-                .is_some_and(|index| document.folder_has_subfolders(index)),
-            color,
-        );
+        let pictured = grid
+            && matches!(key, RowKey::Entry(_))
+            && entry
+                .zip(self.thumbnails.as_mut())
+                .is_some_and(|(entry, thumbnails)| thumbnails.paint(ui, icon, document, entry));
+        if !pictured {
+            paint_file_type_icon(
+                &mut self.file_icons,
+                ui,
+                icon,
+                icon_name,
+                None,
+                row.folder
+                    .is_some_and(|index| document.folder_has_subfolders(index)),
+                color,
+            );
+        }
         #[cfg(target_os = "macos")]
         self.track_quick_look_anchor(entry.filter(|_| icon_name.is_some()), icon, ui);
         let mark = row_mark(document, row, false);
@@ -500,7 +520,7 @@ impl ArchiveWorkspace {
         if super::clicked_by_reader(ui, response.id) {
             self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
         }
-        let modifiers = ui.input(|input| input.modifiers);
+        let modifiers = super::click_modifiers(ui, response.id);
         if self.end_inline_rename_elsewhere(ui.ctx()) {
             self.select_after_rename = Some((key, modifiers));
             return;

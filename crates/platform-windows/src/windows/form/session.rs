@@ -61,7 +61,7 @@ const CANCEL: usize = IDCANCEL as usize;
 /// Window sizes in dialog units, without the frame.
 const SIZE_PAGES: [u16; 2] = [430, 270];
 const SIZE_TABLE: [u16; 2] = [470, 280];
-const SIZE_PAGE: [u16; 2] = [300, 220];
+const SIZE_PAGE: [u16; 2] = [350, 370];
 
 /// The state of the window. Window messages come back into it at any call
 /// that sends one, so shared parts are copied out of their cells first.
@@ -589,11 +589,11 @@ impl<'a> Session<'a> {
         if !self.rows().table_window {
             return;
         }
-        // The selection is always a row that the user sees. A window that
-        // chooses one starts at the first.
+        // The selection is always a row that the user sees. In a window that
+        // chooses one, typing selects the first match that can be chosen.
         let chooses = self.accept_key().is_some();
         self.each_table(|_, list, _| {
-            if chooses && list.selected().is_none() {
+            if chooses {
                 let _quiet = self.quiet();
                 list.select(list.first(), true);
             }

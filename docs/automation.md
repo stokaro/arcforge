@@ -49,7 +49,8 @@ GUI and headless clients use the same outcomes.
 | Test or hash content | `test_archive`, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
 | Publish an archive edit or filename conversion | Current staged edits, verified save transaction and UTF-8-copy APIs; publish only a supported variant |
 | Create a new archive | `plan_new_archive_inputs` and `create_archive` stream confirmed disk inputs and publish a verified ZIP |
-| Format conversion and preset management | Planned. Discovery and submission return that state without performing an archive operation |
+| Preset management | Implemented as the `preset` command, with `--preset` and `--preset-file` for `create` and `extract`. See [presets](presets.md) |
+| Format conversion | Planned. Discovery and submission return that state without performing an archive operation |
 | Poll, cancel or subscribe | Proposed terminal/job facade with the current `CancellationToken`, report and progress types; the experiment exercises the shared core |
 
 ### Paths, selections and options

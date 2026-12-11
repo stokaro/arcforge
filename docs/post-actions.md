@@ -9,8 +9,9 @@ the file manager, and show a notification. This page is the contract of
 Nothing is on by default. No source is ever deleted for good, and none moves
 unless the user asked for it in that operation.
 
-The command line has these actions now. The options in the windows of the
-desktop app and in presets ([#48](https://github.com/stokaro/arcforge/issues/48))
+The command line has these actions now, as options and in the
+[presets](presets.md#programs-and-sources) of `create` and `extract`, where a
+program needs an approval first. The options in the windows of the desktop app
 are not part of it yet.
 
 ## Order
