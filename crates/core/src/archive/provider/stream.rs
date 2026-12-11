@@ -1,8 +1,6 @@
 use std::io::{ErrorKind, Read, Write};
 use std::time::{Duration, Instant};
 
-use zip::ZipReadOptions;
-
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, DownloadMark, EntryId, EntryKind, EntryStream,
     FilenamePolicy, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
@@ -251,12 +249,10 @@ impl ZipStream<'_> {
             entry_size: raw.size,
         });
         {
-            // Borrowed metadata prevents ZipFile::Drop from draining a failed or
-            // cancelled entry's remaining input.
-            let mut file = record
-                .metadata
-                .as_ref()
-                .with_reader(&mut self.reader, ZipReadOptions::new())?;
+            // A failed or cancelled entry stops at once: nothing drains the
+            // rest of its data.
+            let mut file =
+                super::entry_data::EntryData::open(record, &mut self.reader, local.data_start)?;
             let mut chunk = [0; OUTPUT_CHUNK];
             loop {
                 check_control(&self.cancel, self.started, self.limits.operation_timeout)?;

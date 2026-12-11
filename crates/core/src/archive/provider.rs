@@ -1,10 +1,12 @@
 //! A bounded adapter around the pinned zip crate's duplicate-preserving
 //! iterator. The small header reads retain original evidence and validate the
-//! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
+//! allocation/range boundaries; the dependency owns ZIP metadata, and
+//! `entry_data` decodes the Stored and Deflate data of an entry.
 
 mod added;
 pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory};
 mod create;
+mod entry_data;
 
 pub(super) use create::{
     check_zip_creation, check_zip_destination, create_zip, create_zip_at, new_zip_destination,
@@ -53,9 +55,9 @@ use same_file::Handle;
 pub use file_metadata::DownloadMark;
 pub(super) use file_metadata::EXTRACTED_MARK_NOT_KEPT;
 use sha2::{Digest, Sha256};
+use zip::HasZipMetadata;
 use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
 use zip::unstable::read::ZipIterable;
-use zip::{HasZipMetadata, ZipReadOptions};
 
 use super::source::{ReadMeter, ReadSource};
 use super::{
@@ -1457,12 +1459,9 @@ fn preview_zip_entry(
         ArchiveError::LimitExceeded("could not reserve bounded preview bytes".into())
     })?;
     {
-        // Borrowing is deliberate: an owned ZipFile drains its remaining input
-        // on Drop. A cancelled or failed bounded read must stop immediately.
-        let mut file = record
-            .metadata
-            .as_ref()
-            .with_reader(&mut reader, ZipReadOptions::new())?;
+        // A cancelled or failed bounded read stops at once: nothing drains
+        // the rest of the entry.
+        let mut file = entry_data::EntryData::open(record, &mut reader, local.data_start)?;
         let mut chunk = [0; 16 * 1024];
         loop {
             cancel.check()?;
