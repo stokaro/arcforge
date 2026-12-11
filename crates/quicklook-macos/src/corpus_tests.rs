@@ -1,0 +1,116 @@
+//! What the Quick Look preview shows for the shared corpus (#99). The
+//! Explorer preview handler has the same test.
+
+#[path = "../../../tests/support/native_preview_corpus.rs"]
+mod corpus;
+
+use arcforge_core::archive::{ArchivePreviewModel, PreviewRequests};
+
+use crate::columns::ItemKind;
+use crate::outline::VisibleTree;
+use crate::text::{CivilTime, Formats, date, size, state_message, summary};
+
+struct Plain;
+
+impl Formats for Plain {
+    fn count(&self, value: u64) -> String {
+        value.to_string()
+    }
+    fn bytes(&self, value: u64) -> String {
+        format!("{value} bytes")
+    }
+    fn bytes_in_sentence(&self, value: u64) -> String {
+        self.bytes(value)
+    }
+    fn date(&self, time: &CivilTime) -> String {
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            time.year, time.month, time.day, time.hour, time.minute, time.second
+        )
+    }
+    fn kind(&self, kind: ItemKind<'_>) -> String {
+        format!("{kind:?}")
+    }
+}
+
+type Row = (u64, String, String, String);
+
+fn rows(
+    model: &ArchivePreviewModel,
+    tree: &VisibleTree,
+    parent: Option<usize>,
+    depth: u64,
+    shown: &mut Vec<Row>,
+) {
+    for &index in tree.children(parent) {
+        let node = &model.nodes[index];
+        shown.push((
+            depth,
+            node.label.clone(),
+            size(node, &Plain),
+            date(node, &Plain),
+        ));
+        rows(model, tree, Some(index), depth + 1, shown);
+    }
+}
+
+#[test]
+fn the_shared_corpus_shows_its_rows_summary_and_states() {
+    let folder = tempfile::tempdir().unwrap();
+    for case in corpus::cases() {
+        let (name, expected) = (&case.file, &case.preview);
+        let path = folder.path().join(name);
+        std::fs::write(&path, &case.bytes).unwrap();
+        let model = crate::load::load(path, &PreviewRequests::new().begin()).model;
+        let Some(wanted) = expected["rows"].as_array() else {
+            let shown = state_message(model.state).unwrap_or_else(|| panic!("{name}"));
+            let title = match expected["state"]["reason"]["kind"].as_str() {
+                None => "Empty Archive",
+                Some("corrupt") => "Damaged Archive",
+                Some("password_required") => "Encrypted Archive",
+                Some("unsupported") => "Can’t Preview This Archive",
+                Some(other) => panic!("{name}: {other}"),
+            };
+            assert_eq!(shown.title, title, "{name}");
+            assert_eq!(model.nodes.len(), 0, "{name}");
+            continue;
+        };
+
+        let mut shown = Vec::new();
+        rows(&model, &VisibleTree::new(&model, true), None, 0, &mut shown);
+        let wanted: Vec<Row> = wanted
+            .iter()
+            .map(|row| {
+                (
+                    row["depth"].as_u64().unwrap_or(0),
+                    row["name"].as_str().unwrap().to_owned(),
+                    row["size"]
+                        .as_u64()
+                        .map_or_else(|| "--".to_owned(), |size| Plain.bytes(size)),
+                    row["modified"].as_str().unwrap_or("--").to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(shown, wanted, "{name}");
+
+        let number = |field: &str| expected[field].as_u64().unwrap();
+        let encrypted = expected["rows"].as_array().unwrap().iter();
+        let encrypted = encrypted.filter(|row| row["encrypted"] == true).count();
+        let mut line = match number("items") {
+            1 => "1 item, ".to_owned(),
+            items => format!("{items} items, "),
+        };
+        line += &match number("unknown_sizes") {
+            0 => Plain.bytes(number("bytes")),
+            _ => "size unknown".to_owned(),
+        };
+        if number("hidden") > 0 {
+            line += &format!(", {} hidden", number("hidden"));
+        }
+        if encrypted > 0 {
+            line += &format!(", {encrypted} encrypted");
+        }
+        let tree = VisibleTree::new(&model, false);
+        assert_eq!(summary(&model, &tree, false, &Plain), line, "{name}");
+    }
+}

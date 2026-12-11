@@ -81,9 +81,19 @@ pub fn model_of_stream(
     len: u64,
     limits: &PreviewLimits,
 ) -> (ArchivePreviewModel, Option<String>) {
+    model_of_named("fixture", head, len, limits)
+}
+
+/// [`model_of_stream`] for a file that Explorer calls `name`.
+pub fn model_of_named(
+    name: &str,
+    head: Vec<u8>,
+    len: u64,
+    limits: &PreviewLimits,
+) -> (ArchivePreviewModel, Option<String>) {
     let requests = PreviewRequests::new();
     let ticket = requests.begin();
-    let stream = HostStream::new(Box::new(Memory { head, len }), "fixture").unwrap();
+    let stream = HostStream::new(Box::new(Memory { head, len }), name).unwrap();
     let outcome = load_preview(PreviewSource::Lent(stream), &ticket, limits);
     (outcome.model, outcome.diagnostic)
 }

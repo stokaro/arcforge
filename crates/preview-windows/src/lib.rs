@@ -19,6 +19,8 @@ pub mod registration;
 pub mod text;
 
 #[cfg(test)]
+mod corpus_tests;
+#[cfg(test)]
 mod testing;
 
 #[cfg(windows)]

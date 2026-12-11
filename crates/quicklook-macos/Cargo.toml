@@ -33,6 +33,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile = "=3.27.0"
 
 # The private macos module is the only native FFI boundary. It documents and

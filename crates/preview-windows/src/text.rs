@@ -147,11 +147,14 @@ pub fn summary(model: &ArchivePreviewModel, show_hidden: bool, formats: &dyn For
         PreviewState::Complete | PreviewState::Empty => {
             let visible = summary.visible;
             let mut text = items(visible.items, formats);
-            text.push_str(", ");
-            if visible.unknown_original_sizes > 0 {
-                text.push_str("at least ");
-            }
-            text.push_str(&formats.size(visible.original_bytes));
+            // A gzip or Brotli stream records no size.
+            text.push_str(
+                &match (visible.unknown_original_sizes, visible.original_bytes) {
+                    (0, bytes) => format!(", {}", formats.size(bytes)),
+                    (_, 0) => ", size unknown".to_owned(),
+                    (_, bytes) => format!(", at least {}", formats.size(bytes)),
+                },
+            );
             let hidden = summary.loaded.items.saturating_sub(visible.items);
             if !show_hidden && hidden > 0 {
                 text.push_str(&format!(", {} hidden", formats.count(hidden)));

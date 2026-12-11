@@ -38,6 +38,23 @@ class LogTests(unittest.TestCase):
             {"request": 1, "state": "Complete", "rows": 11, "ms": 11, "focus": "outline"},
         ])
 
+    def test_the_corpus_states_are_spelled_as_the_extension_logs_them(self):
+        self.assertEqual(check.logged_state({"kind": "complete"}), "Complete")
+        self.assertEqual(
+            check.logged_state({"kind": "unavailable", "reason": {"kind": "password_required"}}),
+            "Unavailable(PasswordRequired)",
+        )
+        self.assertEqual(
+            check.logged_state({"kind": "partial", "reason": {"kind": "limit", "detail": "nodes"}}),
+            "Partial(Limit(Nodes))",
+        )
+
+    def test_the_corpus_holds_the_archives_its_script_writes(self):
+        made = check.corpus.archives()
+        for case in check.corpus.cases():
+            if "fixture" not in case:
+                self.assertEqual(check.corpus.content(case), made[case["file"]], case["file"])
+
     def test_a_scene_records_the_close_without_requiring_it(self):
         scene = {}
         check.evaluate(scene, [PREPARING, SHOWN], "Complete", "0.1.0 (0.1.0)")
