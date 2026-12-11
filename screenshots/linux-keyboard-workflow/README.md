@@ -32,7 +32,8 @@ the AT-SPI tree at seven points.
 | `12-files-item-menu` | Shift+F10 | The item's menu with Show in File Manager and Open Archive. Escape returns to the item |
 | `12-files-opened` | Return | `Files pane.zip` is open in the same window and the tree keeps the keyboard |
 | `12-files-open-archive-mark` | Up | `Replay shelf` is the only selected item, and `Files pane.zip` keeps its bolder name |
-| `13-closed` | AT-SPI focus on the folder `Papers`; Return, Alt+Up, Alt+Left, Alt+Right; Ctrl+W | The archive closed in the same window, output unchanged |
+| `12-several-rows-selected` | AT-SPI focus on the folder `Papers`; Right; Ctrl+A; AT-SPI focus on `Inside.txt`, then on `Papers` | All three rows of `Files pane.zip` are selected and `Papers` has the keyboard, see Several selected rows |
+| `13-closed` | AT-SPI focus on `From Files.txt`, Down, Left; AT-SPI focus on `Papers`; Return, Alt+Up, Alt+Left, Alt+Right; Ctrl+W | The archive closed in the same window, output unchanged |
 | `14-settings` | Ctrl+, then Escape | Settings opens as its own window and closes with Escape |
 
 `replay.json` lists every key, the checks and the focus events.
@@ -52,7 +53,7 @@ frame.
 | GNOME Shell Wayland | All steps passed | [gnome/](gnome/) |
 | Plasma Wayland | All steps passed | [plasma/](plasma/) |
 
-All three desktops ran `p1/accessibility` `0d61e398` in one run. The
+All three desktops ran `feat/p1-closeout` `e1087158` in one run. The
 AT-SPI tree is the same on every desktop, except that at-spi2-core 2.60 on
 Plasma reports push buttons with the role `button`. The audit reports no
 findings in any of the seven scopes:
@@ -67,6 +68,10 @@ findings in any of the seven scopes:
   Each row carries the `posinset` and `setsize` object attributes, for example
   `Guide.txt` 1 of 2 and `Notes.txt` 2 of 2
   ([#698](https://github.com/stokaro/arcforge/issues/698)).
+- Each row is a direct child of the `tree table`, and each item of the Files
+  pane is a direct child of its `tree`, also in an open folder. The
+  application has plain containers between them, which AT-SPI leaves out. The
+  replay checks this at four points (`direct_parents` in `replay.json`).
 - The archive view's scroll bars are named `Horizontal scroll bar` and
   `Vertical scroll bar` (#688).
 - The File menu's 29 items are taller than the 700-pixel window. The menu
@@ -121,6 +126,42 @@ Every archive row has a focus action, which AT-SPI shows as the state
 `focusable` ([#712](https://github.com/stokaro/arcforge/issues/712)). From the
 archive-name button an AT-SPI `grabFocus` on the unselected `Guide.txt` selects
 it and focuses the list, and Down and Up then move the selection.
+
+### Several selected rows
+
+With several rows selected, a screen reader that moves to one of them gives
+that row the keyboard, and all rows stay selected
+([#733](https://github.com/stokaro/arcforge/issues/733)). In `Files pane.zip`
+with `Papers` open, Ctrl+A selects the three rows and `Papers` keeps the focus.
+An AT-SPI `grabFocus` on `Inside.txt`, `Papers` and `From Files.txt` in turn
+focuses that row each time, and the three rows are still selected half a second
+later. Down then goes on from `From Files.txt` and selects only `Papers`.
+
+### Element at a point
+
+A screen reader that follows the pointer asks AT-SPI for the element at a point
+([#738](https://github.com/stokaro/arcforge/issues/738)). The replay asks for
+the center of the menu headings, the toolbar, the text fields, the Files items
+and buttons, the location bar, the column headers, the rows, the Inspector's
+controls and the scroll bars. Each time the answer was that control. `hit_test`
+in `replay.json` has the bounds, the point and the answer for each.
+
+| State | Controls |
+| --- | --- |
+| `Desktop smoke.zip` after the arrow keys | 45 |
+| `Replay shelf` open in Files | 47 |
+| `Files pane.zip` with `Papers` closed | 46 |
+| `Files pane.zip` with `Papers` open | 47 |
+
+The controls and their bounds are the same on the three desktops. The archive
+rows are wider than the list, and their bounds end at its right edge, before the
+Inspector. The button Expand Papers or Collapse Papers lies inside the row
+`Papers`. AT-SPI finds the button at the button's center and the row at the
+row's center.
+
+The points are in window coordinates on every desktop. A Wayland client does
+not know its place on the screen, so the screen coordinates of the AT-SPI
+bridge start at the window there.
 
 ### Menu bar
 
@@ -209,13 +250,13 @@ the folders and archives in a `tree` named Files, the only tree, list or panel w
 - Closing a folder of the archive over its selected item
   ([#701](https://github.com/stokaro/arcforge/issues/701)).
 - Super on GNOME and Plasma, and other plain keys with Alt, Ctrl or Super.
-- The element at a point
-  ([#738](https://github.com/stokaro/arcforge/issues/738)). The script now asks
-  AT-SPI for the element at the center of the Files and location bar controls,
-  an Inspector tab and one row of each list, but the runs on this page are
-  older than that check. It uses window coordinates on every desktop. A Wayland
-  client does not know its place on the screen, so the screen coordinates of
-  the AT-SPI bridge start at the window there.
+- The element at a point in a list that is scrolled. All rows fit in the
+  height of their list, so no row was scrolled out of view and no scroll bar lay
+  over the center of a row. The replay did not ask for the pane dividers, with a
+  menu open, in a second window or in another view than Outline, and did not use
+  screen coordinates (#738).
+- A screen reader itself. The replay sends the AT-SPI requests that one would
+  send.
 
 ### Earlier product states
 
@@ -234,7 +275,7 @@ combo box had no name (#676).
 
 | Item | Value |
 | --- | --- |
-| Product source | `p1/accessibility` `0d61e398`, built from probe `e6def035`, whose `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match `0d61e398`. `BUILD-INFO.json` reports a clean tree |
+| Product source | `feat/p1-closeout` `e1087158`, built from probe `3cce5ec6`, whose `crates`, `apps`, `vendor`, `Cargo.lock` and `Cargo.toml` trees match `e1087158`. `BUILD-INFO.json` reports a clean tree |
 | Build | `cargo xtask package --target x86_64-unknown-linux-gnu`, checksum verified before launch |
 | Replay | `scripts/run_linux_desktop_replay.sh <x11, gnome or plasma>` with `scripts/check_linux_keyboard_workflow.py` |
 | Fixture | `Desktop smoke.zip` with `Guide.txt` (36 bytes) and `Notes.txt` (37 bytes), and the HOME described under Files tree, created by the replay |
@@ -246,7 +287,15 @@ combo box had no name (#676).
 | Pointer | On X11 and GNOME the session script moves the pointer once to a corner before launch. The replay clicks three times, twice on `Notes.txt` and once on `Empty shelf`, and moves the pointer back each time |
 | Function keys | F2 and F10 are sent as X key codes. xdotool on Ubuntu 26.04 adds Alt when it looks them up by name |
 | Desktop shortcuts | The session script removes the shortcuts that could keep a tested key from ArcForge: Alt+F2 and Ctrl+Alt+S in GNOME Shell, and Super+F1 to Super+F4 in Openbox |
-| Run | [48695649146](https://github.com/stokaro/arcforge/actions/runs/48695649146), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+| Run | [48707245878](https://github.com/stokaro/arcforge/actions/runs/48707245878), jobs `x11-keyboard`, `gnome-keyboard` and `plasma-keyboard` |
+
+On `0d61e398` (run
+[48695649146](https://github.com/stokaro/arcforge/actions/runs/48695649146))
+the replay of that time passed. It had no check for #733, for the element at a
+point (#738) or for the direct children of the lists. Focused text fields had no
+border, and the next row covered the lower edge of the rename editor
+([#740](https://github.com/stokaro/arcforge/issues/740)). The new frames
+`03-search` and `04-rename-draft` show both fixed; the script does not check it.
 
 Run [48694022250](https://github.com/stokaro/arcforge/actions/runs/48694022250)
 on the same product passed on X11 and GNOME and stopped on Plasma, because the
