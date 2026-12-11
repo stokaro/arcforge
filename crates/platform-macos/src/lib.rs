@@ -461,6 +461,26 @@ pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)
     }
 }
 
+/// The titles of a menu and what each item does.
+#[doc(hidden)]
+pub type MenuCommands = Vec<(String, Option<Command>)>;
+
+/// The presets and what follows them in File > New Archive with Preset, File >
+/// Extract with Preset and the toolbar's Extract menu, after each of `states`
+/// in turn. For a test, on the main thread.
+#[doc(hidden)]
+pub fn preset_menu_items(states: &[State]) -> Result<Vec<MenuCommands>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::preset_menu_items(states)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = states;
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The application bundle this process runs from, if it runs from one.
 pub fn own_bundle() -> Option<std::path::PathBuf> {
     let program = std::env::current_exe().ok()?;
