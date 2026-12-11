@@ -182,7 +182,7 @@ let saved = fixtures.appendingPathComponent(savedName)
 let destination = fixtures.appendingPathComponent("Extracted", isDirectory: true)
 let preferences = output.appendingPathComponent("settings", isDirectory: true)
 let display = CGDisplayBounds(CGMainDisplayID())
-let application = Process()
+var application = Process()
 
 var report: [String: Any] = [
     "status": "failed",
@@ -771,6 +771,20 @@ func focusIsTextField() -> Bool {
     ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(describe(focused())["role"] as? String ?? "")
 }
 
+/// The pop-up buttons below an element, with the name and the value that an
+/// accessibility client reads. An empty name means that it has none.
+func popUpButtons(_ root: AXUIElement) -> [[String: String]] {
+    descendants(root, limit: 1500).filter { text($0, "AXRole") == "AXPopUpButton" }.map { node in
+        ["name": label(node) ?? "", "value": text(node, "AXValue") ?? "", "title": text(node, "AXTitle") ?? "",
+         "description": text(node, "AXDescription") ?? "", "identifier": text(node, "AXIdentifier") ?? ""]
+    }
+}
+
+func requireNames(_ popUps: [[String: String]], in place: String) throws {
+    let unnamed = popUps.filter { $0["name"]?.isEmpty != false }
+    try require(unnamed.isEmpty, "\(place) has a pop-up button without a name: \(unnamed)")
+}
+
 func capture(_ name: String, frame: CGRect? = nil) {
     let area = (frame ?? mainWindow().flatMap(bounds) ?? display).integral.intersection(display)
     guard !area.isNull, area.width > 0 else { return }
@@ -1303,13 +1317,16 @@ do {
         }
         let title = text(settings, "AXTitle") ?? ""
         pause(0.4)
+        let settingsButtons = buttons(settings)
+        let popUps = popUpButtons(settings)
         audit("settings")
         capture("11-settings", frame: bounds(settings))
         try key(Key.w, .maskCommand, name: "Command-W (close Settings)")
         _ = try awaitState("Command-W did not close Settings and return to the archive") {
             focusedWindowIsMain() && sheets().isEmpty && shown(renamed) ? true : nil
         }
-        return ["settings_title": title, "settings_buttons": buttons(settings)]
+        try requireNames(popUps, in: "Settings")
+        return ["settings_title": title, "settings_buttons": settingsButtons, "settings_pop_up_buttons": popUps]
     }
 
     try step("unsaved-changes alert from Command-W", recover: {
@@ -1336,6 +1353,8 @@ do {
         let panelButtons = buttons(panel)
         pause(0.4)
         let field = describe(focused())
+        audit("save-as-panel")
+        let panelPopUps = popUpButtons(panel)
         capture("13-save-as-panel")
         try key(Key.right, .maskCommand, name: "Command-Right")
         try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
@@ -1352,7 +1371,8 @@ do {
                     "Save As changed the source ZIP")
         pause(0.3)
         capture("14-saved-copy")
-        return ["panel_buttons": panelButtons, "name_field": field, "saved_entries": entries]
+        return ["panel_buttons": panelButtons, "panel_pop_up_buttons": panelPopUps, "name_field": field,
+                "saved_entries": entries]
     }
 
     var extractionRecovered = false
@@ -1509,6 +1529,118 @@ do {
     failures.append(String(describing: error))
     capture("failure-final", frame: display)
 }
+if application.isRunning {
+    application.terminate()
+    application.waitUntilExit()
+}
+
+// The filename review sheet and the Save panel of New Archive have pop-up
+// buttons, and a keyboard reaches the buttons that lead there only with Full
+// Keyboard Access. An application reads that setting at launch, so ArcForge
+// starts anew with it, and the runner's value returns at the end.
+func defaults(_ arguments: [String]) -> (Int32, String) {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    command.arguments = arguments
+    let pipe = Pipe()
+    command.standardOutput = pipe
+    command.standardError = FileHandle(forWritingAtPath: "/dev/null")
+    guard (try? command.run()) != nil else { return (-1, "") }
+    command.waitUntilExit()
+    return (command.terminationStatus, String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+let keyboardAccess = defaults(["read", "-g", "AppleKeyboardUIMode"])
+_ = defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"])
+do {
+    let escapeSheets = {
+        for _ in 0..<4 where !sheets().isEmpty || !focusedWindowIsMain() {
+            try key(Key.escape, name: "Escape (recover)")
+            pause(0.4)
+        }
+    }
+    application = Process()
+    application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    application.arguments = [original.path]
+    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    try application.run()
+    appElement = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(appElement, 0.8)
+
+    try step("start again with Full Keyboard Access") {
+        _ = try awaitState("ArcForge did not list the archive", timeout: 30) { shown(guide) && shown(notes) ? true : nil }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("ArcForge did not become the foreground application") {
+            foreground() && focusedWindowIsMain() ? true : nil
+        }
+        pause(1)
+        return ["keyboard_access_before": keyboardAccess.0 == 0 ? keyboardAccess.1 : "not set",
+                "full_keyboard_access": NSApplication.shared.isFullKeyboardAccessEnabled]
+    }
+
+    try step("filename review from Settings > Review…", recover: escapeSheets) {
+        try key(Key.comma, .maskCommand, name: "Command-Comma")
+        _ = try awaitState("Command-Comma did not show the Settings window") { () -> Bool? in
+            guard let window = element(appElement, "AXFocusedWindow"), let main = mainWindow() else { return nil }
+            return CFEqual(window, main) ? nil : true
+        }
+        pause(0.4)
+        let order = try tabTo(["Review…"], maximum: 12)
+        try key(Key.space, name: "Space (Review…)")
+        let sheet = try awaitState("Review… did not show the filename review") { sheet(withButton: ["Apply"]) }
+        pause(0.5)
+        let popUps = popUpButtons(sheet)
+        let detail: [String: Any] = ["tab_order_in_settings": order, "sheet_buttons": buttons(sheet),
+                                     "pop_up_buttons": popUps, "focus": describe(focused())]
+        audit("filename-review")
+        capture("22-filename-review")
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Escape did not close the filename review") {
+            sheets().isEmpty && focusedWindowIsMain() ? true : nil
+        }
+        try require(popUps.count == 2, "The filename review does not have two pop-up buttons: \(popUps)")
+        try requireNames(popUps, in: "The filename review")
+        return detail
+    }
+
+    try step("Save panel of New Archive", recover: escapeSheets) {
+        try key(45, .maskCommand, name: "Command-N")
+        let sources = try awaitState("Command-N did not ask for the inputs") { sheet(withButton: ["Review Contents…"]) }
+        let sourceButtons = buttons(sources)
+        pause(0.4)
+        let order = try tabTo(["Review Contents…"], maximum: 12)
+        try key(Key.space, name: "Space (Review Contents…)")
+        let review = try awaitState("Review Contents… did not show the review") { sheet(withButton: ["Choose Destination…"]) }
+        let reviewButtons = buttons(review)
+        pause(0.4)
+        try key(Key.returnKey, name: "Return (Choose Destination…)")
+        let panel = try awaitState("Choose Destination… did not show the Save panel") { sheet(withButton: ["Save"]) }
+        pause(0.6)
+        let popUps = popUpButtons(panel)
+        let detail: [String: Any] = ["source_buttons": sourceButtons, "tab_order": order, "review_buttons": reviewButtons,
+                                     "panel_buttons": buttons(panel), "pop_up_buttons": popUps,
+                                     "focus": describe(focused())]
+        audit("new-archive-save-panel")
+        capture("23-new-archive-save-panel")
+        try escapeSheets()
+        _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && focusedWindowIsMain() ? true : nil }
+        // Where belongs to the panel of the system; Format is ArcForge's.
+        let formats = popUps.filter { $0["value"]?.hasPrefix("ZIP") == true }
+        try require(formats.count == 1, "The Save panel does not have one Format pop-up button: \(popUps)")
+        try requireNames(formats, in: "The Save panel of New Archive")
+        return detail
+    }
+    if !failures.isEmpty { report["status"] = "failed" }
+} catch {
+    failures.append(String(describing: error))
+    report["status"] = "failed"
+    capture("failure-full-keyboard-access", frame: display)
+}
+_ = keyboardAccess.0 == 0
+    ? defaults(["write", "-g", "AppleKeyboardUIMode", "-int", keyboardAccess.1])
+    : defaults(["delete", "-g", "AppleKeyboardUIMode"])
 report["stage"] = stage
 report["steps"] = steps
 report["frames"] = frames
