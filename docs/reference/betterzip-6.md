@@ -454,8 +454,11 @@ platform's own save prompt rather than one shared layout.
   The [labwc Wayland reproduction](../../screenshots/kde-alerts/README.md#archive-report-modality-on-labwc-wayland)
   shows a parent row click reaching ArcForge while the Qt integrity report
   is open. The workspace holds archive input until it receives the report's
-  answer, including when a compositor forwards the click. The same guard
-  applies to open-failure reports and document confirmation prompts. The
+  answer, including when a compositor forwards the click. One rule holds
+  the window still under every alert and under the password prompt. A
+  [check of all 64 alerts](../../screenshots/kde-alerts/README.md#every-alert-on-x11-and-wayland)
+  on Plasma X11 and Wayland covers their style, buttons, parent, modality,
+  Return and Escape. The
   portable menu closes existing popups and ignores clicks in the parent
   until the native alert is answered. An active chooser can finish before
   a report opens, and queued pickers are canceled while the report is visible.

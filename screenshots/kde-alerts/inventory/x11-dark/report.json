@@ -1,0 +1,1507 @@
+{
+ "session": "x11",
+ "appearance": "dark",
+ "architecture": "aarch64",
+ "versions": [
+  "\"Debian GNU/Linux 13 (trixie)\"",
+  "kde-style-breeze\t4:6.3.5-1",
+  "kwin-x11\t4:6.3.6-1+deb13u1",
+  "libgl1-mesa-dri:arm64\t25.0.7-2+deb13u1",
+  "libkf6windowsystem6:arm64\t6.13.0-2",
+  "libqt6widgets6:arm64\t6.8.2+dfsg-9+deb13u2",
+  "plasma-integration\t6.3.6-1"
+ ],
+ "alerts": [
+  {
+   "question": "Do you want to discard the changes you made to “report.zip”?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Discard Changes",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Forget all archive passwords remembered in the keyring?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Forget all",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Forget all archive passwords remembered in Credential Manager?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Forget all",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to revert “report.zip” to the version on disk?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Revert",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to save the changes you made to “report.zip”?",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Save",
+    "Don't Save",
+    "Cancel"
+   ],
+   "default": [
+    "Save"
+   ],
+   "focused": [
+    "Save"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Save"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Portable Cleanup",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Stage Removals",
+    "Cancel"
+   ],
+   "default": [
+    "Stage Removals"
+   ],
+   "focused": [
+    "Stage Removals"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Stage Removals"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "ZIP Write Limits",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Use Large Archives",
+    "Use Standard",
+    "Cancel"
+   ],
+   "default": [
+    "Use Standard"
+   ],
+   "focused": [
+    "Use Standard"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Use Standard"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Replace this file?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Replace File",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Add and Replace",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Stage Changes",
+    "Cancel"
+   ],
+   "default": [
+    "Stage Changes"
+   ],
+   "focused": [
+    "Stage Changes"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Stage Changes"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "What would you like to do with “incoming.zip”?",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Add to Archive",
+    "Open Archive",
+    "Cancel"
+   ],
+   "default": [
+    "Open Archive"
+   ],
+   "focused": [
+    "Open Archive"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Open Archive"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Extraction failed",
+   "kind": "error",
+   "problems": [],
+   "buttons": [
+    "Copy Destination",
+    "Done"
+   ],
+   "default": [
+    "Done"
+   ],
+   "focused": [
+    "Done"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Done"
+   },
+   "escape": {
+    "dismissed": "Done"
+   }
+  },
+  {
+   "question": "Allow ArcForge to use 4 GiB of memory?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Continue",
+    "Cancel"
+   ],
+   "default": [
+    "Continue"
+   ],
+   "focused": [
+    "Continue"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Continue"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Extraction complete",
+   "kind": "information",
+   "problems": [],
+   "buttons": [
+    "Copy Destination",
+    "Done"
+   ],
+   "default": [
+    "Done"
+   ],
+   "focused": [
+    "Done"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Done"
+   },
+   "escape": {
+    "dismissed": "Done"
+   }
+  },
+  {
+   "question": "Extract archive entries",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Review Metadata…",
+    "Extract",
+    "Cancel"
+   ],
+   "default": [
+    "Extract"
+   ],
+   "focused": [
+    "Extract"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Extract"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review Extraction Metadata",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Show Details...",
+    "Extract with Metadata",
+    "Cancel"
+   ],
+   "default": [
+    "Extract with Metadata"
+   ],
+   "focused": [
+    "Extract with Metadata"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Extract with Metadata"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "ArcForge couldn’t set up its macOS menus and toolbar",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Show Details...",
+    "Quit ArcForge",
+    "OK"
+   ],
+   "default": [
+    "OK"
+   ],
+   "focused": [
+    "OK"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "OK"
+   },
+   "escape": {
+    "dismissed": "OK"
+   }
+  },
+  {
+   "question": "“fixture.zip” is incomplete.",
+   "kind": "error",
+   "problems": [],
+   "buttons": [
+    "Show Details...",
+    "Scan for Entries",
+    "Cancel"
+   ],
+   "default": [
+    "Scan for Entries"
+   ],
+   "focused": [
+    "Scan for Entries"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Scan for Entries"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "“hello.txt” in “files.rar” is a text file, not an archive.",
+   "kind": "error",
+   "problems": [],
+   "buttons": [
+    "Show Details...",
+    "Open in Default App",
+    "Cancel"
+   ],
+   "default": [
+    "Open in Default App"
+   ],
+   "focused": [
+    "Open in Default App"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Open in Default App"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Reset ArcForge settings?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Reset Settings",
+    "Cancel"
+   ],
+   "default": [
+    "Cancel"
+   ],
+   "focused": [
+    "Cancel"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "Cancel"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "ArcForge could not remove the remaining temporary copies.",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Quit Anyway",
+    "Try Again",
+    "Cancel"
+   ],
+   "default": [
+    "Try Again"
+   ],
+   "focused": [
+    "Try Again"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Try Again"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to delete 1 temporary folder that ArcForge left when it ended unexpectedly?",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Delete",
+    "Cancel"
+   ],
+   "default": [
+    "Delete"
+   ],
+   "focused": [
+    "Delete"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Delete"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Update the archive with changes to “notes.txt”?",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Ignore Once",
+    "Stop Watching",
+    "Update Archive",
+    "Cancel"
+   ],
+   "default": [
+    "Update Archive"
+   ],
+   "focused": [
+    "Update Archive"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Update Archive"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to keep the changes made to a decrypted file from “files.rar”?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Keep…",
+    "Delete",
+    "Cancel"
+   ],
+   "default": [
+    "Keep…"
+   ],
+   "focused": [
+    "Keep…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Keep…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to recover an archive that ArcForge did not finish saving?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Recover…",
+    "Discard",
+    "Cancel"
+   ],
+   "default": [
+    "Recover…"
+   ],
+   "focused": [
+    "Recover…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Recover…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to recover 2 files from a session that ended unexpectedly?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Recover…",
+    "Discard",
+    "Cancel"
+   ],
+   "default": [
+    "Recover…"
+   ],
+   "focused": [
+    "Recover…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Recover…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Keep the changes to “notes.txt”?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Ignore Once",
+    "Stop Watching",
+    "Save Copy…",
+    "Cancel"
+   ],
+   "default": [
+    "Save Copy…"
+   ],
+   "focused": [
+    "Save Copy…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Save Copy…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Do you want to keep the changes made to “notes.txt”?",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Keep…",
+    "Delete",
+    "Cancel"
+   ],
+   "default": [
+    "Keep…"
+   ],
+   "focused": [
+    "Keep…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Keep…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "“fixture.zip” has a damaged entry.",
+   "kind": "error",
+   "problems": [],
+   "buttons": [
+    "Show Details...",
+    "Select Damaged Entries",
+    "OK"
+   ],
+   "default": [
+    "OK"
+   ],
+   "focused": [
+    "OK"
+   ],
+   "breeze": true,
+   "return": {
+    "dismissed": "OK"
+   },
+   "escape": {
+    "dismissed": "OK"
+   }
+  },
+  {
+   "question": "macOS Metadata in Archives",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Keep as ._ Files",
+    "Leave Out",
+    "Cancel"
+   ],
+   "default": [
+    "Leave Out"
+   ],
+   "focused": [
+    "Leave Out"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Leave Out"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New ZIP Archive",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "ZIP Options",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "More Options…",
+    "Compression…",
+    "Add More Inputs…",
+    "Cancel"
+   ],
+   "default": [
+    "Add More Inputs…"
+   ],
+   "focused": [
+    "Add More Inputs…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Add More Inputs…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New ZIP Archives",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination Folder…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination Folder…"
+   ],
+   "focused": [
+    "Choose Destination Folder…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination Folder…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Compression Method",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Store",
+    "Deflate…",
+    "Cancel"
+   ],
+   "default": [
+    "Deflate…"
+   ],
+   "focused": [
+    "Deflate…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Deflate…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "ZIP Compatibility",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Classic ZIP",
+    "Automatic",
+    "Cancel"
+   ],
+   "default": [
+    "Automatic"
+   ],
+   "focused": [
+    "Automatic"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Automatic"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Deflate Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 7",
+    "Level 6",
+    "Cancel"
+   ],
+   "default": [
+    "Level 6"
+   ],
+   "focused": [
+    "Level 6"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 6"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Output Format",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Formats…",
+    "gzip Files",
+    "ZIP Archives",
+    "Cancel"
+   ],
+   "default": [
+    "ZIP Archives"
+   ],
+   "focused": [
+    "ZIP Archives"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "ZIP Archives"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "zlib Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 7",
+    "Level 6",
+    "Cancel"
+   ],
+   "default": [
+    "Level 6"
+   ],
+   "focused": [
+    "Level 6"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 6"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New Compressed Files",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Add More Inputs…",
+    "Use Eligible Items…",
+    "Cancel"
+   ],
+   "default": [
+    "Use Eligible Items…"
+   ],
+   "focused": [
+    "Use Eligible Items…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Use Eligible Items…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Compression Options",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Combine in One ZIP…",
+    "Compression…",
+    "Format…",
+    "Cancel"
+   ],
+   "default": [
+    "Format…"
+   ],
+   "focused": [
+    "Format…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Format…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "New Archive",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Review Contents…",
+    "Add Folders…",
+    "Add Files…",
+    "Cancel"
+   ],
+   "default": [
+    "Add Files…"
+   ],
+   "focused": [
+    "Add Files…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Add Files…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Brotli Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 10",
+    "Level 9",
+    "Cancel"
+   ],
+   "default": [
+    "Level 9"
+   ],
+   "focused": [
+    "Level 9"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 9"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "lzip Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 1",
+    "Level 0",
+    "Cancel"
+   ],
+   "default": [
+    "Level 0"
+   ],
+   "focused": [
+    "Level 0"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 0"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "bzip2 Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 2",
+    "Level 1",
+    "Cancel"
+   ],
+   "default": [
+    "Level 1"
+   ],
+   "focused": [
+    "Level 1"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 1"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "XZ Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 1",
+    "Level 0",
+    "Cancel"
+   ],
+   "default": [
+    "Level 0"
+   ],
+   "focused": [
+    "Level 0"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 0"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "gzip Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 7",
+    "Level 6",
+    "Cancel"
+   ],
+   "default": [
+    "Level 6"
+   ],
+   "focused": [
+    "Level 6"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 6"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "RAR Format",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "RAR 4…",
+    "RAR 5…",
+    "Cancel"
+   ],
+   "default": [
+    "RAR 5…"
+   ],
+   "focused": [
+    "RAR 5…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "RAR 5…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "RAR 5 Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Good",
+    "Normal",
+    "Cancel"
+   ],
+   "default": [
+    "Normal"
+   ],
+   "focused": [
+    "Normal"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Normal"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Solid Compression",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Solid",
+    "Not Solid",
+    "Cancel"
+   ],
+   "default": [
+    "Not Solid"
+   ],
+   "focused": [
+    "Not Solid"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Not Solid"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New RAR Archive",
+   "kind": "warning",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "RAR Options",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "More Options…",
+    "Compression…",
+    "Add More Inputs…",
+    "Cancel"
+   ],
+   "default": [
+    "Add More Inputs…"
+   ],
+   "focused": [
+    "Add More Inputs…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Add More Inputs…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Recovery Record",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Percentages…",
+    "3%",
+    "No Recovery Record",
+    "Cancel"
+   ],
+   "default": [
+    "No Recovery Record"
+   ],
+   "focused": [
+    "No Recovery Record"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "No Recovery Record"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Volumes",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Sizes…",
+    "100 MB",
+    "One File",
+    "Cancel"
+   ],
+   "default": [
+    "One File"
+   ],
+   "focused": [
+    "One File"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "One File"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Password Protection",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Encrypt Files and Names…",
+    "Encrypt Files…",
+    "No Password",
+    "Cancel"
+   ],
+   "default": [
+    "No Password"
+   ],
+   "focused": [
+    "No Password"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "No Password"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New RAR Archive",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Solid Compression",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Solid",
+    "Not Solid",
+    "Cancel"
+   ],
+   "default": [
+    "Not Solid"
+   ],
+   "focused": [
+    "Not Solid"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Not Solid"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Recovery Volumes",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Percentages…",
+    "10% of the Volumes",
+    "No Recovery Volumes",
+    "Cancel"
+   ],
+   "default": [
+    "No Recovery Volumes"
+   ],
+   "focused": [
+    "No Recovery Volumes"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "No Recovery Volumes"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "7z Compression",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Store",
+    "LZMA2",
+    "Cancel"
+   ],
+   "default": [
+    "LZMA2"
+   ],
+   "focused": [
+    "LZMA2"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "LZMA2"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New 7z Archive",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "7z Options",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Compression…",
+    "Add More Inputs…",
+    "Cancel"
+   ],
+   "default": [
+    "Add More Inputs…"
+   ],
+   "focused": [
+    "Add More Inputs…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Add More Inputs…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "TAR Format",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "USTAR",
+    "GNU",
+    "PAX",
+    "Cancel"
+   ],
+   "default": [
+    "PAX"
+   ],
+   "focused": [
+    "PAX"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "PAX"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New TAR Archive",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Next Page",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "TAR Options",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Compression…",
+    "Add More Inputs…",
+    "Cancel"
+   ],
+   "default": [
+    "Add More Inputs…"
+   ],
+   "focused": [
+    "Add More Inputs…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Add More Inputs…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Compression Level",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Other Levels…",
+    "Level 1",
+    "Level 0",
+    "Cancel"
+   ],
+   "default": [
+    "Level 0"
+   ],
+   "focused": [
+    "Level 0"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Level 0"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  },
+  {
+   "question": "Review New Compressed File",
+   "kind": "question",
+   "problems": [],
+   "buttons": [
+    "Options…",
+    "Add More Inputs…",
+    "Choose Destination…",
+    "Cancel"
+   ],
+   "default": [
+    "Choose Destination…"
+   ],
+   "focused": [
+    "Choose Destination…"
+   ],
+   "breeze": true,
+   "return": {
+    "action": "Choose Destination…"
+   },
+   "escape": {
+    "dismissed": "Cancel"
+   }
+  }
+ ],
+ "archive_unchanged": true,
+ "status": "passed"
+}

@@ -32,6 +32,51 @@ Outline after dismissal. The right edge of the Ratio column is clipped
 at this 1280-point workspace width with both panes open. That layout gap
 belongs to [issue #334](https://github.com/stokaro/arcforge/issues/334).
 
+## Every alert on X11 and Wayland
+
+The first runs below cover a few alerts by hand. These runs cover all of
+them: 64 different alerts that the interface tests raise
+([inventory](inventory/inventory.jsonl)), shown through ArcForge's own
+presenter with
+[`run_plasma_alerts.sh`](../../crates/platform-linux/README.md#check-every-alert-in-a-plasma-session).
+Two alerts count as the same when they have the same question, kind, way to
+dismiss and details.
+
+| Session | Result | Dialogs |
+| --- | --- | --- |
+| KWin Wayland, Breeze Light | [64 of 64 passed](inventory/wayland-light/report.json) | [1](inventory/wayland-light/alerts-1.png), [2](inventory/wayland-light/alerts-2.png), [3](inventory/wayland-light/alerts-3.png), [full size](inventory/wayland-light/discard.png) |
+| KWin X11, Breeze Dark | [64 of 64 passed](inventory/x11-dark/report.json) | [1](inventory/x11-dark/alerts-1.png), [2](inventory/x11-dark/alerts-2.png), [3](inventory/x11-dark/alerts-3.png), [full size](inventory/x11-dark/discard.png) |
+
+Passed means, for every alert:
+
+- the companion loaded the Breeze style and showed the expected buttons, the
+  default and the focus;
+- KWin reported ArcForge's window as the parent and the dialog as modal;
+- a click on another row and on another tab of the window behind changed
+  nothing;
+- Return and Escape gave the answers the alert declares. For Discard, Revert,
+  Replace, Reset and Forget All, both keep things as they are.
+
+The dialog sheets show the middle of each desktop frame at half size. The
+names of other systems in two alerts (Credential Manager, the macOS menus)
+come from tests that cover those systems; Linux users do not see these texts.
+
+The first X11 run found that the window behind some alerts still took clicks
+([#756](https://github.com/stokaro/arcforge/issues/756)). On X11 a modal
+dialog of another process does not stop the input of its parent, so ArcForge
+holds the window still itself, with one rule for all alerts. The same rule
+dims the whole toolbar under the password prompt
+([#751](https://github.com/stokaro/arcforge/issues/751)):
+[X11](inventory/password-x11-light.png),
+[Wayland](inventory/password-wayland-dark.png).
+
+Debian 13 ARM64 in a container, KWin 6.3.6, Breeze 6.3.5, Qt 6.8.2,
+KDE Frameworks 6.13.0, Xvfb 1440 × 900 at 96 dpi (1×), software OpenGL.
+ArcForge is a debug build with the `native-capture` feature from the commit
+that added these files. The desktop has no Plasma Shell, so there is no panel
+or wallpaper. KWin Wayland shows its own icon in the title bars because
+ArcForge's desktop file was not installed in the container.
+
 ## Plasma Wayland verification
 
 The helper built with Fedora 44 x64, KWin 6.8.3, Qt 6.11.2, and KDE

@@ -76,6 +76,30 @@ cmake --build target/kde-alert
 cmake --install target/kde-alert --prefix "$ARCFORGE_PREFIX"
 ```
 
+### Check every alert in a Plasma session
+
+The interface tests raise every kind of alert, and each one passes
+`alert_inventory.rs` on its way to the presenter. That module checks the
+buttons that Return and Escape choose, and writes the alerts to a file when
+`ARCFORGE_ALERT_INVENTORY` names one. `run_plasma_alerts.sh` then shows each
+different alert twice in a Plasma session of its own, through the presenter
+the application uses:
+
+```sh
+ARCFORGE_ALERT_INVENTORY="$PWD/target/alerts.jsonl" cargo test --locked -p arcforge-ui-egui --lib
+cargo build --locked -p arcforge --features native-capture
+scripts/run_plasma_alerts.sh target/debug/arcforge target/alerts.jsonl target/alerts-x11 x11 dark
+scripts/run_plasma_alerts.sh target/debug/arcforge target/alerts.jsonl target/alerts-wayland wayland
+```
+
+For each alert the check reads the buttons, the default and the widget style
+from the dialog, and the parent and the modality from KWin. It clicks a row
+and a tab of the window behind, which must not react, and answers once with
+Return and once with Escape. It needs the installed companion, Xvfb, xdotool,
+ImageMagick and pyatspi. A container is enough. The
+[recorded runs](../../screenshots/kde-alerts/README.md#every-alert-on-x11-and-wayland)
+list the result for each alert.
+
 ### Debian 13 companion package
 
 The [Debian 13 KDE companion workflow](https://github.com/stokaro/arcforge/actions/workflows/kde-companion.yml)
