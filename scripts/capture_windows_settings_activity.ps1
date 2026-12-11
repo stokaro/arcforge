@@ -426,15 +426,18 @@ try {
     Move-MenuTo $app.Id "Archive ($($sameName[0]))"
     $popups = @([ArcForgeDesktop]::Popups($app.Id))
     Press 'Enter'
-    $dialog = Wait-Dialog "Rename “Field report.zip”"
+    # PowerShell reads a curly quote in the code as the end of a string.
+    $dialog = Wait-Dialog "Rename $([char]0x201C)Field report.zip$([char]0x201D)"
     $status = @(Find-NamesContaining $workspace 'already has')
     if (-not $status.Count) { throw 'The status bar does not say that the name is taken.' }
     Start-Sleep -Milliseconds 1200
     Add-Step 'move the archive to a folder with a file of the same name' `
         @('Alt+F', 'Move archive to', 'Down until the first Archive', 'Enter') (Get-NativeFocus $dialog) ($popups + $status)
     Save-Frame $dialog '11-name-taken'
+    # Explorer hides the suffix unless the user wants to see it, and then the
+    # panel does too. The archive keeps it.
     $renamed = Join-Path $sameName[0] 'Field report 2.zip'
-    $null = Enter-DialogPath $app.Id $renamed
+    $null = Enter-DialogPath $app.Id 'Field report 2'
     Press 'Enter'
     $null = Wait-For 'the archive with its new name' { (Test-Path -LiteralPath $renamed) -and -not (Test-Path -LiteralPath $moved) }
     if ([IO.File]::ReadAllText($taken) -cne 'Another report') { throw 'The move changed the file that was there.' }
@@ -442,7 +445,7 @@ try {
         [ArcForgeDesktop]::Title($workspace) -ceq 'Field report 2.zip - ArcForge' -and (Find-Row $workspace 'Notes.txt')
     }
     Wait-Workspace 'the move'
-    Add-Step 'give it another name' @('type the new path', 'Enter') (Get-WorkspaceFocus) `
+    Add-Step 'give it another name' @('type Field report 2', 'Enter') (Get-WorkspaceFocus) `
         @('the archive is in the folder with the new name, and the file that was there is the same')
 
     Open-MoveMenu
