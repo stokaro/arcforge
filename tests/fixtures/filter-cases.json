@@ -1003,6 +1003,71 @@
       "error": "include.modified) is not valid: enter a date"
     },
     {
+      "name": "a time zone by its name",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "2026-01-31T18:00[America/New_York]"
+          }
+        }
+      },
+      "error": "include.modified) is not valid: a time zone is written as an offset, such as 2026-01-31T18:00-05:00"
+    },
+    {
+      "name": "a time zone by its name after an offset",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "2026-01-31T18:00-05:00[America/New_York]"
+          }
+        }
+      },
+      "error": "not as a name in brackets"
+    },
+    {
+      "name": "a date after the last one",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "9999-12-31"
+          }
+        }
+      },
+      "error": "include.modified) is not valid: enter a date in the years 1 to 9998, such as 2026-01-31"
+    },
+    {
+      "name": "a date before the first one",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "-009999-01-01"
+          }
+        }
+      },
+      "error": "enter a date in the years 1 to 9998"
+    },
+    {
+      "name": "a date with an offset after the last one",
+      "rules": {
+        "version": 1,
+        "include": {
+          "modified": {
+            "test": "since",
+            "value": "9999-12-31T18:00+00:00"
+          }
+        }
+      },
+      "error": "enter a date in the years 1 to 9998"
+    },
+    {
       "name": "a wrong age",
       "rules": {
         "version": 1,

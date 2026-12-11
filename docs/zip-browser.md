@@ -576,8 +576,11 @@ level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
 Files and Names…**. The last one also encrypts the headers. The password is
 typed twice in the platform's prompt, and the read-back that verifies every
 new RAR archive decrypts it with that password. ZIP encryption is not
-written ([#77](https://github.com/stokaro/arcforge/issues/77)). Editing and
-saving an encrypted archive stay off, with the reason in Info.
+written ([#77](https://github.com/stokaro/arcforge/issues/77)). A type
+other than RAR keeps the password that was typed but writes nothing: the
+review says that the type has none, and waits for RAR again or for **No
+Password** in **Options…**. Editing and saving an encrypted archive stay off,
+with the reason in Info.
 
 The CLI reads a password only when asked to: `--ask-password` prompts on
 the terminal without echo, up to three times after a wrong password, and

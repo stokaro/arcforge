@@ -17,7 +17,7 @@ use arcforge_core::settings::Settings;
 use zeroize::Zeroizing;
 
 use super::*;
-use crate::new_archive::platform_case;
+use crate::new_archive::{PanelFormat, platform_case};
 use crate::{FormHost, FormWindow, PasswordAnswer, WorkspaceCommand as C};
 
 struct Shown {
@@ -503,6 +503,160 @@ fn the_password_of_a_preset_comes_from_the_store_or_is_asked_for() {
     assert!(!format!("{:?}", stage.detail()).contains("sentinel"));
 }
 
+const ONLY_RAR: &str = "ArcForge writes a password in RAR archives only.";
+
+/// Answer the save panel with a name in Archives and a type of its list.
+fn pick(stage: &mut Stage, name: &str, wanted: PanelFormat) {
+    stage.workspace.native_picker_request = None;
+    let path = stage.archives().join(name);
+    let creation = stage.workspace.new_archive.as_ref().unwrap();
+    let offered = creation.panel_formats();
+    let index = offered.iter().position(|format| *format == wanted);
+    assert!(index.is_some(), "{offered:?}");
+    stage
+        .workspace
+        .creation_destination_picked(Some(path), index, &stage.context);
+    stage.service();
+}
+
+/// Choose `label` behind the review's Options….
+fn option(stage: &mut Stage, label: &str) {
+    stage.answer("Options…");
+    while !stage.labels().contains(&platform_case(label)) {
+        stage.answer("More Options…");
+    }
+    stage.answer(label);
+}
+
+/// The same for a password the user typed: ZIP and one ZIP per item do not
+/// take it, and nothing is written before the user says No Password.
+#[test]
+fn a_type_without_passwords_never_drops_a_typed_password() {
+    let mut stage = Stage::new(|_, _| {});
+    stage.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("sentinel".into()),
+            confirmation: Some(Zeroizing::new("sentinel".into())),
+            remember: false,
+        }))
+    }));
+    stage.review(C::NewArchive);
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    for answer in ["RAR 5…", "Normal", "Not Solid"] {
+        stage.answer(answer);
+    }
+    option(&mut stage, "Password…");
+    stage.answer("Encrypt Files…");
+    assert!(stage.detail().contains("Password protected;"));
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
+    stage.answer("Store");
+    stage.answer("Classic ZIP");
+    assert!(stage.detail().contains(ONLY_RAR), "{}", stage.detail());
+    option(&mut stage, "One ZIP per Input…");
+    let detail = stage.detail();
+    assert!(
+        detail.contains(ONLY_RAR) && !detail.contains("Choose RAR"),
+        "{detail}"
+    );
+    stage.workspace.native_picker_request = None;
+    stage.answer("Choose Destination Folder…");
+    assert!(
+        stage.workspace.native_picker_request.is_none(),
+        "there is nothing to choose a folder for"
+    );
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    option(&mut stage, "No Password");
+    stage.answer("Choose Destination Folder…");
+    assert!(stage.workspace.native_picker_request.is_some());
+}
+
+/// The preset is for a RAR archive with a password, and the user chooses
+/// another type: the archive is not written without the password until No
+/// Password is chosen, and RAR brings the password back.
+#[test]
+fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
+    let id = CredentialId::new().unwrap();
+    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
+    store
+        .remember(
+            &CredentialKey::for_preset(&id),
+            &ArchivePassword::new("sentinel".into()).unwrap(),
+        )
+        .unwrap();
+    let start = |folder: bool| {
+        let mut stage = Stage::new(|settings, root| {
+            let Preset::Create(mut preset) = rar(PasswordPolicy::Stored(id.clone())) else {
+                unreachable!();
+            };
+            preset.destination = folder.then(|| DestinationPolicy::Folder(root.join("Archives")));
+            add(settings, "Secret", Preset::Create(preset));
+        });
+        stage.workspace.set_credential_store(store.clone());
+        stage.review(LISTED);
+        stage
+    };
+    let written = |stage: &Stage| fs::read_dir(stage.archives()).unwrap().count();
+
+    // A type chosen in the save panel, with the panel as the only way to
+    // write: the panel may choose RAR again, and nothing else is written.
+    let mut stage = start(false);
+    assert!(!stage.detail().contains(ONLY_RAR));
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
+    stage.answer("LZMA2");
+    let detail = stage.detail();
+    assert!(
+        detail.contains(ONLY_RAR)
+            && detail.contains(&platform_case("Choose Destination…"))
+            && detail.contains(&platform_case("No Password")),
+        "{detail}"
+    );
+    stage.answer("Choose Destination…");
+    assert!(stage.workspace.native_picker_request.is_some());
+    pick(&mut stage, "Notes.7z", PanelFormat::SevenZip);
+    assert!(stage.workspace.document.is_none());
+    assert_eq!(written(&stage), 0);
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    // Back to RAR: the password is still there.
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    for answer in ["RAR 5…", "Normal", "Not Solid"] {
+        stage.answer(answer);
+    }
+    let detail = stage.detail();
+    assert!(
+        detail.contains("Password protected; file names are encrypted too.")
+            && !detail.contains(ONLY_RAR),
+        "{detail}"
+    );
+    stage.answer("Choose Destination…");
+    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
+    let document = stage.workspace.document.as_ref().unwrap();
+    assert_ne!(
+        document.snapshot.password_status(),
+        PasswordStatus::NotNeeded
+    );
+
+    // With the folder of the preset, Create Archive asks for no place, so
+    // it is refused itself.
+    let mut stage = start(true);
+    option(&mut stage, "Choose Destination…");
+    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
+    stage.answer("Store");
+    stage.answer("Classic ZIP");
+    stage.answer("Create Archive");
+    assert!(stage.workspace.document.is_none());
+    assert_eq!(written(&stage), 0);
+    assert!(stage.workspace.error.as_ref().unwrap().contains(ONLY_RAR));
+    option(&mut stage, "No Password");
+    assert!(!stage.detail().contains(ONLY_RAR), "{}", stage.detail());
+    stage.answer("Create Archive");
+    assert!(stage.workspace.document.is_some());
+    assert_eq!(written(&stage), 1);
+}
+
 /// Into its new folder in Archives, without logs, and the archive goes to
 /// the Trash.
 fn unpack(folder: &std::path::Path) -> ExtractPreset {
@@ -644,4 +798,182 @@ fn a_filter_that_takes_no_file_says_so_in_the_review() {
         stage.detail()
     );
     assert!(!stage.labels().contains(&platform_case("Create Archive")));
+}
+
+/// A rule about the date and an archive without dates: what stays out for
+/// that reason alone is counted, and what the filter does not want is not.
+#[test]
+fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
+    let rules = r#"{ "version": 1, "include": { "any": [
+        { "name": { "test": "ends_with", "value": ".txt" } },
+        { "all": [
+            { "name": { "test": "ends_with", "value": ".log" } },
+            { "modified": { "test": "since", "value": "2020-01-01" } }
+        ] } ] } }"#;
+    let extract = |names: &[&[u8]], selected: &[EntryId]| {
+        let mut stage = Stage::new(|settings, folder| {
+            let mut preset = unpack(folder);
+            preset.filter = Some(FilterRules::from_json(rules.as_bytes()).unwrap());
+            preset.after = None;
+            add(settings, "Unpack", Preset::Extract(preset));
+        });
+        let archive = stage.folder.path().join("field.zip");
+        let entries: Vec<(&[u8], &[u8], u16)> =
+            names.iter().map(|name| (*name, &b"data"[..], 0)).collect();
+        fs::write(&archive, stored_zip_records(&entries, None)).unwrap();
+        stage.workspace.open(archive, &stage.context);
+        finish_job(&mut stage.workspace);
+        stage
+            .workspace
+            .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+        if !selected.is_empty() {
+            stage.workspace.selected_entries = selected.iter().copied().collect();
+            stage.workspace.extraction.scope = ExtractionScope::Selected;
+        }
+        stage.workspace.start_extraction(&stage.context);
+        finish_job(&mut stage.workspace);
+        assert_eq!(stage.extraction_error(), None);
+        stage
+    };
+    let names: [&[u8]; 4] = [b"notes.txt", b"one.log", b"two.log", b"picture.png"];
+    let stage = extract(&names, &[]);
+    assert_eq!(
+        stage.workspace.error.as_deref(),
+        Some("2 entries were left out: the filter needs a value the archive does not have.")
+    );
+    assert!(
+        stage.workspace.status.starts_with("Extracted 1 file"),
+        "{}",
+        stage.workspace.status
+    );
+    // Of a selection only what is in it counts.
+    let stage = extract(&names, &[0, 1]);
+    assert_eq!(
+        stage.workspace.error.as_deref(),
+        Some("1 entry was left out: the filter needs a value the archive does not have.")
+    );
+    // What the rules do not want is no problem.
+    let stage = extract(&[b"notes.txt", b"picture.png"], &[]);
+    assert_eq!(stage.workspace.error, None);
+}
+
+/// A store with a password for the archive itself and one for the preset,
+/// and what is typed after both.
+#[test]
+fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_prompt() {
+    let rars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars");
+    let id = CredentialId::new().unwrap();
+    let kind = StoreKind::Keychain;
+    let secret = |text: &str| ArchivePassword::new(text.into()).unwrap();
+    let start = |fixture: &str, own: Option<&str>, preset: &str| {
+        let mut stage = Stage::new(|settings, folder| {
+            let values = ExtractPreset {
+                password: Some(PasswordPolicy::Stored(id.clone())),
+                filter: None,
+                after: None,
+                ..unpack(folder)
+            };
+            add(settings, "Unpack", Preset::Extract(values));
+        });
+        let archive = stage.folder.path().join("locked.rar");
+        fs::copy(rars.join(fixture), &archive).unwrap();
+        let memory = Arc::new(MemoryStore::new(kind));
+        let store = RememberedPasswords::new(memory.clone());
+        if let Some(own) = own {
+            store
+                .remember(&CredentialKey::for_archive(&archive).unwrap(), &secret(own))
+                .unwrap();
+        }
+        store
+            .remember(&CredentialKey::for_preset(&id), &secret(preset))
+            .unwrap();
+        stage.workspace.set_credential_store(store);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        stage
+            .workspace
+            .set_native_password_prompt(Box::new(move |request, _| {
+                log.lock().unwrap().push(request.detail);
+                Box::pin(std::future::ready(PasswordAnswer::Typed {
+                    password: Zeroizing::new("password".into()),
+                    confirmation: None,
+                    remember: false,
+                }))
+            }));
+        stage.workspace.open(archive, &stage.context);
+        finish_job(&mut stage.workspace);
+        stage
+            .workspace
+            .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+        (stage, asked, memory)
+    };
+    let extract = |stage: &mut Stage| {
+        stage.workspace.start_extraction(&stage.context);
+        for _ in 0..32 {
+            stage.workspace.wait_for_store();
+            finish_job(&mut stage.workspace);
+            stage
+                .workspace
+                .service_native_picker(&NoNativeParent, &stage.context);
+            if stage.workspace.current.is_none()
+                && stage.workspace.password_prompt.is_none()
+                && stage.workspace.resume_after_unlock.is_none()
+            {
+                break;
+            }
+        }
+        let ExtractionState::Finished(Ok(report)) = &stage.workspace.extraction.state else {
+            panic!("it did not finish: {}", stage.workspace.status);
+        };
+        report.error.clone()
+    };
+    let preset_reads = |store: &MemoryStore| {
+        let account = CredentialKey::for_preset(&id).account().to_owned();
+        let read = format!("read {account}");
+        store.calls().iter().filter(|call| **call == read).count()
+    };
+
+    // The archive's own password opens it, and the preset's is left alone.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("password"), "other");
+    assert_eq!(extract(&mut stage), None);
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(preset_reads(&store), 0);
+
+    // The archive has another password now, which the preset knows.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("former"), "password");
+    assert_eq!(extract(&mut stage), None);
+    assert!(asked.lock().unwrap().is_empty(), "{:?}", asked.lock());
+    assert_eq!(preset_reads(&store), 1);
+
+    // Neither opens it: one question, which says why.
+    let (mut stage, asked, store) = start("rar50/password_aes.rar", Some("former"), "other");
+    assert_eq!(extract(&mut stage), None);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [crate::password_prompt::Retry::Remembered(
+            kind,
+            arcforge_core::archive::PasswordEvidence::CheckValue
+        )
+        .text()]
+    );
+    assert_eq!(preset_reads(&store), 1);
+
+    // RAR 4 shows a wrong password only when a file does not decrypt. The
+    // next try asks, and the preset keeps its password for other archives.
+    let (mut stage, asked, store) = start("rar15_40/encrypted/rar4_password.rar", None, "other");
+    assert!(matches!(
+        extract(&mut stage),
+        Some(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(asked.lock().unwrap().is_empty());
+    stage.workspace.extraction.state = ExtractionState::Editing;
+    stage
+        .workspace
+        .extraction
+        .destination
+        .set_file_name("again");
+    assert_eq!(extract(&mut stage), None);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(preset_reads(&store), 1);
+    assert!(store.holds(b"other"));
 }

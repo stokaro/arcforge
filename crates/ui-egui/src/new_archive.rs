@@ -260,8 +260,10 @@ pub(super) struct NewArchive {
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
-    /// The password for a RAR archive, kept until the archive is written
-    /// or New Archive closes. It is never shown or written anywhere else.
+    /// The password for a RAR archive, kept until the archive is written,
+    /// No Password is chosen or New Archive closes. A type without
+    /// passwords in between leaves it here and is not written. It is never
+    /// shown or written anywhere else.
     encryption: Option<Arc<NewArchiveEncryption>>,
     password_prompt: Option<(PasswordFuture, Waker)>,
     /// The user chose to remember the password in the system's store once
@@ -276,7 +278,8 @@ pub(super) struct NewArchive {
     limits_refused: bool,
     /// The saved preset this archive started with (#48).
     preset: Option<Used<CreatePreset>>,
-    /// The password the preset wants and this archive does not have yet.
+    /// Where the password of this archive comes from: the preset says it,
+    /// or the user typed one. Only No Password takes it away.
     wanted_password: PasswordPolicy,
     /// The preset's folder cannot take the archive, so the panel asks.
     asks_destination: bool,
@@ -664,6 +667,27 @@ impl NewArchive {
             && self.wanted_password != PasswordPolicy::None
     }
 
+    /// Why this archive is not written as it is: it is to have a password,
+    /// and its type has none. Without this the files would be readable for
+    /// everyone who gets the archive, and the user thinks they are not.
+    fn password_problem(&self) -> Option<String> {
+        if self.rar().is_some() || self.wanted_password == PasswordPolicy::None {
+            return None;
+        }
+        let no_password = platform_case("No Password");
+        // One archive per item is never a RAR archive.
+        Some(if self.separate {
+            format!(
+                "ArcForge writes a password in RAR archives only. Choose {no_password} in Options… to create these files without one."
+            )
+        } else {
+            format!(
+                "ArcForge writes a password in RAR archives only. Choose RAR as the type in {}, or {no_password} in Options….",
+                platform_case("Choose Destination…")
+            )
+        })
+    }
+
     fn password_step(&self) -> Step {
         Step::Password {
             names: self
@@ -821,6 +845,9 @@ impl NewArchive {
             items.push(("Password…", 'P', Choice::RarPasswords));
             items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
+        }
+        if self.password_problem().is_some() {
+            items.push(("No Password", 'P', Choice::RarPassword(None)));
         }
         // One ZIP per Input starts with ZIPs, and Format… then chooses
         // another type; combining always writes one ZIP. The write limits
@@ -1118,6 +1145,10 @@ impl NewArchive {
                             let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose {zip} in Options…, Format… to include folders.");
                         }
                     }
+                }
+                if let Some(problem) = self.password_problem() {
+                    warning = true;
+                    let _ = write!(detail, "\n\n{problem}");
                 }
                 if let Some(problem) = &self.problem {
                     let _ = write!(detail, "\n\n{problem}");
@@ -2068,6 +2099,9 @@ impl ArchiveWorkspace {
         }
         creation.step = match answer.entered(true) {
             Some(Entered::Password(password)) => {
+                if creation.wanted_password == PasswordPolicy::None {
+                    creation.wanted_password = PasswordPolicy::Ask;
+                }
                 creation.encryption = Some(Arc::new(NewArchiveEncryption {
                     password,
                     encrypt_names: names,
@@ -2363,6 +2397,14 @@ impl ArchiveWorkspace {
             Choice::Destination | Choice::Create if creation.lacks_password() => {
                 creation.step = creation.password_step();
             }
+            // The save panel has the types, so it may still solve this. The
+            // folder of a preset and the folder panel do not.
+            Choice::Create if creation.password_problem().is_some() => {
+                self.refuse_without_password();
+            }
+            Choice::Destination if creation.separate && creation.password_problem().is_some() => {
+                self.refuse_without_password();
+            }
             Choice::After(run) => {
                 creation.nothing_after = !run;
                 creation.step = Step::Review;
@@ -2378,7 +2420,7 @@ impl ArchiveWorkspace {
                 let task = Task::CheckCreation {
                     inputs: inputs.clone(),
                     options: creation.options.clone(),
-                    encrypted: creation.encryption.is_some(),
+                    encrypted: creation.rar().is_some() && creation.encryption.is_some(),
                 };
                 creation.step = Step::Checking;
                 let previous = self.current;
@@ -2398,17 +2440,21 @@ impl ArchiveWorkspace {
         self.settle_new_type(context);
     }
 
-    /// After a change of type: only a RAR archive takes a password, so
-    /// another format drops it; and choosing a RAR archive or a stream after
-    /// a plan made for a ZIP, or a ZIP after one of those, plans again, so
-    /// the review counts what the chosen output will hold.
-    fn settle_new_type(&mut self, context: &egui::Context) {
-        if let Some(creation) = &mut self.new_archive
-            && creation.rar().is_none()
-        {
-            creation.encryption = None;
-            creation.remember_password = false;
+    /// Back to the review when the archive is to have a password and its
+    /// type has none. The review says what to choose.
+    fn refuse_without_password(&mut self) {
+        if let Some(creation) = &mut self.new_archive {
+            creation.step = Step::Review;
+            self.error = creation.password_problem();
+            self.status = "The new archive was not created.".into();
         }
+    }
+
+    /// After a change of type: choosing a RAR archive or a stream after a
+    /// plan made for a ZIP, or a ZIP after one of those, plans again, so
+    /// the review counts what the chosen output will hold. A password stays,
+    /// also where the type has none: the review then asks what to do.
+    fn settle_new_type(&mut self, context: &egui::Context) {
         if self
             .new_archive
             .as_ref()
@@ -2647,6 +2693,12 @@ impl ArchiveWorkspace {
                 self.status = format!("Choose the settings of the {}.", chosen.name());
                 return;
             }
+        }
+        if creation.password_problem().is_some() {
+            // The panel opens here again.
+            creation.panel_destination = (!creation.separate).then_some(destination);
+            self.refuse_without_password();
+            return;
         }
         let Some(inputs) = creation.inputs.clone() else {
             self.cancel_new_archive();

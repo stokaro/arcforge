@@ -523,6 +523,7 @@ impl ArchiveWorkspace {
             resolved: used.resolve(archive, &self.stored),
             nested: self.levels.is_nested(),
             before: self.extraction_defaults.clone(),
+            password_refused: false,
             used,
         };
         let values = &preset.used.values;
@@ -544,11 +545,24 @@ impl ArchiveWorkspace {
     }
 
     /// The name under which the credential store has the password of the
-    /// preset that the extraction uses.
+    /// preset that the extraction uses, until the archive refused it.
     pub(super) fn extraction_preset_password(&self) -> Option<CredentialId> {
-        match &self.extraction.preset.as_ref()?.used.values.password {
-            Some(PasswordPolicy::Stored(id)) if self.extraction.open => Some(id.clone()),
+        let preset = self.extraction.preset.as_ref()?;
+        match &preset.used.values.password {
+            Some(PasswordPolicy::Stored(id))
+                if self.extraction.open && !preset.password_refused =>
+            {
+                Some(id.clone())
+            }
             _ => None,
+        }
+    }
+
+    /// The archive does not open with the password of the preset, so this
+    /// extraction asks for one.
+    pub(super) fn extraction_preset_password_refused(&mut self) {
+        if let Some(preset) = &mut self.extraction.preset {
+            preset.password_refused = true;
         }
     }
 }
@@ -563,6 +577,8 @@ pub(super) struct ExtractionPreset {
     nested: bool,
     /// The choices the form remembered before.
     before: ExtractionDefaults,
+    /// The archive does not open with the password of the preset.
+    password_refused: bool,
 }
 
 impl ExtractionPreset {

@@ -103,10 +103,20 @@ fn from_file(file: &Path, name: Option<&str>) -> Result<(String, Preset), String
     let read = PresetFile::read(file).map_err(|error| format!("{shown}: {error}"))?;
     let mut presets = read.presets;
     let found = match name {
-        Some(name) => presets
-            .iter()
-            .position(|preset| preset.name == name)
-            .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?,
+        Some(name) => {
+            let mut named = (0..)
+                .zip(&presets)
+                .filter(|(_, preset)| preset.name == name);
+            let (found, _) = named
+                .next()
+                .ok_or_else(|| format!("{shown} has no preset named “{name}”"))?;
+            if named.next().is_some() {
+                return Err(format!(
+                    "{shown} has more than one preset named “{name}”; give each a name of its own"
+                ));
+            }
+            found
+        }
         None if presets.len() == 1 => 0,
         None => {
             return Err(format!(
