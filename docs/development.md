@@ -244,8 +244,9 @@ touches these paths, the first CI job writes a notice; it does not fail the run.
 `ArcForge.app` the way Finder does, with `open -a`, which sends an
 open-documents Apple event. It needs a macOS desktop session, Python 3, and
 no other copy of ArcForge running, since Launch Services would send the
-events there. `--target` unpacks the bundle from `dist/` with `ditto`, as
-CI's macOS native job does; `--app` takes a bundle that is already unpacked:
+events there. `--target` unpacks the bundle from `dist/` with `ditto`, or from
+the folder of `--packages`, as CI's macOS native job does with the free edition
+in `dist-free/`; `--app` takes a bundle that is already unpacked:
 
 ```sh
 cargo xtask package
