@@ -1,3 +1,4 @@
+use arcforge_core::EditionFeature;
 use arcforge_core::archive::{EntryKind, NameState};
 use egui::{
     Event, ImeEvent, TextBuffer,
@@ -9,6 +10,8 @@ use super::{ArchiveWorkspace, RowKey, edits::EditAction, keys, row_key};
 
 pub(super) struct InlineRename {
     pub key: RowKey,
+    /// The editor gives the folder New Folder just added its first name.
+    pub first_name: bool,
     pub text: String,
     pub reveal: Option<usize>,
     original: String,
@@ -108,9 +111,13 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn begin_inline_rename(&mut self, context: &egui::Context) {
-        if !self.toolbar_state().can_rename {
-            return;
+        if self.toolbar_state().can_rename {
+            self.open_name_editor(false, context);
         }
+    }
+
+    /// Open the editor on the selected row.
+    pub(super) fn open_name_editor(&mut self, first_name: bool, context: &egui::Context) {
         let Some(document) = self.document.as_ref() else {
             return;
         };
@@ -155,6 +162,7 @@ impl ArchiveWorkspace {
         self.error = None;
         self.inline_rename = Some(InlineRename {
             key,
+            first_name,
             text: basename.to_owned(),
             reveal: Some(index),
             original: basename.to_owned(),
@@ -335,13 +343,21 @@ impl ArchiveWorkspace {
         if !commit || rename.preedit_backup.is_some() || rename.text == rename.original {
             return;
         }
-        self.edit(
-            EditAction::Rename {
-                key: rename.key.clone(),
+        let action = match &rename.key {
+            // The folder is not in the archive yet, so this renames nothing
+            // and an edition without Rename has it too.
+            RowKey::Folder(folder) if rename.first_name && !self.has(EditionFeature::Renaming) => {
+                EditAction::NameNewFolder {
+                    folder: folder.clone(),
+                    name: rename.text.clone(),
+                }
+            }
+            key => EditAction::Rename {
+                key: key.clone(),
                 name: rename.text.clone(),
             },
-            context,
-        );
+        };
+        self.edit(action, context);
         if self.edit_pending {
             self.rename_in_flight = Some(rename);
         } else {

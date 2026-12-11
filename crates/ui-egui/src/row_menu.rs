@@ -761,7 +761,7 @@ impl ArchiveWorkspace {
 
     fn open_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2, show_shortcuts: bool) {
         let mut menu = ContextMenu {
-            entries,
+            entries: super::edition::offered(self.edition(), entries),
             anchor,
             show_shortcuts,
         };
@@ -867,6 +867,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn run_menu_command(&mut self, command: MenuCommand, context: &egui::Context) {
+        if !self.offers_menu_command(&command) {
+            return;
+        }
         match command {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
@@ -1430,7 +1433,7 @@ impl ArchiveWorkspace {
                 }
                 entries.push(item(
                     if preferred.is_some() {
-                        "Open in Preferred Editor"
+                        self.preferred_editor_titles().0
                     } else {
                         "Open in Default App"
                     },
@@ -1462,7 +1465,7 @@ impl ArchiveWorkspace {
                     });
                     if super::open_with::preferred_key(&entry.name.display).is_some() {
                         entries.push(MenuEntry::Submenu {
-                            title: platform_case("Preferred Editor"),
+                            title: platform_case(self.preferred_editor_titles().1),
                             enabled: can_open,
                             entries: super::open_with::preferred_entries(
                                 entry.id,

@@ -45,6 +45,11 @@ pub(super) enum EditAction {
         parent: String,
         name: String,
     },
+    /// Give the folder the last step added another name, as the same step.
+    NameNewFolder {
+        folder: String,
+        name: String,
+    },
     /// Apply the reviewed disk-input plan as one undo step.
     AddInputs(InputPlan),
     /// Pin the approved editor save and replace its original entry.
@@ -297,6 +302,23 @@ impl EditHistory {
                 bytes,
             });
         }
+    }
+
+    /// Take back the last step when it added `folder` and nothing else.
+    pub fn take_back_folder(&mut self, folder: &str) -> bool {
+        let added = self.undo.back().is_some_and(|batch| {
+            matches!(batch.change, ChangeBatch::Folders)
+                && batch.files.is_none()
+                && batch.folders.as_ref().is_some_and(|change| {
+                    change.removed.is_empty()
+                        && matches!(&*change.added, [only] if **only == *folder)
+                })
+        });
+        if added {
+            self.undo();
+            self.redo.pop();
+        }
+        added
     }
 
     /// The step that replaces the staged files with `after`, and its

@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use arcforge_core::EditionFeature;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::post_action::{
     ArchivedInputs, PlanError, PostActionHost, PostActionOperation, PostActionPlan, PostActions,
@@ -358,8 +359,12 @@ impl ArchiveWorkspace {
             .filter(move |(_, preset)| preset.kind() == kind)
     }
 
-    /// The presets a menu offers for `kind`.
+    /// The presets a menu offers for `kind`: none in an edition without
+    /// them, which leaves the saved ones and the default as they are.
     pub(super) fn preset_menu(&self, kind: PresetKind) -> PresetMenu {
+        if !self.has(EditionFeature::Automation) {
+            return PresetMenu::default();
+        }
         let default = self.stored.default_preset_id(kind);
         let mut menu = PresetMenu::default();
         for (item, _) in self.listed_presets(kind) {
@@ -385,6 +390,9 @@ impl ArchiveWorkspace {
         values: impl Fn(&Preset) -> Option<T>,
         problem: impl Fn(&Self, &Used<T>) -> Option<String>,
     ) -> Result<Option<Used<T>>, ()> {
+        if !self.has(EditionFeature::Automation) {
+            return Ok(None);
+        }
         let item = match choice {
             Some(PresetChoice::Nothing) => None,
             Some(PresetChoice::Listed(index)) => self.listed_presets(kind).nth(index),

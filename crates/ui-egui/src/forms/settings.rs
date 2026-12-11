@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use arcforge_core::EditionFeature;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
 use arcforge_core::settings::{
@@ -234,6 +235,9 @@ impl ArchiveWorkspace {
             .filter(|page| match page {
                 SettingsPage::Toolbar => !cfg!(target_os = "macos"),
                 SettingsPage::Passwords => self.credential_store().is_some(),
+                SettingsPage::Filters | SettingsPage::Presets => {
+                    self.has(EditionFeature::Automation)
+                }
                 _ => true,
             })
             .collect()
@@ -790,7 +794,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::RESET,
                     "Settings",
-                    "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets.",
+                    if self.has(EditionFeature::Automation) {
+                        "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets."
+                    } else {
+                        "Returns every choice, the panes and the folders in Files to their defaults."
+                    },
                     press("Reset Settings…"),
                 )
             },

@@ -27,6 +27,7 @@ use arcforge_core::archive::{
     escape_display,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
+use arcforge_core::{BuildVariant, EditionFeature};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::file_picker::{SaveFormat, SaveFormats};
@@ -245,6 +246,8 @@ struct BatchResult {
 
 #[derive(Default)]
 pub(super) struct NewArchive {
+    /// What the edition can write decides which types are offered.
+    edition: BuildVariant,
     write_profile: ZipWriteProfile,
     step: Step,
     sources: Vec<PathBuf>,
@@ -378,6 +381,16 @@ impl PanelFormat {
             Self::Tar(None) => "TAR archive".into(),
             Self::Tar(Some(format)) => format!("TAR archive with {}", format.name()),
             Self::Stream(format) => format!("{} file", format.name()),
+        }
+    }
+
+    /// The part of the type list it is in: the archives with an index, the
+    /// TARs, or one file on its own.
+    const fn group(self) -> u8 {
+        match self {
+            Self::Zip | Self::SevenZip | Self::Rar => 0,
+            Self::Tar(_) => 1,
+            Self::Stream(_) => 2,
         }
     }
 
@@ -762,16 +775,20 @@ impl NewArchive {
         }
     }
 
-    /// Whether the archive is written with a password, as the review says.
-    fn encryption_line(&self) -> &'static str {
-        match (self.rar(), &self.encryption) {
+    /// Whether the archive is written with a password, as the review says
+    /// in an edition where one can be.
+    fn encryption_line(&self) -> Option<&'static str> {
+        if !self.edition.has(EditionFeature::ProtectedArchives) {
+            return None;
+        }
+        Some(match (self.rar(), &self.encryption) {
             (None, _) => "Encryption is unavailable.",
             (Some(_), None) => "No password.",
             (Some(_), Some(encryption)) if encryption.encrypt_names => {
                 "Password protected; file names are encrypted too."
             }
             (Some(_), Some(_)) => "Password protected; file names stay visible.",
-        }
+        })
     }
 
     /// The labels of the settings behind the review's Options…, as the
@@ -898,13 +915,7 @@ fn save_formats(
             .map(|(index, format)| SaveFormat {
                 name: format.name(),
                 extension: format.extension().into(),
-                // ZIP, 7z and RAR; the TARs; one file on its own.
-                separated: index > 0
-                    && matches!(
-                        (formats[index - 1], format),
-                        (PanelFormat::Rar, PanelFormat::Tar(_))
-                            | (PanelFormat::Tar(_), PanelFormat::Stream(_))
-                    ),
+                separated: index > 0 && formats[index - 1].group() != format.group(),
             })
             .collect(),
         selected: formats
@@ -928,7 +939,9 @@ impl NewArchive {
     /// The types the save panel offers for the reviewed plan: ZIP, 7z, RAR
     /// and the TARs, and for one file the single-file formats as well.
     pub(super) fn panel_formats(&self) -> Vec<PanelFormat> {
-        panel_formats(self.single_file().is_some())
+        let mut formats = panel_formats(self.single_file().is_some());
+        formats.retain(|format| self.edition.creates(format.default_format()));
+        formats
     }
 
     /// The save panel's title, suggested name, folder and types. One file
@@ -1060,9 +1073,11 @@ impl NewArchive {
                 let sevenz = self.sevenz();
                 let tar = self.tar();
                 let (compression, size) = self.settings();
-                let encryption = self.encryption_line();
+                let encryption = self
+                    .encryption_line()
+                    .map_or_else(String::new, |line| format!("{line}\n"));
                 let mut detail = format!(
-                    "{} · {} · {compression} · {size}\n{encryption}\n{}",
+                    "{} · {} · {compression} · {size}\n{encryption}{}",
                     super::counted(summary.added as u64, "entry", "entries"),
                     super::format_bytes(summary.bytes),
                     if summary.skipped == 0 { String::new() } else {
@@ -1197,7 +1212,10 @@ impl NewArchive {
                     actions.push(("More Options…", 'M', Choice::OptionsPage(next)));
                 }
                 let (compression, size) = self.settings();
-                let mut detail = format!("{compression} · {size}\n{}", self.encryption_line());
+                let mut detail = format!("{compression} · {size}");
+                if let Some(encryption) = self.encryption_line() {
+                    let _ = write!(detail, "\n{encryption}");
+                }
                 if self.options.format == CreateFormat::Zip {
                     let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                 }
@@ -1913,6 +1931,7 @@ impl ArchiveWorkspace {
     pub(super) fn begin_new_archive(&mut self) {
         self.cancel_worker();
         let mut creation = NewArchive {
+            edition: self.edition(),
             write_profile: self.zip_write_profile,
             problem: self.preset_left_out.take(),
             ..NewArchive::default()
@@ -3211,6 +3230,62 @@ mod tests {
                 .collect::<Vec<_>>(),
             cased(&["Add Files…", "Add Folders…", "Review Contents…"])
         );
+    }
+
+    /// The save panel of the free edition has no 7z and RAR, the review
+    /// does not name what is missing, and the worker refuses both (#784).
+    #[test]
+    fn the_free_edition_offers_zip_and_tar_and_no_password() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("notes.txt");
+        std::fs::write(&file, b"meeting notes").unwrap();
+        let context = egui::Context::default();
+        let reviewed = |edition| {
+            let mut workspace = ArchiveWorkspace {
+                edition,
+                ..ArchiveWorkspace::default()
+            };
+            plan(&mut workspace, &context, vec![file.clone()]);
+            workspace
+        };
+        let full = reviewed(BuildVariant::Full);
+        let free = reviewed(BuildVariant::Free);
+        let formats =
+            |workspace: &ArchiveWorkspace| workspace.new_archive.as_ref().unwrap().panel_formats();
+        let mut without = formats(&full);
+        without.retain(|format| !matches!(format, PanelFormat::Rar | PanelFormat::SevenZip));
+        assert_eq!(formats(&free), without);
+        let creation = free.new_archive.as_ref().unwrap();
+        let separated: Vec<_> = creation
+            .destination_request()
+            .3
+            .formats
+            .iter()
+            .filter(|format| format.separated)
+            .map(|format| format.name.clone())
+            .collect();
+        assert_eq!(separated, ["TAR archive", "gzip file"]);
+
+        assert!(shown(&full).detail.contains("Encryption is unavailable."));
+        let detail = shown(&free).detail;
+        assert!(!detail.contains("ncrypt"), "{detail}");
+
+        let checked = |format, encrypted| {
+            let task = super::super::jobs::Task::CheckCreation {
+                inputs: creation.inputs.clone().unwrap(),
+                options: CreateOptions {
+                    format,
+                    ..creation.options
+                },
+                encrypted,
+            };
+            super::super::edition::check(BuildVariant::Free, &task).is_ok()
+        };
+        assert!(checked(CreateFormat::Zip, false));
+        assert!(checked(PanelFormat::Tar(None).default_format(), false));
+        assert!(!checked(CreateFormat::Zip, true));
+        assert!(!checked(PanelFormat::Rar.default_format(), false));
+        assert!(!checked(PanelFormat::SevenZip.default_format(), false));
     }
 
     /// Answer action `index` of the alert New Archive shows, then let a job

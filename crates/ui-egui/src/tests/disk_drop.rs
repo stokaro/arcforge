@@ -13,7 +13,7 @@ impl egui::DroppedFile for DiskFile {
     }
 }
 
-fn drop_from_disk(
+pub(super) fn drop_from_disk(
     workspace: &mut ArchiveWorkspace,
     context: &egui::Context,
     files: impl IntoIterator<Item = PathBuf>,

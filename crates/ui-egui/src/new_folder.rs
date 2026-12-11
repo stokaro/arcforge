@@ -88,7 +88,9 @@ impl ArchiveWorkspace {
         match index {
             Some(index) => {
                 self.select_row(index, egui::Modifiers::NONE);
-                self.begin_inline_rename(context);
+                if self.toolbar_state().can_new_folder && self.rename_selection_available() {
+                    self.open_name_editor(true, context);
+                }
             }
             // The rows are being rebuilt; try again when they arrive.
             None if self.current.is_some() => self.created_folder = Some(folder.to_owned()),

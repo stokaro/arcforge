@@ -779,6 +779,7 @@ fn the_review_reports_reading_macos_metadata() {
         request: 1,
     };
     let request = jobs::Request {
+        edition: arcforge_core::BuildVariant::Full,
         ticket,
         order: Default::default(),
         cancel: CancellationToken::new(),

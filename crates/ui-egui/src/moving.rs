@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
+use arcforge_core::EditionFeature;
 use arcforge_core::archive::{ArchiveCapability, ArchiveSnapshot};
 
 use super::edits::EditAction;
@@ -343,8 +344,10 @@ impl ArchiveWorkspace {
         };
         let verb = if copy_modifier(context) {
             "Copy"
-        } else {
+        } else if self.has(EditionFeature::Renaming) {
             "Move"
+        } else {
+            return;
         };
         let text = match payload.len() {
             1 => format!("{verb} 1 item"),
