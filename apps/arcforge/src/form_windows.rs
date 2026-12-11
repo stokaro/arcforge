@@ -1,6 +1,7 @@
-//! Show Settings, Activity and Find a Command with the platform's toolkit:
-//! AppKit windows beside the archive window, and Win32 dialogs. The
-//! workspace says what the windows hold and gets what the user did.
+//! Show the secondary windows, such as Settings and Activity, with the
+//! platform's toolkit: AppKit windows beside the archive window, and Win32
+//! dialogs. The workspace says what the windows hold and gets what the user
+//! did.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -135,6 +136,7 @@ fn show<W: HasWindowHandle + ?Sized>(
         FormWindow::Settings => "ArcForgeSettings",
         FormWindow::Activity => "ArcForgeActivity",
         FormWindow::Commands => "ArcForgeCommands",
+        FormWindow::Filter => "ArcForgeFilter",
     };
     Native::open(owner, identifier, form, notify)
 }

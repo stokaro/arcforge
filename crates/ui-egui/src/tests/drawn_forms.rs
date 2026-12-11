@@ -120,7 +120,7 @@ fn the_arrow_keys_change_the_page_of_settings() {
     assert_eq!(drawn.page(), "Advanced", "the last page stays");
     drawn.press(Key::ArrowUp, Modifiers::NONE);
     // Without a password store there is no Passwords page between them.
-    assert_eq!(drawn.page(), "Places");
+    assert_eq!(drawn.page(), "Filters");
 
     // The pages are one Tab stop, so the next one is on the page.
     drawn.press(Key::Home, Modifiers::NONE);

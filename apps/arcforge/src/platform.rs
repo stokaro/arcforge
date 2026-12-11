@@ -2086,7 +2086,7 @@ fn workspace_command(
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
     use arcforge_core::archive::{ListingFormat, ListingScope, UpdateMode};
     use arcforge_platform_macos::Command as Native;
-    use arcforge_ui_egui::{Column, HelpItem, WorkspaceCommand as Workspace};
+    use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
         | Native::OpenPathAnswered { .. }
@@ -2194,6 +2194,7 @@ fn workspace_command(
         Native::RefreshSelectedPlace => Workspace::RefreshSelectedPlace,
         Native::SelectAll => Workspace::SelectAll,
         Native::ClearSelection => Workspace::ClearSelection,
+        Native::SelectByFilter => Workspace::SelectByFilter(FilterStart::Last),
         Native::Cut => Workspace::Cut,
         Native::Copy => Workspace::Copy,
         Native::Paste => Workspace::Paste,
@@ -2320,6 +2321,7 @@ fn native_state(
         can_quick_look: state.can_open_preview_window,
         can_select_all: state.can_select_all,
         can_clear_selection: state.can_clear_selection,
+        can_select_by_filter: state.can_select_by_filter,
         can_cancel: state.can_cancel,
         can_search: state.can_search,
         can_search_files: state.can_search_files,

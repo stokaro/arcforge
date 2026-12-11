@@ -26,6 +26,9 @@ mod file_icons;
 mod file_picker;
 mod filename_review;
 mod filesystem;
+mod filter_preview;
+mod filter_rules;
+mod filter_selection;
 mod folder_list;
 mod forms;
 pub mod gtk_alert;
@@ -95,7 +98,7 @@ pub use file_icons::{FileIconArtwork, FileIconSource};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
-pub use forms::{FormHost, FormUpdate, FormWindow, SettingsPage};
+pub use forms::{FilterStart, FormHost, FormUpdate, FormWindow, SettingsPage};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
 pub use open_path::{
@@ -281,6 +284,8 @@ pub enum WorkspaceCommand {
     RefreshSelectedPlace,
     SelectAll,
     ClearSelection,
+    /// Edit > Select by Filter: choose entries by rules (#47).
+    SelectByFilter(FilterStart),
     CancelOperation,
     Cut,
     Copy,
@@ -352,6 +357,7 @@ pub struct ToolbarState {
     pub can_open_preview_window: bool,
     pub can_select_all: bool,
     pub can_clear_selection: bool,
+    pub can_select_by_filter: bool,
     pub can_cancel: bool,
     pub can_search: bool,
     pub can_search_files: bool,
@@ -654,6 +660,9 @@ pub struct ArchiveWorkspace {
     /// A command chosen while the inline editor was open; it runs once the
     /// typed name is staged.
     command_after_rename: Option<WorkspaceCommand>,
+    saved_filters: arcforge_core::settings::saved::SavedList<arcforge_core::archive::FilterRules>,
+    /// What Select by Filter chose, until the list shows it.
+    selecting: Option<filter_selection::Selecting>,
     /// A folder New Folder just added; the next frame selects it and opens
     /// its name editor.
     created_folder: Option<String>,
@@ -1132,6 +1141,8 @@ impl ArchiveWorkspace {
             apple_double: apple_double_view::AppleDoubleViews::default(),
             apple_double_section_height: 0.0,
             command_after_rename: None,
+            saved_filters: Settings::default().saved(),
+            selecting: None,
             created_folder: None,
             comment_draft: None,
             clipboard: None,
@@ -1557,6 +1568,7 @@ impl ArchiveWorkspace {
                 && self.selected_folder.is_none(),
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
+            can_select_by_filter: has_archive && self.can_open_settings(),
             can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
                     .cleanup_review
@@ -2584,6 +2596,13 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ClearSelection if !self.blocks_selection && self.workspace_idle() => {
                 self.clear_selection();
             }
+            // Settings opens a filter to edit it, which needs no archive.
+            WorkspaceCommand::SelectByFilter(start)
+                if self.can_open_settings()
+                    && (self.document.is_some() || start != FilterStart::Last) =>
+            {
+                self.open_filter(start);
+            }
             WorkspaceCommand::SelectAll if self.preview_window_focused(context) => {
                 self.preview_all_text_selected = true;
                 context.request_repaint();
@@ -3143,6 +3162,7 @@ impl ArchiveWorkspace {
         {
             self.dispatch_command(command, ui.ctx());
         }
+        self.finish_filter_selection(ui.ctx());
         self.finish_reveal(ui.ctx());
         self.poll_apple_double(ui.ctx());
         if let Some(folder) = self.created_folder.take() {

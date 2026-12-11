@@ -13,10 +13,10 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use arcforge_core::activity::ActivityRetention;
-use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, escape_display};
+use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
-    SizeUnits, WindowSize, ZipWriteProfile,
+    SizeUnits, WindowSize, ZipWriteProfile, saved::SavedList,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -73,6 +73,7 @@ pub(super) enum Change {
     ActivityRetention(ActivityRetention),
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
+    Filters(SavedList<FilterRules>),
     ResetOwned,
 }
 
@@ -117,6 +118,7 @@ impl Change {
             Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
+            Self::Filters(list) => settings.set_saved(list),
             Self::ResetOwned => settings.reset_owned(),
         }
     }
@@ -144,6 +146,7 @@ impl Change {
             Self::ActivityRetention(_) => "size of the activity log",
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
+            Self::Filters(_) => "saved filters",
             Self::ResetOwned => "workspace settings",
         }
     }
@@ -354,7 +357,7 @@ pub(super) struct ResetSettingsDialog {
 fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
-        detail: "This removes everything you chose in Settings, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
+        detail: "This removes everything you chose in Settings, the saved filters, the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay.".into(),
         details: None,
         actions: vec![AlertAction {
             label: "Reset Settings".into(),
@@ -660,6 +663,7 @@ impl ArchiveWorkspace {
         self.leave_out_download_mark = false;
         self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
+        self.saved_filters = Settings::default().saved();
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
@@ -809,6 +813,7 @@ impl ArchiveWorkspace {
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
                 self.favorite_places = settings.favorite_places();
+                self.saved_filters = settings.saved();
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
                     self.inspector_width = sizes.inspector;

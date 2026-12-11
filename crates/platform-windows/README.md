@@ -104,13 +104,14 @@ and COM interfaces on the same thread.
   revision. The dialog shows the full review notice in a scrollable,
   read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
 
-- Settings, Activity and Find a Command show an `arcforge-form` `Form` in a
-  resizable dialog with system controls. `FormWindow` runs each one on a
-  thread of its own with its own message loop. The archive window leaves a
-  new form in a mailbox and posts a message. Nothing waits for the other
-  thread, except `close`, which returns when the window is gone and its owner
-  is on again. It answers sent messages meanwhile, because enabling and
-  activating the owner sends some to the archive window's thread.
+- Settings, Activity, Find a Command and Select by Filter show an
+  `arcforge-form` `Form` in a resizable dialog with system controls.
+  `FormWindow` runs each one on a thread of its own with its own message loop.
+  The archive window leaves a new form in a mailbox and posts a message.
+  Nothing waits for the other thread, except `close`, which returns when the
+  window is gone and its owner is on again. It answers sent messages
+  meanwhile, because enabling and activating the owner sends some to the
+  archive window's thread.
 - Both dialog procedures read their session from `DWLP_USER`, which the
   creation parameter sets. The session outlives its windows and is cleared
   with their last message. Nothing in it stays borrowed across a call that

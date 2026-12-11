@@ -442,6 +442,7 @@ dependencies = [
  "png",
  "raw-window-handle",
  "rfd",
+ "serde_json",
  "skrifa 0.44.0",
  "tempfile",
  "tiff",

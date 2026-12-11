@@ -1,5 +1,5 @@
-//! The secondary windows: Settings (#142, #144), Activity (#147) and Find a
-//! Command (#146).
+//! The secondary windows: Settings (#142, #144), Activity (#147), Find a
+//! Command (#146) and Select by Filter (#47).
 //!
 //! The workspace describes an open window as an [`arcforge_form::Form`]. The
 //! macOS and Windows shells show it with their own controls; elsewhere the
@@ -10,7 +10,9 @@
 mod activity;
 mod commands;
 mod drawn;
+mod filter;
 mod formats;
+mod saved_filters;
 mod settings;
 
 pub(super) use activity::ClearLog;
@@ -23,6 +25,7 @@ pub(super) use commands::find_commands;
 use super::row_menu::MenuCommand;
 use super::{ArchiveWorkspace, WorkspaceCommand};
 
+pub use filter::FilterStart;
 pub use settings::SettingsPage;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -30,10 +33,11 @@ pub enum FormWindow {
     Settings,
     Activity,
     Commands,
+    Filter,
 }
 
 impl FormWindow {
-    pub const ALL: [Self; 3] = [Self::Settings, Self::Activity, Self::Commands];
+    pub const ALL: [Self; 4] = [Self::Settings, Self::Activity, Self::Commands, Self::Filter];
 }
 
 /// A row's key made from what the row stands for (FNV-1a), so an event for
@@ -52,8 +56,9 @@ pub enum FormHost {
     Drawn,
     /// The platform, beside the archive window: macOS.
     Modeless,
-    /// The platform. Settings and Find a Command hold the archive window
-    /// until they close, as Windows dialogs do; Activity does not.
+    /// The platform. Settings, Find a Command and Select by Filter hold the
+    /// archive window until they close, as Windows dialogs do; Activity
+    /// does not.
     Modal,
 }
 
@@ -76,6 +81,9 @@ pub(super) struct Forms {
     settings: Option<settings::State>,
     activity: Option<activity::State>,
     commands: Option<commands::State>,
+    filter: Option<filter::State>,
+    /// The rules of Select by Filter when it closed.
+    last_filter: Option<filter::Rules>,
     /// What each window of the platform shows, by [`FormWindow`].
     shown: [Option<Form>; FormWindow::ALL.len()],
     activate: [bool; FormWindow::ALL.len()],
@@ -99,6 +107,7 @@ impl Forms {
             FormWindow::Settings => self.settings.is_some(),
             FormWindow::Activity => self.activity.is_some(),
             FormWindow::Commands => self.commands.is_some(),
+            FormWindow::Filter => self.filter.is_some(),
         }
     }
 
@@ -116,6 +125,11 @@ impl Forms {
             FormWindow::Settings => self.settings = None,
             FormWindow::Activity => self.activity = None,
             FormWindow::Commands => self.commands = None,
+            FormWindow::Filter => {
+                if let Some(state) = self.filter.take() {
+                    self.last_filter = Some(state.into_rules());
+                }
+            }
         }
         self.queries[window as usize].clear();
     }
@@ -126,10 +140,18 @@ impl Forms {
             .into_iter()
             .any(|window| self.is_modal(window) && self.is_open(window))
     }
+
+    /// A window of the platform that holds the archive window is still on
+    /// screen, also when the workspace closed it in this frame.
+    pub(super) fn holds_archive_window(&self) -> bool {
+        FormWindow::ALL
+            .into_iter()
+            .any(|window| self.is_modal(window) && self.shown[window as usize].is_some())
+    }
 }
 
 impl ArchiveWorkspace {
-    /// Let the platform show Settings, Activity and Find a Command.
+    /// Let the platform show these windows.
     pub fn set_form_host(&mut self, host: FormHost) {
         self.forms.host = host;
     }
@@ -138,8 +160,8 @@ impl ArchiveWorkspace {
         self.forms.is_open(window)
     }
 
-    /// Settings and Find a Command change what the archive window does, so
-    /// they wait for a running operation or an open question.
+    /// Settings, Find a Command and Select by Filter change what the archive
+    /// window does, so they wait for a running operation or an open question.
     /// Beside it, as on macOS, they change only what comes next.
     pub(super) fn can_open_settings(&self) -> bool {
         self.forms.host == FormHost::Modeless || self.workspace_idle() && !self.extraction.open
@@ -241,6 +263,7 @@ impl ArchiveWorkspace {
             FormWindow::Settings => self.settings_form(context),
             FormWindow::Activity => self.activity_form(),
             FormWindow::Commands => self.commands_form(context),
+            FormWindow::Filter => self.filter_form(context),
         }
     }
 
@@ -253,10 +276,7 @@ impl ArchiveWorkspace {
         }
         // A window that holds the archive window closes first, and the host
         // hears of that at the end of this call.
-        let holds = FormWindow::ALL.into_iter().any(|window| {
-            self.forms.is_modal(window) && self.forms.shown[window as usize].is_some()
-        });
-        if holds {
+        if self.forms.holds_archive_window() {
             if self.forms.after_close.is_some() {
                 context.request_repaint();
             }
@@ -308,6 +328,7 @@ impl ArchiveWorkspace {
             FormWindow::Settings => "Settings",
             FormWindow::Activity => "the activity log",
             FormWindow::Commands => "the list of commands",
+            FormWindow::Filter => "Select by Filter",
         };
         self.error = Some(arcforge_core::archive::escape_display(&format!(
             "Could not open {name}: {reason}"
@@ -335,6 +356,7 @@ impl ArchiveWorkspace {
                 FormWindow::Settings => self.apply_settings_event(event, context),
                 FormWindow::Activity => self.apply_activity_event(event, context),
                 FormWindow::Commands => self.apply_commands_event(event, context),
+                FormWindow::Filter => self.apply_filter_event(event, context),
             }
             self.forms.answer[window as usize] = true;
         }

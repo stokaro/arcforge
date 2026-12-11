@@ -44,6 +44,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("appearance", "theme dark light"),
     ("settings", "preferences options configuration"),
     ("search", "find filter"),
+    ("by filter", "rules pattern glob wildcard exclude matching"),
     ("inspector", "info details preview"),
     ("encoding", "charset codepage names"),
     ("password", "forget keychain keyring"),
