@@ -2,7 +2,7 @@
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-#[path = "../../platform-windows/src/filesystem.rs"]
+#[path = "windows/filesystem.rs"]
 mod windows;
 
 #[cfg(windows)]
@@ -17,7 +17,7 @@ pub use windows::{
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-#[path = "../../platform-windows/src/console.rs"]
+#[path = "windows/console.rs"]
 mod windows_console;
 
 /// The console, read without echo, for the command-line password prompt,
@@ -27,7 +27,7 @@ pub use windows_console::{ConsoleModeRestore, RawConsole, on_console_interrupt};
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-#[path = "../../platform-macos/src/filesystem.rs"]
+#[path = "macos/filesystem.rs"]
 mod macos;
 
 #[cfg(target_os = "macos")]
@@ -38,32 +38,32 @@ pub use macos::{
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-#[path = "../../platform-macos/src/keychain.rs"]
+#[path = "macos/keychain.rs"]
 mod macos_keychain;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-#[path = "../../platform-windows/src/credentials.rs"]
+#[path = "windows/credentials.rs"]
 mod windows_credentials;
 
 #[cfg(target_os = "linux")]
-#[path = "../../platform-linux/src/secret_service.rs"]
+#[path = "linux/secret_service.rs"]
 mod linux_secret_service;
 
 mod credentials;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-#[path = "../../platform-macos/src/memory.rs"]
+#[path = "macos/memory.rs"]
 mod macos_memory;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-#[path = "../../platform-windows/src/memory.rs"]
+#[path = "windows/memory.rs"]
 mod windows_memory;
 
 #[cfg(target_os = "linux")]
-#[path = "../../platform-linux/src/memory.rs"]
+#[path = "linux/memory.rs"]
 mod linux_memory;
 
 // The physical memory this process can take now without making the
