@@ -3,7 +3,7 @@
 // Opens a small ZIP with a folder, starts VoiceOver and sends Quartz key
 // events: arrow keys on the archive rows and in the Files tree, the Tab
 // trail through the list, VO-Shift-F5 on each AppKit control, VO-Backslash
-// on a folder, VoiceOver cursor moves over a multiple selection, the rotor,
+// on a folder of both lists, VoiceOver cursor moves over a multiple selection, the rotor,
 // View > Sort By and a VO-Right sweep across the window. The folder and the
 // multiple selection are then repeated on a plain NSOutlineView, to compare
 // with what a native list does. New ArcForge windows show the first entry
@@ -392,7 +392,26 @@ main: do {
         rowStates(target).first { ($0["name"] ?? "").hasPrefix(prefix) }
     }
 
-    // Before VoiceOver starts: select Guide.txt and choose View > Inspector >
+    // Before VoiceOver starts: Right opens a folder and Left closes it.
+    var plainKeys: [String: Any] = [:]
+    for _ in 0..<4 where selection(app) != ["Docs"] {
+        send(rowNamed("Docs")?["AXSelected"] == "missing" || selection(app).isEmpty ? 125 : 126, [])
+        pause(0.4)
+    }
+    plainKeys["selected"] = selection(app)
+    for (code, key, opens) in [(CGKeyCode(124), "Right", true), (123, "Left", false)] {
+        send(code, [])
+        pause(1.2)
+        let docs = rowNamed("Docs") ?? [:]
+        plainKeys[key] = ["AXDisclosing": docs["AXDisclosing"] ?? "missing", "rows": rowLabels(app)] as [String: Any]
+        if docs["AXDisclosing"] != "\(opens)" || (rowNamed("Readme.txt") != nil) != opens {
+            problems.append("Without VoiceOver, \(key) does not \(opens ? "open" : "close") Docs: \(plainKeys[key] ?? "")")
+        }
+    }
+    note("Right and Left without VoiceOver", plainKeys)
+    report["right_and_left_without_voiceover"] = plainKeys
+
+    // Then select Guide.txt and choose View > Inspector >
     // Information from the keyboard, so that the checksum pop-up is shown.
     var prepared: [String: Any] = [:]
     for _ in 0..<5 where rowNamed("Guide.txt")?["AXSelected"] != "true" {
@@ -962,6 +981,19 @@ main: do {
                              "help": press(4, vo.union(.maskShift), "VO-Shift-H (help tag)", phase: "files", listening: 3)]
     press(123, [], "Left (to Downloads)", phase: "files", listening: 1.2)
     press(123, [], "Left (closes Downloads)", phase: "files", listening: 1.5)
+    // The same folder with VoiceOver's own key (#767).
+    _ = cursorToFocus("files")
+    if !voiceOverCursor().contains("Downloads") { _ = cursorTo("Downloads", "AXRow", phase: "files") }
+    var withBackslash: [String: Any] = ["vo_cursor": voiceOverCursor()]
+    for name in ["opens", "closes"] {
+        let heard = press(42, vo, "VO-Backslash (\(name) Downloads)", phase: "files", listening: 2.5)
+        let downloads = rowStates(app, in: "Files").first { $0["name"] == "Downloads" } ?? [:]
+        withBackslash[name] = ["heard": heard, "folder": downloads] as [String: Any]
+        if downloads["AXDisclosing"] != "\(name == "opens")" {
+            problems.append("VO-Backslash does not leave Downloads \(name == "opens" ? "open" : "closed"), the cursor was on \(withBackslash["vo_cursor"] ?? "") (#767): \(heard)")
+        }
+    }
+    files["vo_backslash"] = withBackslash
     press(115, [], "Home", phase: "files", listening: 1.2)
     note("files tree", files)
     report["files_tree"] = files
@@ -978,10 +1010,18 @@ main: do {
         if rowNamed("Docs")?["AXSelected"] == "true" && !voiceOverCursor().contains("Docs") {
             press(125, vo.union(.maskShift), "VO-Shift-Down (interact)", phase: phase, listening: 1.8)
         }
+        // The sweep before this can leave the VoiceOver cursor elsewhere.
+        if !voiceOverCursor().contains("Docs") {
+            result["through_the_pointer"] = cursorTo("Docs", phase == "folder" ? "AXRow" : nil, phase: phase)["heard"] ?? []
+        }
         result["vo_cursor"] = voiceOverCursor()
         for name in ["opens", "closes"] {
             let heard = press(42, vo, "VO-Backslash (\(name))", phase: phase, listening: 2.5)
-            result[name] = ["heard": heard, "child_shown": rowNamed("Readme.txt") != nil, "folder": rowNamed("Docs") ?? [:]]
+            let (folder, child) = (rowNamed("Docs") ?? [:], rowNamed("Readme.txt") != nil)
+            result[name] = ["heard": heard, "child_shown": child, "folder": folder]
+            if phase == "folder" && (child != (name == "opens") || folder["AXDisclosing"] != "\(name == "opens")") {
+                problems.append("VO-Backslash does not leave Docs \(name == "opens" ? "open" : "closed"), the cursor was on \(result["vo_cursor"] ?? "") (#767): \(heard)")
+            }
         }
         // The same with the plain arrow keys, then off the open folder and
         // back onto it, to hear how a folder that is already open is read.
