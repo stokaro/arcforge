@@ -8060,6 +8060,18 @@ impl ArchiveWorkspace {
                                             "Collapsed"
                                         });
                                         node.set_expanded(expanded);
+                                        // As in the archive's outline (#739).
+                                        #[cfg(target_os = "macos")]
+                                        if expanded {
+                                            let enclosed = self.favorites_rows[index + 1..]
+                                                .iter()
+                                                .take_while(|child| child.depth > row.depth)
+                                                .filter(|child| {
+                                                    child.depth == row.depth + 1 && child.is_item()
+                                                })
+                                                .count();
+                                            node.set_size_of_set(enclosed);
+                                        }
                                         node.add_action(if expanded {
                                             Action::Collapse
                                         } else {
@@ -9060,6 +9072,13 @@ impl ArchiveWorkspace {
                                             });
                                             // A search holds every folder open.
                                             node.set_expanded(expanded);
+                                            // VoiceOver says how many items an open folder
+                                            // has. Most of them can be outside the list's
+                                            // viewport and have no element (#739).
+                                            #[cfg(target_os = "macos")]
+                                            if expanded {
+                                                node.set_size_of_set(row.enclosed);
+                                            }
                                             if can_disclose {
                                                 node.add_action(action);
                                             }

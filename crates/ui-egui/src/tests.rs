@@ -3103,6 +3103,7 @@ fn total_size_counts_the_conventional_metadata_companion() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     };
     assert_eq!(columns::cell(&document, row, Column::Size), "5 B");
     assert_eq!(columns::cell(&document, row, Column::TotalSize), "13 B");
@@ -4926,6 +4927,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
             entry: Some(0),
             folder: None,
             depth: 0,
+            enclosed: 0,
         }],
         selected: Some(0),
         selected_entries: BTreeSet::from([0]),
@@ -9804,6 +9806,7 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     }];
     workspace.selected = Some(0);
     let text = frame(&mut workspace);

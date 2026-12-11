@@ -144,7 +144,9 @@ A screen reader that follows the pointer or a finger finds the control that
 shows at that point. The list and the tree report the area of their rows, not
 of their pane, and a row that a scroll area cuts off reports only the part that
 shows (#738). A reader that moves to one row of a larger selection gives that
-row the keyboard, and all rows stay selected (#733).
+row the keyboard, and all rows stay selected (#733). On an open folder,
+VoiceOver says how many items are directly in it, also when most of them are
+out of view (#739).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a
 native menu bar. F10 and Alt with an access key reach them (#710). While a
