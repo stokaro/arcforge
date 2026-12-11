@@ -6420,6 +6420,45 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
 }
 
 #[test]
+fn the_implementation_row_is_never_cut() {
+    let value = provider_implementation("zip-rs").expect("the ZIP provider has a record");
+    let rows = [("Implementation", value.clone())];
+    let context = egui::Context::default();
+    configure_style(&context);
+    for width in (180..=320).step_by(4) {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width as f32, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                macos_inspector_card(ui, &rows);
+            },
+        );
+        output.textures_delta.clear();
+        let (text, clip) = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == value => {
+                    Some((text, shape.clip_rect))
+                }
+                _ => None,
+            })
+            .expect("the value is painted");
+        assert!(!text.galley.elided, "cut at {width} points");
+        let rect = text.galley.rect.translate(text.pos.to_vec2());
+        assert!(
+            clip.expand(1.0).contains_rect(rect),
+            "clipped at {width} points: {rect:?}, {clip:?}"
+        );
+    }
+}
+
+#[test]
 fn inspector_property_card_keeps_exact_byte_counts_visible() {
     let rows = [
         (

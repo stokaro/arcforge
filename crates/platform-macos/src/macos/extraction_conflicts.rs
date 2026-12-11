@@ -13,7 +13,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSSize, NSString};
 
 use super::ShellTarget;
-use super::filename_review::{button, label, popup, rect, set_label, set_options};
+use super::filename_review::{button, label, popup, rect, set_label, set_options, table_cell};
 use crate::{
     Command, ExtractionConflictChoice, ExtractionConflictForm, ExtractionConflictIntent,
     ExtractionConflictRows,
@@ -299,7 +299,7 @@ impl ConflictSheet {
         if let Some(cell) = field.cell() {
             cell.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         }
-        Some(Retained::into_super(Retained::into_super(field)))
+        Some(table_cell(self.panel.mtm(), &field))
     }
 
     fn selected_row(&self) -> Option<(usize, crate::ExtractionConflictRow)> {
