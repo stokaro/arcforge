@@ -1,6 +1,5 @@
-//! The build variants of the desktop app: full and App Store. Two more are
-//! planned, and each place that differs by variant is a `match` here or on
-//! [`Variant`], so a new one does not compile until it has an answer there.
+//! The four build variants of the desktop app. Each place that differs by
+//! variant asks [`Variant`], so it has to have an answer for all of them.
 //!
 //! The variant is an explicit input, `--variant`. It reaches the code as
 //! `--cfg arcforge_variant="app-store"` and not as a Cargo feature, which
@@ -19,8 +18,6 @@ use crate::Result;
 use crate::release::Target;
 
 const CFG: &str = "arcforge_variant";
-/// The names of the variants to come, as the check-cfg lists in Cargo.toml.
-const PLANNED: [&str; 2] = ["free", "unpacker-free"];
 /// What `crates/core/src/build_variant.rs` compiles into every executable,
 /// in front of the variant's name and a semicolon.
 const MARKER: &[u8] = b"arcforge-build-variant=";
@@ -31,61 +28,91 @@ pub(crate) enum Variant {
     /// for macOS.
     #[default]
     Full,
-    /// The sandboxed Mac App Store application.
+    /// The macOS build on GitHub.
+    Free,
+    /// The sandboxed Mac App Store application, paid.
     AppStore,
+    /// ArcForge Unpacker Free, also in the Mac App Store.
+    UnpackerFree,
 }
 
 impl Variant {
-    const ALL: [Self; 2] = [Self::Full, Self::AppStore];
+    const ALL: [Self; 4] = [Self::Full, Self::Free, Self::AppStore, Self::UnpackerFree];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Full => "full",
+            Self::Free => "free",
             Self::AppStore => "app-store",
+            Self::UnpackerFree => "unpacker-free",
         }
     }
 
-    pub(crate) fn parse(name: &str) -> Result<Self> {
-        if PLANNED.contains(&name) {
-            return Err(format!(
-                "the {name} variant is planned and cannot be built yet; see docs/decisions/build-variants.md"
-            )
-            .into());
+    /// The application the variant is, as `BUILD-INFO.json` records it.
+    pub(crate) fn product(self) -> &'static str {
+        match self {
+            Self::Full | Self::Free | Self::AppStore => "ArcForge",
+            Self::UnpackerFree => "ArcForge Unpacker Free",
         }
+    }
+
+    /// Whether the App Sandbox holds the application, as the App Store
+    /// requires. Such a bundle is the application alone, and its code is not
+    /// started on the machine that builds it.
+    pub(crate) fn sandboxed(self) -> bool {
+        match self {
+            Self::Full | Self::Free => false,
+            Self::AppStore | Self::UnpackerFree => true,
+        }
+    }
+
+    /// Refuse a variant whose limits are not implemented: it would be the
+    /// full application under another name.
+    pub(crate) fn require_limits(self) -> Result<()> {
+        let issue = match self {
+            Self::Full | Self::AppStore => return Ok(()),
+            Self::Free => "#784",
+            Self::UnpackerFree => "#643",
+        };
+        Err(format!(
+            "the {} variant cannot be built before {issue} implements what it leaves out",
+            self.name()
+        )
+        .into())
+    }
+
+    pub(crate) fn parse(name: &str) -> Result<Self> {
         Self::ALL
             .into_iter()
             .find(|variant| variant.name() == name)
             .ok_or_else(|| {
                 format!(
                     "unknown variant {name:?}; use {}",
-                    Self::ALL.map(Self::name).join(" or ")
+                    Self::ALL.map(Self::name).join(", ")
                 )
                 .into()
             })
     }
 
     /// What the variant adds to the names of its package and its folder.
-    pub(crate) fn suffix(self) -> &'static str {
+    pub(crate) fn suffix(self) -> String {
         match self {
-            Self::Full => "",
-            Self::AppStore => "-app-store",
+            Self::Full => String::new(),
+            variant => format!("-{}", variant.name()),
         }
     }
 
     /// Where the packages go. `dist` holds exactly the release assets, so
-    /// the App Store variant has a folder of its own.
+    /// another variant has a folder of its own.
     pub(crate) fn delivery_directory(self, root: &Path) -> PathBuf {
-        root.join(match self {
-            Self::Full => "dist",
-            Self::AppStore => "dist-app-store",
-        })
+        root.join(format!("dist{}", self.suffix()))
     }
 
     /// The variant's Cargo output, inside the workspace's.
     pub(crate) fn target_directory(self, target_directory: &Path) -> PathBuf {
         match self {
             Self::Full => target_directory.to_owned(),
-            Self::AppStore => target_directory.join(self.name()),
+            variant => target_directory.join(variant.name()),
         }
     }
 
@@ -173,7 +200,7 @@ fn workspace_target_directory(root: &Path) -> Result<PathBuf> {
 }
 
 /// Refuse a macOS bundle with an executable that was not compiled as the
-/// target's variant. The App Store variant does not exist elsewhere.
+/// target's variant. Other systems have the full variant only.
 pub(crate) fn verify_bundle(bundle: &Path, target: &Target) -> Result<()> {
     if !target.target.ends_with("-apple-darwin") {
         return Ok(());
@@ -232,13 +259,12 @@ mod tests {
         for variant in Variant::ALL {
             assert_eq!(Variant::parse(variant.name())?, variant);
         }
-        for planned in PLANNED {
-            let error = Variant::parse(planned).unwrap_err().to_string();
-            assert!(error.contains("planned"), "{error}");
-        }
         for unknown in ["", "App-Store", "appstore", "ordinary"] {
             let error = Variant::parse(unknown).unwrap_err().to_string();
-            assert!(error.contains("full or app-store"), "{error}");
+            assert!(
+                error.contains("full, free, app-store, unpacker-free"),
+                "{error}"
+            );
         }
         Ok(())
     }
@@ -307,23 +333,44 @@ mod tests {
         Ok(())
     }
 
+    /// The full variant keeps the folders and names it had before there were
+    /// variants, and no two variants share one.
     #[test]
     fn the_variants_share_no_folder_and_no_file_name() -> Result<()> {
         let root = Path::new("root");
-        let target_directory = Path::new("cache");
+        let cache = Path::new("cache");
         assert_eq!(Variant::Full.delivery_directory(root), root.join("dist"));
-        assert_eq!(
-            Variant::Full.target_directory(target_directory),
-            target_directory
-        );
-        assert_ne!(
-            Variant::AppStore.delivery_directory(root),
-            root.join("dist")
-        );
-        assert_ne!(
-            Variant::AppStore.target_directory(target_directory),
-            target_directory
-        );
+        assert_eq!(Variant::Full.target_directory(cache), cache);
+        assert_eq!(Variant::Full.suffix(), "");
+        let places: BTreeSet<_> = Variant::ALL
+            .into_iter()
+            .flat_map(|variant| {
+                [
+                    variant.delivery_directory(root),
+                    variant.target_directory(cache),
+                    variant.suffix().into(),
+                ]
+            })
+            .collect();
+        assert_eq!(places.len(), 3 * Variant::ALL.len(), "{places:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_variant_without_its_limits_is_not_built() -> Result<()> {
+        for (variant, issue) in [(Variant::Free, "#784"), (Variant::UnpackerFree, "#643")] {
+            let error = variant.require_limits().unwrap_err().to_string();
+            assert!(
+                error.contains(variant.name()) && error.contains(issue),
+                "{error}"
+            );
+        }
+        Variant::Full.require_limits()?;
+        Variant::AppStore.require_limits()
+    }
+
+    #[test]
+    fn the_app_store_bundle_is_the_application_alone() -> Result<()> {
         let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
         for target in &manifest.targets {
             assert_eq!(
@@ -332,12 +379,8 @@ mod tests {
             );
             let store = target.for_variant(Variant::AppStore);
             if !target.target.ends_with("-apple-darwin") {
-                assert!(
-                    store
-                        .unwrap_err()
-                        .to_string()
-                        .contains("exists only for macOS")
-                );
+                let error = store.unwrap_err().to_string();
+                assert!(error.contains("exists only for macOS"), "{error}");
                 continue;
             }
             let store = store?;

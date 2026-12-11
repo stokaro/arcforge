@@ -120,7 +120,7 @@ pub(crate) fn build_info(
 ) -> Value {
     json!({
         "schema_version": 1,
-        "product": "ArcForge",
+        "product": target.variant.product(),
         "variant": target.variant.name(),
         "version": VERSION,
         "target": target.target,
@@ -134,7 +134,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let manifest = Manifest::load(root)?;
     let host = crate::package::host_target(root)?;
     let target = manifest.target(options.target.as_deref().unwrap_or(&host))?;
-    if options.variant() == Variant::AppStore {
+    if options.variant().sandboxed() {
         return verify_app_store_package(root, options, &manifest, target);
     }
     let dist = options
@@ -244,7 +244,7 @@ fn verify_app_store_package(
     manifest: &Manifest,
     target: &Target,
 ) -> Result<()> {
-    let target = &target.for_variant(Variant::AppStore)?;
+    let target = &target.for_variant(options.variant())?;
     if !cfg!(target_os = "macos") {
         return Err("the App Store variant's signatures are checked on a macOS host".into());
     }

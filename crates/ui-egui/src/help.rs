@@ -269,8 +269,8 @@ impl ArchiveWorkspace {
                 }
             ),
         ];
-        if let Some(name) = variant_name(BuildVariant::CURRENT) {
-            lines.push(format!("Variant: {name}"));
+        if let Some(edition) = BuildVariant::CURRENT.edition() {
+            lines.push(format!("Edition: {edition}"));
         }
         if let Some(reason) = self.native_shell_failure() {
             lines.push(format!("Native shell: unavailable ({reason})"));
@@ -372,20 +372,13 @@ fn issue_url(system: &str, variant: BuildVariant) -> String {
         "**What happened**\n\n\n**What you expected**\n\n\n**Steps to reproduce**\n\n\n---\n{} {}{}\n{} ({})\n",
         info.name,
         info.version,
-        variant_name(variant).map_or(String::new(), |name| format!(", {name}")),
+        variant
+            .edition()
+            .map_or(String::new(), |edition| format!(", {edition}")),
         system,
         std::env::consts::ARCH
     );
     format!("{REPOSITORY}/issues/new?body={}", percent_encode(&body))
-}
-
-/// The name a report gives a variant that can do less than the full build,
-/// so what it leaves out is not taken for a bug.
-fn variant_name(variant: BuildVariant) -> Option<&'static str> {
-    match variant {
-        BuildVariant::Full => None,
-        BuildVariant::AppStore => Some("Mac App Store"),
-    }
 }
 
 /// Percent-encode everything but RFC 3986's unreserved characters.

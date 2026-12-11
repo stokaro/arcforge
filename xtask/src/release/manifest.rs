@@ -41,20 +41,20 @@ pub(crate) struct Target {
 }
 
 impl Target {
-    /// This target as `variant` delivers it. The App Store variant is the
+    /// This target as `variant` delivers it. A sandboxed variant is the
     /// application alone: no command-line tool beside it, no disk image.
     pub fn for_variant(&self, variant: Variant) -> Result<Self> {
         let mut target = self.clone();
         target.variant = variant;
-        if variant == Variant::AppStore {
-            if self.minimum_macos.is_none() {
-                return Err(format!(
-                    "the {} variant exists only for macOS, not for {}",
-                    variant.name(),
-                    self.target
-                )
-                .into());
-            }
+        if variant != Variant::Full && self.minimum_macos.is_none() {
+            return Err(format!(
+                "the {} variant exists only for macOS, not for {}",
+                variant.name(),
+                self.target
+            )
+            .into());
+        }
+        if variant.sandboxed() {
             target.cli = "ArcForge.app/Contents/MacOS/arcforge-cli".to_owned();
         }
         Ok(target)
@@ -152,7 +152,7 @@ impl Target {
     pub fn disk_image_filename(&self) -> Option<String> {
         self.minimum_macos
             .as_ref()
-            .filter(|_| self.variant == Variant::Full)
+            .filter(|_| !self.variant.sandboxed())
             .map(|_| format!("{}-unsigned.dmg", self.stem()))
     }
 

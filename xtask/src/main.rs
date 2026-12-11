@@ -69,9 +69,10 @@ Other commands take no options.
 
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
-VARIANT is full (the default) or app-store, the sandboxed Mac App Store
-application; see docs/mac-app-store-capabilities.md. It is never inferred, and
-its Cargo output and packages stay apart from those of the full variant.
+VARIANT is full (the default), app-store (the sandboxed Mac App Store
+application), free or unpacker-free; see docs/decisions/build-variants.md. The
+last two are not built yet. It is never inferred, and the Cargo output and
+packages of each variant stay apart.
 Development bundles are portable archives, not signed production installers. An
 unsigned macOS package also writes an unsigned development disk image, and a
 Windows package an unsigned MSI installer.";
@@ -365,13 +366,25 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
-    if options.variant() == variant::Variant::AppStore
-        && (options.sign_macos
-            || options.zip_write_evidence.is_some()
+    let variant = options.variant();
+    variant.require_limits()?;
+    if options.sign_macos && variant != variant::Variant::Full {
+        return Err(format!(
+            "only the full variant is signed with a Developer ID, not {}",
+            variant.name()
+        )
+        .into());
+    }
+    if variant.sandboxed()
+        && (options.zip_write_evidence.is_some()
             || options.sevenz_write_evidence.is_some()
             || options.conformance_evidence.is_some())
     {
-        return Err("the app-store variant is sandboxed: it is not signed with Developer ID, and its code is not started to record evidence".into());
+        return Err(format!(
+            "the {} variant is sandboxed, so its code is not started to record evidence",
+            variant.name()
+        )
+        .into());
     }
     if command == "verify-msi" && options.msi_evidence.is_none() {
         return Err("verify-msi requires --msi-evidence NEW_DIR".into());
@@ -525,6 +538,14 @@ mod tests {
         assert_eq!(store.variant(), variant::Variant::AppStore);
         for command in ["check", "build", "test", "package", "verify-package"] {
             validate_options(command, &store)?;
+        }
+        // These are named, but a build would be the full application.
+        for name in ["free", "unpacker-free"] {
+            let planned = parse(&["--variant", name])?;
+            for command in ["check", "build", "test", "package", "verify-package"] {
+                let error = validate_options(command, &planned).unwrap_err().to_string();
+                assert!(error.contains("cannot be built before"), "{error}");
+            }
         }
         // Every other command delivers or checks the full variant only.
         for command in ["verify-release", "verify-dmg", "bench-package", "notices"] {

@@ -319,9 +319,10 @@ pub(crate) fn verify_signatures(directory: &Path, target: &crate::release::Targe
 /// The signed code of the app and its committed entitlements, empty for
 /// none.
 fn committed_entitlements(variant: Variant) -> [(&'static str, &'static str); 3] {
-    match variant {
-        Variant::Full => [(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")],
-        Variant::AppStore => APP_STORE_ENTITLEMENTS,
+    if variant.sandboxed() {
+        APP_STORE_ENTITLEMENTS
+    } else {
+        [(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
     }
 }
 
@@ -349,7 +350,7 @@ fn check_entitlements(variant: Variant, code: &str, signed: &str, committed: &st
                 "the Quick Look extension is not signed with the App Sandbox entitlement".into(),
             );
         }
-        if variant == Variant::Full {
+        if !variant.sandboxed() {
             check_exceptions(signed)?;
         }
     }

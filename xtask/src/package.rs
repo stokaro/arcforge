@@ -9,7 +9,6 @@ use flate2::{Compression, GzBuilder};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 
-use crate::variant::Variant;
 use crate::{Options, Result};
 
 pub(crate) mod dmg;
@@ -145,9 +144,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
-        match delivery.variant {
-            Variant::Full => development_bundle_text(version, &target),
-            Variant::AppStore => app_store_bundle_text(version, &target),
+        if delivery.variant.sandboxed() {
+            app_store_bundle_text(version, &target)
+        } else {
+            development_bundle_text(version, &target)
         },
     )?;
     let (commit, dirty) = crate::release::source_state(root)?;
@@ -189,7 +189,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     };
     // Signed for the App Store, the CLI starts only as a child of the
     // sandboxed app, so it answers before it is signed.
-    if delivery.variant == Variant::AppStore {
+    if delivery.variant.sandboxed() {
         check()?;
     }
     if target.contains("apple") {
@@ -201,7 +201,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         crate::release::macos_signing::sign(root, &staging)?;
     }
 
-    if delivery.variant == Variant::Full {
+    if !delivery.variant.sandboxed() {
         check()?;
     }
 
