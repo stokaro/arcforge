@@ -260,6 +260,25 @@ fn consume_single_press(ui: &egui::Ui, shortcut: KeyboardShortcut) -> bool {
     })
 }
 
+/// Remove the key press that chose a menu item. The menu gives the keyboard
+/// back in the same frame, and the control that gets it would also take the
+/// key (#724).
+fn consume_choosing_key(context: &egui::Context) {
+    use egui::{Event, Key};
+
+    context.input_mut(|input| {
+        input.events.retain(|event| match event {
+            Event::Key {
+                key: Key::Enter | Key::Space,
+                pressed: true,
+                ..
+            } => false,
+            Event::Text(text) => text != " ",
+            _ => true,
+        });
+    });
+}
+
 #[derive(Clone, Copy)]
 struct MenuReturnFocus(Option<egui::Id>);
 
@@ -969,6 +988,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     if response.clicked() {
+                        consume_choosing_key(ui.ctx());
                         restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
                         ui.close();

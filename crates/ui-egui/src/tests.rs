@@ -7121,6 +7121,77 @@ fn tab_passes_over_the_drawn_menu_bar_and_a_focus_request_reaches_it() {
     }
 }
 
+/// A menu gives the keyboard back as soon as an item is chosen. The key that
+/// chose the item must not also reach the control that had the keyboard (#724).
+#[test]
+fn the_key_that_chooses_a_menu_item_does_nothing_else() {
+    use egui::{Event, Key, Modifiers};
+
+    for (key, text_field) in [
+        (Key::Enter, false),
+        (Key::Space, false),
+        (Key::Enter, true),
+        (Key::Space, true),
+    ] {
+        let context = egui::Context::default();
+        context.set_os(egui::os::OperatingSystem::Nix);
+        configure_style(&context);
+        context.enable_accesskit();
+        let mut workspace = ArchiveWorkspace::new(None);
+        let mut presses = 0;
+        let mut text = "draft".to_owned();
+        let mut controls = [egui::Id::NULL; 2];
+        let mut render = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(980.0, 670.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                let button = ui.button("After the menu bar");
+                presses += usize::from(button.clicked());
+                let field = ui.text_edit_singleline(&mut text);
+                controls = [button.id, field.id];
+            });
+            output.textures_delta.clear();
+            let update = output.platform_output.accesskit_update.unwrap();
+            let focused = update.nodes.iter().find(|(id, _)| *id == update.focus);
+            let name = focused.and_then(|(_, node)| node.label().map(str::to_owned));
+            (name.unwrap_or_default(), controls)
+        };
+        let (_, controls) = render(vec![]);
+        let control = controls[usize::from(text_field)];
+        context.memory_mut(|memory| memory.request_focus(control));
+        render(vec![]);
+        render(archive_key(Key::V, Modifiers::ALT));
+        let toolbar = crate::new_archive::platform_case("Hide Toolbar");
+        for step in 0.. {
+            assert!(step < 60, "the arrow keys reach {toolbar}");
+            render(vec![]);
+            if render(vec![]).0 == toolbar {
+                break;
+            }
+            render(archive_key(Key::ArrowDown, Modifiers::NONE));
+        }
+        let mut events = archive_key(key, Modifiers::NONE);
+        if key == Key::Space {
+            events.insert(1, Event::Text(" ".into()));
+        }
+        render(events);
+        render(vec![]);
+        assert!(!egui::Popup::is_any_open(&context));
+        assert_eq!(context.memory(|memory| memory.focused()), Some(control));
+        assert_eq!(presses, 0, "{key:?}");
+        assert_eq!(text, "draft", "{key:?}");
+        assert!(!workspace.show_desktop_toolbar);
+        context.memory_mut(|memory| memory.stop_text_input());
+    }
+}
+
 #[test]
 fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() {
     use egui::{Event, Key, Modifiers};
