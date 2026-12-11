@@ -1016,6 +1016,26 @@ function Find-Windows([int]$ProcessId) {
 function Get-ConsoleWindows {
     @([ArcForgeWindows]::List() | Where-Object { $_[2] -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'PseudoConsoleWindow') })
 }
+# The console windows that appeared since $Before. Other programs of the
+# machine open consoles at any time, so a window counts as ArcForge's if its
+# process is ArcForge or was started by it. Windows Terminal hosts consoles of
+# any process, so its windows always count.
+function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
+    $found = [ordered]@{ arcforge = @(); others = @() }
+    foreach ($window in @(Get-ConsoleWindows | Where-Object { $Before -notcontains $_[0] })) {
+        $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($window[1])"
+        $chain = @($window[1])
+        $next = $owner
+        while ($next -and $chain.Count -lt 16 -and $chain -notcontains $next.ParentProcessId) {
+            $chain += $next.ParentProcessId
+            $next = Get-CimInstance Win32_Process -Filter "ProcessId = $($next.ParentProcessId)"
+        }
+        $entry = "$($window[2]) '$($window[3])' of $($owner.Name) ($($chain -join ' < '))"
+        $own = $chain -contains $ProcessId -or $window[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS'
+        $found[$(if ($own) { 'arcforge' } else { 'others' })] += $entry
+    }
+    $found
+}
 function Wait-Window([int]$ProcessId, [scriptblock]$Match, [int]$Seconds = 60) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
@@ -1295,12 +1315,12 @@ Invoke-Check 'startup-failure-dialog' {
     Save-Capture $dialog[0] '03-startup-failure-dialog' 'Task dialog of the installed ArcForge on a machine without OpenGL 2.0'
     Assert ($dialog[3] -eq 'ArcForge') "Dialog title '$($dialog[3])'"
     Assert (($texts -join ' ') -match 'could not start' -and ($texts -join ' ') -match 'OpenGL') "Dialog text: $($texts -join ' | ')"
-    $newConsoles = @(Get-ConsoleWindows | Where-Object { $consoles -notcontains $_[0] })
-    Assert ($newConsoles.Count -eq 0 -and @(Get-ConsoleChildren $process.Id).Count -eq 0) 'A console appeared with the dialog.'
+    $new = Get-NewConsoles $consoles $process.Id
+    Assert ($new.arcforge.Count -eq 0 -and @(Get-ConsoleChildren $process.Id).Count -eq 0) "A console appeared with the dialog: $($new.arcforge -join '; ')"
     [ArcForgeWindows]::ClickCancel($dialog[0])
     Assert ($process.WaitForExit(15000)) 'ArcForge did not exit after Close.'
     Assert ($process.ExitCode -eq 1) "Exit code $($process.ExitCode) after a startup failure."
-    [ordered]@{ title = $dialog[3]; texts = $texts; exit_code = $process.ExitCode }
+    [ordered]@{ title = $dialog[3]; texts = $texts; other_consoles = $new.others; exit_code = $process.ExitCode }
 } -KeepInstalled
 
 Invoke-Check 'first-launch-without-console' {
@@ -1314,15 +1334,15 @@ Invoke-Check 'first-launch-without-console' {
     $window = Wait-Window $process.Id { $_[3] -like '*ArcForge*' -and $_[2] -ne '#32770' } 60
     Assert ($null -ne $window) 'ArcForge opened no window; a machine without OpenGL 2.0 needs -OpenGl.'
     Save-Capture $window[0] '04-first-launch' 'ArcForge started from its Start menu shortcut after a per-user installation' -Fit
-    $newConsoles = @(Get-ConsoleWindows | Where-Object { $consoles -notcontains $_[0] })
+    $new = Get-NewConsoles $consoles $process.Id
     $children = @(Get-ConsoleChildren $process.Id)
-    Assert ($newConsoles.Count -eq 0 -and $children.Count -eq 0) "A console appeared: $($newConsoles.Count) windows, $($children.Count) hosts."
+    Assert ($new.arcforge.Count -eq 0 -and $children.Count -eq 0) "A console appeared: $($new.arcforge.Count) windows, $($children.Count) hosts. $($new.arcforge -join '; ')"
     # Without unsaved changes ArcForge never holds up a logoff.
     $logoff = [ArcForgeWindows]::QueryLogoff($window[0])
     Assert ($logoff -eq 1) "An unchanged window answered a logoff with $logoff."
     [ArcForgeWindows]::Close($window[0])
     Assert-Closed $process 'ArcForge did not close.'
-    [ordered]@{ title = $window[3]; class = $window[2]; console_windows = 0; console_hosts = 0; logoff_allowed = $true; exit_code = $process.ExitCode }
+    [ordered]@{ title = $window[3]; class = $window[2]; console_windows = 0; console_hosts = 0; other_consoles = $new.others; logoff_allowed = $true; exit_code = $process.ExitCode }
 } -KeepInstalled
 
 Invoke-Check 'open-archive-through-registration' {
