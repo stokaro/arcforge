@@ -2214,6 +2214,9 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
         }),
         Native::EditPlaces => Workspace::OpenPlacesSettings,
+        Native::EditPresets => Workspace::OpenPresetSettings,
+        Native::NewArchiveWith(preset) => Workspace::NewArchiveWith(preset_choice(preset)),
+        Native::ExtractWith(preset) => Workspace::ExtractWith(preset_choice(preset)),
         Native::MoveArchive(item) => {
             use arcforge_platform_macos::MoveItem;
             use arcforge_ui_egui::{MoveTarget, Place};
@@ -2228,6 +2231,12 @@ fn workspace_command(
             })
         }
     })
+}
+
+#[cfg(target_os = "macos")]
+fn preset_choice(preset: Option<usize>) -> arcforge_ui_egui::PresetChoice {
+    use arcforge_ui_egui::PresetChoice;
+    preset.map_or(PresetChoice::Nothing, PresetChoice::Listed)
 }
 
 /// The labels of `alert`'s actions, in order.
@@ -2377,6 +2386,16 @@ fn native_state(
             .into_iter()
             .map(|place| (place.label, place.available))
             .collect(),
+        create_presets: preset_titles(state.create_presets),
+        extract_presets: preset_titles(state.extract_presets),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn preset_titles(menu: arcforge_ui_egui::PresetMenu) -> arcforge_platform_macos::PresetTitles {
+    arcforge_platform_macos::PresetTitles {
+        titles: menu.titles,
+        has_default: menu.has_default,
     }
 }
 

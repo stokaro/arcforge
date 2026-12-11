@@ -16,7 +16,7 @@ use super::table::{TableControls, widest};
 /// The height of a list that shares its page with other rows.
 const LIST: i32 = 90;
 /// The same for a list with few rows.
-const SHORT_LIST: i32 = 56;
+const SHORT_LIST: i32 = 50;
 /// The least height of a list that takes what the page leaves.
 const LIST_MIN: i32 = 56;
 /// The height of the field with a row's full text.

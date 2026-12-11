@@ -26,10 +26,7 @@ use super::jobs::{
     preparation_sample, work_progress,
 };
 use super::row_menu::EncodingMenu;
-use super::{
-    ArchiveWorkspace, ExtractionScope, NativePickerPurpose, RowKey, appearance, encoding_picker,
-    keys,
-};
+use super::{ArchiveWorkspace, ExtractionScope, RowKey, appearance, encoding_picker, keys};
 
 /// Status-line actions of the review's progress, matching the status each
 /// task starts with.
@@ -636,8 +633,7 @@ impl ArchiveWorkspace {
                         self.open_file_in(entry, target, context)
                     }
                     PlacementAction::Extract { scope, keep_name } => {
-                        self.native_picker_request =
-                            Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+                        self.ask_extraction_parent(scope, keep_name);
                     }
                 }
             }

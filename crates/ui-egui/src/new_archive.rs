@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::preset::{
+    CreateOutputs, CreatePreset, Destination, PasswordPolicy, PresetFormat, PresetSetting,
+    ResolvedCreate,
+};
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
     RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES, RAR4_RECOVERY_RECORD_VOLUMES,
@@ -22,7 +26,7 @@ use arcforge_core::archive::{
     MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput, ZipSizeMode,
     escape_display,
 };
-use arcforge_core::settings::ZipWriteProfile;
+use arcforge_core::settings::{Settings, ZipWriteProfile};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::file_picker::{SaveFormat, SaveFormats};
@@ -38,7 +42,10 @@ use super::password_prompt::{
 use super::preferences::{
     ZIP_WRITE_LIMITS, write_limit_error, write_limits_alert, write_profile_summary,
 };
-use super::{Appearance, ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
+use super::preset_use::{CreationCheck, CreationFindings, FollowUp, Used, filter_sentence, words};
+use super::{
+    Appearance, ArchiveWorkspace, NativePickerPurpose, PickerRepaint, PresetChoice, native_path,
+};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 enum Step {
@@ -267,6 +274,18 @@ pub(super) struct NewArchive {
     /// The last plan was refused for the ZIP write limits, so the first
     /// alert offers ZIP Write Limits… in place of Review Contents….
     limits_refused: bool,
+    /// The saved preset this archive started with (#48).
+    preset: Option<Used<CreatePreset>>,
+    /// The password the preset wants and this archive does not have yet.
+    wanted_password: PasswordPolicy,
+    /// The preset's folder cannot take the archive, so the panel asks.
+    asks_destination: bool,
+    /// Create Archive was chosen: write here once the settings are checked.
+    writes_to: Option<PathBuf>,
+    /// The user turned off what the preset does afterward.
+    nothing_after: bool,
+    /// What follows the archive that is being written (#64).
+    after: Option<FollowUp>,
 }
 
 /// The formats one file can be compressed as on its own, the most widely
@@ -608,6 +627,97 @@ impl NewArchive {
         })
     }
 
+    /// What the preset gives this archive, with the format and the outputs
+    /// as they are chosen now.
+    fn preset_plan(&self) -> Option<ResolvedCreate> {
+        let explicit = CreatePreset {
+            format: Some(PresetFormat::of(&self.options.format)),
+            outputs: Some(if self.separate {
+                CreateOutputs::Each
+            } else {
+                CreateOutputs::One
+            }),
+            ..CreatePreset::default()
+        };
+        // Only the write limits come from the settings, and this archive
+        // has its own.
+        Some(
+            self.preset
+                .as_ref()?
+                .resolve(explicit, &self.sources, &Settings::default()),
+        )
+    }
+
+    /// Where the preset writes the archive without asking: the new file, or
+    /// the folder of Separate Outputs.
+    fn preset_destination(&self) -> Option<PathBuf> {
+        match self.preset_plan()?.destination {
+            Destination::Path(path) if !self.asks_destination => Some(path),
+            _ => None,
+        }
+    }
+
+    /// The preset wants a password, and the archive has none yet.
+    fn lacks_password(&self) -> bool {
+        self.rar().is_some()
+            && self.encryption.is_none()
+            && self.wanted_password != PasswordPolicy::None
+    }
+
+    fn password_step(&self) -> Step {
+        Step::Password {
+            names: self
+                .preset
+                .as_ref()
+                .and_then(|preset| preset.values.encrypt_names)
+                .unwrap_or(false),
+            retry: None,
+        }
+    }
+
+    /// The preset leaves out some of the selected files.
+    fn filters(&self) -> bool {
+        self.preset.as_ref().is_some_and(|preset| {
+            preset.values.filter.is_some() || preset.values.gitignore == Some(true)
+        })
+    }
+
+    /// What the review says about the preset.
+    fn preset_lines(&self) -> Option<String> {
+        let preset = self.preset.as_ref()?;
+        let plan = self.preset_plan()?;
+        let mut lines = vec![preset.title()];
+        lines.extend(filter_sentence(
+            &plan.values,
+            plan.filter.as_ref(),
+            plan.gitignore,
+        ));
+        if let Some(path) = self.preset_destination() {
+            let folder = |path: &Path| native_path::bounded(path);
+            lines.push(if self.separate {
+                format!("Saved in “{}”.", folder(&path))
+            } else {
+                format!(
+                    "Saved as “{}” in “{}”.",
+                    path.file_name()
+                        .map_or_else(String::new, |name| native_path::bounded(Path::new(name))),
+                    path.parent().map_or_else(String::new, folder)
+                )
+            });
+        }
+        if self.lacks_password() {
+            lines.push("The preset asks for a password before anything is written.".into());
+        }
+        if !plan.after.is_empty() {
+            lines.push(if self.nothing_after {
+                "Nothing is done afterward.".into()
+            } else {
+                format!("Afterward: {}", words(&plan.values, PresetSetting::After))
+            });
+        }
+        Some(lines.join("\n"))
+    }
+
     /// The reviewed type's method and level, and what the archive will be,
     /// as the review and its options state them.
     fn settings(&self) -> (String, &'static str) {
@@ -694,6 +804,10 @@ impl NewArchive {
         if paged {
             items.push(("Add More Inputs…", 'A', Choice::More));
         }
+        // Create Archive writes to the folder of the preset.
+        if can_choose_destination && self.preset_destination().is_some() {
+            items.push(("Choose Destination…", 'D', Choice::Destination));
+        }
         // The folder panel of Separate Outputs has no type list, so the
         // type of each output is chosen here (#379).
         if plan.separate() {
@@ -721,6 +835,16 @@ impl NewArchive {
         }
         if zip {
             items.push((ZIP_WRITE_LIMITS, 'L', Choice::Limits));
+        }
+        if self
+            .preset_plan()
+            .is_some_and(|plan| !plan.after.is_empty())
+        {
+            items.push(if self.nothing_after {
+                ("Run Actions Afterward", 'S', Choice::After(true))
+            } else {
+                ("Skip Actions Afterward", 'S', Choice::After(false))
+            });
         }
         items
     }
@@ -898,10 +1022,14 @@ impl NewArchive {
         ];
         let (question, detail, actions) = match self.step {
             Step::Sources => {
-                let settings = self.sevenz().map_or_else(
-                    || format!("ZIP write limits · {}", write_profile_summary(self.write_profile)),
-                    |options| format!("7z · {}", options.summary()),
-                );
+                let settings = match (&self.preset, self.sevenz()) {
+                    (Some(preset), _) => {
+                        let (method, kind) = self.settings();
+                        format!("{} · {method} · {kind}", preset.title())
+                    }
+                    (None, Some(options)) => format!("7z · {}", options.summary()),
+                    (None, None) => format!("ZIP write limits · {}", write_profile_summary(self.write_profile)),
+                };
                 let mut detail = format!(
                     "{} selected. Add files or folders, then review the archive contents.\n{settings}",
                     super::counted(self.sources.len() as u64, "item", "items"),
@@ -942,6 +1070,9 @@ impl NewArchive {
                     },
                 );
                 detail.truncate(detail.trim_end().len());
+                if let Some(preset) = self.preset_lines() {
+                    let _ = write!(detail, "\n\n{preset}");
+                }
                 // The ZIP write limits do not apply to one compressed file: it
                 // has no time or size limit, shows progress and stops when
                 // cancelled.
@@ -1006,7 +1137,17 @@ impl NewArchive {
                 // More Inputs… (or the next page of rows, where they are
                 // paged), and the type's settings behind Options….
                 let mut actions = Vec::new();
-                if self.can_choose_destination() {
+                if self.can_choose_destination() && self.preset_destination().is_some() {
+                    actions.push((
+                        match (summary.problems == 0, plan.separate()) {
+                            (false, _) => "Create with Eligible Items",
+                            (true, false) => "Create Archive",
+                            (true, true) => "Create Archives",
+                        },
+                        'C',
+                        Choice::Create,
+                    ));
+                } else if self.can_choose_destination() {
                     actions.push((
                         match (summary.problems == 0, plan.separate()) {
                             (false, _) => "Use Eligible Items…",
@@ -1474,6 +1615,10 @@ enum Choice {
     /// Write each item of Separate Outputs as this.
     SeparateFormat(BatchOutput),
     Destination,
+    /// Write to the folder of the preset without asking.
+    Create,
+    /// Whether the preset's actions run afterward.
+    After(bool),
 }
 
 impl ArchiveWorkspace {
@@ -1750,12 +1895,43 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// New Archive with the preset of `choice`, or with the default one. A
+    /// preset that cannot be used opens in its window instead.
+    pub(super) fn request_new_archive(
+        &mut self,
+        choice: Option<PresetChoice>,
+        context: &egui::Context,
+    ) {
+        self.preset_left_out = None;
+        let Ok(preset) = self.creation_preset(choice) else {
+            return;
+        };
+        self.next_preset = preset;
+        self.request_transition(super::lifecycle::Transition::NewArchive, context);
+    }
+
     pub(super) fn begin_new_archive(&mut self) {
         self.cancel_worker();
-        self.new_archive = Some(NewArchive {
+        let mut creation = NewArchive {
             write_profile: self.zip_write_profile,
+            problem: self.preset_left_out.take(),
             ..NewArchive::default()
-        });
+        };
+        if let Some(preset) = self.next_preset.take() {
+            let plan = preset.resolve(CreatePreset::default(), &[], &self.stored);
+            creation.options = plan.options;
+            creation.separate = plan.outputs == CreateOutputs::Each;
+            creation.wanted_password = plan.password;
+            creation.preset = Some(preset);
+        }
+        self.new_archive = Some(creation);
+    }
+
+    /// The actions to run after the archive that was just written.
+    pub(super) fn creation_actions(
+        &self,
+    ) -> Option<arcforge_core::archive::post_action::PostActions> {
+        self.new_archive.as_ref()?.after.as_ref()?.take()
     }
 
     pub(super) fn service_creation_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -1769,6 +1945,13 @@ impl ArchiveWorkspace {
             .is_some_and(|creation| matches!(creation.step, Step::Password { .. }))
         {
             self.service_creation_password(parent, context);
+            return;
+        }
+        if let Some(creation) = &mut self.new_archive
+            && creation.step == Step::Destination
+            && let Some(path) = creation.writes_to.take()
+        {
+            self.creation_destination_picked(Some(path), None, context);
             return;
         }
         let Some(creation) = &mut self.new_archive else {
@@ -1838,9 +2021,15 @@ impl ArchiveWorkspace {
             } else {
                 "The password encrypts the files' contents; their names stay visible. A forgotten password cannot be recovered."
             };
+            let detail = match (retry, &creation.problem) {
+                (Some(retry), _) => retry.text().into(),
+                // Such as a password of the preset that is gone (#48).
+                (None, Some(problem)) => format!("{problem} {detail}").into(),
+                (None, None) => detail.into(),
+            };
             let request = PasswordRequest {
                 heading: "Enter a password for the new archive.".into(),
-                detail: retry.map_or(detail, Retry::text).into(),
+                detail,
                 retry: retry.is_some(),
                 field: FIELD,
                 confirm: Some(CONFIRM),
@@ -1883,6 +2072,7 @@ impl ArchiveWorkspace {
                     password,
                     encrypt_names: names,
                 }));
+                creation.problem = None;
                 Step::Review
             }
             Some(Entered::Empty) => Step::Password {
@@ -2126,6 +2316,7 @@ impl ArchiveWorkspace {
             }
             Choice::RarPassword(None) => {
                 creation.encryption = None;
+                creation.wanted_password = PasswordPolicy::None;
                 creation.remember_password = false;
                 creation.step = Step::Review;
             }
@@ -2166,10 +2357,20 @@ impl ArchiveWorkspace {
             }
             // A plan made for the ZIP write limits can leave out files a RAR
             // archive takes, and the other way round.
-            Choice::Destination if creation.needs_new_plan() => {
+            Choice::Destination | Choice::Create if creation.needs_new_plan() => {
                 self.start_creation_plan(false, context);
             }
-            Choice::Destination => {
+            Choice::Destination | Choice::Create if creation.lacks_password() => {
+                creation.step = creation.password_step();
+            }
+            Choice::After(run) => {
+                creation.nothing_after = !run;
+                creation.step = Step::Review;
+            }
+            Choice::Destination | Choice::Create => {
+                creation.writes_to = matches!(choice, Choice::Create)
+                    .then(|| creation.preset_destination())
+                    .flatten();
                 let Some(inputs) = &creation.inputs else {
                     return;
                 };
@@ -2238,6 +2439,25 @@ impl ArchiveWorkspace {
                 .batch_output()
                 .or(creation.separate.then_some(BatchOutput::Zip)),
             unlimited: creation.planned_unlimited,
+            filter: creation
+                .preset
+                .as_ref()
+                .and_then(|preset| preset.values.filter.clone()),
+            gitignore: creation
+                .preset
+                .as_ref()
+                .is_some_and(|preset| preset.values.gitignore == Some(true)),
+            preset: creation.preset_plan().map(|resolved| {
+                Box::new(CreationCheck {
+                    resolved,
+                    password: match &creation.wanted_password {
+                        PasswordPolicy::Stored(id) if creation.lacks_password() => {
+                            self.credentials.clone().map(|store| (store, id.clone()))
+                        }
+                        _ => None,
+                    },
+                })
+            }),
         };
         let previous = self.current;
         self.submit(task, true, "Checking archive inputs…", context);
@@ -2260,12 +2480,35 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn creation_plan_ready(&mut self, inputs: CreationPlan, summary: PlanSummary) {
+    pub(super) fn creation_plan_ready(
+        &mut self,
+        inputs: CreationPlan,
+        summary: PlanSummary,
+        found: CreationFindings,
+    ) {
         if let Some(creation) = &mut self.new_archive {
             creation.inputs = Some(inputs);
             creation.summary = summary;
-            creation.problem = None;
             creation.page = 0;
+            creation.asks_destination |= found.folder.is_some();
+            if let Some(password) = found.password {
+                let names = matches!(creation.password_step(), Step::Password { names: true, .. });
+                creation.encryption = Some(Arc::new(NewArchiveEncryption {
+                    password,
+                    encrypt_names: names,
+                }));
+            }
+            let problems: Vec<_> = found
+                .folder
+                .map(|problem| format!("{problem}."))
+                .into_iter()
+                .chain(found.no_password)
+                .chain(
+                    (summary.added == 0 && creation.filters())
+                        .then(|| "The filter of the preset takes none of these files.".into()),
+                )
+                .collect();
+            creation.problem = (!problems.is_empty()).then(|| problems.join(" "));
             // Separate Outputs writes a stream for each file instead.
             if let Some(stream) = creation.stream()
                 && !creation.separate
@@ -2277,7 +2520,11 @@ impl ArchiveWorkspace {
                     stream.format.name()
                 ));
             }
-            creation.step = Step::Review;
+            creation.step = if creation.lacks_password() {
+                creation.password_step()
+            } else {
+                Step::Review
+            };
             self.status = "Review the contents of the new archive.".into();
         }
     }
@@ -2286,9 +2533,11 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             creation.step = Step::Destination;
             creation.problem = None;
-            self.native_picker_request = Some(NativePickerPurpose::CreateDestination {
-                separate: creation.separate,
-            });
+            if creation.writes_to.is_none() {
+                self.native_picker_request = Some(NativePickerPurpose::CreateDestination {
+                    separate: creation.separate,
+                });
+            }
         }
     }
 
@@ -2329,6 +2578,16 @@ impl ArchiveWorkspace {
             };
             creation.step = Step::Review;
             creation.problem = Some(problem.clone());
+            // A name that is taken needs another one, which the panel asks.
+            if matches!(
+                error,
+                ArchiveError::DestinationExists(_)
+                    | ArchiveError::InvalidDestination(_)
+                    | ArchiveError::DestinationNotWritable { .. }
+                    | ArchiveError::DestinationChanged
+            ) {
+                creation.asks_destination = true;
+            }
             self.error = Some(problem);
             self.status = "Review the new archive settings or choose another destination.".into();
         }
@@ -2393,6 +2652,27 @@ impl ArchiveWorkspace {
             self.cancel_new_archive();
             return;
         };
+        let after = creation
+            .preset
+            .as_ref()
+            .filter(|_| !creation.nothing_after)
+            .and_then(|preset| preset.values.after.clone())
+            .unwrap_or_default();
+        let sources = creation.sources.clone();
+        let after = match self.follow_up(&after, &sources) {
+            Ok(after) => after,
+            Err(reason) => {
+                if let Some(creation) = &mut self.new_archive {
+                    creation.step = Step::Review;
+                    creation.problem = Some(reason);
+                }
+                return;
+            }
+        };
+        let Some(creation) = &mut self.new_archive else {
+            return;
+        };
+        creation.after.clone_from(&after);
         // A refused destination opens the panel again at the same name.
         if !creation.separate {
             creation.panel_destination = Some(destination.clone());
@@ -2417,6 +2697,7 @@ impl ArchiveWorkspace {
                 options,
                 encryption,
                 mode: self.preferred_view,
+                after,
             },
             true,
             message,

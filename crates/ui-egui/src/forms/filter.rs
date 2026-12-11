@@ -25,7 +25,7 @@ use crate::filter_selection::{FilterAction, many, taken_text};
 use crate::jobs::PreparedDocument;
 use crate::new_archive::platform_case;
 use crate::open_failure::group_digits;
-use crate::preferences::Change;
+use crate::preferences::{Change, FilterChange};
 
 mod key {
     pub const FILTER: u16 = 1;
@@ -627,8 +627,8 @@ impl ArchiveWorkspace {
         };
         let mut list = self.saved_filters.clone();
         let saved = list.add(name, rules);
-        if saved.is_ok() {
-            self.keep_filters(list, context);
+        if let Ok(id) = &saved {
+            self.keep_filter(list, id, context);
         }
         if let Some(state) = &mut self.forms.filter {
             match saved {
@@ -652,15 +652,24 @@ impl ArchiveWorkspace {
         {
             let mut list = self.saved_filters.clone();
             if list.replace(&id, rules).is_ok() {
-                self.keep_filters(list, context);
+                self.keep_filter(list, &id, context);
             }
         }
     }
 
-    /// Take `list` as the saved filters and write it to the settings.
-    pub(super) fn keep_filters(&mut self, list: SavedList<FilterRules>, context: &egui::Context) {
-        self.saved_filters = list.clone();
-        self.save_setting(Change::Filters(list), context);
+    /// Take `list`, where the filter `id` is new or changed, as the saved
+    /// filters and write that filter to the settings.
+    pub(super) fn keep_filter(
+        &mut self,
+        list: SavedList<FilterRules>,
+        id: &str,
+        context: &egui::Context,
+    ) {
+        let change = FilterChange::put(&list, id);
+        self.saved_filters = list;
+        if let Some(change) = change {
+            self.save_setting(Change::Filter(change), context);
+        }
     }
 }
 

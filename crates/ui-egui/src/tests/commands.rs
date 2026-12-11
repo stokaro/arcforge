@@ -24,6 +24,7 @@ macro_rules! commands {
 }
 
 const IN_A_MENU: Option<&str> = None;
+const ONE_PER_PRESET: Option<&str> = Some("one for each preset the user saved");
 const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
     Some("AppKit customizes the toolbar in its own sheet")
 } else {
@@ -33,6 +34,9 @@ const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
 commands! {
     C::PortableCleanup => C::PortableCleanup, IN_A_MENU;
     C::NewArchive => C::NewArchive, IN_A_MENU;
+    C::NewArchiveWith(_) => C::NewArchiveWith(PresetChoice::Nothing), ONE_PER_PRESET;
+    C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET;
+    C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU;
     C::OpenArchive => C::OpenArchive, IN_A_MENU;
     C::OpenByPath => C::OpenByPath, IN_A_MENU;
     C::OpenAs => C::OpenAs, IN_A_MENU;

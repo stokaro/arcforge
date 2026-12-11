@@ -287,6 +287,7 @@ fn a_failed_creation_with_hidden_names_is_logged_without_them() {
                 encrypt_names,
             })),
             mode: ViewMode::Outline,
+            after: None,
         };
         let mut workspace = ArchiveWorkspace::default();
         workspace.activity.running(Running::new(ticket, &task));

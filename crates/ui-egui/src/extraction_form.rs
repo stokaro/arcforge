@@ -132,6 +132,10 @@ impl ArchiveWorkspace {
         if form.metadata_review_unavailable {
             notes.push("Extract uses the destination’s usual settings.");
         }
+        let preset = self.extraction_preset_note();
+        if let Some(preset) = &preset {
+            notes.insert(0, preset);
+        }
         notes.push(if new_folder {
             "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
         } else {
@@ -289,6 +293,10 @@ impl ArchiveWorkspace {
                 appearance::window_text(ui, format!("All entries ({total})")),
             );
         });
+        if let Some(note) = self.extraction_preset_note() {
+            ui.add_space(4.0);
+            ui.label(note);
+        }
         ui.small(
             "Selected folders include their descendants. Paths inside the archive are preserved.",
         );

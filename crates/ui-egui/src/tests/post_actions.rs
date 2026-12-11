@@ -23,23 +23,23 @@ use super::*;
 use crate::{Desktop, SharedPostActionHost, TrashFile};
 
 #[derive(Default)]
-struct Asked {
-    trashed: Vec<PathBuf>,
-    revealed: Vec<PathBuf>,
-    notices: Vec<Notice>,
+pub(super) struct Asked {
+    pub(super) trashed: Vec<PathBuf>,
+    pub(super) revealed: Vec<PathBuf>,
+    pub(super) notices: Vec<Notice>,
 }
 
 /// A desktop whose Trash is a folder of the test.
-struct FakeDesktop {
+pub(super) struct FakeDesktop {
     trash: PathBuf,
-    asked: Mutex<Asked>,
+    pub(super) asked: Mutex<Asked>,
     /// How many times the file manager does not answer.
     refusals: AtomicU32,
 }
 
 impl FakeDesktop {
-    fn new(fixture: &Fixture) -> Arc<Self> {
-        let trash = fixture.directory.join("fake trash");
+    fn new(folder: &Path) -> Arc<Self> {
+        let trash = folder.join("fake trash");
         fs::create_dir(&trash).unwrap();
         Arc::new(Self {
             trash,
@@ -102,8 +102,9 @@ impl Desktop for Shell {
     }
 }
 
-fn desktop(workspace: &mut ArchiveWorkspace, fixture: &Fixture) -> Arc<FakeDesktop> {
-    let desktop = FakeDesktop::new(fixture);
+/// Give `workspace` a desktop whose Trash is in `folder`.
+pub(super) fn desktop(workspace: &mut ArchiveWorkspace, folder: &Path) -> Arc<FakeDesktop> {
+    let desktop = FakeDesktop::new(folder);
     workspace.set_desktop(Arc::new(Shell(desktop.clone())));
     desktop
 }
@@ -235,7 +236,7 @@ fn long_program() -> ProgramAction {
 }
 
 /// Give the window frames until no action runs and no alert waits.
-fn finish(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn finish(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         workspace.poll_post_actions(context);
@@ -277,7 +278,7 @@ fn an_extracted_archive_goes_to_the_trash_and_leaves_the_window() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     let alerts = answering(&mut workspace, Vec::new());
     let plan = PostActionPlan {
         reveal: true,
@@ -316,7 +317,7 @@ fn the_window_follows_an_archive_that_moved_to_a_folder() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    desktop(&mut workspace, &fixture);
+    desktop(&mut workspace, &fixture.directory);
     let folder = fixture.directory.join("Done");
     fs::create_dir(&folder).unwrap();
     let plan = PostActionPlan {
@@ -346,7 +347,7 @@ fn changes_made_while_the_archive_moved_stay_in_the_window() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    desktop(&mut workspace, &fixture);
+    desktop(&mut workspace, &fixture.directory);
     let actions = extracted(&workspace, &fixture, &trash(), &ExtractionSelection::All);
     workspace.run_post_actions(actions, &context);
     finish(&mut workspace, &context);
@@ -382,7 +383,7 @@ fn try_again_repeats_only_what_failed() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     let alerts = answering(
         &mut workspace,
         vec![NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
@@ -436,7 +437,7 @@ fn the_alert_names_the_source_that_changed_and_the_log_has_its_path() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     let alerts = answering(&mut workspace, Vec::new());
     let actions = created(&workspace, &fixture, &trash(), None);
     let letter = fixture.directory.join("letter.txt");
@@ -471,7 +472,7 @@ fn a_partial_extraction_offers_no_second_try() {
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     let alerts = answering(&mut workspace, Vec::new());
     let id = workspace.document.as_ref().unwrap().source.entries[0].id;
     let selection = ExtractionSelection::ExactEntries(vec![id]);
@@ -498,7 +499,7 @@ fn the_window_works_while_a_program_runs_and_stop_keeps_the_sources() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     let alerts = answering(&mut workspace, Vec::new());
     let plan = PostActionPlan {
         programs: vec![long_program()],
@@ -549,7 +550,7 @@ fn a_window_that_closes_stops_the_actions_and_waits_for_them() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    desktop(&mut workspace, &fixture);
+    desktop(&mut workspace, &fixture.directory);
     let plan = PostActionPlan {
         programs: vec![long_program()],
         ..trash()
@@ -575,7 +576,7 @@ fn a_window_that_is_gone_leaves_no_program_behind() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    desktop(&mut workspace, &fixture);
+    desktop(&mut workspace, &fixture.directory);
     let plan = PostActionPlan {
         programs: vec![long_program()],
         ..trash()
@@ -596,7 +597,7 @@ fn a_failure_waits_for_the_dialog_on_screen_and_holds_the_window() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    let desktop = desktop(&mut workspace, &fixture);
+    let desktop = desktop(&mut workspace, &fixture.directory);
     desktop.refusals.store(1, Ordering::Relaxed);
     let plan = PostActionPlan {
         reveal: true,
@@ -632,7 +633,7 @@ fn the_log_has_no_secret() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    desktop(&mut workspace, &fixture);
+    desktop(&mut workspace, &fixture.directory);
     let alerts = answering(&mut workspace, Vec::new());
     let (program, arguments) = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap();

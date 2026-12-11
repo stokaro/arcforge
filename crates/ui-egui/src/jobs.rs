@@ -13,17 +13,18 @@ use arcforge_core::archive::{
     ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
     CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
     EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions, ExtractionPhase,
-    ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy,
-    InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits,
-    ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState,
-    NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget, ReviewPoint,
-    Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
-    archive_properties, check_create_batch_options, check_creation_options, check_staged_files,
-    create_archive_batch, export_listing_with_progress, extract_archive_reviewed, plan_copy,
-    plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs, plan_new_folder,
-    plan_portable_cleanup_with_progress, plan_rename_with_edits, preview_entry_payload,
-    project_names, reinterpret, revalidate_archive_with_progress,
-    save_archive_reviewed_with_progress, test_archive, validate_archive_comment,
+    ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode, ListingFormat,
+    ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance, NameResolution,
+    NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink, PlanSummary, RenameTarget,
+    ReviewPoint, Reviewed, SaveTarget, StagedFiles, StreamLimits, WorkPhase, WorkProgress,
+    WorkProgressSink, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive_batch, export_listing_with_progress,
+    extract_archive_reviewed, plan_copy, plan_create_batch, plan_filtered_archive_inputs,
+    plan_inputs, plan_move, plan_new_folder, plan_portable_cleanup_with_progress,
+    plan_rename_with_edits, preview_entry_payload, project_names, reinterpret,
+    revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -31,6 +32,7 @@ use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
 use super::new_archive::CreationPlan;
+use super::preset_use::FollowUp;
 
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
@@ -1175,6 +1177,11 @@ pub(super) enum Task {
         /// Plan for a RAR archive or a stream, which has no write limits,
         /// rather than for a ZIP.
         unlimited: bool,
+        /// Which of the files go in, with what Git ignores left out or not.
+        filter: Option<arcforge_core::archive::FilterRules>,
+        gitignore: bool,
+        /// What to look up for the preset it uses.
+        preset: Option<Box<super::preset_use::CreationCheck>>,
     },
     CheckCreation {
         inputs: CreationPlan,
@@ -1189,6 +1196,8 @@ pub(super) enum Task {
         /// The password for a new RAR archive, shared with New Archive.
         encryption: Option<Arc<arcforge_core::archive::NewArchiveEncryption>>,
         mode: ViewMode,
+        /// What follows once it is written (#64).
+        after: Option<FollowUp>,
     },
     Filenames(super::filename_review::FilenameTask),
     PlanInputs {
@@ -1309,6 +1318,10 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        /// Of the selection only what this takes.
+        filter: Option<arcforge_core::archive::FilterRules>,
+        /// What follows once everything is extracted (#64).
+        after: Option<FollowUp>,
     },
     /// Test the saved archive, or compute SHA-256 for one saved member.
     Integrity {
@@ -1326,6 +1339,8 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        filter: Option<arcforge_core::archive::FilterRules>,
+        after: Option<FollowUp>,
         #[cfg(feature = "native-capture")]
         capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
     },
@@ -1360,7 +1375,11 @@ pub(super) enum OpenAs {
 
 pub(super) enum Completed {
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
-    CreationPlanned(CreationPlan, PlanSummary),
+    CreationPlanned(
+        CreationPlan,
+        PlanSummary,
+        super::preset_use::CreationFindings,
+    ),
     CreationChecked,
     CreatedBatch(CreatedArchiveBatch),
     Created {
@@ -2142,7 +2161,12 @@ pub(super) fn execute(
             sources,
             separate,
             unlimited,
+            filter,
+            gitignore,
+            preset,
         } => {
+            let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
+            let filter = filter.as_ref();
             let input_limits = if *unlimited {
                 InputLimits::from(&StreamLimits::user_started())
             } else {
@@ -2150,7 +2174,7 @@ pub(super) fn execute(
             };
             let (plan, summary) = if let Some(output) = *separate {
                 let batch =
-                    plan_create_batch(sources, output, None, &input_limits, &request.cancel)?;
+                    plan_create_batch(sources, output, filter, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;
@@ -2160,11 +2184,17 @@ pub(super) fn execute(
                 }
                 (CreationPlan::Separate(Arc::new(batch)), summary)
             } else {
-                let inputs = plan_new_archive_inputs(sources, &input_limits, &request.cancel)?;
+                let inputs =
+                    plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?;
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
-            Ok(Completed::CreationPlanned(plan, summary))
+            let found = preset.as_ref().map(|preset| preset.run());
+            Ok(Completed::CreationPlanned(
+                plan,
+                summary,
+                found.unwrap_or_default(),
+            ))
         }
         Task::CheckCreation {
             inputs,
@@ -2197,6 +2227,7 @@ pub(super) fn execute(
             options,
             encryption,
             mode,
+            after,
         } => {
             // The ZIP write profile covers a ZIP only: another format has no
             // limits here.
@@ -2207,17 +2238,28 @@ pub(super) fn execute(
             let inputs = match inputs {
                 CreationPlan::Combined(inputs) => inputs,
                 CreationPlan::Separate(batch) => {
-                    return create_archive_batch(
+                    let after = after
+                        .as_ref()
+                        .map(|after| after.before_each(batch, destination))
+                        .transpose()?;
+                    let created = create_archive_batch(
                         batch,
                         destination,
                         options,
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
-                    )
-                    .map(Completed::CreatedBatch);
+                    )?;
+                    if let Some(after) = after {
+                        after.wrote_each(&request.cancel);
+                    }
+                    return Ok(Completed::CreatedBatch(created));
                 }
             };
+            let after = after
+                .as_ref()
+                .map(|after| after.before_one(inputs, destination))
+                .transpose()?;
             let created = arcforge_core::archive::create_archive_encrypted(
                 inputs,
                 destination,
@@ -2228,6 +2270,9 @@ pub(super) fn execute(
                 &mut |sample| progress(JobProgress::Creation(sample)),
             )?;
             let path = created.snapshot.path().to_path_buf();
+            if let Some(after) = after {
+                after.wrote(&created.snapshot);
+            }
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
             let view = prepare_clean_view(created.snapshot, *mode);
@@ -2857,18 +2902,20 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            filter,
+            after,
         } => {
-            let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            // Preserve the actual filesystem outcome if cancellation races completion.
-            return extract_reviewed(
+            let job = ExtractionJob {
                 document,
-                &selection,
+                selection,
+                folders,
                 destination,
                 options,
-                ReviewPoint::OnConflicts,
-                request,
-                progress,
-            );
+                filter: filter.as_ref(),
+                after: after.as_ref(),
+            };
+            // Preserve the actual filesystem outcome if cancellation races completion.
+            return job.run(ReviewPoint::OnConflicts, request, progress);
         }
         Task::Integrity {
             document,
@@ -2916,20 +2963,22 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            filter,
+            after,
             ..
         } => {
-            let selection = exact_selection(document, selection, folders, &request.cancel)?;
-            // An extraction that ran after the review reports what it
-            // wrote, however a cancel raced its end.
-            match extract_reviewed(
+            let job = ExtractionJob {
                 document,
-                &selection,
+                selection,
+                folders,
                 destination,
                 options,
-                ReviewPoint::Always,
-                request,
-                progress,
-            ) {
+                filter: filter.as_ref(),
+                after: after.as_ref(),
+            };
+            // An extraction that ran after the review reports what it
+            // wrote, however a cancel raced its end.
+            match job.run(ReviewPoint::Always, request, progress) {
                 Ok(Completed::Extraction(report)) => return Ok(Completed::Extraction(report)),
                 result => result,
             }
@@ -2939,53 +2988,121 @@ pub(super) fn execute(
     Ok(result)
 }
 
-/// Extract, or review first at `point`. A review that holds the decoder of
-/// a solid archive is answered through the workspace while this job waits.
-fn extract_reviewed(
-    document: &PreparedDocument,
-    selection: &ExtractionSelection,
-    destination: &std::path::Path,
-    options: &ExtractionOptions,
-    point: ReviewPoint,
-    request: &Request,
-    progress: &ReportProgress,
-) -> Result<Completed, ArchiveError> {
-    #[cfg(feature = "native-capture")]
-    let checkpoint = match &request.task {
-        Task::PreviewExtraction {
-            capture_checkpoint, ..
-        } => capture_checkpoint.as_deref(),
-        _ => None,
-    };
-    let result = extract_archive_reviewed(
-        &document.snapshot,
-        selection,
-        destination,
-        options,
-        &document_limits(document),
-        &request.cancel,
-        &mut |sample| {
-            #[cfg(feature = "native-capture")]
-            let checking = sample.phase == ExtractionPhase::Checking;
-            progress(JobProgress::Extraction(sample));
-            #[cfg(feature = "native-capture")]
-            if checking && let Some(checkpoint) = checkpoint {
-                checkpoint.wait_for_cancel(&request.cancel);
+/// One extraction as the user chose it.
+struct ExtractionJob<'a> {
+    document: &'a PreparedDocument,
+    selection: &'a ExtractionSelection,
+    folders: &'a BTreeSet<String>,
+    destination: &'a std::path::Path,
+    options: &'a ExtractionOptions,
+    filter: Option<&'a arcforge_core::archive::FilterRules>,
+    after: Option<&'a FollowUp>,
+}
+
+impl ExtractionJob<'_> {
+    /// Extract, or review first at `point`. A review that holds the decoder of
+    /// a solid archive is answered through the workspace while this job waits.
+    fn run(
+        &self,
+        point: ReviewPoint,
+        request: &Request,
+        progress: &ReportProgress,
+    ) -> Result<Completed, ArchiveError> {
+        let Self {
+            document,
+            destination,
+            options,
+            after,
+            ..
+        } = *self;
+        let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
+        let selection = filtered_selection(document, selection, self.filter, request)?;
+        let actions = after
+            .map(|after| after.before_extracting(&document.snapshot, destination))
+            .transpose()?;
+        #[cfg(feature = "native-capture")]
+        let checkpoint = match &request.task {
+            Task::PreviewExtraction {
+                capture_checkpoint, ..
+            } => capture_checkpoint.as_deref(),
+            _ => None,
+        };
+        let result = extract_archive_reviewed(
+            &document.snapshot,
+            &selection,
+            destination,
+            options,
+            &document_limits(document),
+            &request.cancel,
+            &mut |sample| {
+                #[cfg(feature = "native-capture")]
+                let checking = sample.phase == ExtractionPhase::Checking;
+                progress(JobProgress::Extraction(sample));
+                #[cfg(feature = "native-capture")]
+                if checking && let Some(checkpoint) = checkpoint {
+                    checkpoint.wait_for_cancel(&request.cancel);
+                }
+            },
+            point,
+            &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
+        );
+        #[cfg(feature = "native-capture")]
+        if matches!(&result, Err(ArchiveError::Cancelled))
+            && let Some(checkpoint) = checkpoint
+        {
+            checkpoint.record_worker_cancellation();
+        }
+        result.map(|outcome| match outcome {
+            Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
+            Reviewed::Extracted(report) => {
+                if let (Some(after), Some(actions)) = (after, actions)
+                    && report.status == ExtractionStatus::Completed
+                {
+                    after.leave(actions.after_extraction(&document.snapshot, &report));
+                }
+                Completed::Extraction(report)
             }
-        },
-        point,
-        &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
-    );
-    #[cfg(feature = "native-capture")]
-    if matches!(&result, Err(ArchiveError::Cancelled))
-        && let Some(checkpoint) = checkpoint
-    {
-        checkpoint.record_worker_cancellation();
+        })
     }
-    result.map(|outcome| match outcome {
-        Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
-        Reviewed::Extracted(report) => Completed::Extraction(report),
-    })
+}
+
+/// Of `selection` what the rules take.
+fn filtered_selection(
+    document: &PreparedDocument,
+    selection: ExtractionSelection,
+    rules: Option<&arcforge_core::archive::FilterRules>,
+    request: &Request,
+) -> Result<ExtractionSelection, ArchiveError> {
+    let Some(rules) = rules else {
+        return Ok(selection);
+    };
+    let program = super::preset_use::compile(rules)?;
+    let taken = arcforge_core::archive::filter_archive(
+        &program,
+        &document.source,
+        document.edits.changes(),
+        &arcforge_core::archive::FilterClock::system(),
+        0,
+        &request.cancel,
+    )?
+    .entries(&arcforge_core::archive::FilterScope::new(
+        &document.source,
+        0,
+    ))?;
+    let chosen: Option<BTreeSet<EntryId>> = match selection {
+        ExtractionSelection::All => None,
+        ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+            Some(ids.into_iter().collect())
+        }
+    };
+    let entries: Vec<EntryId> = taken
+        .into_iter()
+        .filter(|id| chosen.as_ref().is_none_or(|chosen| chosen.contains(id)))
+        .collect();
+    if entries.is_empty() {
+        return Err(ArchiveError::FilterTakesNothing);
+    }
+    Ok(ExtractionSelection::ExactEntries(entries))
 }
 
 /// An extraction's limits, with the memory the user agreed `document`'s
