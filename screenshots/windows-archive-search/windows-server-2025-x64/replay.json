@@ -1,79 +1,1103 @@
 {
-  "source_commit": "1daac7f25d0c65b74d42696fb8dec32b2c23ca48",
-  "driver_commit": "c25a98be36d7ea9a55f55dfdd2278f0cecec9167",
-  "target": "x86_64-pc-windows-msvc",
-  "os": "Windows Server 2025 x64 build 26100.0",
-  "theme": "light",
-  "ui_zoom": 1,
-  "original_artifact": "https://github.com/stokaro/arcforge/actions/runs/48170501255/artifacts/16222628271",
-  "original_report_sha256": "fa8844879cd7de4d1f9cdc7255408e103c07f270b5fd7c6ed596cbb4e7bc74b8",
-  "native_edit_committed_text": "二本",
-  "search": {
-    "preedit_value": "にほん",
-    "candidate_trail": [
-      "二本",
-      "日本"
-    ],
-    "committed_text": "日本",
-    "text_after_escape": "日本",
-    "visible_matches": [
-      "日本-guide.txt"
+  "status": "passed",
+  "stage": "confirm a composition in Rename",
+  "product": {
+    "application_sha256": "6a27f0061a2a6b20c49435fd98e089a2d0392ec42b981b2395743489dfd9d138",
+    "driver_commit": "5efdc21317a9fab3478c562f5ee637c01cb787d6",
+    "product_commit": "e945d3403bc277c76e9cb905afda8506102ee294"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261129.326.1",
+    "screen": [
+      1024,
+      768
     ]
   },
-  "rename": {
-    "preedit_value": "にほん",
-    "candidate_trail": [
-      "二本",
-      "日本"
+  "fixture_sha256": "a935f3cc8ad2f08a6be10a4de57ef0bf62642e10a368b6b174bf2655eb098fe8",
+  "frames": [
+    {
+      "name": "01-conversion-candidates.png",
+      "size": [
+        902,
+        661
+      ],
+      "title": "IME Search.zip - ArcForge"
+    },
+    {
+      "name": "02-confirmed-search.png",
+      "size": [
+        902,
+        661
+      ],
+      "title": "IME Search.zip - ArcForge"
+    },
+    {
+      "name": "03-rename-conversion-candidates.png",
+      "size": [
+        902,
+        661
+      ],
+      "title": "IME Search.zip - ArcForge"
+    },
+    {
+      "name": "04-rename-confirmed-draft.png",
+      "size": [
+        902,
+        661
+      ],
+      "title": "IME Search.zip - ArcForge"
+    },
+    {
+      "name": "05-rename-staged.png",
+      "size": [
+        902,
+        661
+      ],
+      "title": "*IME Search.zip - ArcForge"
+    }
+  ],
+  "reference_edit": {
+    "class": "WindowsForms10.Edit.app.0.30221ff_r3_ad1",
+    "input": {
+      "layout_before": "04090409",
+      "win_space": 1,
+      "layout": "04110411"
+    },
+    "confirmed": "日本",
+    "input_contexts": {
+      "plain_edit_created": true,
+      "plain_edit_has_input_context": true,
+      "password_edit_created": true,
+      "password_edit_has_input_context": false,
+      "password_shown_has_input_context": true,
+      "password_hidden_again_has_input_context": false
+    }
+  },
+  "reference_canceled": {
+    "before": {
+      "text": "",
+      "focus": "Windows IME edit",
+      "confirmed": ""
+    },
+    "text": "",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "日本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      }
     ],
-    "committed_text": "日本",
-    "visible_after_rename": [
+    "escapes": 4
+  },
+  "reference": {
+    "before": {
+      "text": "",
+      "focus": "Windows IME edit",
+      "confirmed": ""
+    },
+    "text": "日本",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Windows IME edit",
+          "confirmed": ""
+        }
+      }
+    ]
+  },
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ],
+  "input": {
+    "layout_before": "04110411",
+    "win_space": 0,
+    "layout": "04110411"
+  },
+  "search_canceled": {
+    "before": {
+      "text": "guide",
+      "focus": "Edit Search archive",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt",
+      "selected": "",
+      "source_unchanged": true
+    },
+    "text": "guide",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "日本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "guide",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      }
+    ],
+    "escapes": 4
+  },
+  "search": {
+    "before": {
+      "text": "",
+      "focus": "Edit Search archive",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt, Canada.txt",
+      "selected": "",
+      "source_unchanged": true
+    },
+    "text": "日本",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Edit Search archive",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "",
+          "source_unchanged": true
+        }
+      }
+    ],
+    "after_return": {
+      "text": "日本",
+      "focus": "Edit Search archive",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt",
+      "selected": "",
+      "source_unchanged": true
+    },
+    "after_second_return": {
+      "text": null,
+      "focus": "Tree Archive contents",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt",
+      "selected": "",
+      "source_unchanged": true
+    }
+  },
+  "rename_input": {
+    "layout_before": "04110411",
+    "win_space": 0,
+    "layout": "04110411"
+  },
+  "rename_canceled": {
+    "before": {
+      "text": "Canada.txt",
+      "focus": "Edit New name",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt, Canada.txt",
+      "selected": "Canada.txt",
+      "source_unchanged": true
+    },
+    "text": "Canada.txt",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Escape",
+        "state": {
+          "text": "Canada.txt",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      }
+    ],
+    "escapes": 4
+  },
+  "rename": {
+    "before": {
+      "text": "Canada.txt",
+      "focus": "Edit New name",
+      "title": "IME Search.zip - ArcForge",
+      "rows": "日本-guide.txt, Canada.txt",
+      "selected": "Canada.txt",
+      "source_unchanged": true
+    },
+    "text": "日本",
+    "trail": [
+      {
+        "key": "N",
+        "state": {
+          "text": "ｎ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "I",
+        "state": {
+          "text": "に",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "H",
+        "state": {
+          "text": "にｈ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "O",
+        "state": {
+          "text": "にほ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほｎ",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "N",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Left",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Right",
+        "state": {
+          "text": "にほん",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Space",
+        "state": {
+          "text": "二本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Down",
+        "state": {
+          "text": "🗾",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "二本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Up",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      },
+      {
+        "key": "Enter",
+        "state": {
+          "text": "日本",
+          "focus": "Edit New name",
+          "title": "IME Search.zip - ArcForge",
+          "rows": "日本-guide.txt, Canada.txt",
+          "selected": "Canada.txt",
+          "source_unchanged": true
+        }
+      }
+    ],
+    "staged_rows": [
       "日本",
       "日本-guide.txt"
     ]
   },
-  "input_desktop_restored": true,
-  "application_unchanged": true,
-  "archive_unchanged": true,
-  "frames": [
-    {
-      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
-      "pixel_dimensions": [
-        902,
-        661
-      ],
-      "dpi": 96,
-      "window_title": "IME Search.zip - ArcForge",
-      "native_window_chrome": true,
-      "focus_changed_by_capture": false,
-      "file": "02-confirmed-search.png",
-      "sha256": "a20ae057a9beef4102ca612332d838e3ee62c89cae6290118e2fdb654b705c48"
-    },
-    {
-      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
-      "pixel_dimensions": [
-        902,
-        661
-      ],
-      "dpi": 96,
-      "window_title": "IME Search.zip - ArcForge",
-      "native_window_chrome": true,
-      "focus_changed_by_capture": false,
-      "file": "04-rename-confirmed-draft.png",
-      "sha256": "9ff36efd2b1c46b0b913bef0a183d5107bf473fde2eb4eca831a094ae13b83d7"
-    },
-    {
-      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
-      "pixel_dimensions": [
-        902,
-        661
-      ],
-      "dpi": 96,
-      "window_title": "*IME Search.zip - ArcForge",
-      "native_window_chrome": true,
-      "focus_changed_by_capture": false,
-      "file": "05-rename-staged.png",
-      "sha256": "32ff7d335e5130a10eb4ee8f8a1fca8b4034517935386c31dda8bcf114c5c48e"
-    }
-  ]
+  "source_unchanged": true
 }

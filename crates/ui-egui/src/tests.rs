@@ -8105,6 +8105,69 @@ fn macos_inspector_loads_a_large_preview_only_after_the_user_asks() {
     assert!(preview.bytes.ends_with(b"verified tail"));
 }
 
+/// The button that loads the preview goes away when it is pressed. The focus
+/// must not go with it.
+#[test]
+fn loading_a_large_preview_from_the_keyboard_keeps_the_focus_in_the_inspector() {
+    let fixture = Fixture::new(b"large.bin");
+    let payload = vec![b'a'; jobs::DESKTOP_PREVIEW_BYTES as usize + 1];
+    fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), &context);
+    let size = egui::vec2(1280.0, 800.0);
+    let mut number = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace, events| {
+        number += 1;
+        native_workspace_frame(&context, workspace, size, number, events)
+    };
+    frame(&mut workspace, vec![]);
+    let output = frame(&mut workspace, vec![]);
+    let update = output.platform_output.accesskit_update.unwrap();
+    let button = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Load Full Preview"))
+        .expect("the button")
+        .0;
+    frame(
+        &mut workspace,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: button,
+                data: None,
+            },
+        )],
+    );
+    let focused = || context.memory(|memory| memory.focused());
+    assert_eq!(focused().map(|id| id.accesskit_id()), Some(button));
+    let space = |pressed| egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut workspace, vec![space(true), space(false)]);
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    assert_eq!(focused(), Some(pane_focus::Pane::Inspector.id()));
+    finish_job(&mut workspace);
+    for _ in 0..3 {
+        frame(&mut workspace, vec![]);
+    }
+    assert!(workspace.preview.is_some());
+    assert_eq!(focused(), Some(pane_focus::Pane::Inspector.id()));
+}
+
 #[test]
 fn clicking_empty_archive_space_clears_the_selected_file() {
     let fixture = Fixture::new(b"guide.txt");

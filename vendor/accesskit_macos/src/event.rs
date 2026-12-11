@@ -54,12 +54,7 @@ impl QueuedEvent {
             }
             Self::NodeDestroyed(node_id) => {
                 if let Some(platform_node) = context.remove_platform_node(node_id) {
-                    unsafe {
-                        NSAccessibilityPostNotification(
-                            &platform_node,
-                            NSAccessibilityUIElementDestroyedNotification,
-                        )
-                    };
+                    platform_node.post_destroyed();
                 }
             }
             Self::Announcement { text, priority } => {
@@ -242,6 +237,10 @@ impl TreeChangeHandler for EventGenerator {
     }
 
     fn node_updated(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
+        // ArcForge change: the state that a client asked for has arrived.
+        if old_node.data().is_expanded() != new_node.data().is_expanded() {
+            self.context.disclosure_changed(new_node.id());
+        }
         if old_node.raw_value() != new_node.raw_value() {
             self.insert_text_change_if_needed(new_node);
         }

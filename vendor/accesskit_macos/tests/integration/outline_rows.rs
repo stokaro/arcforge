@@ -1,25 +1,28 @@
 // ArcForge addition: the state, level, index and contents of outline rows.
 
-use std::{cell::RefCell, ffi::c_void, rc::Rc};
+use std::{cell::RefCell, ffi::c_void, rc::Rc, time::Duration};
 
 use accesskit::{
-    Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role, TreeId, TreeInfo,
-    TreeUpdate,
+    Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, Role, TreeId,
+    TreeInfo, TreeUpdate,
 };
 use accesskit_macos::SubclassingAdapter;
 use objc2::rc::Id;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{msg_send, msg_send_id, sel};
 use objc2_app_kit::NSView;
-use objc2_foundation::{NSArray, ns_string};
+use objc2_foundation::{NSArray, NSRect, NSString, ns_string};
 
 use crate::harness::{Test, tests};
-use crate::util::new_view;
+use crate::util::{new_view, new_window};
 
 pub const TESTS: &[Test] = tests![
     rows_report_their_state_level_and_index,
     a_row_is_disclosed_only_when_that_changes_it,
+    a_row_reports_the_requested_state_before_the_next_update,
+    a_row_that_stays_closed_reports_it_again,
     an_open_row_reports_the_items_directly_in_it,
+    an_outline_has_one_column_without_a_name,
 ];
 
 const ROOT: NodeId = NodeId(0);
@@ -214,6 +217,75 @@ fn a_row_is_disclosed_only_when_that_changes_it() {
     );
 }
 
+fn closed_row(open: bool, label: &str) -> TreeUpdate {
+    let mut closed = row(0, 2);
+    closed.set_label(label);
+    closed.set_expanded(open);
+    closed.add_action(if open { Action::Collapse } else { Action::Expand });
+    TreeUpdate {
+        nodes: vec![(CLOSED, closed)],
+        tree: None,
+        tree_id: TreeId::ROOT,
+        focus: ROOT,
+    }
+}
+
+/// VoiceOver reads the state back as soon as the setter returns. If it finds
+/// the old one, it asks again, and the second request finds an open row and
+/// closes it.
+fn a_row_reports_the_requested_state_before_the_next_update() {
+    let view = new_view();
+    let (mut adapter, requests, rows) = outline(&view, Outline);
+    let open = || -> bool { unsafe { msg_send![&*rows[2], isAccessibilityDisclosed] } };
+    let disclose = |open: bool| unsafe {
+        let _: () = msg_send![&*rows[2], setAccessibilityDisclosed: open];
+    };
+    let mut update = |update: TreeUpdate| {
+        if let Some(events) = adapter.update_if_active(|| update) {
+            events.raise();
+        }
+    };
+
+    disclose(true);
+    assert!(open());
+    disclose(true);
+    assert_eq!(*requests.0.borrow(), [(Action::Expand, CLOSED)]);
+    let other: bool = unsafe { msg_send![&*rows[0], isAccessibilityDisclosed] };
+    assert!(other, "the other rows keep their state");
+
+    // A frame that was on its way does not have the answer yet.
+    update(closed_row(false, "renamed"));
+    assert!(open());
+    update(closed_row(true, "renamed"));
+    assert!(open());
+
+    // From here the application decides, for example after the Left key.
+    update(closed_row(false, "renamed"));
+    assert!(!open());
+    update(closed_row(true, "renamed"));
+    disclose(false);
+    assert!(!open());
+    assert_eq!(
+        *requests.0.borrow(),
+        [(Action::Expand, CLOSED), (Action::Collapse, CLOSED)]
+    );
+}
+
+fn a_row_that_stays_closed_reports_it_again() {
+    let view = new_view();
+    let (_adapter, requests, rows) = outline(&view, Outline);
+    let open = || -> bool { unsafe { msg_send![&*rows[2], isAccessibilityDisclosed] } };
+    let disclose = || unsafe {
+        let _: () = msg_send![&*rows[2], setAccessibilityDisclosed: true];
+    };
+    disclose();
+    assert!(open());
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!open(), "the application did not open the row");
+    disclose();
+    assert_eq!(requests.0.borrow().len(), 2);
+}
+
 fn an_open_row_reports_the_items_directly_in_it() {
     let view = new_view();
     let (_adapter, _, rows) = outline(&view, PartOfAFolder);
@@ -292,4 +364,58 @@ fn an_open_row_reports_the_items_directly_in_it() {
     let count: usize =
         unsafe { msg_send![&*outline, accessibilityArrayAttributeCount: unknown] };
     assert_eq!(count, 0);
+}
+
+/// VoiceOver enters an outline without a selected row only if it has a column
+/// or its rows have cells.
+fn an_outline_has_one_column_without_a_name() {
+    struct Bounds;
+    impl ActivationHandler for Bounds {
+        fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+            let mut update = Outline.request_initial_tree()?;
+            for (id, node) in &mut update.nodes {
+                if *id == OUTLINE {
+                    node.set_bounds(Rect::new(10.0, 20.0, 110.0, 220.0));
+                }
+            }
+            Some(update)
+        }
+    }
+
+    let (window, view) = new_window();
+    let (_adapter, requests, rows) = outline(&view, Bounds);
+    let outline: Id<AnyObject> = unsafe { msg_send_id![&*rows[0], accessibilityParent] };
+    assert!(allowed(&outline, sel!(accessibilityColumns)));
+    assert!(allowed(&outline, sel!(accessibilityVisibleColumns)));
+    let columns: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&*outline, accessibilityColumns] };
+    let visible: Id<NSArray<AnyObject>> =
+        unsafe { msg_send_id![&*outline, accessibilityVisibleColumns] };
+    assert_eq!((columns.len(), visible.len()), (1, 1));
+    let column = columns.first_retained().expect("the column");
+    assert_eq!(
+        Id::as_ptr(&column),
+        Id::as_ptr(&visible.first_retained().expect("the visible column")),
+        "a client keeps one element"
+    );
+
+    let role: Id<NSString> = unsafe { msg_send_id![&*column, accessibilityRole] };
+    assert_eq!(role.to_string(), "AXColumn");
+    let parent: Id<AnyObject> = unsafe { msg_send_id![&*column, accessibilityParent] };
+    assert_eq!(Id::as_ptr(&parent), Id::as_ptr(&outline));
+    let frame = |element: &AnyObject| -> NSRect { unsafe { msg_send![element, accessibilityFrame] } };
+    assert_eq!(frame(&column), frame(&outline));
+    assert_eq!(frame(&column).size.width * window.backingScaleFactor(), 100.0);
+    assert!(!allowed(&column, sel!(accessibilityTitle)));
+    assert!(!allowed(&column, sel!(setAccessibilitySelected:)));
+
+    // The column is not one of the outline's children, and a row has none.
+    let children = |element: &AnyObject| -> usize {
+        let children: Id<NSArray<AnyObject>> =
+            unsafe { msg_send_id![element, accessibilityChildren] };
+        children.len()
+    };
+    assert_eq!(children(&outline), rows.len());
+    assert_eq!(children(&rows[0]), 0);
+    assert!(!allowed(&rows[0], sel!(accessibilityColumns)));
+    assert!(requests.0.borrow().is_empty(), "reading the column asks for nothing");
 }
