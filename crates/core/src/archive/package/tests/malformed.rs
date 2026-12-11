@@ -1,0 +1,617 @@
+//! Damaged and hostile files: every length, offset and count of a file is
+//! checked, a failure names what is wrong, and nothing panics or takes
+//! memory for data that is not there.
+
+use std::collections::BTreeSet;
+
+use super::super::super::{
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict,
+    ExtractionLimits, ExtractionSelection, IntegrityMode, StreamLimits, TestOutcome, TestReport,
+    extract_archive, preview_entry, test_archive,
+};
+use super::build::{
+    Newc, Value, ar, ar_header, cpio, gzip, rpm, rpm_files, rpm_header, xar, xar_file, zlib,
+};
+use super::fixtures::{Folder, fixture, fixtures, open_bytes};
+
+fn test(snapshot: &ArchiveSnapshot) -> Result<TestReport, ArchiveError> {
+    test_archive(
+        snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+}
+
+/// The reason the file is refused.
+fn refused(folder: &Folder, bytes: &[u8]) -> String {
+    match open_bytes(folder, "case.bin", bytes) {
+        Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => reason,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// The damage the document reports, with the entries that are still listed.
+fn damage(folder: &Folder, bytes: &[u8]) -> (String, Vec<String>) {
+    let snapshot = open_bytes(folder, "case.bin", bytes).unwrap();
+    let names = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.clone())
+        .collect();
+    let report = test(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+    (
+        report.archive_damage.expect("the archive is damaged"),
+        names,
+    )
+}
+
+/// Read all of it; only a panic, a hang or memory is a failure here.
+fn exercise(folder: &Folder, name: &str, bytes: &[u8]) {
+    let Ok(snapshot) = open_bytes(folder, name, bytes) else {
+        return;
+    };
+    let _ = test(&snapshot);
+    for entry in snapshot.entries.iter().take(4) {
+        let _ = preview_entry(
+            &snapshot,
+            entry.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        let _ = snapshot.session.metadata_properties(Some(entry.id));
+    }
+}
+
+/// A small generator, so that a failure repeats.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, limit: usize) -> usize {
+        (self.next() % limit.max(1) as u64) as usize
+    }
+}
+
+#[test]
+fn files_cut_anywhere_fail_or_list_what_is_there() {
+    let folder = Folder::new();
+    for fixture in fixtures() {
+        let length = fixture.bytes.len();
+        let step = (length / 48).max(1);
+        for cut in (0..length).step_by(step).chain(length - 8..length) {
+            exercise(&folder, fixture.name, &fixture.bytes[..cut]);
+        }
+    }
+}
+
+#[test]
+fn changed_bytes_never_panic() {
+    let folder = Folder::new();
+    let mut random = Random(0x5eed_0085);
+    for fixture in fixtures() {
+        for _ in 0..40 {
+            let mut bytes = fixture.bytes.clone();
+            // Half of the changes are in the first headers.
+            let range = if random.below(2) == 0 {
+                bytes.len().min(512)
+            } else {
+                bytes.len()
+            };
+            for _ in 0..=random.below(4) {
+                let at = random.below(range);
+                bytes[at] = match random.below(4) {
+                    0 => 0xff,
+                    1 => 0,
+                    2 => bytes[at] ^ (1 << random.below(8)),
+                    _ => random.next() as u8,
+                };
+            }
+            exercise(&folder, fixture.name, &bytes);
+        }
+    }
+}
+
+/// Changes inside a compressed table of contents rarely decode, so change
+/// the table before it is compressed, with a checksum that matches.
+#[test]
+fn changed_tables_of_contents_never_panic() {
+    let folder = Folder::new();
+    let files = format!(
+        "{}{}<file id=\"7\"><name>l</name><type link=\"0\">hardlink</type></file>",
+        xar_file("a", 0, 4, 4, "application/octet-stream"),
+        xar_file("b", 4, 4, 4, "application/x-gzip")
+    );
+    let mut random = Random(0x5eed_4a12);
+    for _ in 0..400 {
+        let mut table = files.clone().into_bytes();
+        for _ in 0..=random.below(3) {
+            let at = random.below(table.len());
+            table[at] = b"<>/\"0123456789abcxyz&; "[random.below(23)];
+        }
+        let Ok(table) = String::from_utf8(table) else {
+            continue;
+        };
+        exercise(&folder, "case.xar", &xar(&table, b"textdata"));
+    }
+}
+
+#[test]
+fn ar_lengths_and_offsets_are_checked() {
+    let folder = Folder::new();
+    let after = |header: Vec<u8>| [b"!<arch>\n".to_vec(), header].concat();
+    for (bytes, reason) in [
+        (after(ar_header("a", "99999")), "more than the file has"),
+        (after(ar_header("a", "")), "records no size"),
+        (after(ar_header("a", "-4")), "malformed number"),
+        (
+            after([ar_header("#1/9999999", "4"), b"abcd".to_vec()].concat()),
+            "impossible name length",
+        ),
+        (after(ar_header("/12", "0")), "outside the name table"),
+        (after(b"short".to_vec()), "is cut off"),
+        (after(vec![b' '; 60]), "does not end as one"),
+    ] {
+        let found = refused(&folder, &bytes);
+        assert!(found.contains(reason), "{found}");
+    }
+    // A name offset past the table, after a member that is fine.
+    let mut bytes = ar(&[("ok/", b"fine"), ("//", b"x/\n\n")]);
+    bytes.extend(ar_header("/400", "0"));
+    let (reason, names) = damage(&folder, &bytes);
+    assert!(reason.contains("outside the name table"), "{reason}");
+    assert_eq!(names, ["ok"]);
+}
+
+#[test]
+fn cpio_lengths_are_checked() {
+    let folder = Folder::new();
+    let file = Newc {
+        name: "a.txt",
+        data: b"alpha\n",
+        ..Newc::default()
+    };
+    // A size the file does not have: the members before it are listed.
+    let mut bytes = file.bytes();
+    bytes.extend(
+        Newc {
+            name: "b.txt",
+            size: Some(u32::MAX),
+            ..Newc::default()
+        }
+        .bytes(),
+    );
+    for stored in [bytes.clone(), gzip(&bytes)] {
+        let (reason, names) = damage(&folder, &stored);
+        assert!(reason.contains("ends inside the data"), "{reason}");
+        assert_eq!(names, ["a.txt"]);
+    }
+    // A name length that is none, in the second header.
+    let mut bytes = file.bytes();
+    let at = bytes.len();
+    bytes.extend(file.bytes());
+    bytes[at + 94..at + 102].copy_from_slice(b"FFFFFFFF");
+    let (reason, _) = damage(&folder, &bytes);
+    assert!(reason.contains("impossible name length"), "{reason}");
+    // A header RPM alone can read.
+    let mut bytes = file.bytes();
+    bytes.extend(b"07070X00000000\0\0");
+    let (reason, _) = damage(&folder, &bytes);
+    assert!(reason.contains("only an RPM can resolve"), "{reason}");
+}
+
+#[test]
+fn a_wrong_sum_fails_the_one_file() {
+    let folder = Folder::new();
+    let bytes = cpio(&[
+        Newc {
+            magic: "070702",
+            name: "good",
+            data: b"abc",
+            sum: 294,
+            ..Newc::default()
+        },
+        Newc {
+            magic: "070702",
+            name: "bad",
+            data: b"abc",
+            sum: 295,
+            ..Newc::default()
+        },
+        Newc {
+            magic: "070702",
+            name: "after",
+            data: b"a",
+            sum: 97,
+            ..Newc::default()
+        },
+    ]);
+    let snapshot = open_bytes(&folder, "a.cpio", &bytes).unwrap();
+    let report = test(&snapshot).unwrap();
+    assert_eq!((report.verified, report.damaged), (2, 1));
+    assert!(
+        matches!(&report.entries[1].verdict, EntryVerdict::Damaged { reason } if reason.contains("CPIO sum")),
+        "{:?}",
+        report.entries[1]
+    );
+    // Extraction stops at the damaged file and says that it is incomplete.
+    let output = folder.0.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &output,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(report.error.is_some());
+    assert_eq!(report.incomplete.unwrap().path, "bad");
+    assert!(output.join("good").exists() && !output.join("after").exists());
+}
+
+#[test]
+fn names_that_leave_the_destination_are_listed_and_never_written() {
+    let folder = Folder::new();
+    for name in ["../escape", "/absolute", "a/../../escape"] {
+        let member = Newc {
+            name,
+            data: b"x",
+            ..Newc::default()
+        };
+        for bytes in [
+            cpio(std::slice::from_ref(&member)),
+            ar(&[(&format!("{name}/"), b"x")]),
+            xar(&xar_file(name, 0, 1, 1, "application/octet-stream"), b"x"),
+            rpm(
+                &rpm_files(&[(name, 0o100_644, 1)], Vec::new()),
+                &cpio(std::slice::from_ref(&member)),
+            ),
+        ] {
+            let snapshot = open_bytes(&folder, "case.bin", &bytes).unwrap();
+            let output = folder.0.join("out");
+            let result = extract_archive(
+                &snapshot,
+                &ExtractionSelection::All,
+                &output,
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            );
+            let absolute = name.starts_with('/');
+            match result {
+                Err(ArchiveError::UnsafeEntryPath { .. }) => {}
+                // RPM stores its paths from the root, so there a slash more
+                // is part of a path that stays inside.
+                other => assert!(
+                    absolute && snapshot.capabilities().format.id == "rpm",
+                    "{name}: {other:?}"
+                ),
+            }
+            assert!(!folder.0.join("escape").exists());
+            let _ = std::fs::remove_dir_all(&output);
+        }
+    }
+}
+
+#[test]
+fn rpm_headers_are_checked() {
+    let folder = Folder::new();
+    let files = [("a", 0o100_644, 1)];
+    let payload = cpio(&[Newc {
+        name: "./a",
+        data: b"x",
+        ..Newc::default()
+    }]);
+    assert!(
+        open_bytes(
+            &folder,
+            "a.rpm",
+            &rpm(&rpm_files(&files, Vec::new()), &payload)
+        )
+        .is_ok()
+    );
+    for (extra, reason) in [
+        // More files in one list than in another.
+        (
+            vec![(1034, Value::Long(&[0, 0][..]))],
+            "describes 2 files of 1",
+        ),
+        (vec![(1036, Value::Raw(8, 0, u32::MAX))], "more data"),
+        (vec![(1036, Value::Raw(8, u32::MAX, 1))], "points outside"),
+        (vec![(1037, Value::Raw(4, 0, 0x4000_0000))], "more data"),
+        (vec![(1037, Value::Raw(6, 0, 1))], "type 6"),
+    ] {
+        let found = refused(&folder, &rpm(&rpm_files(&files, extra), &payload));
+        assert!(found.contains(reason), "{found}");
+    }
+    // The index or the data is larger than the file, or than RPM allows.
+    for (tags, store, reason) in [
+        (1000_u32, 0_u32, "ends inside its package header"),
+        (0x10000, 0, "more than RPM allows"),
+        (0, 0x1000_0001, "more than RPM allows"),
+        (0, 0x0fff_ffff, "ends inside its package header"),
+    ] {
+        let mut header = rpm_header(&[]);
+        header[8..12].copy_from_slice(&tags.to_be_bytes());
+        header[12..16].copy_from_slice(&store.to_be_bytes());
+        let found = refused(&folder, &rpm(&header, b""));
+        assert!(found.contains(reason), "{found}");
+    }
+    // A folder index outside the list of folders.
+    let header = rpm_header(&[
+        (1028, Value::Long(&[1])),
+        (1030, Value::Short(&[0o100_644])),
+        (1116, Value::Long(&[7])),
+        (1117, Value::Texts(&["a"])),
+        (1118, Value::Texts(&["/"])),
+    ]);
+    let found = refused(&folder, &rpm(&header, &payload));
+    assert!(found.contains("names a folder it lacks"), "{found}");
+    // One bit of the header.
+    let mut bytes = fixture("v4-xz.rpm");
+    let at = bytes
+        .windows(14)
+        .rposition(|window| window == b"/usr/bin/\0/usr")
+        .unwrap();
+    bytes[at + 1] ^= 1;
+    let found = refused(&folder, &bytes);
+    assert!(found.contains("does not match its SHA-256"), "{found}");
+}
+
+#[test]
+fn rpm_payloads_and_headers_that_disagree_are_damage_or_named() {
+    let folder = Folder::new();
+    let member = |name, data| Newc {
+        name,
+        data,
+        ..Newc::default()
+    };
+    // A file the payload lacks, and one the header does not list.
+    let bytes = rpm(
+        &rpm_files(&[("a", 0o100_644, 1), ("gone", 0o100_644, 5)], Vec::new()),
+        &cpio(&[member("./a", b"x"), member("./extra", b"y")]),
+    );
+    let (reason, names) = damage(&folder, &bytes);
+    assert!(reason.contains("lacks 1 entries"), "{reason}");
+    assert_eq!(names[..3], ["a", "gone", "extra"]);
+    let snapshot = open_bytes(&folder, "case.rpm", &bytes).unwrap();
+    let verdict = &test(&snapshot).unwrap().entries[1].verdict;
+    assert!(
+        matches!(verdict, EntryVerdict::Damaged { reason } if reason.contains("does not have this file")),
+        "{verdict:?}"
+    );
+    // A wrong digest of a file.
+    let wrong = "0".repeat(32);
+    let bytes = rpm(
+        &rpm_files(
+            &[("a", 0o100_644, 1)],
+            vec![(1035, Value::Texts(&[wrong.as_str()]))],
+        ),
+        &cpio(&[member("./a", b"x")]),
+    );
+    let snapshot = open_bytes(&folder, "case.rpm", &bytes).unwrap();
+    let verdict = &test(&snapshot).unwrap().entries[0].verdict;
+    assert!(
+        matches!(verdict, EntryVerdict::Damaged { reason } if reason.contains("MD5")),
+        "{verdict:?}"
+    );
+}
+
+#[test]
+fn an_unknown_rpm_payload_still_lists_the_files_of_the_header() {
+    let folder = Folder::new();
+    for (tag, text, named) in [
+        (1125, "br", "“br”"),
+        (1124, "drpm", "a delta to an earlier version"),
+    ] {
+        let bytes = rpm(
+            &rpm_files(&[("a", 0o100_644, 1)], vec![(tag, Value::Text(text))]),
+            b"\x01\x02\x03\x04 something else",
+        );
+        let snapshot = open_bytes(&folder, "case.rpm", &bytes).unwrap();
+        assert_eq!(snapshot.entries[0].name.display, "a");
+        assert!(
+            snapshot.warnings.iter().any(|text| text.contains(named)),
+            "{:?}",
+            snapshot.warnings
+        );
+        let verdict = &test(&snapshot).unwrap().entries[0].verdict;
+        assert!(
+            matches!(verdict, EntryVerdict::Unsupported { reason } if reason.contains(named)),
+            "{verdict:?}"
+        );
+    }
+}
+
+#[test]
+fn a_changed_payload_is_reported_by_its_digest_or_its_stream() {
+    let folder = Folder::new();
+    for name in [
+        "v4-gzip.rpm",
+        "v4-stored.rpm",
+        "v3-rootfiles.rpm",
+        "v6-zstd.rpm",
+        "component.pkg",
+        "component-pbzx.pkg",
+        "gzip.deb",
+        "xz.deb",
+    ] {
+        let mut bytes = fixture(name);
+        let at = match name {
+            // The payload is the first of the parts in the heap there.
+            "component.pkg" | "component-pbzx.pkg" => 0x1c + 900 + 300,
+            _ => bytes.len() - 60,
+        };
+        bytes[at] ^= 0x10;
+        let snapshot =
+            open_bytes(&folder, name, &bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            snapshot.capabilities().format.id,
+            name.rsplit('.').next().unwrap()
+        );
+        let report = test(&snapshot).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{name}");
+    }
+}
+
+#[test]
+fn xar_tables_are_checked() {
+    let folder = Folder::new();
+    let file =
+        |offset, length, size| xar_file("a", offset, length, size, "application/octet-stream");
+    // Data outside of the file.
+    for offset in [1000, u64::MAX - 20] {
+        let (reason, names) = damage(&folder, &xar(&file(offset, 4, 4), b"text"));
+        assert!(reason.contains("is outside of it"), "{reason}");
+        assert_eq!(names, ["a"]);
+    }
+    // Sizes that differ from the data.
+    for (bytes, reason) in [
+        (
+            xar(&file(0, 4, 9), b"text"),
+            "stored in 4 bytes and declares 9",
+        ),
+        (
+            xar(
+                &xar_file("a", 0, zlib(b"text").len() as u64, 2, "application/x-gzip"),
+                &zlib(b"text"),
+            ),
+            "holds more than the 2 bytes",
+        ),
+        (
+            xar(
+                &xar_file("a", 0, zlib(b"text").len() as u64, 9, "application/x-gzip"),
+                &zlib(b"text"),
+            ),
+            "5 bytes before the size",
+        ),
+        (
+            xar(&xar_file("a", 0, 4, 4, "application/x-new"), b"text"),
+            "“application/x-new”",
+        ),
+    ] {
+        let snapshot = open_bytes(&folder, "case.xar", &bytes).unwrap();
+        let report = test(&snapshot).unwrap();
+        let found = report.entries[0].verdict.reason().unwrap();
+        assert!(found.contains(reason), "{found}");
+    }
+    // A hard link to nothing, and to itself.
+    for id in ["5", "1"] {
+        let table =
+            format!("<file id=\"1\"><name>a</name><type link=\"{id}\">hardlink</type></file>");
+        let snapshot = open_bytes(&folder, "case.xar", &xar(&table, b"")).unwrap();
+        let verdict = &test(&snapshot).unwrap().entries[0].verdict;
+        assert!(
+            matches!(verdict, EntryVerdict::Damaged { .. }),
+            "{verdict:?}"
+        );
+    }
+    let deep = "<file id=\"1\"><name>a</name><type>directory</type>".repeat(2000)
+        + &"</file>".repeat(2000);
+    assert!(refused(&folder, &xar(&deep, b"")).contains("nest deeper"));
+    // The size of the table, and its checksum.
+    let mut bytes = xar(&file(0, 4, 4), b"text");
+    bytes[23] ^= 1;
+    assert!(refused(&folder, &bytes).contains("does not have the size"));
+    let mut bytes = xar(&file(0, 4, 4), b"text");
+    let at = bytes.len() - 10;
+    bytes[at] ^= 1;
+    assert!(refused(&folder, &bytes).contains("does not match its SHA-1"));
+    let mut bytes = xar(&file(0, 4, 4), b"text");
+    bytes[27] = 2;
+    assert!(refused(&folder, &bytes).contains("different checksums"));
+    let mut bytes = xar(&file(0, 4, 4), b"text");
+    bytes[8] = 0xff;
+    assert!(refused(&folder, &bytes).contains("ends inside its table"));
+}
+
+#[test]
+fn a_package_keeps_a_payload_it_cannot_read_as_it_is() {
+    let folder = Folder::new();
+    let info = b"<pkg-info identifier=\"a.b\" version=\"1\" install-location=\"/\"/>";
+    for (payload, reason) in [
+        (&b"AA01 an Apple Archive"[..], "is an Apple Archive"),
+        (b"plain words", "a form ArcForge does not know"),
+    ] {
+        let style = "application/octet-stream";
+        let (first, second) = (info.len() as u64, payload.len() as u64);
+        let table = xar_file("PackageInfo", 0, first, first, style)
+            + &xar_file("Payload", first, second, second, style);
+        let snapshot = open_bytes(
+            &folder,
+            "case.pkg",
+            &xar(&table, &[&info[..], payload].concat()),
+        )
+        .unwrap();
+        assert_eq!(snapshot.capabilities().format.id, "pkg");
+        let names: Vec<&str> = snapshot
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        assert_eq!(names, ["Package Data/PackageInfo", "Package Data/Payload"]);
+        assert!(
+            snapshot.warnings.iter().any(|text| text.contains(reason)),
+            "{:?}",
+            snapshot.warnings
+        );
+        assert!(
+            snapshot
+                .session
+                .unlisted_part()
+                .is_some_and(|part| part.contains("Payload"))
+        );
+    }
+}
+
+#[test]
+fn work_in_the_background_keeps_to_its_limits() {
+    let folder = Folder::new();
+    let path = folder.write("a.cpio", &fixture("newc.cpio"));
+    for limits in [
+        ArchiveLimits {
+            max_entries: 3,
+            ..ArchiveLimits::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 20,
+            ..ArchiveLimits::default()
+        },
+        ArchiveLimits {
+            max_read_bytes: 600,
+            ..ArchiveLimits::default()
+        },
+    ] {
+        let result = super::super::super::open_archive(
+            &path,
+            &Default::default(),
+            &limits,
+            &CancellationToken::new(),
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::LimitExceeded(_))),
+            "{result:?}"
+        );
+    }
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(matches!(
+        super::super::super::open_archive(
+            &path,
+            &Default::default(),
+            &ArchiveLimits::default(),
+            &canceled,
+        ),
+        Err(ArchiveError::Cancelled)
+    ));
+}

@@ -3003,7 +3003,14 @@ impl<'p> Output<'_, 'p> {
     /// copies a member or writes the source used by a hard link. TAR has no
     /// member CRC. Keep this decision separate from the checksum report.
     fn can_restore_streamed_metadata(&self, crc32_verified: bool) -> bool {
-        crc32_verified || self.snapshot.capabilities().provider == super::tar::TAR_PROVIDER
+        let provider = &self.snapshot.capabilities().provider;
+        crc32_verified
+            || [
+                super::tar::TAR_PROVIDER,
+                super::package::CONTAINER_PROVIDER,
+                super::package::PACKAGE_PROVIDER,
+            ]
+            .contains(&provider.as_str())
     }
 
     /// Place a folder entry and read its record. Returns the folder this

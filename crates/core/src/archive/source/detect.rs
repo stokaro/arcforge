@@ -15,6 +15,9 @@
 //! - A compressed stream whose start decodes to another format's
 //!   signature, such as a TAR inside gzip, opens as that format by
 //!   default, and the stream itself stays an alternative.
+//! - An archive whose first members are those of a package, such as a
+//!   Debian package in an `ar` archive, opens as the package by default,
+//!   and the archive itself stays an alternative.
 //! - Inside a program (a self-extracting archive) or other content, an
 //!   archive counts only when its structure checks out: a ZIP end record
 //!   that ends the file and agrees with its central directory and first
@@ -32,6 +35,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::super::diagnosis::program_kind;
+use super::super::package::PackageFormat;
 use super::super::registry::{ProgramArchive, ProviderRegistry};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadSource, SourceCursor, TraversalBudget};
@@ -59,6 +63,9 @@ pub enum Confidence {
     /// A compressed stream recognized by its signature or name, whose
     /// first decoded bytes are this format's signature: a TAR inside gzip.
     Payload,
+    /// An archive recognized by its signature, whose first members make it
+    /// this format: a Debian package in an `ar` archive.
+    Contents,
 }
 
 /// How the registry hands an interpretation to its provider.
@@ -124,8 +131,13 @@ impl Interpretation {
     /// suggested another.
     pub fn described_as(&self, label: &str) -> String {
         match self.confidence {
-            Confidence::Signature | Confidence::Name | Confidence::Payload => {
-                format!("{label} archive")
+            Confidence::Signature
+            | Confidence::Name
+            | Confidence::Payload
+            | Confidence::Contents => {
+                let package =
+                    PackageFormat::from_id(&self.format).is_some_and(PackageFormat::is_package);
+                format!("{label} {}", if package { "package" } else { "archive" })
             }
             Confidence::Structure if self.offset == 0 => {
                 format!("{label} archive inside the file")
@@ -280,6 +292,16 @@ pub(in crate::archive) fn detect_with_progress(
         limits,
         &mut interpretations,
     )?;
+    packages(
+        registry,
+        source,
+        name,
+        &prefix,
+        length,
+        budget,
+        limits,
+        &mut interpretations,
+    )?;
     let program = program_kind(&prefix);
     // An archive at the start of the file decides it: nothing found inside
     // replaces that interpretation.
@@ -325,6 +347,8 @@ pub(in crate::archive) fn detect_with_progress(
     ) {
         // What the one compressed stream holds, rather than the stream.
         (1, _, _) | (0, 1, _) if count(Confidence::Payload) == 1 => position(Confidence::Payload),
+        // The package the one archive is, rather than the archive.
+        (1, _, _) if count(Confidence::Contents) == 1 => position(Confidence::Contents),
         (1, _, _) => position(Confidence::Signature),
         (0, 1, _) => position(Confidence::Name),
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
@@ -418,6 +442,54 @@ fn payloads(
         Confidence::Payload,
         &evidence,
     ));
+    Ok(())
+}
+
+/// What the one archive the source was recognized as holds, when its first
+/// members make it another provider's format.
+#[allow(clippy::too_many_arguments)]
+fn packages(
+    registry: &ProviderRegistry,
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    prefix: &[u8],
+    length: u64,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+    interpretations: &mut Vec<Interpretation>,
+) -> Result<(), ArchiveError> {
+    let [outer] = interpretations.as_slice() else {
+        return Ok(());
+    };
+    if outer.confidence != Confidence::Signature {
+        return Ok(());
+    }
+    let mut found = Vec::new();
+    for provider in registry.providers() {
+        if provider.descriptor.id == outer.provider {
+            continue;
+        }
+        let mut cursor = SourceCursor::new(Arc::clone(source), budget);
+        let granted = budget.provider_limits(limits)?;
+        if let Some(evidence) = provider.adapter.recognizes_contents(
+            prefix,
+            &mut cursor,
+            &granted,
+            budget.cancellation(),
+        )? {
+            found.push(whole(
+                provider,
+                name,
+                prefix,
+                length,
+                Confidence::Contents,
+                evidence,
+            ));
+        }
+    }
+    if found.len() == 1 {
+        interpretations.append(&mut found);
+    }
     Ok(())
 }
 

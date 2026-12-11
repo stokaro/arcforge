@@ -35,6 +35,7 @@ mod network_flush;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+pub mod package;
 pub mod passphrase;
 mod password;
 mod placement;

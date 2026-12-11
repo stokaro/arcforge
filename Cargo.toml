@@ -47,6 +47,10 @@ lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std",
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
 brotli = { version = "=9.1.3", default-features = false, features = ["std"] }
 sha2 = "0.10"
+# The digests and the table of contents of packages (#85).
+sha1 = { version = "=0.11.0", default-features = false }
+md-5 = { version = "=0.11.0", default-features = false }
+quick-xml = { version = "=0.41.0", default-features = false }
 same-file = "1.0.6"
 encoding_rs = "=0.8.44"
 cap-std = "=4.0.3"

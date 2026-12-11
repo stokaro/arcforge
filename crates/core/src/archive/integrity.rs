@@ -121,6 +121,11 @@ pub struct TestReport {
     /// Reported for a test of the whole archive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_damage: Option<String>,
+    /// What the test compared and what it did not, in sentences, where the
+    /// format's checks need saying: a package's digests are checked, and its
+    /// signatures are not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -300,6 +305,7 @@ pub fn test_archive(
         bytes_read,
         stopped,
         archive_damage,
+        checks: snapshot.session.checks(),
         entries,
     })
 }
