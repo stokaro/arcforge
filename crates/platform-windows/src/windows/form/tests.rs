@@ -1799,7 +1799,7 @@ fn form_layout_holds_at_every_scale_and_size() {
             };
             let [rules, affected] = [rules, affected].map(|list| rect(list, shown.pane()));
             assert!(rules.bottom < affected.top, "{what}");
-            // A screen at 96 DPI has room for the whole page.
+            // At 96 DPI a screen of 768 lines has room for the whole page.
             if dpi == 96 {
                 let last = shown.named("Delete");
                 let last = rect(last, shown.pane()).bottom;

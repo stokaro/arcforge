@@ -24,7 +24,7 @@ A rule that is not finished or not valid says what is wrong, beside its value. U
 
 **Save as** keeps the rules under a new name. A saved filter changes only with **Save Changes**, which appears once its rules differ. **Settings > Filters** lists the saved filters, and renames, duplicates and removes them. **Copy as JSON** copies one in the form that `--filter` reads. The list starts with three filters that are right for every archive: the folders of version control systems, what macOS adds (`__MACOSX`, `.DS_Store`, `._` files), and empty folders. There is none for build products or temporary files, because their names depend on the project.
 
-Saved filters are in `settings.json`. One from a newer ArcForge is listed with the reason it cannot be used, and stays in the file. The last change wins when two ArcForge windows save filters.
+Saved filters are in `settings.json`. One from a newer ArcForge is listed with the reason it cannot be used, and stays in the file. When two ArcForge windows save filters, the file keeps those of both, and each window shows the other's after the next start.
 
 ## On the command line
 
