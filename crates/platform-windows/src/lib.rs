@@ -4,6 +4,8 @@
 //! crate README for the audited Win32 boundary.
 
 #[cfg(any(windows, test))]
+mod form_sync;
+#[cfg(any(windows, test))]
 mod password_dialog;
 #[cfg(any(windows, test))]
 mod save_name;
@@ -17,9 +19,9 @@ pub use windows::{
     ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,
     ExtractionConflictUpdate, ExtractionForm, ExtractionFormChange, ExtractionFormEvent,
     ExtractionFormExit, ExtractionPolicyControl, ExtractionProgressEvent, ExtractionProgressForm,
-    SessionEnd, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon, open_path,
-    reduce_motion, show_extraction_conflicts, show_extraction_form, show_extraction_progress,
-    system_contrast_colors,
+    FormWindow, SessionEnd, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
+    open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
+    show_extraction_progress, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.
