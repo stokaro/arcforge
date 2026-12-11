@@ -111,7 +111,7 @@ A pattern must match the whole name or path. A regular expression is found anywh
 | `modified` | `test` (`before` and `since` with a date, `older_than` and `newer_than` with an age) and `value` |
 | `all`, `any`, `none` | A list of at least one rule |
 
-A date is `2026-01-31`, `2026-01-31 18:00`, or `2026-01-31T18:00Z` with an offset. An age is a number of hours, days or weeks: `12h`, `30d`, `2w`.
+A date is `2026-01-31`, `2026-01-31 18:00`, or `2026-01-31T18:00Z` with an offset, in the years 1 to 9998. The name of a time zone in brackets, as in `2026-01-31T18:00[America/New_York]`, is refused: write the offset, such as `2026-01-31T18:00-05:00`. An age is a number of hours, days or weeks: `12h`, `30d`, `2w`.
 
 A word that is not in these tables is an error, and so is a newer version: a rule that was skipped would change what the filter takes. A message names the rule by its place, counted from 1, such as `include.all[2].none[1].name`.
 
