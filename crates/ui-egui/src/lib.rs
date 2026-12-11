@@ -4349,6 +4349,7 @@ impl ArchiveWorkspace {
         self.applied_query.clear();
         self.applied_folder = None;
         self.source_changed = false;
+        self.leave_inspector_with_document();
     }
 
     fn contents_scroll_area(
@@ -9365,7 +9366,7 @@ impl ArchiveWorkspace {
                                                 ui.ctx(),
                                             );
                                         }
-                                        clicked = Some((index, ui.input(|input| input.modifiers)));
+                                        clicked = Some((index, click_modifiers(ui, response.id)));
                                     }
                                 }
                             },
@@ -11738,6 +11739,19 @@ fn focus_requested(ui: &egui::Ui, id: egui::Id) -> bool {
 fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
     cfg!(target_os = "macos")
         && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
+}
+
+/// The modifier keys of a click on the element `id`. A click from an
+/// accessibility client has none: keys that are down then are its own, such as
+/// Control-Option of VoiceOver, and do not ask for a multiple selection (#774).
+fn click_modifiers(ui: &egui::Ui, id: egui::Id) -> egui::Modifiers {
+    ui.input(|input| {
+        if input.has_accesskit_action_request(id, egui::accesskit::Action::Click) {
+            egui::Modifiers::NONE
+        } else {
+            input.modifiers
+        }
+    })
 }
 
 /// Whether a control that Tab passes over has the focus, taking it if an

@@ -500,7 +500,7 @@ impl ArchiveWorkspace {
         if super::clicked_by_reader(ui, response.id) {
             self.focus_pane_from_row(super::pane_focus::Pane::Archive, ui.ctx());
         }
-        let modifiers = ui.input(|input| input.modifiers);
+        let modifiers = super::click_modifiers(ui, response.id);
         if self.end_inline_rename_elsewhere(ui.ctx()) {
             self.select_after_rename = Some((key, modifiers));
             return;
