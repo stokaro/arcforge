@@ -1317,11 +1317,14 @@ declare_class!(
                     let wrapper = NodeWrapper(node);
                     return wrapper.is_item_like();
                 }
+                // A row without a state, such as a file, offers none. VoiceOver
+                // reads a false value as "collapsed".
                 if selector == sel!(isAccessibilityDisclosed) {
-                    return node.role() == Role::TreeItem;
+                    return node.role() == Role::TreeItem && node.data().is_expanded().is_some();
                 }
                 if selector == sel!(setAccessibilityDisclosed:) {
                     return node.role() == Role::TreeItem
+                        && node.data().is_expanded().is_some()
                         && (node.supports_action(Action::Expand, &filter)
                             || node.supports_action(Action::Collapse, &filter));
                 }

@@ -79,9 +79,10 @@ The local changes:
 - [`src/node.rs`](../../vendor/accesskit_macos/src/node.rs): a tree item
   answers `isAccessibilityDisclosed`, `setAccessibilityDisclosed:`,
   `accessibilityDisclosureLevel` and `accessibilityIndex`. Level and index
-  count from zero, as AppKit counts them, and are offered only when the
-  application sets them. Opening or closing sends the Expand or Collapse
-  action. A pane is an `AXGroup`.
+  count from zero, as AppKit counts them. Each is offered only when the
+  application sets it, so a file has no open or closed state. With a state of
+  "not open", VoiceOver called every file collapsed. Opening or closing sends
+  the Expand or Collapse action. A pane is an `AXGroup`.
 - [`src/filters.rs`](../../vendor/accesskit_macos/src/filters.rs): a pane
   without a name is left out and its contents take its place, because a group
   without a name is an empty stop for VoiceOver.
