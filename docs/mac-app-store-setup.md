@@ -2,10 +2,7 @@
 
 Tracking: [publication checklist #571](https://github.com/stokaro/arcforge/issues/571).
 The [distribution decision](decisions/macos-distribution.md) keeps store-only
-restrictions out of the ordinary build, which is the paid direct download and the
-free GitHub build. ArcForge Unpacker Free is on hold since 10 December 2026
-([#643](https://github.com/stokaro/arcforge/issues/643)): its rows below describe
-slots that exist and are not needed now.
+restrictions out of the other builds.
 
 ## Prepared GitHub configuration
 

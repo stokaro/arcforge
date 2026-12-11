@@ -7,31 +7,32 @@ The final sandboxed application still needs its own functional verification.
 
 ## Distribution boundary
 
-Only the explicitly selected **Mac App Store build** may acquire App Sandbox
+Only the explicitly selected **Mac App Store builds** may acquire App Sandbox
 restrictions, store-specific file-access behavior, feature omissions or purchase
-validation. Ordinary builds keep their full functionality. Presence of Apple
+validation. The full build keeps its functionality. Presence of Apple
 credentials must never select the store edition implicitly.
 
 ## Products
 
 | Product | Intended functionality | Distribution |
 | --- | --- | --- |
-| ArcForge, Mac App Store | The paid, reduced edition: without what Apple's rules or the sandbox do not allow. Any necessary encryption exclusion requires separate classification under #637 | Mac App Store |
+| ArcForge, Mac App Store | The paid edition: without what Apple's rules or the sandbox do not allow, and nothing else. Any necessary encryption exclusion requires separate classification under #637 | Mac App Store |
+| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. Implementation in [#643](https://github.com/stokaro/arcforge/issues/643) | Separate free Mac App Store product |
 | ArcForge, paid direct download | Existing formats, encryption, archive creation/editing, CLI and integrations remain available | Owner's site, Developer ID signing and notarization |
-| ArcForge, free build | The ordinary build, signed ad hoc and never notarized | GitHub |
+| ArcForge, free build | Without creation of RAR and 7z, encryption, automation and renaming ([#784](https://github.com/stokaro/arcforge/issues/784)), signed ad hoc and never notarized | GitHub |
 
 The [distribution decision](../docs/decisions/macos-distribution.md) records the
-editions and what the store edition leaves out. **ArcForge Unpacker Free**, a
-separate free store product planned on 7 December 2026, is on hold
-([#643](https://github.com/stokaro/arcforge/issues/643)). Its listing draft stays
-here unused, and the points about it below wait for the owner.
+editions and what each leaves out. Unpacker Free is a separate compile-time
+variant: what it leaves out is absent from its final executable and helpers, and
+hiding a control is not enough. It stays useful without the full app, and it may
+have one quiet link about it. No third-party advertising SDK is part of it.
 
 ## Prepared files
 
 | File | Use |
 | --- | --- |
-| [listing.json](listing.json) | ArcForge English/Russian product-page copy; preserve its name, and keep a claim only if the reduced edition meets it |
-| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; on hold |
+| [listing.json](listing.json) | ArcForge English/Russian product-page copy; preserve its name, and keep a claim only if the store build meets it |
+| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; implementation is still outstanding |
 | [review-notes.md](review-notes.md) | Reviewer walkthrough and candidate-verification checklist |
 | [screenshots.md](screenshots.md) | Six concrete shots, existing reference scenes and capture requirements |
 | [privacy-policy.md](privacy-policy.md) | Website policy draft with the support-contact and retention decisions identified |
