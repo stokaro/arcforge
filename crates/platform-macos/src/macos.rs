@@ -13,8 +13,8 @@ use objc2_app_kit::{
     NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
     NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSCompositingOperation,
     NSControl, NSControlSize, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
-    NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
+    NSEventMask, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSRectFillUsingOperation,
     NSScrollView, NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView,
     NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
     NSTextFieldDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
@@ -23,7 +23,7 @@ use objc2_app_kit::{
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
-    NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
@@ -876,6 +876,29 @@ define_class!(
 
     // SAFETY: The search field delegate adds only optional callbacks.
     unsafe impl NSSearchFieldDelegate for ShellTarget {}
+
+    // SAFETY: The signature matches pinned NSMenuDelegate. The method changes a
+    // title only, not the items that AppKit is about to show.
+    unsafe impl NSMenuDelegate for ShellTarget {
+        /// The View menu opens. Its items do not enable themselves, and AppKit
+        /// then leaves their titles alone too (#732).
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn view_menu_opens(&self, menu: &NSMenu) {
+            let full_screen = NSApplication::sharedApplication(self.mtm())
+                .keyWindow()
+                .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
+            let title = NSString::from_str(if full_screen {
+                "Exit Full Screen"
+            } else {
+                "Enter Full Screen"
+            });
+            for item in menu.itemArray() {
+                if item.action() == Some(sel!(toggleFullScreen:)) {
+                    item.setTitle(&title);
+                }
+            }
+        }
+    }
 
     unsafe impl NSTableViewDataSource for ShellTarget {
         #[unsafe(method(numberOfRowsInTableView:))]
@@ -2086,8 +2109,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     add_submenu(&view, "Appearance", &appearance, mtm);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     // AppKit adds this item by itself when it is missing, but then only with
-    // Globe-F. From an item with Control-Command-F it makes both keys work, and
-    // it shows Exit Full Screen at the right time (#732).
+    // Globe-F. From an item with Control-Command-F it makes both keys work
+    // (#732).
     add_standard(
         &view,
         "Enter Full Screen",
@@ -2096,6 +2119,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         mtm,
     )
     .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+    view.setDelegate(Some(ProtocolObject::from_ref(target)));
     add_submenu(&main, "View", &view, mtm);
 
     let go = new_menu(mtm, "Go");
@@ -3567,6 +3591,9 @@ impl NativeShell {
                 self.render_view
                     .convertRect_fromView(tabs_rect, Some(&inspector_view)),
             );
+            self.size_inspector_segments(
+                (tabs_rect.size.width / INSPECTOR_PAGES.len() as f64).floor(),
+            );
             let tab = state.inspector_tab.min(2);
             // AppKit sets the segment while tracking the press and sends the
             // action on release. Ordinary workspace repaints must leave that
@@ -3577,6 +3604,23 @@ impl NativeShell {
                     let _: () =
                         msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(tab)];
                 }
+            }
+        }
+    }
+
+    /// On macOS 26 a segmented control that grows keeps the segment widths of
+    /// its earlier, narrower frame, so equal segments leave part of it empty
+    /// (#737). A width set on each segment follows the frame.
+    fn size_inspector_segments(&self, width: f64) {
+        // SAFETY: This is the three-segment NSSegmentedControl created in
+        // attach, and both selectors take and return a CGFloat width.
+        unsafe {
+            let current: f64 = msg_send![&*self.inspector_tabs, widthForSegment: 0isize];
+            if (current - width).abs() < 0.01 {
+                return;
+            }
+            for segment in 0..INSPECTOR_PAGES.len() as isize {
+                let _: () = msg_send![&*self.inspector_tabs, setWidth: width, forSegment: segment];
             }
         }
     }

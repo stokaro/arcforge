@@ -419,6 +419,7 @@ version = "0.1.0-dev"
 name = "arcforge-ui-egui"
 version = "0.1.0-dev"
 dependencies = [
+ "accesskit_consumer",
  "arcforge-core",
  "arcforge-save-name",
  "dirs",
@@ -5657,7 +5658,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=95380bc3df7b9160b570cec52c37fbe844926780#95380bc3df7b9160b570cec52c37fbe844926780"
+source = "git+https://github.com/stokaro/winit?rev=ad153ccb8e4ab720c310a4da98ea52c44b5214eb#ad153ccb8e4ab720c310a4da98ea52c44b5214eb"
 dependencies = [
  "ahash",
  "android-activity",

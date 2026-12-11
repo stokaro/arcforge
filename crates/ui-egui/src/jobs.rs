@@ -99,6 +99,9 @@ pub(super) struct ViewRow {
     pub folder: Option<usize>,
     pub depth: usize,
     pub column: Option<usize>,
+    /// The rows directly in this folder, of those listed below it. A closed
+    /// folder has none.
+    pub enclosed: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -454,6 +457,7 @@ impl PreparedDocument {
                     .bytes()
                     .filter(|byte| *byte == b'/')
                     .count(),
+                enclosed: 0,
             })
             .collect();
         for (index, entry) in snapshot.entries.iter().enumerate() {
@@ -482,6 +486,7 @@ impl PreparedDocument {
                     .bytes()
                     .filter(|byte| *byte == b'/')
                     .count(),
+                enclosed: 0,
             });
         }
         let base = snapshot.entries.len();
@@ -496,6 +501,7 @@ impl PreparedDocument {
                     .bytes()
                     .filter(|byte| *byte == b'/')
                     .count(),
+                enclosed: 0,
             });
         }
         // Stop asks the sort to end: each comparison then costs nothing,
@@ -804,12 +810,14 @@ impl PreparedDocument {
                     entry: Some(entry),
                     folder: None,
                     depth: 0,
+                    enclosed: 0,
                 })
                 .chain(new_folders.into_iter().map(|(_, index)| ViewRow {
                     column: None,
                     entry: None,
                     folder: Some(index),
                     depth: 0,
+                    enclosed: 0,
                 }))
                 .collect());
         }
@@ -834,7 +842,9 @@ impl PreparedDocument {
             }
         }
         let base_depth = folder.map_or(0, |path| path.bytes().filter(|byte| *byte == b'/').count());
-        let mut visible = Vec::new();
+        let mut visible: Vec<ViewRow> = Vec::new();
+        // The folder rows around the next row, from the outside in.
+        let mut around: Vec<usize> = Vec::new();
         for row in &self.outline {
             check_cancel(cancel)?;
             let path = match row.folder {
@@ -867,6 +877,18 @@ impl PreparedDocument {
             let visible_in_grid =
                 mode != ViewMode::Icons || !query.is_empty() || changed_only || depth == 0;
             if !collapsed && visible_in_grid {
+                while around
+                    .last()
+                    .is_some_and(|&row| visible[row].depth >= depth)
+                {
+                    around.pop();
+                }
+                if let Some(&folder) = around.last() {
+                    visible[folder].enclosed += 1;
+                }
+                if row.folder.is_some() {
+                    around.push(visible.len());
+                }
                 visible.push(ViewRow { depth, ..*row });
             }
         }

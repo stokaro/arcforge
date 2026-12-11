@@ -2217,12 +2217,10 @@ fn archive_outline_reports_selection_and_handles_accessible_disclosure() {
         .iter()
         .find(|(_, node)| node.role() == table_role && node.label() == Some("Archive contents"))
         .expect("a named archive list");
-    let (row_container, _) = expanded
-        .nodes
-        .iter()
-        .find(|(_, node)| node.children().contains(&documents))
-        .expect("the folder has a parent");
-    assert!(table.children().contains(row_container));
+    assert_eq!(
+        hit_test::parent_for_readers(&expanded, "Documents").as_deref(),
+        Some("Archive contents")
+    );
     assert_eq!(
         table.size_of_set(),
         Some(3),
@@ -3105,6 +3103,7 @@ fn total_size_counts_the_conventional_metadata_companion() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     };
     assert_eq!(columns::cell(&document, row, Column::Size), "5 B");
     assert_eq!(columns::cell(&document, row, Column::TotalSize), "13 B");
@@ -4928,6 +4927,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
             entry: Some(0),
             folder: None,
             depth: 0,
+            enclosed: 0,
         }],
         selected: Some(0),
         selected_entries: BTreeSet::from([0]),
@@ -9810,6 +9810,7 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
         entry: Some(0),
         folder: None,
         depth: 0,
+        enclosed: 0,
     }];
     workspace.selected = Some(0);
     let text = frame(&mut workspace);
@@ -11280,6 +11281,7 @@ mod disk_drop;
 mod drag_targets;
 mod extraction_sheet;
 mod help;
+mod hit_test;
 mod inline_rename;
 mod keyboard;
 mod large_open;

@@ -448,3 +448,116 @@ fn a_readers_focus_on_a_row_takes_the_keyboard_from_an_appkit_field() {
         assert!(!window.workspace.take_render_view_request());
     }
 }
+
+/// With several rows selected, the row a reader chooses gets the keyboard and
+/// all rows stay selected (#733).
+#[test]
+fn a_readers_focus_on_a_selected_row_keeps_the_selection() {
+    for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
+        let mut window = Window::new();
+        window.workspace.set_view(mode, &window.context);
+        finish_job(&mut window.workspace);
+        window.draw(vec![]);
+        let select = Modifiers::COMMAND;
+        window
+            .workspace
+            .select_row_for_browsing(0, Modifiers::NONE, &window.context);
+        finish_job(&mut window.workspace);
+        window
+            .workspace
+            .select_row_for_browsing(1, select, &window.context);
+        finish_job(&mut window.workspace);
+        let update = nodes(window.draw(vec![]));
+        let (first, _) = *named(&update, "first.txt");
+        assert_eq!(
+            reader_place(&update).label(),
+            Some("second.txt"),
+            "{mode:?}"
+        );
+
+        window.reader_focus(first);
+        let update = nodes(window.draw(vec![]));
+        assert_eq!(reader_place(&update).label(), Some("first.txt"), "{mode:?}");
+        assert_eq!(window.workspace.selection_count(), 2, "{mode:?}");
+        for name in ["first.txt", "second.txt"] {
+            let selected = named(&update, name).1.is_selected();
+            assert_eq!(selected, Some(true), "{name} in {mode:?}");
+        }
+        // The arrow keys go on from the chosen row.
+        let next = if mode == ViewMode::Icons {
+            Key::ArrowRight
+        } else {
+            Key::ArrowDown
+        };
+        let update = nodes(window.press(next, Modifiers::NONE));
+        assert_eq!(
+            reader_place(&update).label(),
+            Some("second.txt"),
+            "{mode:?}"
+        );
+        assert_eq!(window.workspace.selection_count(), 1, "{mode:?}");
+    }
+}
+
+/// VoiceOver says how many items an open folder has. The list has elements
+/// for the rows in view only, so the folder has to give the number (#739).
+#[test]
+fn an_open_folder_counts_the_items_directly_in_it() {
+    let names = (0..300)
+        .map(|number| format!("Docs/Item {number:03}.txt"))
+        .chain((0..3).map(|number| format!("Docs/Inner/Part {number}.txt")))
+        .chain(["Other/Guide.txt".to_owned()])
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let mut window = Window {
+        context,
+        workspace,
+        frame: 0,
+        _fixture: fixture,
+    };
+    window.draw(vec![]);
+    for name in ["Docs", "Inner"] {
+        let (folder, _) = *named(&nodes(window.draw(vec![])), name);
+        window.draw(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Expand,
+            target_tree: TreeId::ROOT,
+            target_node: folder,
+            data: None,
+        })]);
+        finish_job(&mut window.workspace);
+    }
+    let update = nodes(window.draw(vec![]));
+    let files = |prefix: &str| {
+        let rows = update.nodes.iter().map(|(_, node)| node.label());
+        rows.filter(|label| label.is_some_and(|label| label.starts_with(prefix)))
+            .count()
+    };
+    assert_eq!(files("Part "), 3);
+    assert!(files("Item ") < 100, "most of the items are out of view");
+    let count = |name| {
+        let node = &named(&update, name).1;
+        (node.is_expanded(), node.size_of_set())
+    };
+    let on_macos = |count| cfg!(target_os = "macos").then_some(count);
+    assert_eq!(count("Docs"), (Some(true), on_macos(301)));
+    assert_eq!(count("Inner"), (Some(true), on_macos(3)));
+    assert_eq!(count("Part 0.txt"), (None, None));
+
+    // A closed folder has no number, and Files counts folders and archives
+    // but not a notice.
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    let home = &named(&update, "Home").1;
+    assert_eq!(home.size_of_set(), on_macos(2));
+    assert_eq!(named(&update, "Desktop").1.size_of_set(), None);
+}

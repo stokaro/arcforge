@@ -15,7 +15,7 @@ use accesskit::{
 };
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
 use objc2::{
-    ClassType, DeclaredClass, declare_class, msg_send_id,
+    ClassType, DeclaredClass, declare_class, msg_send, msg_send_id,
     mutability::InteriorMutable,
     rc::Id,
     runtime::{AnyObject, Sel},
@@ -25,7 +25,7 @@ use objc2_app_kit::*;
 use objc2_foundation::{
     NSArray, NSAttributedString, NSCopying, NSInteger, NSMutableAttributedString,
     NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSString,
-    NSURL, ns_string,
+    NSUInteger, NSURL, ns_string,
 };
 use std::rc::{Rc, Weak};
 
@@ -380,6 +380,35 @@ impl NodeWrapper<'_> {
 
     pub(crate) fn is_item_like(&self) -> bool {
         self.0.is_item_like() && self.0.role() != Role::Tab
+    }
+
+    // ArcForge addition: the number of rows directly in an open outline row.
+    // A file, a closed row and a row without a number have none.
+    fn disclosed_row_count(&self) -> Option<usize> {
+        if self.0.role() != Role::TreeItem || self.0.data().is_expanded() != Some(true) {
+            return None;
+        }
+        self.0.level()?;
+        self.0.size_of_set()
+    }
+
+    // ArcForge addition: the rows of an outline are siblings in the order in
+    // which they show. Those directly in this row are one level deeper and
+    // end at the next row of its own level.
+    fn disclosed_rows(&self) -> Vec<NodeRef<'_>> {
+        let (Some(_), Some(level)) = (self.disclosed_row_count(), self.0.level()) else {
+            return Vec::new();
+        };
+        let Some(outline) = self.0.selection_container(&filter) else {
+            return Vec::new();
+        };
+        outline
+            .items(filter)
+            .skip_while(|row| row.id() != self.0.id())
+            .skip(1)
+            .take_while(|row| row.level().is_some_and(|below| below > level))
+            .filter(|row| row.level() == Some(level + 1))
+            .collect()
     }
 }
 
@@ -1106,9 +1135,8 @@ declare_class!(
         }
 
         // ArcForge change: an outline row reports whether it is open, its
-        // level and its index, as a row of an NSOutlineView does. The rows
-        // it discloses are left out: a virtualized list has no elements for
-        // the rows outside its viewport.
+        // level, its index and the rows directly in it, as a row of an
+        // NSOutlineView does.
         #[method(isAccessibilityDisclosed)]
         fn is_disclosed(&self) -> bool {
             self.resolve(|node| node.data().is_expanded() == Some(true))
@@ -1149,6 +1177,72 @@ declare_class!(
         fn index(&self) -> NSInteger {
             self.resolve(|node| node.position_in_set().unwrap_or(0) as NSInteger)
                 .unwrap_or(0)
+        }
+
+        // A virtualized list has no elements for the rows outside its
+        // viewport. The array has the elements that exist, and its count is
+        // the number of items that the application gives. VoiceOver says the
+        // count.
+        #[method_id(accessibilityDisclosedRows)]
+        fn disclosed_rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+            self.resolve_with_context(|node, _, context| {
+                NodeWrapper(node).disclosed_row_count()?;
+                let platform_nodes = NodeWrapper(node)
+                    .disclosed_rows()
+                    .into_iter()
+                    .map(|row| context.get_or_create_platform_node(row.id()))
+                    .collect::<Vec<Id<PlatformNode>>>();
+                Some(NSArray::from_vec(platform_nodes))
+            })
+            .flatten()
+        }
+
+        #[method(accessibilityArrayAttributeCount:)]
+        fn array_attribute_count(&self, attribute: &NSString) -> NSUInteger {
+            if attribute == ns_string!("AXDisclosedRows") {
+                self.resolve(|node| NodeWrapper(node).disclosed_row_count())
+                    .flatten()
+                    .unwrap_or(0)
+            } else {
+                unsafe { msg_send![super(self), accessibilityArrayAttributeCount: attribute] }
+            }
+        }
+
+        // AppKit fails for a range that reaches past the elements of an array
+        // whose count is larger.
+        #[method_id(accessibilityArrayAttributeValues:index:maxCount:)]
+        fn array_attribute_values(
+            &self,
+            attribute: &NSString,
+            index: NSUInteger,
+            max_count: NSUInteger,
+        ) -> Option<Id<NSArray<AnyObject>>> {
+            if attribute == ns_string!("AXDisclosedRows") {
+                let rows = self
+                    .resolve_with_context(|node, _, context| {
+                        NodeWrapper(node)
+                            .disclosed_rows()
+                            .into_iter()
+                            .skip(index)
+                            .take(max_count)
+                            .map(|row| {
+                                let row = context.get_or_create_platform_node(row.id());
+                                Id::into_super(Id::into_super(Id::into_super(row)))
+                            })
+                            .collect::<Vec<Id<AnyObject>>>()
+                    })
+                    .unwrap_or_default();
+                Some(NSArray::from_vec(rows))
+            } else {
+                unsafe {
+                    msg_send_id![
+                        super(self),
+                        accessibilityArrayAttributeValues: attribute,
+                        index: index,
+                        maxCount: max_count
+                    ]
+                }
+            }
         }
 
         #[method_id(accessibilityRows)]
@@ -1327,6 +1421,9 @@ declare_class!(
                         && node.data().is_expanded().is_some()
                         && (node.supports_action(Action::Expand, &filter)
                             || node.supports_action(Action::Collapse, &filter));
+                }
+                if selector == sel!(accessibilityDisclosedRows) {
+                    return NodeWrapper(node).disclosed_row_count().is_some();
                 }
                 if selector == sel!(accessibilityDisclosureLevel) {
                     return node.role() == Role::TreeItem && node.level().is_some();
