@@ -1029,6 +1029,9 @@ pub struct ArchiveWorkspace {
     transition: Option<PendingTransition>,
     preview: Option<PreparedPreview>,
     preview_request: Option<(Ticket, EntryId)>,
+    /// The last preview started with a selection and not because the user
+    /// asked for it.
+    preview_automatic: bool,
     /// The running save, so a wrong password can ask again and repeat it.
     save_request: Option<(Ticket, jobs::SaveDestination, Option<std::time::Duration>)>,
     preview_window: Option<(u64, EntryId)>,
@@ -1368,6 +1371,7 @@ impl ArchiveWorkspace {
             transition: None,
             preview: None,
             preview_request: None,
+            preview_automatic: false,
             save_request: None,
             preview_window: None,
             preview_all_text_selected: false,
@@ -3438,8 +3442,9 @@ impl ArchiveWorkspace {
         }
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.inline_filename_review());
+        let quiet = self.status_is_automatic_preview();
         self.status_announcement
-            .show(ui, self.current, &self.status, self.error.as_deref());
+            .show(ui, self.current, &self.status, self.error.as_deref(), quiet);
         if self.status_bar_visible() {
             self.status_bar(ui);
         }
@@ -4723,6 +4728,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.clear_preview();
+        self.preview_automatic = matches!(load, jobs::PreviewLoad::Automatic);
         let previous = self.current;
         self.submit(
             Task::Preview {
@@ -4738,6 +4744,20 @@ impl ArchiveWorkspace {
             .current
             .filter(|ticket| Some(*ticket) != previous)
             .map(|ticket| (ticket, entry));
+    }
+
+    /// Whether the status is about a preview that came with the selection.
+    /// VoiceOver would say it in place of the name of the selected file.
+    fn status_is_automatic_preview(&self) -> bool {
+        cfg!(target_os = "macos")
+            && self.preview_automatic
+            && (self
+                .selected
+                .is_some_and(|entry| self.preview_is_loading(entry))
+                || self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| self.status == preview_status(&preview.preview)))
     }
 
     fn preview_is_loading(&self, entry: EntryId) -> bool {

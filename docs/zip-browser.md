@@ -150,7 +150,9 @@ out of view (#739). The VoiceOver cursor goes into the list or the tree while
 nothing is selected. In the archive list it selects the row it reaches, as in a
 native list, and the list takes the keyboard (#746, #753). In Files it selects
 and opens nothing. The tooltip of a control is no element of its own, so
-VoiceOver names the control and then says its help (#747). In the
+VoiceOver names the control and then says its help (#747). A preview that
+starts with the selection is not announced on macOS, because its status took
+the place of the file's name. A preview that you ask for is (#755). In the
 Icons view each item is one element (#754).
 
 On Windows and Linux, Tab passes over the headings of the menu bar, as over a

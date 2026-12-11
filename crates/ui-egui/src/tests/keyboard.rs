@@ -515,6 +515,51 @@ fn a_tile_is_in_the_tree_once() {
     }
 }
 
+/// VoiceOver says the name of the file that gets selected, and not what its
+/// preview does. A preview that the user asked for is announced.
+#[cfg(target_os = "macos")]
+#[test]
+fn only_a_requested_preview_is_announced() {
+    let announced = |update: &TreeUpdate| {
+        update
+            .nodes
+            .iter()
+            .map(|(_, node)| node)
+            .filter(|node| !node.is_hidden() && node.live().is_some())
+            .filter_map(|node| node.label().map(str::to_owned))
+            .filter(|label| label.contains("review"))
+            .collect::<Vec<_>>()
+    };
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    let row = named(&update, "second.txt").0;
+    let selecting = nodes(window.draw(vec![reader_request(Action::Click, row)]));
+    let loading = nodes(window.draw(vec![]));
+    finish_job(&mut window.workspace);
+    let loaded = nodes(window.draw(vec![]));
+    for update in [&selecting, &loading, &loaded] {
+        assert_eq!(announced(update), Vec::<String>::new());
+    }
+    let status = window.workspace.status.clone();
+    assert!(status.starts_with("Previewed "), "{status}");
+    assert!(
+        loaded
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(status.as_str())),
+        "the status is still in the tree"
+    );
+
+    let context = window.context.clone();
+    window.workspace.preview_requested(&context);
+    assert_eq!(
+        announced(&nodes(window.draw(vec![]))),
+        ["Reading and checking preview…"]
+    );
+    finish_job(&mut window.workspace);
+    assert_eq!(announced(&nodes(window.draw(vec![]))), [status]);
+}
+
 /// With several rows selected, the row a reader chooses gets the keyboard and
 /// all rows stay selected (#733).
 #[test]
