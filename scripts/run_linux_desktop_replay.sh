@@ -175,6 +175,9 @@ EOF
     fi
     gsettings set org.gnome.desktop.interface enable-animations false
     gsettings set org.gnome.mutter auto-maximize false
+    # GNOME Shell runs its command prompt on Alt+F2. The keyboard replay checks
+    # what ArcForge does with that key.
+    gsettings set org.gnome.desktop.wm.keybindings panel-run-dialog "[]"
     gsettings set org.gnome.desktop.screensaver lock-enabled false
     gsettings set org.gnome.desktop.notifications show-banners false
     gsettings set org.gnome.desktop.interface toolkit-accessibility true

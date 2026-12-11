@@ -53,6 +53,10 @@ FUNCTION_KEYS = {"F2": "68", "F10": "76"}
 # A place on the outer screen beside the ArcForge window of both Wayland desktops.
 BESIDE = 1430, 450
 POINTER = re.compile(r"wl_pointer[@#]\d+\.enter\(\d+, wl_surface[@#](\d+), (-?[\d.]+), (-?[\d.]+)\)")
+# Key 60 is F2 in the Linux input event codes. Modifier bit 8 is Alt; GNOME Shell
+# sets a virtual modifier beside it.
+F2_PRESS = re.compile(r"wl_keyboard[@#]\d+\.key\(\d+, \d+, 60, 1\)")
+MODIFIERS = re.compile(r"wl_keyboard[@#]\d+\.modifiers\(\d+, (\d+), ")
 CONTENTS = {GUIDE: b"ArcForge native desktop smoke test.\n", NOTES: b"Rename this entry from the keyboard.\n"}
 
 
@@ -305,6 +309,41 @@ def run(application, output, source):
         if not all({"focusable", "focused"} & set(row["states"]) for row in rows):
             findings.append(f"an archive row cannot take the focus: {rows}")
 
+    def check_empty_selection(step):
+        """The list has the focus while nothing in it is selected (#728)."""
+        def list_focused():
+            return (focused_nodes() == [["tree table", "Archive contents"]]
+                    and not selected(GUIDE) and not selected(NOTES))
+
+        reached = expect(f"{step} the focus is on the list and nothing is selected", list_focused)
+        time.sleep(0.5)
+        report.setdefault("empty_selection", {})[step] = {
+            "focused": focused_nodes(), "selected": [name for name in (GUIDE, NOTES) if selected(name)]}
+        if reached and not list_focused():
+            findings.append(f"{step} the focus or the selection changed: {report['empty_selection'][step]}")
+
+    def check_alt_f2():
+        """Only a plain F2 renames. Alt+F2 belongs to the desktop (#729)."""
+        offset = trace.stat().st_size
+        press("alt+F2")
+        time.sleep(1)
+        record = report["alt_f2"] = {
+            "editor": focused_editor(), "focused": focused_nodes(), "archive_window_focused": bool(state(ARCHIVE))}
+        if wayland:
+            # Without this the check would also pass when the desktop kept the key.
+            with trace.open(errors="replace") as events:
+                events.seek(offset)
+                received = events.read()
+            record["received_by_arcforge"] = bool(F2_PRESS.search(received)) and any(
+                int(held) & 8 for held in MODIFIERS.findall(received))
+            if not record["received_by_arcforge"]:
+                findings.append(f"Alt+F2 did not reach ArcForge: {record}")
+        if record["editor"] is not None:
+            press("Escape")
+        if record["editor"] is not None or record["focused"] != [["table row", NOTES]] or not (
+                record["archive_window_focused"]):
+            findings.append(f"Alt+F2 on the selected {NOTES} did something: {record}")
+
     def enter_window(surface, point):
         """Move the pointer into the ArcForge window and return its place there.
 
@@ -500,11 +539,16 @@ def run(application, output, source):
                 return describe(node)
         return None
 
+    def files_selected():
+        app = workspace()
+        tree = find(app, "Files", "tree") if app else None
+        return [node.name for node in walk(tree) if node.getRoleName() == "tree item"
+                and node.getState().contains(pyatspi.STATE_SELECTED)] if tree else []
+
     def files_item_is(name, description, position, size):
-        """The focused item when it is this one. Moving selects a folder; only the open archive is selected."""
+        """The focused item when it is this one and the only selected one (#727)."""
         item = files_item()
-        folder = description in ("Expanded", "Collapsed")
-        return item if item and (not folder or "selected" in item["states"]) and (
+        return item if item and files_selected() == [name] and (
             item["name"], item["description"], item.get("posinset"), item.get("setsize")
         ) == (name, description, str(position), str(size)) else None
 
@@ -570,8 +614,8 @@ def run(application, output, source):
             # Moving onto a folder selects it and lists nothing, also a moment later.
             time.sleep(0.5)
             if reached and not files_item_is(name, description, position, size):
-                findings.append(f"{step}: did not stay; now {files_item()}")
-            record["walk"].append({"key": key, "item": files_item()})
+                findings.append(f"{step}: did not stay; now {files_item()}, selected: {files_selected()}")
+            record["walk"].append({"key": key, "item": files_item(), "selected": files_selected()})
             if key == "Right" and name == EMPTY_FOLDER:
                 # The notice is text below the folder: no item, no stop, no action.
                 expect("the empty folder shows No archives", lambda: named("No archives"))
@@ -580,6 +624,9 @@ def run(application, output, source):
                 if [item["role"] for item in notices] != ["label"] or notices[0]["actions"] or (
                         "focusable" in notices[0]["states"]):
                     findings.append(f"the notice No archives is not one plain label: {notices}")
+                # It once told screen readers to click it, and they cannot (#729).
+                if any("click" in item["description"].casefold() for item in notices):
+                    findings.append(f"the notice No archives describes an action that it does not have: {notices}")
                 mark("12-files-empty-folder")
         mark("12-files-tree")
         record_tree("Files tree with an open folder", workspace())
@@ -598,6 +645,9 @@ def run(application, output, source):
         press("Return")
         opened = expect(f"Return opens {FILES_ARCHIVE}", lambda: state(FILES_ARCHIVE) and row(FILES_ENTRY), timeout=15)
         record["opened"] = bool(opened)
+        expect(f"the open {FILES_ARCHIVE} is the only selected item, and not its folder",
+               lambda: files_selected() == [FILES_ARCHIVE])
+        record["selected_after_open"] = files_selected()
         record["focused_after_open"] = focused_nodes()
         mark("12-files-opened")
 
@@ -819,6 +869,7 @@ def run(application, output, source):
                 state(ARCHIVE) if row(GUIDE) and row(NOTES) else None
             ))
             assert opened["surface"] == empty["surface"], "Open replaced the workspace window"
+            guarded(check_empty_selection, "after Open")
 
             # Browse
             browse("Down", GUIDE, NOTES)
@@ -850,6 +901,8 @@ def run(application, output, source):
             wait("both rows restored after clearing search", lambda: row(GUIDE) and row(NOTES))
             press("Escape")
             wait("search entry released keyboard focus", lambda: focused_editor() is None)
+            guarded(check_empty_selection, "after Escape in Search")
+            mark("03-list-after-search")
 
             # Rename
             for _ in range(3):
@@ -859,6 +912,7 @@ def run(application, output, source):
                 press("Down")
                 wait("a changed archive row selection", lambda: (selected(GUIDE), selected(NOTES)) != previous)
             assert selected(NOTES) and not selected(GUIDE), "Expected only Notes.txt before renaming"
+            guarded(check_alt_f2)
             press("F2")
             wait("the focused Notes.txt rename editor", lambda: focused_editor() == NOTES)
             # The editor selects the stem, so typing replaces Notes and keeps .txt.
