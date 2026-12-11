@@ -411,12 +411,8 @@ fn rules_made_in_the_window_show_what_they_take_after_every_step() {
     );
     let after = row(&mut workspace, FILTER, "Rules", &context);
     assert_eq!(first_cells(&after), first_cells(&before));
-    choose(
-        &mut workspace,
-        "Filter",
-        &platform_case("New Filter"),
-        &context,
-    );
+    let again = row(&mut workspace, FILTER, "Start again", &context);
+    workspace.apply_form_event(FILTER, FormEvent::Press { row: again.key }, &context);
     let fresh = row(&mut workspace, FILTER, "Rules", &context);
     assert_eq!(first_cells(&fresh).len(), 3);
 }
@@ -862,6 +858,89 @@ fn filters_are_saved_and_changed_only_by_the_rows_that_say_so() {
             .collect::<Vec<_>>()
     };
     assert_eq!(items(&again.saved_filters), items(&list));
+}
+
+#[test]
+fn rules_that_are_not_saved_come_back_with_their_filter() {
+    let fixture = archive();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+    let value = |workspace: &mut ArchiveWorkspace| match row(workspace, FILTER, "Value", &context)
+        .control
+    {
+        Control::Text { value, .. } => value,
+        control => panic!("{control:?}"),
+    };
+    let start_again = |workspace: &mut ArchiveWorkspace| {
+        let row = row(workspace, FILTER, "Start again", &context);
+        assert!(row.enabled);
+        workspace.apply_form_event(FILTER, FormEvent::Press { row: row.key }, &context);
+    };
+    workspace.dispatch_command(WorkspaceCommand::SelectByFilter(FilterStart::New), &context);
+    assert!(!row(&mut workspace, FILTER, "Start again", &context).enabled);
+    edit(&mut workspace, FILTER, "Value", "raw", &context);
+    edit(&mut workspace, FILTER, "Save as", "Raw photos", &context);
+    assert!(!row(&mut workspace, FILTER, "Start again", &context).enabled);
+    edit(&mut workspace, FILTER, "Value", "jpg", &context);
+
+    // New rules, also unfinished ones, stay while another filter is open.
+    choose(
+        &mut workspace,
+        "Filter",
+        &platform_case("New Filter"),
+        &context,
+    );
+    assert_eq!(value(&mut workspace), "");
+    edit(&mut workspace, FILTER, "Value", "docs", &context);
+    choose(&mut workspace, "Filter", "Raw photos", &context);
+    assert_eq!(value(&mut workspace), "jpg");
+    row(&mut workspace, FILTER, "Changed rules", &context);
+    choose(
+        &mut workspace,
+        "Filter",
+        &platform_case("New Filter"),
+        &context,
+    );
+    assert_eq!(value(&mut workspace), "docs");
+    start_again(&mut workspace);
+    assert_eq!(value(&mut workspace), "");
+
+    // The window closed with them, and Settings opens another filter.
+    let id = workspace
+        .saved_filters
+        .named("Raw photos")
+        .unwrap()
+        .id
+        .clone();
+    let open = |start| WorkspaceCommand::SelectByFilter(start);
+    edit(&mut workspace, FILTER, "Value", "notes", &context);
+    workspace.apply_form_event(FILTER, FormEvent::Closed, &context);
+    workspace.dispatch_command(open(FilterStart::Saved(id.clone())), &context);
+    assert_eq!(value(&mut workspace), "jpg");
+    start_again(&mut workspace);
+    assert_eq!(value(&mut workspace), "raw");
+    workspace.dispatch_command(open(FilterStart::New), &context);
+    assert_eq!(value(&mut workspace), "notes");
+
+    // Changes to a filter that is removed go with it.
+    workspace.dispatch_command(open(FilterStart::Saved(id)), &context);
+    edit(&mut workspace, FILTER, "Value", "png", &context);
+    workspace.dispatch_command(open(FilterStart::New), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    let list = row(&mut workspace, SETTINGS, "Saved filters", &context);
+    let at = first_cells(&list)
+        .iter()
+        .position(|name| name == "Raw photos")
+        .unwrap();
+    let select = FormEvent::Select {
+        row: list.key,
+        item: Some(table(&list).rows[at].key),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    let list = row(&mut workspace, SETTINGS, "Saved filters", &context);
+    press(&mut workspace, SETTINGS, &list, "Remove", &context);
+    assert!(workspace.saved_filters.named("Raw photos").is_none());
+    assert_eq!(value(&mut workspace), "notes");
 }
 
 /// Each window of ArcForge on Windows and Linux is a process of its own.

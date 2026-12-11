@@ -10,10 +10,10 @@ Every entry of the activity logs comes from a real operation in the run.
 
 ## macOS
 
-macOS 26.7.2 (25G332) and 15.8.2 (24H232) on ARM64 GitHub-hosted runners, with
-the release package of `910ea528` (`cargo xtask package --target
+macOS 26.7.3 (25G342) and 15.8.3 (24H241) on ARM64 GitHub-hosted runners, with
+the release package of `47c2dae0` (`cargo xtask package --target
 aarch64-apple-darwin`, Xcode 26.3). The source commit in each `BUILD-INFO.json`
-is `910ea528` with the workflow of the captures. The display is a virtual one of
+is `47c2dae0` with the workflow of the captures. The display is a virtual one of
 1480 × 960 points at 2×. Settings is 800 × 540 points, Activity 720 × 512 (720 ×
 508 on macOS 15) and the archive window 1180 × 760. Window pictures have the
 title bar of the system and no shadow. The menus, the questions of macOS and the
@@ -23,11 +23,8 @@ of the system was light or dark, and ArcForge followed it.
 [`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift)
 makes them and runs only on a GitHub-hosted Mac. It uses the keyboard, and the
 accessibility action or a click where a step of `report.json` says so. The
-pictures of macOS 26 are from [this
-run](https://github.com/stokaro/arcforge/actions/runs/48762911664), those of
-macOS 15 from a [second
-run](https://github.com/stokaro/arcforge/actions/runs/48766929713) with the same
-package.
+pictures of both systems are from [one
+run](https://github.com/stokaro/arcforge/actions/runs/48775954732).
 
 | Scene | macOS 26 | macOS 15 |
 | --- | --- | --- |
@@ -80,11 +77,11 @@ each menu.
 An archive opened at the start of ArcForge has no focused element before the
 first key (#728).
 
-On macOS 15 the overflow menu keeps the items it had when it was opened first in
-a window. If the Archive group leaves the toolbar later, its commands are missing
-from that menu until ArcForge starts again. They stay in the menu bar. macOS 26
-does not do this. For this reason the script chooses Toolbar Icons and Text on
-macOS 15 before it opens the overflow menu.
+In a window 900 points wide, the icons of macOS 15 leave room for the Archive
+group, and those of macOS 26 do not. The script therefore chooses Toolbar Icons
+and Text on macOS 15 before it opens the overflow menu.
+`scripts/check_macos_toolbar_overflow.swift` compares that menu with the hidden
+buttons at two widths, in CI on macOS 15 (#777).
 
 VoiceOver, Increase Contrast, Intel and macOS 11 to 14 were not checked for this
 topic.

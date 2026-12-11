@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use arcforge_platform_macos::{State, menu_bar_items, move_menu_items};
+use arcforge_platform_macos::{State, menu_bar_items, move_menu_items, overflow_items};
 use objc2::MainThreadMarker;
 
 use super::Test;
@@ -12,6 +12,7 @@ pub(crate) const TESTS: &[Test] = &[
     ("no_two_items_share_a_shortcut", shortcuts),
     ("commands_document_lists_the_menu_bar", document),
     ("the_move_menu_lists_the_folders_the_user_added", places),
+    ("the_overflow_menu_enables_what_the_toolbar_does", overflow),
 ];
 
 /// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
@@ -67,6 +68,20 @@ fn places(_: MainThreadMarker) {
             ("Edit Places…", true),
         ]
     );
+}
+
+fn overflow(_: MainThreadMarker) {
+    let state = State {
+        can_test: true,
+        ..State::default()
+    };
+    let items = overflow_items(&state).unwrap();
+    assert_eq!(items.len(), 8, "{items:?}");
+    for (title, button, item) in &items {
+        assert_eq!(item, button, "{title} in the overflow menu");
+    }
+    assert!(items.contains(&("Test".into(), true, true)), "{items:?}");
+    assert!(items.contains(&("Save".into(), false, false)), "{items:?}");
 }
 
 fn document(_: MainThreadMarker) {

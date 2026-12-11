@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 pub use presets::{ImportedPreset, NameInUse};
 
-use crate::activity::ActivityRetention;
+use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
@@ -1066,10 +1066,21 @@ pub(crate) fn replace_file(path: &Path, parent: &Path, bytes: &[u8]) -> Result<(
     Ok(())
 }
 
+/// Keep other processes from changing the settings between this one's read
+/// and its write (#778). Without the lock file, as in a folder that cannot
+/// be written, the save says what is wrong.
+fn lock(path: &Path) -> Option<Lock> {
+    if let Some(folder) = path.parent() {
+        let _ = fs::create_dir_all(folder);
+    }
+    Lock::take(path).ok()
+}
+
 /// Read the current file, apply `change` and write the result back, so a
 /// change from another ArcForge window since this one started is kept.
 /// A file that cannot be read is left as it is.
 pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
+    let _lock = lock(path);
     let mut settings = Settings::load(path)?;
     change(&mut settings);
     settings.save(path)?;
@@ -1081,6 +1092,7 @@ pub fn try_update<T, E: From<SettingsError>>(
     path: &Path,
     change: impl FnOnce(&mut Settings) -> Result<T, E>,
 ) -> Result<T, E> {
+    let _lock = lock(path);
     let mut settings = Settings::load(path)?;
     let result = change(&mut settings)?;
     settings.save(path)?;
@@ -1255,6 +1267,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+    use crate::archive::preset::{CreatePreset, Preset};
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -1304,6 +1317,29 @@ mod tests {
             assert!(location(None, Some(OsStr::new(wrong))).is_err(), "{wrong}");
         }
         assert_eq!(location(None, None).unwrap(), None);
+    }
+
+    #[test]
+    fn changes_at_the_same_moment_are_all_kept() {
+        let folder = Folder::new();
+        let path = folder.0.join("new/settings.json");
+        let add = |name: String| {
+            try_update(&path, |settings| {
+                let mut presets = settings.presets();
+                let preset = Preset::Create(CreatePreset::default());
+                presets.add(&name, preset).unwrap();
+                settings.set_presets(&presets);
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        };
+        std::thread::scope(|scope| {
+            for window in 0..4 {
+                scope.spawn(move || (0..10).for_each(|item| add(format!("{window}-{item}"))));
+            }
+        });
+        let saved = Settings::load(&path).unwrap().presets();
+        assert_eq!(saved.items().len(), 40);
     }
 
     #[test]
@@ -1463,9 +1499,12 @@ mod tests {
             assert_eq!(saved.appearance(), appearance);
             assert_eq!(Settings::load(&path).unwrap().appearance(), appearance);
         }
-        // Only the settings file is left: the staged copy was renamed.
+        // The staged copy was renamed. The lock stays for the next change.
         assert_eq!(names(&folder.0), ["ArcForge"]);
-        assert_eq!(names(&folder.0.join("ArcForge")), ["settings.json"]);
+        assert_eq!(
+            names(&folder.0.join("ArcForge")),
+            ["settings.json", "settings.lock"]
+        );
     }
 
     #[test]
@@ -1905,6 +1944,6 @@ mod tests {
             assert!(error.contains(expected), "{error}");
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
-        assert_eq!(names(&folder.0), ["settings.json"]);
+        assert_eq!(names(&folder.0), ["settings.json", "settings.lock"]);
     }
 }

@@ -8,7 +8,7 @@ A filter is not a search. The search field of the archive window hides rows and 
 
 **Edit > Select by Filter…** opens a window beside the archive (on Windows a dialog over it) with three parts:
 
-- The filter: a new one, or one of the saved ones. Choosing another filter replaces the rules on screen.
+- The filter: a new one, or one of the saved ones. Rules that are not saved stay until ArcForge quits: they are there again when you choose their filter again. **Start again** drops them and goes back to the saved rules, or to an empty filter.
 - The rules. Select a line to change it below the list. A group says whether all, any or none of its rules must be true. The first group says what to take, the second what to leave out. A group without rules takes every entry, or leaves nothing out.
 - **Affected entries**: every file and folder the rules take, with the reason, under their number and size. Files that come with a matching folder are in the list too, with the name of that folder.
 
@@ -24,7 +24,7 @@ A rule that is not finished or not valid says what is wrong, beside its value. U
 
 **Save as** keeps the rules under a new name. A saved filter changes only with **Save Changes**, which appears once its rules differ. **Settings > Filters** lists the saved filters, and renames, duplicates and removes them. **Copy as JSON** copies one in the form that `--filter` reads. The list starts with three filters that are right for every archive: the folders of version control systems, what macOS adds (`__MACOSX`, `.DS_Store`, `._` files), and empty folders. There is none for build products or temporary files, because their names depend on the project.
 
-Saved filters are in `settings.json`. One from a newer ArcForge is listed with the reason it cannot be used, and stays in the file. When two ArcForge windows save filters, the file keeps those of both, and each window shows the other's after the next start.
+Saved filters are in `settings.json`. One from a newer ArcForge is listed with the reason it cannot be used, and stays in the file. When two ArcForge windows save filters, the file keeps those of both, and each window shows the other's when you go back to it.
 
 ## On the command line
 

@@ -1,9 +1,9 @@
 {
   "activity_log" : [
-    "{\"destination\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f6578747261637465642f547269702050686f746f732d657874726163746564\"},\"finished\":1796985170989,\"kind\":\"extract\",\"outcome\":\"completed\",\"report\":\"4 files · 2 directories · 13.1 KiB\\n4 of 4 planned entries completed\\nThe source archive is unchanged.\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796985170862,\"summary\":\"Extracted 4 files · 13.1 KiB · Source archive unchanged\",\"version\":1}",
-    "{\"finished\":1796985174029,\"kind\":\"test\",\"outcome\":\"completed\",\"report\":\"4 intact · 0 damaged · 0 not checked · 0 not tested\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796985174000,\"summary\":\"Tested “Trip Photos.zip”: all 4 entries are intact.\",\"version\":1}",
-    "{\"finished\":1796985180313,\"kind\":\"test\",\"outcome\":\"warnings\",\"report\":\"2 intact · 1 damaged · 0 not checked · 0 not tested\\nLetters/January.txt: Damaged: Invalid checksum\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f44616d61676564204261636b75702e7a6970\"},\"started\":1796985180261,\"summary\":\"Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact\",\"version\":1}",
-    "{\"finished\":1796985187525,\"kind\":\"test\",\"outcome\":\"canceled\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f4469736b20496d616765732e7a6970\"},\"started\":1796985185811,\"summary\":\"The test of “Disk Images.zip” was canceled.\",\"version\":1}"
+    "{\"destination\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f6578747261637465642f547269702050686f746f732d657874726163746564\"},\"finished\":1796989628881,\"kind\":\"extract\",\"outcome\":\"completed\",\"report\":\"4 files · 2 directories · 13.1 KiB\\n4 of 4 planned entries completed\\nThe source archive is unchanged.\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796989628836,\"summary\":\"Extracted 4 files · 13.1 KiB · Source archive unchanged\",\"version\":1}",
+    "{\"finished\":1796989632001,\"kind\":\"test\",\"outcome\":\"completed\",\"report\":\"4 intact · 0 damaged · 0 not checked · 0 not tested\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f547269702050686f746f732e7a6970\"},\"started\":1796989631976,\"summary\":\"Tested “Trip Photos.zip”: all 4 entries are intact.\",\"version\":1}",
+    "{\"finished\":1796989637360,\"kind\":\"test\",\"outcome\":\"warnings\",\"report\":\"2 intact · 1 damaged · 0 not checked · 0 not tested\\nLetters/January.txt: Damaged: Invalid checksum\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f44616d61676564204261636b75702e7a6970\"},\"started\":1796989637344,\"summary\":\"Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact\",\"version\":1}",
+    "{\"finished\":1796989644437,\"kind\":\"test\",\"outcome\":\"canceled\",\"source\":{\"encoding\":\"unix-bytes-hex\",\"value\":\"2f55736572732f72756e6e65722f776f726b2f5f74656d702f65766964656e63652f61726368697665732f4469736b20496d616765732e7a6970\"},\"started\":1796989642699,\"summary\":\"The test of “Disk Images.zip” was canceled.\",\"version\":1}"
   ],
   "backing_scale" : 2,
   "controls" : {
@@ -741,7 +741,7 @@
     900,
     600
   ],
-  "os" : "Version 26.7.2 (Build 25G332)",
+  "os" : "Version 26.7.3 (Build 25G342)",
   "places" : [
     "Client Work",
     "/Users/runner/work/_temp/evidence/places/Client Work",
@@ -752,7 +752,7 @@
     "Archive",
     "/Users/runner/work/_temp/evidence/places/Studio/Archive"
   ],
-  "source_commit" : "841bb7d84a1bfa7572a7a2efeabda51eb35d219d",
+  "source_commit" : "ec048493051861e541e8450060af32d0f82b7cee",
   "steps" : [
     {
       "appearance" : "light",
@@ -1242,7 +1242,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -1262,7 +1262,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -1282,7 +1282,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -1306,7 +1306,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Damaged Backup.zip",
             "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
@@ -1326,7 +1326,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Damaged Backup.zip",
             "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
@@ -1350,7 +1350,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -1370,7 +1370,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -1392,7 +1392,7 @@
         "identifier" : "row.1.detail",
         "name" : "Details",
         "role" : "AXTextArea",
-        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+        "value" : "Extract · Completed\nStarted: 2026-12-11 11:47:08\nDuration: 0.0 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
       },
       "focused_window" : "Activity",
       "keys" : "Tab",
@@ -1420,7 +1420,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -1438,7 +1438,7 @@
         "identifier" : "row.1.detail",
         "name" : "Details",
         "role" : "AXTextArea",
-        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+        "value" : "Extract · Completed\nStarted: 2026-12-11 11:47:08\nDuration: 0.0 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
       },
       "focused_window" : "Activity",
       "keys" : "Tab",
@@ -2173,7 +2173,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -2193,7 +2193,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -2213,7 +2213,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Disk Images.zip",
             "The test of “Disk Images.zip” was canceled."
@@ -2237,7 +2237,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Damaged Backup.zip",
             "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
@@ -2257,7 +2257,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:33",
+            "2026-12-11 11:47",
             "Test",
             "Damaged Backup.zip",
             "Tested “Damaged Backup.zip”: 1 damaged entry · 2 intact"
@@ -2281,7 +2281,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -2301,7 +2301,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -2323,7 +2323,7 @@
         "identifier" : "row.1.detail",
         "name" : "Details",
         "role" : "AXTextArea",
-        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+        "value" : "Extract · Completed\nStarted: 2026-12-11 11:47:08\nDuration: 0.0 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
       },
       "focused_window" : "Activity",
       "keys" : "Tab",
@@ -2351,7 +2351,7 @@
         "role" : "AXTable",
         "selected" : [
           [
-            "2026-12-11 10:32",
+            "2026-12-11 11:47",
             "Extract",
             "Trip Photos.zip",
             "Extracted 4 files · 13.1 KiB · Source archive unchanged"
@@ -2369,7 +2369,7 @@
         "identifier" : "row.1.detail",
         "name" : "Details",
         "role" : "AXTextArea",
-        "value" : "Extract · Completed\nStarted: 2026-12-11 10:32:50\nDuration: 0.1 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
+        "value" : "Extract · Completed\nStarted: 2026-12-11 11:47:08\nDuration: 0.0 s\nSource: /Users/runner/work/_temp/evidence/archives/Trip Photos.zip\nDestination: /Users/runner/w"
       },
       "focused_window" : "Activity",
       "keys" : "Tab",
@@ -3220,9 +3220,11 @@
       "appearance" : "light",
       "document" : "none",
       "focus" : {
-        "name" : "Resize panel",
-        "role" : "AXSplitter",
-        "value" : "0.4019047617912292"
+        "name" : "Archive contents",
+        "role" : "AXOutline",
+        "selected" : [
+
+        ]
       },
       "focused_window" : "Weekend.zip",
       "keys" : "Down, Return",
@@ -3236,8 +3238,9 @@
     {
       "appearance" : "light",
       "focus" : {
-        "name" : "Move Location Up",
-        "role" : "AXButton"
+        "name" : "Resize panel",
+        "role" : "AXSplitter",
+        "value" : "0.1796875"
       },
       "focused_window" : "Weekend.zip",
       "items" : [
@@ -3282,8 +3285,9 @@
     {
       "appearance" : "light",
       "focus" : {
-        "name" : "Move Location Up",
-        "role" : "AXButton"
+        "name" : "Resize panel",
+        "role" : "AXSplitter",
+        "value" : "0.1796875"
       },
       "focused_window" : "Weekend.zip",
       "keys" : "Command-W",
@@ -3314,7 +3318,7 @@
       "focused_window" : "Weekend.zip",
       "items" : [
         "Extract",
-        "Save",
+        "Save (off)",
         "Test",
         "Move"
       ],
@@ -3380,8 +3384,6 @@
     }
   ],
   "toolbar_stops_to Move" : [
-    "AXSplitter Resize panel",
-    "AXButton Weekend.zip",
     "AXOutline Archive contents",
     "AXList path",
     "AXTextField Search Files",
@@ -3403,7 +3405,9 @@
     "AXButton Refresh Folder",
     "AXButton Pin Folder to Sidebar",
     "AXButton Unpin Folder",
-    "AXButton Rename Pinned Folder"
+    "AXButton Rename Pinned Folder",
+    "AXButton Move Location Up",
+    "AXRow Archive"
   ],
   "toolbar_stops_to the overflow menu" : [
     "AXButton Sidebar",

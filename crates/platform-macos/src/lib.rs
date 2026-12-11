@@ -414,6 +414,22 @@ pub fn menu_bar_items() -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     }
 }
 
+/// The buttons of the toolbar's groups that have no menu: the title, whether
+/// the button is enabled, and whether its item in the overflow menu is. For a
+/// test, on the main thread.
+#[doc(hidden)]
+pub fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::overflow_items(state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The titles of the toolbar's Move menu and whether each is enabled, as
 /// `first` made it and `then` changed it. For a test, on the main thread.
 #[doc(hidden)]

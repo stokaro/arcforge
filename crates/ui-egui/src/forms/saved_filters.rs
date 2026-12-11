@@ -165,6 +165,7 @@ impl ArchiveWorkspace {
                 let next = list.items().get(at).or(list.items().last());
                 state.select(next.map(key));
                 self.saved_filters = list;
+                self.forget_unsaved_filter(&id);
                 self.save_setting(Change::Filter(FilterChange::Remove(id)), context);
             }
             COPY => {

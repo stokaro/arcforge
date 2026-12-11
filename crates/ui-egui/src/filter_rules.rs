@@ -395,6 +395,16 @@ impl Editor {
         editor
     }
 
+    /// Whether both say the same, finished or not.
+    pub(super) fn same_rules(&self, other: &Self) -> bool {
+        let lines = |editor: &Self| {
+            (editor.nodes.iter())
+                .map(|node| (node.depth, node.item.clone()))
+                .collect::<Vec<_>>()
+        };
+        lines(self) == lines(other)
+    }
+
     fn roots(include: Group, exclude: Group) -> Self {
         let root = |key, group| Node {
             key,

@@ -21,6 +21,21 @@ Three rules follow from that:
 - A filter is one value. A filter given for the operation replaces the preset's. The same goes for the actions afterward. `--entry` beside a preset with a filter is refused, as it is beside `--include`.
 - A path given for the operation replaces the preset's destination, and whether one archive is made or one for each item.
 
+## Use one in the window
+
+**File > New Archive with Preset** and **File > Extract with Preset** list the saved presets. On macOS the menu of the toolbar's Extract button lists them too. **Extract with Preset** starts with the whole archive; choose the selected items in its window.
+
+A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
+
+- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once.
+- **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata.
+
+One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
+
+A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong. A default preset like that is left out, and the window of the operation says so.
+
+Settings > Presets makes, edits, duplicates, removes, imports and exports them.
+
 ## Use one on the command line
 
 ```sh
@@ -32,7 +47,7 @@ arcforge-cli create ~/Reports --preset-file release.json --output reports.zip
 
 `--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file.
 
-The command line uses a preset only when it is named. The default presets are a proposal for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
+The command line uses a preset only when it is named. The default presets are for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
 
 There are options only for turning things on, such as `--solid` and `--flat`. Use another preset to leave out what a preset turns on.
 
@@ -64,7 +79,7 @@ A preset never holds a password. It says one of three things:
 | --- | --- | --- |
 | `{"use": "none"}` | No password | The preset brings none. The desktop asks for an encrypted archive as usual; the command line exits with 15 |
 | `{"use": "ask"}` | Ask for a new one, typed twice | Ask when the archive needs one |
-| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask |
+| `{"use": "stored", "id": "…"}` | Use the one in the system's credential store | Try it once, then ask. The desktop tries a password remembered for this archive first |
 
 The `id` is 32 random hexadecimal digits that name an item in the [credential store](architecture.md#remembered-passwords). It says nothing about the password. On another computer, or after the item was deleted, the password is not there and is asked for.
 

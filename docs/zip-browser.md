@@ -659,6 +659,7 @@ Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with
 | Formats | What ArcForge can do with each format, what does it, and which application opens it |
 | Places | The folders you added to Files and the Move menu: add, remove, reorder and rename |
 | Filters | The saved [filters](filters.md): make, edit, rename, duplicate, remove and copy as JSON |
+| Presets | The saved [presets](presets.md) for new archives and for extractions: make, edit, duplicate, remove, import and export, and choose the defaults |
 | Passwords | Forget every remembered password, where the system has a password store |
 | Advanced | How long the activity log is kept, Show Activity, Reset Settings |
 

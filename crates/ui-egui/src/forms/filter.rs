@@ -38,6 +38,7 @@ mod key {
     pub const KIND: u16 = 8;
     pub const MATCH_CASE: u16 = 9;
     pub const AFFECTED: u16 = 10;
+    pub const START_AGAIN: u16 = 11;
 }
 
 mod button {
@@ -351,7 +352,7 @@ fn sentence(text: &str) -> String {
 impl ArchiveWorkspace {
     /// Open the window, or bring it to the front, with the rules `start`.
     pub(crate) fn open_filter(&mut self, start: FilterStart) {
-        let rules = match start {
+        let next = match start {
             FilterStart::Last if self.forms.filter.is_some() => None,
             FilterStart::Last => Some(self.forms.last_filter.take().unwrap_or_default()),
             FilterStart::New => Some(Rules::default()),
@@ -360,9 +361,46 @@ impl ArchiveWorkspace {
         if self.forms.filter.is_some() {
             self.forms.activate[FormWindow::Filter as usize] = true;
         }
-        if let Some(rules) = rules {
+        if let Some(next) = next {
+            let left = self.forms.filter.take().map(State::into_rules);
+            if let Some(left) = left.or(self.forms.last_filter.take())
+                && self.unsaved(&left)
+            {
+                self.forms.unsaved_filters.push(left);
+            }
+            // What was changed and not saved comes back with its filter.
+            let filter = self.saved_filter_of(&next);
+            let kept = (self.forms.unsaved_filters.iter())
+                .rposition(|rules| self.saved_filter_of(rules) == filter);
+            let rules = kept.map_or(next, |at| self.forms.unsaved_filters.remove(at));
             self.forms.filter = Some(State::new(rules));
         }
+    }
+
+    /// The saved filter `rules` came from, unless it was removed since.
+    fn saved_filter_of<'a>(&self, rules: &'a Rules) -> Option<&'a str> {
+        rules
+            .saved
+            .as_deref()
+            .filter(|id| self.saved_filters.get(id).is_some())
+    }
+
+    /// The rules to start again with: those of the saved filter, or none.
+    fn first_rules(&self, rules: &Rules) -> Rules {
+        self.saved_filter_of(rules)
+            .and_then(|id| self.saved_rules(id))
+            .unwrap_or_default()
+    }
+
+    fn unsaved(&self, rules: &Rules) -> bool {
+        !rules.editor.same_rules(&self.first_rules(rules).editor)
+    }
+
+    /// A saved filter goes, and with it what was changed in it.
+    pub(super) fn forget_unsaved_filter(&mut self, id: &str) {
+        self.forms
+            .unsaved_filters
+            .retain(|rules| rules.saved.as_deref() != Some(id));
     }
 
     fn saved_rules(&self, id: &str) -> Option<Rules> {
@@ -423,11 +461,8 @@ impl ArchiveWorkspace {
                 selected: from.map_or(0, |at| at + 1),
             },
         )];
-        let changed = from.is_some_and(|at| {
-            self.saved_rules(&saved[at].0)
-                .is_some_and(|rules| rules.editor.rules() != state.rules.editor.rules())
-        });
-        if let Some(at) = from.filter(|_| changed) {
+        let unsaved = self.unsaved(&state.rules);
+        if let Some(at) = from.filter(|_| unsaved) {
             rows.push(Row {
                 enabled: state.problem().is_none(),
                 ..row(
@@ -438,6 +473,19 @@ impl ArchiveWorkspace {
                 )
             });
         }
+        rows.push(Row {
+            enabled: unsaved,
+            ..row(
+                key::START_AGAIN,
+                "Start again",
+                "",
+                press(if from.is_some() {
+                    "Restore Saved Rules"
+                } else {
+                    "Clear All Rules"
+                }),
+            )
+        });
         rows.push(Row {
             enabled: state.problem().is_none(),
             ..row(
@@ -547,6 +595,13 @@ impl ArchiveWorkspace {
             FormEvent::Press {
                 row: key::SAVE_CHANGES,
             } => self.save_filter_changes(context),
+            FormEvent::Press {
+                row: key::START_AGAIN,
+            } => {
+                if let Some(state) = self.forms.filter.take() {
+                    self.forms.filter = Some(State::new(self.first_rules(&state.rules)));
+                }
+            }
             FormEvent::Select { row, item } => state.select(row, item),
             FormEvent::Filter {
                 row: key::AFFECTED,

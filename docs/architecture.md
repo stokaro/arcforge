@@ -103,6 +103,10 @@ keeps them secret. A thread of its own appends it to `activity.jsonl` beside
 is bounded by the number of entries the user keeps; a damaged file is renamed
 and its readable entries are kept.
 
+A change of the settings reads `settings.json`, changes it and replaces it
+under a lock of its own (`settings.lock`), so changes that two processes make
+at the same moment are both kept.
+
 `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
 Format capabilities include platform-specific metadata rules for supported
