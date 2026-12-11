@@ -435,6 +435,23 @@ main: do {
         }
         pause(1)
     }
+    // Control-F2 fails on some macOS 26 runners, also in TextEdit. The
+    // keyboard replay records that; here the page is only the preparation.
+    if targets(app)["checksum_pop_up"] == nil,
+       let box = targets(app)["page_control"].flatMap({ kids($0).first { name($0) == "Information" } }).flatMap(frame) {
+        prepared["clicked_the_page"] = true
+        for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: box.midX, y: box.midY), mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+        pause(1)
+        // The keyboard goes back to the selected row.
+        if let row = outline(app, "Archive contents").flatMap({ tree($0).first { string($0, "AXRole") == "AXRow" && rowName($0).hasPrefix("Guide.txt") } }) {
+            AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue)
+            pause(1)
+        }
+    }
     prepared["in_tree"] = targets(app).keys.sorted()
     note("Inspector Information page", prepared)
     if targets(app)["checksum_pop_up"] == nil { problems.append("The Information page did not open before the check: \(prepared)") }
