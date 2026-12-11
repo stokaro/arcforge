@@ -725,9 +725,8 @@ fn trash(source: &Source, host: &dyn PostActionHost) -> Result<Trashed, Kept> {
             refused(error)
         } else {
             refused(format!(
-                "{error}. “{}” is not at its place any more; look for it in {}",
-                shown(&source.path),
-                super::describe::TRASH
+                "{error}. “{}” is not at its place any more",
+                shown(&source.path)
             ))
         }
     })?;
