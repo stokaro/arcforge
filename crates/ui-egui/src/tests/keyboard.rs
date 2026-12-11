@@ -614,9 +614,11 @@ fn only_a_requested_preview_is_announced() {
 
     let context = window.context.clone();
     window.workspace.preview_requested(&context);
-    assert_eq!(
-        announced(&nodes(window.draw(vec![]))),
-        ["Reading and checking preview…"]
+    // The worker can be done before this frame, which then has its result.
+    let first = announced(&nodes(window.draw(vec![])));
+    assert!(
+        first == ["Reading and checking preview…"] || first == [status.as_str()],
+        "{first:?}"
     );
     finish_job(&mut window.workspace);
     assert_eq!(announced(&nodes(window.draw(vec![]))), [status]);
